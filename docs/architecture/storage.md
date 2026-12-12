@@ -6,10 +6,10 @@ For PostgreSQL set `CAIRN_DRIVER=postgres` and supply a pgx connection string in
 
 ## Upgrades and concurrent edits
 
-Each open applies pending embedded SQL scripts in one transaction. An unsupported newer schema or failed migration stops the operation. Keep a backup before upgrading and run one initialiser at a time. SQLite uses one connection per process with a five-second lock wait. PostgreSQL uses the server's transaction and lock settings. Updates and deletes compare the supplied revision in the write itself. If another writer wins, inspect the new record before retrying.
+Each open applies pending embedded SQL scripts in one transaction. An unsupported newer schema or failed migration stops the operation. Keep a backup before upgrading. PostgreSQL uses a transaction advisory lock to serialise schema changes. SQLite uses one connection per process with a five-second lock wait. PostgreSQL uses the server's transaction and lock settings. Updates and deletes compare the supplied revision in the write itself. If another writer wins, inspect the new record before retrying.
 
 ## Transfer and recovery
 
 Use `memory backup [--project NAME] NEW_DIRECTORY` once per scope. The target must be new. Check for the final `cairn.json` before relying on a backup. Remove any incomplete directory only after inspecting it. Copy the complete tree to the destination. Run `memory restore DIRECTORY` with an empty database, or one without overlapping IDs. The reader accepts v1 notes, leaves files alone and inserts the complete batch transactionally. On any conflict, inspect the destination and retry with a fresh database. Verify the expected scope using `memory list --project NAME --json` before replacing any original data.
 
-Run `go test ./internal/repository -count=1` with `CAIRN_TEST_POSTGRES` set to a disposable database to exercise the same CRUD and rollback contract as SQLite, plus bidirectional transfer. Tests create tables and synthetic data. CI without the variable runs the SQLite checks.
+Run `go test -race -count=1 ./...` with `CAIRN_TEST_POSTGRES` set to a disposable database to exercise the same CRUD and rollback contract as SQLite, plus bidirectional transfer. Tests create tables and synthetic data. Local runs without the variable use SQLite only. CI runs the complete suite against a disposable PostgreSQL 18 service and SQLite, including six simultaneous schema initialisers.
