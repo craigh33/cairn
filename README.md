@@ -26,12 +26,14 @@ make build
 
 ## Development
 
+See [Contributing](CONTRIBUTING.md) for the toolchain and required Git hooks.
+
 | Command | Purpose |
 | --- | --- |
 | `make test` | Run the Go tests without cached results |
 | `make lint` | Run golangci-lint v2 |
 | `make snapshot` | Build local archives and checksums in `dist/` with GoReleaser v2 |
-| `make pre-commit` | Install optional Git hooks with pre-commit and Gitleaks available |
+| `make pre-commit-install` | Install pre-commit and commit message hooks |
 
 The entry point is in `cmd/main.go`. CLI behaviour lives in `internal/cli`. As providers land, their public Go APIs will live in `pkg/provider`, with shared models in `pkg/models` and orchestration in `pkg/service`.
 
