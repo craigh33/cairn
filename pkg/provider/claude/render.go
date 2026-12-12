@@ -13,6 +13,8 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 )
 
+const nativeTool = "claude"
+
 // RenderInstruction proposes a Claude document and checks fallback effects.
 func (p Provider) RenderInstruction(ctx context.Context, item models.Artifact) ([]models.File, error) {
 	if err := ctx.Err(); err != nil {
@@ -22,7 +24,7 @@ func (p Provider) RenderInstruction(ctx context.Context, item models.Artifact) (
 		return nil, errors.New("invalid instruction")
 	}
 	dir := item.Scope.Directory
-	name := "CLAUDE.md"
+	name := projectDoc
 	if item.Scope.Project == "" {
 		name = userDoc
 	}
@@ -30,16 +32,32 @@ func (p Provider) RenderInstruction(ctx context.Context, item models.Artifact) (
 	if bytes.Contains(data, []byte("@")) {
 		return nil, errors.New("review references before moving Claude guidance")
 	}
+	if item.Extensions["claude.fallback"] != "" {
+		return nil, errors.New("review AGENTS fallback before creating a Claude document")
+	}
+	if item.Source.Tool == nativeTool &&
+		strings.HasPrefix(item.Extensions["native.path"], path.Join(dir, rulesDir)+"/") {
+		return p.RenderRule(ctx, item)
+	}
 	plan := filesystem.NewPlan(p.root)
 	if item.Scope.Project != "" {
-		for _, other := range []string{"AGENTS.md", userDoc, "CLAUDE.local.md"} {
-			_, exists, err := plan.Read(path.Join(dir, other))
-			if err != nil || exists {
-				return nil, errors.New("review possible Claude fallback or duplicate guidance before installing")
-			}
+		if err := checkInfluences(plan, item.Scope); err != nil {
+			return nil, err
 		}
 	}
 	return []models.File{{Path: path.Join(dir, name), Data: data}}, nil
+}
+
+func checkInfluences(plan *filesystem.Plan, scope models.Scope) error {
+	for _, level := range scope.Levels() {
+		for _, other := range []string{sharedDoc, userDoc, privateDoc} {
+			_, exists, err := plan.Read(path.Join(level.Directory, other))
+			if err != nil || exists {
+				return errors.New("review possible Claude fallback or duplicate guidance before installing")
+			}
+		}
+	}
+	return nil
 }
 
 // RenderRule verifies that the selector and rule base still match the source.
@@ -48,8 +66,9 @@ func (p Provider) RenderRule(ctx context.Context, item models.Artifact) ([]model
 		return nil, err
 	}
 	name := item.Extensions["native.path"]
-	base := path.Join(item.Scope.Directory, ".claude/rules") + "/"
-	if item.Scope.Validate() != nil || item.Kind != models.Conditional || item.Source.Tool != "claude" ||
+	base := path.Join(item.Scope.Directory, rulesDir) + "/"
+	if item.Scope.Validate() != nil || (item.Kind != models.Conditional && item.Kind != models.Guidance) ||
+		item.Source.Tool != nativeTool ||
 		len(item.Files) != 1 ||
 		!models.ValidPath(name) ||
 		!strings.HasPrefix(name, base) ||
@@ -58,8 +77,9 @@ func (p Provider) RenderRule(ctx context.Context, item models.Artifact) ([]model
 	}
 	data := item.Files[0].Data
 	current, err := mapper.Rule(name, item.Scope, data)
-	if err != nil || current.Activation != item.Activation {
-		return nil, errors.New("rule selectors have changed")
+	if err != nil || current.Kind != item.Kind || current.Activation != item.Activation ||
+		bytes.Contains(data, []byte("@")) {
+		return nil, errors.New("review changed rule selectors or unresolved references")
 	}
 	return []models.File{{Path: name, Data: data}}, nil
 }
@@ -77,7 +97,7 @@ func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]mode
 		return nil, err
 	}
 	if len(check.Warnings) > 0 ||
-		(check.Activation != "" || item.Source.Tool == "claude") && check.Activation != item.Activation {
+		(check.Activation != "" || item.Source.Tool == nativeTool) && check.Activation != item.Activation {
 		return nil, errors.New("review Claude execution or invocation settings")
 	}
 	return agentskills.Render(item, ".claude/skills")
