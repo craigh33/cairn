@@ -3,6 +3,7 @@ package models
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"path"
 	"strings"
 )
 
@@ -35,4 +36,17 @@ func (s Scope) Prefix() string {
 		return "personal"
 	}
 	return "projects/" + s.Project
+}
+
+// Levels returns the ordered ancestry within an already validated scope.
+func (s Scope) Levels() []Scope {
+	levels := []Scope{{Project: s.Project}}
+	if s.Directory != "" {
+		dir := ""
+		for part := range strings.SplitSeq(s.Directory, "/") {
+			dir = path.Join(dir, part)
+			levels = append(levels, Scope{Project: s.Project, Directory: dir})
+		}
+	}
+	return levels
 }

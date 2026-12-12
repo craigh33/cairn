@@ -10,13 +10,16 @@ import (
 )
 
 // Provider reads from an explicit home or repository root.
-type Provider struct{ root string }
+type Provider struct{ root, home string }
 
 // New selects a root without reading any files or opening a database.
 func New(root string) Provider { return Provider{root: root} }
 
 // Skills returns authored bundles in the selected scope.
 func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Artifact, error) {
+	if err := p.CheckPath(p.root); err != nil {
+		return nil, err
+	}
 	items, err := agentskills.Discover(ctx, p.root, "codex", ".agents/skills", scope)
 	if err != nil {
 		return nil, err

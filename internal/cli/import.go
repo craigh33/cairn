@@ -20,9 +20,12 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+const claudeTool = "claude"
+const codexTool = "codex"
+
 type transfer struct {
-	root, from, repo, project, file string
-	preview, json                   bool
+	root, from, repo, project, file, directory, memory string
+	preview, json                                      bool
 }
 
 func transferCommand(ctx context.Context, command string, args []string, out, errOut io.Writer) int {
@@ -37,6 +40,8 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	flags.StringVar(&opts.from, "from", "", "provider: claude or codex")
 	flags.StringVar(&opts.repo, "repo", "", "repository root")
 	flags.StringVar(&opts.project, "project", "", "logical project")
+	flags.StringVar(&opts.directory, "directory", "", "working directory relative to repository")
+	flags.StringVar(&opts.memory, "memory-dir", "", "selected Claude memory directory")
 	flags.StringVar(&opts.file, "file", "", "reviewed Markdown note")
 	flags.BoolVar(&opts.preview, "dry-run", false, "only show the proposed changes")
 	flags.BoolVar(&opts.json, "json", false, "JSON output")
@@ -46,7 +51,7 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 		}
 		return 2
 	}
-	items, err := opts.discover(ctx)
+	items, err := opts.discover(ctx, errOut)
 	if err != nil {
 		return report(errOut, err)
 	}
@@ -58,6 +63,9 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	}
 	selected, err := service.Select(items, flags.Args())
 	if err != nil {
+		return report(errOut, err)
+	}
+	if err := profile().CheckPath(opts.root); err != nil {
 		return report(errOut, err)
 	}
 	plan := filesystem.NewPlan(opts.root)
@@ -117,41 +125,103 @@ func showPlan(out io.Writer, plan *filesystem.Plan, opts transfer) error {
 	return nil
 }
 
-func (o transfer) discover(ctx context.Context) ([]models.Artifact, error) {
-	scope := models.Scope{Project: o.project}
+type inventory interface {
+	service.InstructionReader
+	service.SkillReader
+}
+
+func profile() codex.Provider {
+	home, _ := os.UserHomeDir()
+	return codex.New(home).WithHome(os.Getenv("CODEX_HOME"))
+}
+
+func (o transfer) discover(ctx context.Context, diagnostics io.Writer) ([]models.Artifact, error) {
+	scope := models.Scope{Project: o.project, Directory: o.directory}
 	if err := scope.Validate(); err != nil {
 		return nil, err
 	}
 	if o.file != "" {
-		if o.from != "" || o.repo != "" {
-			return nil, errors.New("select either one note or a provider")
+		if o.repo != "" || o.memory != "" || o.directory != "" {
+			return nil, errors.New("select only one reviewed note")
 		}
-		return selectedFile(o.file, scope)
+		return selectedFile(o.file, o.from, scope)
 	}
+	if o.memory != "" {
+		if o.from != claudeTool || o.repo != "" || o.directory != "" {
+			return nil, errors.New("use --memory-dir with --from claude and --project")
+		}
+		if err := profile().CheckPath(o.memory); err != nil {
+			return nil, err
+		}
+		items, warnings, err := claude.New(o.memory).Topics(ctx, o.project)
+		for _, w := range warnings {
+			_, _ = fmt.Fprintln(diagnostics, w)
+		}
+		return items, err
+	}
+	reader, err := o.reader(diagnostics)
+	if err != nil {
+		return nil, err
+	}
+	items, err := reader.Instructions(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	skills, err := reader.Skills(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	return append(items, skills...), nil
+}
+
+func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 	if (o.repo == "") != (o.project == "") {
 		return nil, errors.New("use --repo and --project together")
 	}
 	base := o.repo
 	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, errors.New("missing home")
-		}
-		base = home
+		base, _ = os.UserHomeDir()
 	}
-	var reader service.SkillReader
+	if err := profile().CheckPath(base); err != nil {
+		return nil, err
+	}
 	switch o.from {
-	case "claude":
-		reader = claude.New(base)
-	case "codex":
-		reader = codex.New(base)
+	case claudeTool:
+		return claude.New(base), nil
+	case codexTool:
+		stores, err := profile().MemoryStores()
+		if err != nil {
+			return nil, err
+		}
+		if len(stores) > 0 {
+			_, _ = fmt.Fprintln(
+				diagnostics,
+				"Private generated stores excluded:",
+				strings.Join(stores, ", "),
+				". Native memory writes are unsupported.",
+			)
+		}
+		home, _ := os.UserHomeDir()
+		configHome := os.Getenv("CODEX_HOME")
+		if configHome == "" {
+			configHome = filepath.Join(home, ".codex")
+		}
+		return codex.New(base).WithHome(configHome), nil
 	default:
 		return nil, errors.New("use --from claude, --from codex or --file")
 	}
-	return reader.Skills(ctx, scope)
 }
 
-func selectedFile(file string, scope models.Scope) ([]models.Artifact, error) {
+func selectedFile(file, tool string, scope models.Scope) ([]models.Artifact, error) {
+	if tool == "" {
+		tool = "manual"
+	}
+	if tool != "manual" && tool != codexTool && tool != claudeTool {
+		return nil, errors.New("unknown note provider")
+	}
+	if err := profile().CheckPath(file); err != nil {
+		return nil, err
+	}
 	name := filepath.Base(file)
 	if !strings.HasSuffix(name, ".md") || !models.ValidPath(name) {
 		return nil, errors.New("expected a Markdown file")
@@ -162,12 +232,12 @@ func selectedFile(file string, scope models.Scope) ([]models.Artifact, error) {
 	}
 	item := models.Artifact{Entry: models.Entry{
 		ID: models.StableID(
-			"manual",
+			tool,
 			scope,
-			name,
+			"notes/"+name,
 		),
 		Scope:  scope,
-		Source: models.Origin{Tool: "manual", Format: "markdown"},
+		Source: models.Origin{Tool: tool, Format: "markdown"},
 		Kind:   models.Note,
 		Path:   scope.Prefix() + "/notes/" + name,
 	}, Files: []models.File{{Path: name, Data: data}}}

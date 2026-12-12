@@ -17,6 +17,9 @@ func Read(ctx context.Context, root *os.Root, dir string) ([]models.File, Metada
 	if !models.ValidPath(dir) {
 		return nil, Metadata{}, errors.New("invalid skill directory")
 	}
+	if err := validateParents(root, dir); err != nil {
+		return nil, Metadata{}, err
+	}
 	info, err := root.Lstat(dir)
 	if err != nil || !info.IsDir() {
 		return nil, Metadata{}, errors.New("expected skill directory")
