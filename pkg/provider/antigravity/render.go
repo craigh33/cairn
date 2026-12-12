@@ -1,0 +1,97 @@
+package antigravity
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/craigh33/cairn/internal/agentskills"
+	"github.com/craigh33/cairn/internal/filesystem"
+	mapper "github.com/craigh33/cairn/internal/mappers/antigravity"
+	"github.com/craigh33/cairn/internal/mappers/markdown"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+// RenderInstruction stages only known native locations in the original client.
+func (p Provider) RenderInstruction(ctx context.Context, item models.Artifact) ([]models.File, error) {
+	if item.Extensions["antigravity.client"] != p.client {
+		return nil, errors.New("select the original Antigravity client")
+	}
+	name := item.Extensions["native.path"]
+	dir, err := ruleDirectory(item.Scope, name)
+	if err != nil {
+		return nil, err
+	}
+	files, err := markdown.Native(ctx, item, "antigravity", dir, ".md", mapper.Mode)
+	if err != nil {
+		return nil, err
+	}
+	const limit = 24000
+	if item.Activation == "manual" && p.client == cliClient {
+		return nil, errors.New("manual mentions are unavailable in the Antigravity CLI")
+	}
+	if len(files[0].Data) > limit || bytes.Contains(files[0].Data, []byte("@")) {
+		return nil, errors.New("review references and expanded rule size before staging")
+	}
+	return files, nil
+}
+
+func ruleDirectory(scope models.Scope, name string) (string, error) {
+	base := scope.Directory
+	if scope.Project == "" {
+		base = ".gemini"
+	}
+	if base == "" {
+		base = "."
+	}
+	root := path.Join(scope.Directory, locations(scope)[0])
+	dir := path.Dir(name)
+	if path.Base(name) == "AGENTS.md" || path.Base(name) == "GEMINI.md" {
+		if dir == base || dir == root {
+			return dir, nil
+		}
+	} else if dir == path.Join(root, "rules") {
+		return dir, nil
+	}
+	return "", errors.New("custom rule locations require explicit manifest review")
+}
+
+// RenderRule preserves trigger metadata and the original resolution base.
+func (p Provider) RenderRule(ctx context.Context, item models.Artifact) ([]models.File, error) {
+	return p.RenderInstruction(ctx, item)
+}
+
+// RenderSkill proposes an explicit skill name in the original default root.
+func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]models.File, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	dir := path.Join(locations(item.Scope)[0], "skills")
+	name := path.Base(item.Path)
+	if item.Source.Tool != "antigravity" || item.Extensions["antigravity.client"] != p.client ||
+		item.Extensions["native.path"] != path.Join(item.Scope.Directory, dir, name) {
+		return nil, errors.New("review skill client or non-default root")
+	}
+	item.Warnings = nil
+	if err := workflows(filesystem.NewPlan(p.root), &item); err != nil || len(item.Warnings) > 0 {
+		return nil, errors.New("review workflow collision before staging")
+	}
+	item.Files = slices.Clone(item.Files)
+	for i, file := range item.Files {
+		if file.Path != "SKILL.md" {
+			continue
+		}
+		head, err := agentskills.Frontmatter(file.Data)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.Contains(string(head), "name:") {
+			_, body, _ := bytes.Cut(file.Data, []byte("\n"))
+			item.Files[i].Data = append([]byte("---\nname: "+name+"\n"), body...)
+		}
+	}
+	return agentskills.Render(item, dir)
+}

@@ -24,6 +24,8 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+const kiroTool = "kiro"
+const antigravityTool = "antigravity"
 const cursorTool = "cursor"
 const claudeTool = "claude"
 const codexTool = "codex"
@@ -192,7 +194,7 @@ func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 		return nil, err
 	}
 	switch o.from {
-	case "kiro":
+	case kiroTool:
 		p := kiro.New(base)
 		if o.client == "cli-3.7.1+" {
 			p = p.WithSharedSkills()
@@ -200,7 +202,7 @@ func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 		return p, nil
 	case cursorTool:
 		return cursor.New(base), nil
-	case "antigravity":
+	case antigravityTool:
 		return antigravity.New(base, o.client)
 	case claudeTool:
 		return claude.New(base), nil
@@ -235,7 +237,7 @@ func selectedFile(file, tool string, scope models.Scope) ([]models.Artifact, err
 	if tool == cursorTool && scope.Project == "" {
 		return nil, errors.New("select a project for Cursor memories")
 	}
-	if !slices.Contains([]string{"manual", codexTool, claudeTool, cursorTool, "antigravity", "kiro"}, tool) {
+	if !slices.Contains([]string{"manual", codexTool, claudeTool, cursorTool, antigravityTool, kiroTool}, tool) {
 		return nil, errors.New("unknown note provider")
 	}
 	if err := profile().CheckPath(file); err != nil {

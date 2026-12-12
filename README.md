@@ -51,11 +51,11 @@ Run these from a project that has a `.claude/skills/` directory. Replace ID with
 
 Scans include Claude guidance and rules. Use `--from codex` for AGENTS files and `.agents/skills/`. Add `--directory services/api` to inspect guidance at a nested working directory. Omit both project flags to select your home directory. Use `--file review.md` instead of a provider to bring in an explicitly reviewed note. Add `--project demo` to keep that note project-specific.
 
-The default checkout is `~/.dotfiles/cairn`. Override it with `CAIRN_ROOT` or `--root`. Scan and dry run are read-only. Dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Original manifests are backed up under `~/.local/state/cairn/backups`.
+The default checkout is `~/.dotfiles/cairn`. Override it with `CAIRN_ROOT` or `--root`. Scan and dry run are read-only. Dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Existing skill directories must match the complete bundle, including executable bits. Check additions and removals before retrying. Original manifests are backed up under `~/.local/state/cairn/backups`.
 
 See the [Claude topic workflow](docs/providers/claude.md#cairn-reader) and [Codex excerpt workflow](docs/providers/codex.md#cairn-reader) for memory import and limitations.
 
-### Additional read-only providers
+### Additional providers
 
 ```sh
 ./bin/cairn scan --from cursor --repo . --project demo
@@ -83,6 +83,18 @@ For personal records omit `--project`. Use `--to claude` for the other direction
 `init` creates the manifest if needed and rebuilds private metadata and checksums from the checkout. Rerun it to refresh that snapshot after changes. Inventory, diff and apply use the checkout directly. Database notes remain separate. A note cannot become guidance through apply.
 
 Existing different files, unsupported activation and scope changes stop the entire selection. Use a fresh staging directory to compare both versions. Claude path rules stay Claude-only. Explicit-only skill invocation is translated for the two tested layouts. [Provider evidence](docs/providers/README.md) tracks live client checks.
+
+### Native staging limits
+
+| Provider | Target flags | Staged output |
+| --- | --- | --- |
+| Claude Code | `--to claude` | Guidance, native path rules, compatible skill bundles |
+| Codex | `--to codex` | Guidance and compatible skill bundles |
+| Kiro | `--to kiro --client v3` | Native steering and skills only |
+| Antigravity | `--to antigravity --client app` or `--client cli` | Original client and default locations only. Manual rules require App |
+| Cursor | `--to cursor` | MDC rules in `diff` only, pending client verification |
+
+Use the same staging commands and replace the target flags as needed. The fixture suite checks file contents and rescans. Verify effective discovery in the target client before installation. The CLI skips unresolved references conservatively.
 
 ## Development
 

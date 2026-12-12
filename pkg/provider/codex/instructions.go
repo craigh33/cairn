@@ -59,7 +59,10 @@ func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]model
 		for _, item := range selected {
 			budget -= len(item.Files[0].Data)
 			if budget < 0 {
-				item.Warnings = append(item.Warnings, "Project instruction budget exceeded. Verify client truncation.")
+				item.Warnings = append(
+					item.Warnings,
+					"Project budget exceeded. Codex may split UTF-8 text. Review the complete document before transfer.",
+				)
 			}
 			items = append(items, item)
 		}
@@ -116,6 +119,11 @@ func documents(
 			continue
 		}
 		if len(bytes.TrimSpace(data)) == 0 {
+			if scope.Project != "" && len(items) == 0 {
+				return nil, errors.New(
+					"empty project candidate " + file + " hides lower-priority guidance on Codex 0.172.0-alpha.2, review before importing",
+				)
+			}
 			warnings = append(warnings, "Empty candidate: "+file)
 			continue
 		}
