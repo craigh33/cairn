@@ -1,0 +1,4 @@
+---
+inclusion: always
+---
+Use title case for sample headings in this workspace.

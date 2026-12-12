@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "path": ".agents/rules",
+      "include_only": ["examples/manual.md"]
+    }
+  ]
+}

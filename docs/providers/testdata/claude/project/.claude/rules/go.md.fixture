@@ -1,0 +1,6 @@
+---
+paths:
+  - "src/**/*.go"
+---
+
+The Go review marker is orchard-green.

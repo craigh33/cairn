@@ -1,0 +1,5 @@
+---
+name: check-heading
+description: Review a sample heading for consistent case.
+---
+Identify this example with the marker SHARED-HEADING.

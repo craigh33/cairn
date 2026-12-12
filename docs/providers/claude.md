@@ -1,0 +1,109 @@
+# Claude Code
+
+Reviewed the [memory and instruction guide](https://code.claude.com/docs/en/memory)
+and [skills guide](https://code.claude.com/docs/en/skills) on 12 December 2026
+for the local terminal client. No Claude Code binary was available for this
+review. The versions below come from the documentation. **Cairn has no
+implemented or verified Claude reader or writer yet.**
+
+## Planned transfer support
+
+| Source | Read into Cairn | Write to Claude Code |
+| --- | --- | --- |
+| Personal and project instructions | Keep Markdown, origin, directory and scope | Preview a scoped file and any change to existing instruction discovery |
+| Conditional rules | Keep the selector and its base directory | Only when matching behaviour survives the transfer |
+| Private local instructions | Report their presence, skip content by default | Excluded |
+| Auto memory | Offer selected topics as inactive project notes | Excluded, including the index |
+| Authored skills | Read a whole bundle and record invocation controls | Only when destination scope and controls are compatible |
+| Managed policy, plugins, synced caches and session logs | Excluded from import | Excluded |
+
+## Instructions and rules
+
+The personal defaults are `~/.claude/CLAUDE.md` and `~/.claude/rules/`.
+Check `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` and
+`.claude/rules/**/*.md` within the selected project. Respect an alternate
+`CLAUDE_CONFIG_DIR` for user configuration. Report possible influences from
+outside the selected roots without silently copying them.
+
+Claude [combines instructions](https://code.claude.com/docs/en/memory#how-claude-md-files-load)
+from ancestors down to the working directory. Local instructions follow the
+shared ones in each directory. Descendant guidance loads on demand. Keep
+these boundaries when exporting. A relative `@path` resolves from the file
+containing it. Preserve the reference and report missing or external targets.
+
+**A new CLAUDE.md can suppress an existing AGENTS.md.** The documented
+[AGENTS.md fallback](https://code.claude.com/docs/en/memory#agents-md)
+requires v2.1.277 or later and an eligible session. In default mode, a project
+`CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` in the working directory
+or an ancestor takes precedence over the fallback. Personal, managed and
+modular rules do not disable it. Claude does not apply Codex's
+`AGENTS.override.md` convention. Check **Project instructions** in `/config`
+and account for `claudeMdExcludes` and explicit imports before predicting
+which files will load. Preview any lost or duplicate guidance. Flag unknown
+client settings instead of assuming the fallback works.
+
+For [path-specific rules](https://code.claude.com/docs/en/memory#path-specific-rules),
+YAML `paths` accepts a list or a comma-separated string. Project patterns
+are relative to the directory containing `.claude`. Personal patterns use
+the session's primary working directory. Invalid YAML may cause Claude to
+load the rule unconditionally. Skip rendering ambiguous rules and explain why.
+
+## Learned memory
+
+[Auto memory](https://code.claude.com/docs/en/memory#how-it-works) normally
+lives under `~/.claude/projects/<project>/memory/`. Worktrees of the same
+repository share it. Check the effective `autoMemoryDirectory` and
+`CLAUDE_CODE_PROJECT_DIR_NAME` overrides. A shared or ambiguous location
+needs an explicit project mapping before import.
+
+`MEMORY.md` indexes topic files. Claude loads up to 200 lines or 25 KB of
+the index at startup, whichever comes first, and reads topics as needed.
+Treat an index link and its target as one candidate. Flag missing links and
+offer standalone index prose for review. Keep notes inactive unless the user
+explicitly selects them for guidance. Leave the source store untouched.
+
+## Skills
+
+Look for `<name>/SKILL.md` under `~/.claude/skills/` and project or nested
+`.claude/skills/` directories. For [same-name skills](https://code.claude.com/docs/en/skills#where-skills-live),
+enterprise takes priority over personal, then project. A nested skill can
+remain available under a directory-qualified name. Exclude the reserved
+`synced` cache. Report collisions before installing a second copy.
+
+Keep relative references, supporting files and frontmatter together.
+[Invocation controls](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill)
+are independent. `disable-model-invocation: true` prevents automatic use.
+`user-invocable: false` hides the command from the user. Flag tool grants,
+hooks, subagent configuration and [dynamic context](https://code.claude.com/docs/en/skills#inject-dynamic-context)
+for review. Never execute commands during discovery or activate a bundle
+when the destination cannot preserve a restriction.
+
+## Reproduce the checks
+
+The [synthetic fixtures](testdata/claude/) use a `.fixture` suffix so a
+checkout does not install active guidance. In a disposable profile outside
+this repository, copy both `project/` and `memory/`, removing only that
+suffix from each filename. Keep the memory copy outside the project and
+use it as read-only sample input. Record the OS,
+`claude --version`, working directory, effective settings and client surface.
+Start a fresh session for each instruction comparison.
+
+1. With default project instructions, inspect `/context all` and `/memory`
+   from the copied project root. Expect the AGENTS.md marker when fallback
+   is available. Before v2.1.280 these views may omit directly loaded AGENTS.md.
+   Compare the reported guidance with the marker as a secondary check.
+2. Add a CLAUDE.md containing a different marker in the disposable copy.
+   Expect the original marker to disappear in default mode. Replace the
+   content with `@AGENTS.md` and check that it returns once.
+3. In separate sessions, have Claude read `notes.txt` and `src/example.go`
+   from the copy. Only the latter should load the Go rule. Verify the review
+   skill is available by name and its relative checklist resolves. Inspect
+   the manual-only flag without invoking any tools from the bundle.
+4. When the reader lands, scan the sample memory directory twice. Expect one
+   inactive note, one missing-link diagnostic and unchanged source bytes.
+   Render the supported instruction and skill fixtures twice into a clean
+   destination. The second preview should be empty.
+
+Record outcomes separately for discovery and rendering. Nested skill
+collisions, managed settings, alternate roots, worktrees and older clients
+still need independent client checks.

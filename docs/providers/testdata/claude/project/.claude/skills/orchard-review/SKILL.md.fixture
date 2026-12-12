@@ -1,0 +1,7 @@
+---
+name: orchard-review
+description: Review a fictional orchard catalogue entry when explicitly requested.
+disable-model-invocation: true
+---
+
+Compare the entry with the [checklist](references/checklist.md).
