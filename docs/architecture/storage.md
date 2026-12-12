@@ -1,0 +1,15 @@
+# Local storage and recovery
+
+Cairn creates a private SQLite file at `~/.local/state/cairn/cairn.sqlite` by default. Set `CAIRN_DATABASE` to an alternative path. Keep this file outside your dotfiles checkout. New directories are owner-only and new files use mode 0600 where supported. Existing files retain their permissions. The database is unencrypted. Protect backups as carefully as the source.
+
+For PostgreSQL set `CAIRN_DRIVER=postgres` and supply a pgx connection string in `CAIRN_DATABASE` through your environment. Use a dedicated database with permission to create tables and indexes. Never commit credentials. Explicit `--driver` and `--database` flags override environment values. Use a path for SQLite and a DSN for PostgreSQL. Prefer the environment for credentials. The CLI reports generic connection errors.
+
+## Upgrades and concurrent edits
+
+Each open applies pending embedded SQL scripts in one transaction. An unsupported newer schema or failed migration stops the operation. Keep a backup before upgrading and run one initialiser at a time. SQLite uses one connection per process with a five-second lock wait. PostgreSQL uses the server's transaction and lock settings. Updates and deletes compare the supplied revision in the write itself. If another writer wins, inspect the new record before retrying.
+
+## Transfer and recovery
+
+Use `memory backup [--project NAME] NEW_DIRECTORY` once per scope. The target must be new. Check for the final `cairn.json` before relying on a backup. Remove any incomplete directory only after inspecting it. Copy the complete tree to the destination. Run `memory restore DIRECTORY` with an empty database, or one without overlapping IDs. The reader accepts v1 notes, leaves files alone and inserts the complete batch transactionally. On any conflict, inspect the destination and retry with a fresh database. Verify the expected scope using `memory list --project NAME --json` before replacing any original data.
+
+Run `go test ./internal/repository -count=1` with `CAIRN_TEST_POSTGRES` set to a disposable database to exercise the same CRUD and rollback contract as SQLite, plus bidirectional transfer. Tests create tables and synthetic data. CI without the variable runs the SQLite checks.
