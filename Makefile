@@ -1,4 +1,4 @@
-.PHONY: build test lint snapshot pre-commit
+.PHONY: build test lint snapshot pre-commit pre-commit-install
 
 build:
 	go build -o bin/cairn ./cmd
@@ -11,6 +11,8 @@ lint:
 
 snapshot:
 	goreleaser release --snapshot --clean
+
+pre-commit-install: pre-commit
 
 pre-commit:
 	pre-commit install --install-hooks -t pre-commit -t commit-msg
