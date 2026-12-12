@@ -74,3 +74,7 @@ cairn import --from codex --file reviewed.md --project demo ID
 ```
 
 Replace ID with the selected candidate. This creates an inactive note. Never point Cairn at raw session evidence.
+
+## Staging output
+
+The staging layout uses .codex/AGENTS.md for personal instructions and AGENTS.md for project guidance. It rejects an existing effective override or fallback and refuses conditional Claude rules. Manual-only bundles receive an explicit invocation policy. Tests rescan staged project files, verify inert assets and check that repeat output is empty. A live session with layered configuration may load different files.

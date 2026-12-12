@@ -9,7 +9,7 @@ import (
 const usage = `Cairn — portable memory for coding agents
 
 Usage: cairn [--help | --version]
-       cairn init [--json]
+       cairn init [--root PATH] [--json]
        cairn memory add [--project NAME] TEXT
        cairn memory list [--project NAME]
        cairn memory search [--project NAME] QUERY
@@ -21,6 +21,9 @@ Usage: cairn [--help | --version]
        cairn scan (--from claude|codex | --file NOTE.md) [--repo PATH --project NAME] [--directory PATH]
        cairn scan --from claude --memory-dir PATH --project NAME
        cairn import [scan options] [--root PATH] [--dry-run] ID...
+
+       cairn inventory [--root PATH] [--json]
+       cairn diff|apply --to claude|codex --output STAGING [--project NAME] ID...
 
 Place --json, --driver and --database before positional arguments.
 

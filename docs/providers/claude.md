@@ -121,3 +121,7 @@ cairn import --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo ID
 ```
 
 Select a topic ID after review. The reader lists top-level Markdown topics, identifies simple local Markdown links from MEMORY.md, and reports missing targets and standalone prose separately. It excludes the index itself, transcripts and child directories. Use a separate `--file` excerpt for reviewed index prose. Imported topics remain inactive. Tests use synthetic files and do not establish live client behaviour.
+
+## Staging output
+
+Synthetic round trips cover CLAUDE.md, path rules in their original directory and manual-only skills. Staging blocks possible AGENTS.md suppression, private overrides and unresolved imports. Verify the final installation location and client version before use. Live discovery and settings remain unverified.

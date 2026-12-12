@@ -16,19 +16,25 @@ func Open(ctx context.Context, driver, dsn string) (*sql.DB, error) {
 		return nil, errors.New("invalid database configuration")
 	}
 	db.SetMaxOpenConns(1)
-	if err := migrate(ctx, db); err != nil {
+	if err := migrate(ctx, db, driver); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	return db, nil
 }
 
-func migrate(ctx context.Context, db *sql.DB) error {
+func migrate(ctx context.Context, db *sql.DB, driver string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return errors.New("database unavailable")
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Serialise first-open DDL before checking the version, even for a new schema.
+	if driver == "pgx" {
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext('cairn.schema'))"); err != nil {
+			return errors.New("cannot lock database schema")
+		}
+	}
 	if _, err := tx.ExecContext(
 		ctx,
 		"CREATE TABLE IF NOT EXISTS cairn_schema (version INTEGER PRIMARY KEY)",
