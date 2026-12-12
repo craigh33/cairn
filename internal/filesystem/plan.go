@@ -1,0 +1,227 @@
+// Package filesystem applies confined, reviewable changes to a selected root.
+package filesystem
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+// Plan holds an immutable snapshot of expected and proposed file contents.
+type Plan struct {
+	root    string
+	changes []change
+}
+
+type change struct {
+	file     models.File
+	previous []byte
+	exists   bool
+}
+
+// NewPlan selects a root. Planning never creates or changes files.
+func NewPlan(root string) *Plan { return &Plan{root: root} }
+
+// Read reads a regular file without following links below the chosen root.
+func (p *Plan) Read(name string) ([]byte, bool, error) {
+	if !models.ValidPath(name) {
+		return nil, false, errors.New("unsafe relative path")
+	}
+	root, err := os.OpenRoot(p.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, errors.New("cannot open selected root")
+	}
+	defer root.Close()
+	return read(root, name)
+}
+
+func read(root *os.Root, name string) ([]byte, bool, error) {
+	if slices.Contains(strings.Split(name, "/"), ".git") {
+		return nil, false, errors.New("refusing Git metadata path")
+	}
+	for element := name; element != "."; element = path.Dir(element) {
+		info, err := root.Lstat(element)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || info.Mode()&fs.ModeSymlink != 0 {
+			return nil, false, errors.New("unsafe link or inaccessible file")
+		}
+		if element == name && !info.Mode().IsRegular() {
+			return nil, false, errors.New("expected regular file")
+		}
+	}
+	data, err := root.ReadFile(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, errors.New("cannot read existing file")
+	}
+	return data, true, nil
+}
+
+// Add stages a file against an explicitly supplied baseline. Nil means absent.
+func (p *Plan) Add(file models.File, baseline []byte) error {
+	for _, prior := range p.changes {
+		if prior.file.Path == file.Path {
+			return errors.New("duplicate destination")
+		}
+	}
+	old, exists, err := p.Read(file.Path)
+	if err != nil {
+		return err
+	}
+	if exists && bytes.Equal(old, file.Data) {
+		return nil
+	}
+	if exists != (baseline != nil) || !bytes.Equal(old, baseline) {
+		return fmt.Errorf("conflict at %s", file.Path)
+	}
+	file.Data = bytes.Clone(file.Data)
+	p.changes = append(p.changes, change{file: file, previous: old, exists: exists})
+	return nil
+}
+
+// Paths lists writes in application order.
+func (p *Plan) Paths() []string {
+	result := make([]string, 0, len(p.changes))
+	for _, item := range p.changes {
+		result = append(result, item.file.Path)
+	}
+	return result
+}
+
+// Preview returns a copy of proposed files for explicit user review.
+func (p *Plan) Preview() []models.File {
+	files := make([]models.File, 0, len(p.changes))
+	for _, item := range p.changes {
+		file := item.file
+		file.Data = bytes.Clone(file.Data)
+		files = append(files, file)
+	}
+	return files
+}
+
+// Apply checks for drift and stores originals outside the checkout before replacement.
+func (p *Plan) Apply(backup string) error {
+	if len(p.changes) == 0 {
+		return nil
+	}
+	const dirMode = 0o700
+	if err := os.MkdirAll(p.root, dirMode); err != nil {
+		return errors.New("cannot create destination")
+	}
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return errors.New("cannot open destination")
+	}
+	defer root.Close()
+	for _, item := range p.changes {
+		if err := item.check(root); err != nil {
+			return err
+		}
+		if item.exists {
+			if err := item.backup(backup); err != nil {
+				return err
+			}
+		}
+	}
+	for i, item := range p.changes {
+		if err := item.write(root); err != nil {
+			return errors.Join(err, p.rollback(root, i))
+		}
+	}
+	return nil
+}
+
+func (c change) check(root *os.Root) error {
+	data, exists, err := read(root, c.file.Path)
+	if err != nil || exists != c.exists || !bytes.Equal(data, c.previous) {
+		return fmt.Errorf("destination changed since preview: %s", c.file.Path)
+	}
+	return nil
+}
+
+func (c change) backup(dir string) error {
+	const dirMode = 0o700
+	const fileMode = 0o600
+	if err := os.MkdirAll(dir, dirMode); err != nil {
+		return errors.New("cannot create private backup directory")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return errors.New("cannot open backup directory")
+	}
+	defer root.Close()
+	name := fmt.Sprintf("%x-%x.bak", sha256.Sum256([]byte(c.file.Path)), sha256.Sum256(c.previous))
+	if err := root.WriteFile(name, c.previous, fileMode); err != nil {
+		return errors.New("cannot save original")
+	}
+	return nil
+}
+
+func (c change) write(root *os.Root) error {
+	const dirMode = 0o700
+	if err := root.MkdirAll(path.Dir(c.file.Path), dirMode); err != nil {
+		return errors.New("cannot create parent directory")
+	}
+	if err := c.check(root); err != nil {
+		return err
+	}
+	return replace(root, c.file)
+}
+
+func replace(root *os.Root, file models.File) error {
+	const normal = 0o600
+	const executable = 0o700
+	mode := fs.FileMode(normal)
+	if file.Executable {
+		mode = executable
+	}
+	tmp := path.Join(path.Dir(file.Path), ".cairn-"+uuid.NewString())
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if err != nil {
+		return errors.New("cannot create temporary file")
+	}
+	defer func() { _ = root.Remove(tmp) }()
+	_, writeErr := f.Write(file.Data)
+	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
+		return errors.New("cannot persist temporary file")
+	}
+	if err := root.Rename(tmp, file.Path); err != nil {
+		return errors.New("cannot replace destination")
+	}
+	return nil
+}
+
+func (p *Plan) rollback(root *os.Root, count int) error {
+	var result error
+	for i := count - 1; i >= 0; i-- {
+		item := p.changes[i]
+		data, ok, err := read(root, item.file.Path)
+		if err != nil || !ok || !bytes.Equal(data, item.file.Data) {
+			result = errors.Join(result, errors.New("rollback conflict"))
+			continue
+		}
+		if item.exists {
+			result = errors.Join(result, replace(root, models.File{Path: item.file.Path, Data: item.previous}))
+		} else {
+			result = errors.Join(result, root.Remove(item.file.Path))
+		}
+	}
+	return result
+}

@@ -1,0 +1,72 @@
+package filesystem_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+func TestDriftPreventsAllWrites(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	plan := filesystem.NewPlan(root)
+	for _, name := range []string{"first", "second"} {
+		if err := plan.Add(models.File{Path: name, Data: []byte("new")}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "second"), []byte("manual"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if plan.Apply(t.TempDir()) == nil {
+		t.Fatal("expected drift")
+	}
+	if _, err := os.Stat(filepath.Join(root, "first")); !os.IsNotExist(err) {
+		t.Fatal("wrote before checking every file")
+	}
+}
+
+func TestRollbackAfterParentCollision(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	original := filepath.Join(root, "guide")
+	if err := os.WriteFile(original, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan := filesystem.NewPlan(root)
+	if err := plan.Add(models.File{Path: "guide", Data: []byte("after")}, []byte("before")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"collision", "collision/file"} {
+		if err := plan.Add(models.File{Path: name, Data: []byte("new")}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backup := t.TempDir()
+	if plan.Apply(backup) == nil {
+		t.Fatal("expected parent collision")
+	}
+	if data, err := os.ReadFile(original); err != nil || string(data) != "before" {
+		t.Fatalf("lost original: %q %v", data, err)
+	}
+	if files, err := os.ReadDir(backup); err != nil || len(files) != 1 {
+		t.Fatal("missing backup")
+	}
+	if _, err := os.Stat(filepath.Join(root, "collision")); !os.IsNotExist(err) {
+		t.Fatal("rollback left new file")
+	}
+}
+
+func TestRejectEscapingLink(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := filesystem.NewPlan(root).Add(models.File{Path: "alias/new.md"}, nil); err == nil {
+		t.Fatal("accepted escaping link")
+	}
+}
