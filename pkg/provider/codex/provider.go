@@ -20,13 +20,21 @@ func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Arti
 	if err := p.CheckPath(p.root); err != nil {
 		return nil, err
 	}
-	items, err := agentskills.Discover(ctx, p.root, "codex", ".agents/skills", scope)
+	items, err := agentskills.Ancestors(ctx, p.root, "codex", ".agents/skills", scope)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := p.config()
 	if err != nil {
 		return nil, err
 	}
 	for i := range items {
 		if err := mapper.ApplyPolicy(&items[i]); err != nil {
 			return nil, err
+		}
+		if p.disabled(items[i], cfg.Skills.Config) {
+			items[i].Activation = "disabled"
+			items[i].Warnings = append(items[i].Warnings, "Disabled in this Codex profile. Installation is blocked.")
 		}
 	}
 	return items, nil

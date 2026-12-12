@@ -17,7 +17,7 @@ func New(root string) Provider { return Provider{root: root} }
 
 // Skills returns authored bundles in the selected scope.
 func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Artifact, error) {
-	items, err := agentskills.Discover(ctx, p.root, "claude", ".claude/skills", scope)
+	items, err := agentskills.Ancestors(ctx, p.root, "claude", ".claude/skills", scope)
 	if err != nil {
 		return nil, err
 	}

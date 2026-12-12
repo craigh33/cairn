@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path"
 	"slices"
 	"time"
@@ -41,9 +42,8 @@ func Import(plan *filesystem.Plan, items []models.Artifact) error {
 	original := len(m.Entries)
 	for _, item := range items {
 		idx := slices.IndexFunc(m.Entries, func(e models.Entry) bool { return e.ID == item.ID })
-		if idx >= 0 &&
-			(m.Entries[idx].Path != item.Path || m.Entries[idx].Scope != item.Scope || m.Entries[idx].Kind != item.Kind) {
-			return errors.New("identity conflict")
+		if idx >= 0 && !samePolicy(m.Entries[idx], item.Entry) {
+			return errors.New("identity or activation conflict, review both copies")
 		}
 		if idx < 0 {
 			item.Updated = time.Now().UTC()
@@ -92,4 +92,12 @@ func stage(plan *filesystem.Plan, item models.Artifact, existing bool) error {
 		}
 	}
 	return nil
+}
+
+func samePolicy(old, current models.Entry) bool {
+	return old.Path == current.Path && old.Scope == current.Scope && old.Kind == current.Kind &&
+		old.Source == current.Source &&
+		old.Activation == current.Activation &&
+		slices.Equal(old.Targets, current.Targets) &&
+		maps.Equal(old.Extensions, current.Extensions)
 }

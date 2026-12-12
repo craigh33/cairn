@@ -125,3 +125,5 @@ Select a topic ID after review. The reader lists top-level Markdown topics, iden
 ## Staging output
 
 Synthetic round trips cover CLAUDE.md, path rules in their original directory and manual-only skills. Staging blocks possible AGENTS.md suppression, private overrides and unresolved imports. Verify the final installation location and client version before use. Live discovery and settings remain unverified.
+
+Skill scans include ancestors within the selected checkout and flag competing names. Inspect personal scope separately. Enterprise, plugin and synced content are outside the authored skill inventory.

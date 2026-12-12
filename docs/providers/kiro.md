@@ -6,7 +6,7 @@ rule. A learned fact should remain an inactive note until its owner chooses to
 share it as guidance.
 
 This is a documentation review of local Kiro IDE and CLI behaviour on
-12 December 2026. Cairn has no Kiro reader or writer yet. The paths and version
+12 December 2026. Cairn reads steering and local skill candidates. The paths and version
 thresholds below come from Kiro's documentation. No installed client was tested.
 
 ## Transfer plan
@@ -130,3 +130,7 @@ resource paths. Use a fresh session for each change.
 These checks are pending. Record observed results separately for the IDE
 and CLI before advertising support. Once a writer exists, compare a second
 preview with the first applied result and confirm it reports no changes.
+
+## Cairn reader
+
+The reader covers personal and workspace steering, AGENTS.md at each selected ancestor and native skills. Include shared skills explicitly with `--client cli-3.7.1+`. Scan the personal and project scopes separately. The CLI retains both competing candidates. Review precedence and custom agent resources before use. Tests exercise global and workspace layouts, all four inclusion modes, malformed metadata and nested guidance. JSONL import awaits a versioned export fixture. Native writes are unavailable.

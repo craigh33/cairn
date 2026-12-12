@@ -142,3 +142,23 @@ func (p Provider) config() (native.Config, error) {
 	}
 	return cfg, nil
 }
+
+func (p Provider) disabled(item models.Artifact, settings []native.SkillSetting) bool {
+	file := filepath.Join(p.root, item.Extensions["native.path"], "SKILL.md")
+	absolute, err := filepath.Abs(file)
+	if err != nil {
+		return true
+	}
+	disabled := false
+	for _, setting := range settings {
+		if setting.Enabled == nil {
+			continue
+		}
+		if setting.Name == path.Base(item.Path) ||
+			setting.Path != "" &&
+				(filepath.Clean(setting.Path) == absolute || filepath.Clean(setting.Path) == filepath.Dir(absolute)) {
+			disabled = !*setting.Enabled
+		}
+	}
+	return disabled
+}
