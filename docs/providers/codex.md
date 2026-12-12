@@ -1,6 +1,6 @@
 # Codex
 
-**Research status (12 December 2026).** The local binary reported `codex-cli 0.172.0-alpha.2` via `codex --version`. The rules below come from OpenAI's rolling documentation. Discovery and activation have not been tested against that build. Cairn has no Codex reader or writer yet.
+**Research status (12 December 2026).** The local binary reported `codex-cli 0.172.0-alpha.2` via `codex --version`. The rules below come from OpenAI's rolling documentation. See the isolated client checks below for the tested subset.
 
 ## Proposed support
 
@@ -63,7 +63,7 @@ Before marking the provider verified, compare these expectations with a fresh se
 
 ## Cairn reader
 
-Cairn tests local profiles with synthetic data. Personal discovery uses `CODEX_HOME` or `~/.codex`. Project discovery reads the profile's root markers, ordered fallback names and document budget. The reader treats blank files as empty, reports shadowed candidates alongside a selected document and warns about over-budget documents without truncating them. Layered client settings and effective session behaviour still need client verification.
+Cairn tests local profiles with synthetic data. Personal discovery uses `CODEX_HOME` or `~/.codex`. Project discovery reads the profile's root markers, ordered fallback names and document budget. The reader falls through blank personal files, blocks ambiguous blank project candidates, reports shadowed candidates alongside a selected document and warns about over-budget documents without truncating them. Layered client settings and effective session behaviour still need client verification.
 
 Generated `memories` and `memories_v2` directories are checked by name only. Cairn does not support writing native memories. Prepare a separate, reviewed Markdown excerpt outside both trees. Supply a logical project to keep the note project-specific.
 
@@ -80,3 +80,20 @@ Replace ID with the selected candidate. This creates an inactive note. Never poi
 The staging layout uses .codex/AGENTS.md for personal instructions and AGENTS.md for project guidance. It rejects an existing effective override or fallback and refuses conditional Claude rules. Manual-only bundles receive an explicit invocation policy. Tests rescan staged project files, verify inert assets and check that repeat output is empty. A live session with layered configuration may load different files.
 
 Skill scans retain each selected ancestor scope, collapse direct sibling aliases, reject cycles and check the last matching name or absolute path in the profile's skills.config list. Disabled candidates cannot be staged. System roots and layered configuration remain outside this reader.
+
+## Isolated client checks
+
+On 12 December 2026, Codex CLI 0.172.0-alpha.2 on Linux x86_64 ran with a disposable HOME, CODEX_HOME, a synthetic Git root and a nested api working directory. A loopback-only Responses endpoint inspected the initial request and immediately returned a test error. No account, external model or tool calls were used. This verifies initial context assembly only.
+
+| Input | Observed in initial request |
+| --- | --- |
+| Personal AGENTS.md, root AGENTS.md and nested TEAM.md configured as a fallback | Personal, root, nested in order |
+| Empty personal override | Personal AGENTS.md remained present |
+| Empty or whitespace project override | Ordinary AGENTS.md at that level disappeared. Nested fallback remained |
+| Nonempty project override | Override replaced the ordinary file |
+| Project budget 6 with root text `root_é_birch` | The root ended in U+FFFD after `root_`. The nested fallback disappeared |
+| Authored skills in both project levels | Both descriptions appeared |
+| Both skills explicitly manual | Neither description appeared |
+| One skill disabled by name | Only the other skill appeared |
+
+Cairn stops on an empty highest-priority project file to avoid importing hidden guidance. It preserves source bytes and warns on overflow. Verify other Codex builds independently. Explicit invocation and model adherence were not tested.

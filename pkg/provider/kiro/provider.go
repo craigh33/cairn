@@ -15,8 +15,8 @@ import (
 
 // Provider reads an explicit user home or workspace.
 type Provider struct {
-	root   string
-	shared bool
+	root, engine string
+	shared       bool
 }
 
 // New uses Kiro-native skill roots only.

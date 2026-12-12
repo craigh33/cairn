@@ -187,3 +187,17 @@ func TestGeneratedMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyProjectOverride(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	write(t, repo, "AGENTS.md", "hidden")
+	reader := codex.New(repo).WithHome(t.TempDir())
+	for _, content := range []string{"", "   "} {
+		write(t, repo, "AGENTS.override.md", content)
+		items, err := reader.Instructions(t.Context(), models.Scope{Project: "demo"})
+		if err == nil || len(items) != 0 || !strings.Contains(err.Error(), "empty project candidate") {
+			t.Fatal(items, err)
+		}
+	}
+}

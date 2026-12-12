@@ -68,6 +68,9 @@ func Import(plan *filesystem.Plan, items []models.Artifact) error {
 }
 
 func stage(plan *filesystem.Plan, item models.Artifact, existing bool) error {
+	if item.Kind == models.Bundle {
+		return stageBundle(plan, item, existing)
+	}
 	if len(item.Files) == 0 {
 		return errors.New("empty candidate")
 	}
@@ -76,9 +79,7 @@ func stage(plan *filesystem.Plan, item models.Artifact, existing bool) error {
 			return errors.New("invalid source path")
 		}
 		dest := item.Path
-		if item.Kind == models.Bundle {
-			dest = path.Join(item.Path, file.Path)
-		}
+
 		file.Path = dest
 		if existing {
 			old, found, err := plan.Read(dest)
@@ -100,4 +101,23 @@ func samePolicy(old, current models.Entry) bool {
 		old.Activation == current.Activation &&
 		slices.Equal(old.Targets, current.Targets) &&
 		maps.Equal(old.Extensions, current.Extensions)
+}
+
+func stageBundle(plan *filesystem.Plan, item models.Artifact, existing bool) error {
+	if len(item.Files) == 0 {
+		return errors.New("empty bundle")
+	}
+	if err := plan.CheckBundle(item.Path, item.Files, existing); err != nil {
+		return err
+	}
+	for _, file := range item.Files {
+		if !models.ValidPath(file.Path) {
+			return errors.New("invalid skill path")
+		}
+		file.Path = path.Join(item.Path, file.Path)
+		if err := plan.Add(file, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }

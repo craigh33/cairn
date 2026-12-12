@@ -3,8 +3,7 @@
 Reviewed the [memory and instruction guide](https://code.claude.com/docs/en/memory)
 and [skills guide](https://code.claude.com/docs/en/skills) on 12 December 2026
 for the local terminal client. No Claude Code binary was available for this
-review. The versions below come from the documentation. **Cairn has no
-implemented or verified Claude reader or writer yet.**
+review. The versions below come from the documentation. Cairn tests reading and staged output with isolated fixtures. Live client verification remains open.
 
 ## Planned transfer support
 

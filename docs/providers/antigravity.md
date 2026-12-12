@@ -75,3 +75,7 @@ Record the product, build, OS, launch path, configured roots and observed winner
 ## Cairn reader
 
 Select the App or CLI explicitly. Tests cover ancestor discovery in a Git repository, additive local rule entries with exact filters, invalid triggers, manual CLI rules, folder-name fallback, asset preservation and workflow warnings. The reader rejects manifest inheritance, unsafe paths and custom skill manifests. It leaves external references untouched. It does not inspect plugin state, run workflows or install output.
+
+## Staging check
+
+Run `cairn diff --to antigravity --client app --project demo --output ./stage ID` with a selected App rule. For CLI records use `--client cli`. Replace `diff` with `apply` in a disposable directory and rescan. Synthetic tests cover all four triggers, manual CLI rejection, 24,000 and 24,001 bytes, references, repeated staging, folder-name inference and workflow collisions. Custom paths and unresolved references require manual review. Automatic learned-memory reads and writes remain unverified and disabled.

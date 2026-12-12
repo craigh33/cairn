@@ -86,4 +86,8 @@ separately for each tested version.
 
 ## Cairn reader
 
-Project scans inspect local MDC rules, legacy and shared guidance and project Cursor skills. The reader labels agent-selected, manual and path-based candidates and keeps the original bytes. Unverified or malformed metadata stays restricted. Personal and shared skill roots, native writes and activation in the editor or CLI remain unverified. Supply only a reviewed Markdown excerpt with an explicit project for memory notes.
+Project scans inspect local MDC rules, legacy and shared guidance and project Cursor skills. The reader labels agent-selected, manual and path-based candidates and keeps the original bytes. Unverified or malformed metadata stays restricted. Personal and shared skill roots, native installation and activation in the editor or CLI remain unverified. Supply only a reviewed Markdown excerpt with an explicit project for memory notes.
+
+## Preview check
+
+Use `cairn diff --to cursor --project demo --output ./stage ID` with a selected MDC rule. The preview preserves the original file and unknown metadata when the mode still matches. Ambiguous rules are blocked. Apply stays unavailable until attachment is verified on a recorded Cursor version and surface.

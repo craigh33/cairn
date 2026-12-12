@@ -42,7 +42,7 @@ func (r Renderers) Render(ctx context.Context, project string, items []models.Ar
 		if item.Scope.Project != project || item.Validate() != nil {
 			return nil, errors.New("select entries matching the destination scope")
 		}
-		if item.Source.Tool != "claude" && item.Source.Tool != "codex" {
+		if item.Source.Tool != r.Tool && !crossCompatible(item.Source.Tool, r.Tool) {
 			return nil, errors.New("source has no verified translation")
 		}
 		if len(item.Targets) > 0 && !slices.Contains(item.Targets, r.Tool) {
@@ -81,4 +81,8 @@ func (r Renderers) render(ctx context.Context, item models.Artifact) ([]models.F
 		}
 	}
 	return nil, errors.New("unsupported content or activation for destination")
+}
+
+func crossCompatible(from, to string) bool {
+	return (from == "claude" && to == "codex") || (from == "codex" && to == "claude")
 }

@@ -14,8 +14,11 @@ import (
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/provider/antigravity"
 	"github.com/craigh33/cairn/pkg/provider/claude"
 	"github.com/craigh33/cairn/pkg/provider/codex"
+	"github.com/craigh33/cairn/pkg/provider/cursor"
+	"github.com/craigh33/cairn/pkg/provider/kiro"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -54,6 +57,7 @@ func restoreCommand(ctx context.Context, command string, args []string, out, err
 	flags.StringVar(&opts.root, "root", cfg.Root, "portable checkout")
 	flags.BoolVar(&opts.json, "json", false, "JSON output")
 	if command != cmdInventory {
+		flags.StringVar(&opts.client, "client", "", "Kiro v3 or Antigravity app or cli")
 		flags.StringVar(&opts.to, "to", "", "destination provider")
 		flags.StringVar(&opts.project, "project", "", "logical project")
 		flags.StringVar(&opts.output, "output", "", "explicit staging directory")
@@ -103,26 +107,18 @@ func (o restoreOptions) stage(ctx context.Context, items []models.Artifact, out,
 	if err := checkStaging(home, o.root, o.output); err != nil {
 		return err
 	}
-	dest := service.Renderers{Tool: o.to}
-	switch o.to {
-	case claudeTool:
-		p := claude.New(o.output)
-		dest.Instructions, dest.Skills, dest.Rules = p, p, p
-	case codexTool:
-		p := codex.New(o.output)
-		dest.Instructions, dest.Skills = p, p
-		_, _ = fmt.Fprintln(
-			diagnostics,
-			"Shared paths may also be read by Claude, Cursor, Kiro and Antigravity. Review before installation.",
-		)
-	default:
-		return errors.New("choose --to claude or --to codex")
+	dest, err := o.destination(diagnostics)
+	if err != nil {
+		return err
 	}
 	files, err := dest.Render(ctx, o.project, items)
 	if err != nil {
 		return err
 	}
 	plan := filesystem.NewPlan(o.output)
+	if err := plan.CheckSkills(files); err != nil {
+		return err
+	}
 	for _, file := range files {
 		if err := plan.Add(file, nil); err != nil {
 			return err
@@ -178,4 +174,42 @@ func canonical(dir string) (string, error) {
 		return "", errors.New("cannot resolve directory")
 	}
 	return resolved, nil
+}
+
+func (o restoreOptions) destination(diagnostics io.Writer) (service.Renderers, error) {
+	dest := service.Renderers{Tool: o.to}
+	switch o.to {
+	case claudeTool:
+		p := claude.New(o.output)
+		dest.Instructions, dest.Skills, dest.Rules = p, p, p
+	case codexTool:
+		p := codex.New(o.output)
+		dest.Instructions, dest.Skills = p, p
+		_, _ = fmt.Fprintln(
+			diagnostics,
+			"Shared paths may also be read by Claude, Cursor, Kiro and Antigravity. Review before installation.",
+		)
+	case kiroTool:
+		p := kiro.New(o.output).WithEngine(o.client)
+		dest.Instructions, dest.Rules, dest.Skills = p, p, p
+		_, _ = fmt.Fprintln(diagnostics, "Check custom agent file:// and skill:// resources before use.")
+	case cursorTool:
+		if !o.preview {
+			return dest, errors.New("use diff for Cursor until native activation is verified")
+		}
+		p := cursor.New(o.output)
+		dest.Instructions, dest.Rules = p, p
+		_, _ = fmt.Fprintln(diagnostics, "Preview only. Cursor activation is unverified.")
+	case antigravityTool:
+		p, err := antigravity.New(o.output, o.client)
+		if err != nil {
+			return dest, err
+		}
+		dest.Instructions, dest.Rules, dest.Skills = p, p, p
+		_, _ = fmt.Fprintln(diagnostics, "Shared paths may expose content to Codex, Cursor, Claude or Kiro.")
+	default:
+		return dest, errors.New("choose a supported destination provider")
+	}
+
+	return dest, nil
 }

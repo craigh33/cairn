@@ -133,4 +133,8 @@ preview with the first applied result and confirm it reports no changes.
 
 ## Cairn reader
 
-The reader covers personal and workspace steering, AGENTS.md at each selected ancestor and native skills. Include shared skills explicitly with `--client cli-3.7.1+`. Scan the personal and project scopes separately. The CLI retains both competing candidates. Review precedence and custom agent resources before use. Tests exercise global and workspace layouts, all four inclusion modes, malformed metadata and nested guidance. JSONL import awaits a versioned export fixture. Native writes are unavailable.
+The reader covers personal and workspace steering, AGENTS.md at each selected ancestor and native skills. Include shared skills explicitly with `--client cli-3.7.1+`. Scan the personal and project scopes separately. The CLI retains both competing candidates. Review precedence and custom agent resources before use. Tests exercise global and workspace layouts, all four inclusion modes, malformed metadata and nested guidance. JSONL import awaits a versioned export fixture. The staging path is opt-in.
+
+## Staging check
+
+Select a native steering ID from `cairn inventory`. In a disposable directory run `cairn diff --to kiro --client v3 --project demo --output ./stage ID`, then replace `diff` with `apply` and repeat the diff. Check the first byte of frontmatter, exact inclusion mode and relative file path. Synthetic tests cover all four modes, a conflicting edit and a second empty plan. The staging renderer blocks unresolved references, shared AGENTS files and older or unspecified engines. Review custom agent resources separately. No Kiro binary or engine was exercised.
