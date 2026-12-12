@@ -12,7 +12,7 @@ Cairn is a Go library and CLI for carrying instructions, memories and skills bet
 
 The first goal is to move from Claude Code to Codex and back without losing project-specific guidance. Pick the instructions and skill bundles you want to keep, review them in your dotfiles, then preview what another agent will load. A note about one repository should stay with that repository.
 
-**Early development.** Cairn manages local notes and imports selected Claude Code and Codex skills. Check the [provider guides](docs/providers/README.md) for compatibility limits.
+**Early development.** Cairn manages local notes and stages selected Claude Code and Codex guidance and skills. Check the [provider guides](docs/providers/README.md) for compatibility limits.
 
 ## Build from source
 
@@ -55,6 +55,25 @@ The default checkout is `~/.dotfiles/cairn`. Override it with `CAIRN_ROOT` or `-
 
 See the [Claude topic workflow](docs/providers/claude.md#cairn-reader) and [Codex excerpt workflow](docs/providers/codex.md#cairn-reader) for memory import and limitations.
 
+## Restore into a staging directory
+
+Use a separate empty directory for each project or personal profile. Choose IDs from the inventory. Replace ID below with an instruction or skill ID.
+
+```sh
+./bin/cairn init --root ~/.dotfiles/cairn
+./bin/cairn inventory
+stage=$(mktemp -d)
+./bin/cairn diff --project demo --to codex --output "$stage" ID
+./bin/cairn apply --project demo --to codex --output "$stage" ID
+./bin/cairn diff --project demo --to codex --output "$stage" ID
+```
+
+For personal records omit `--project`. Use `--to claude` for the other direction. The final diff should be empty. Review the staged files before moving them to a client. Staging checks files in the selected directory only. Shared paths can expose a skill or guidance to multiple clients.
+
+`init` creates the manifest if needed and rebuilds private metadata and checksums from the checkout. Rerun it to refresh that snapshot after changes. Inventory, diff and apply use the checkout directly. Database notes remain separate. A note cannot become guidance through apply.
+
+Existing different files, unsupported activation and scope changes stop the entire selection. Use a fresh staging directory to compare both versions. Claude path rules stay Claude-only. Explicit-only skill invocation is translated for the two tested layouts. [Provider evidence](docs/providers/README.md) tracks live client checks.
+
 ## Development
 
 See [Contributing](CONTRIBUTING.md) for the toolchain and required Git hooks.
@@ -66,7 +85,9 @@ See [Contributing](CONTRIBUTING.md) for the toolchain and required Git hooks.
 | `make snapshot` | Build local archives and checksums in `dist/` with GoReleaser v2 |
 | `make pre-commit-install` | Install pre-commit and commit message hooks |
 
-The entry point is in `cmd/main.go`. CLI behaviour lives in `internal/cli`. As providers land, their public Go APIs will live in `pkg/provider`, with shared models in `pkg/models` and orchestration in `pkg/service`.
+The entry point is in `cmd/main.go`. CLI behaviour lives in `internal/cli`. Public Go APIs live in `pkg/provider`, with shared models in `pkg/models` and orchestration in `pkg/service`.
+
+The [standalone discovery example](examples/discovery/main.go) runs without a database. Try `go run ./examples/discovery /path/to/project` for Claude instructions and rules.
 
 ## Releases
 

@@ -17,6 +17,8 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 )
 
+const userDoc = ".claude/CLAUDE.md"
+
 // Instructions inventories ancestor scopes in order within the selected root.
 func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]models.Artifact, error) {
 	if err := scope.Validate(); err != nil {
@@ -34,7 +36,7 @@ func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]model
 }
 
 func (p Provider) level(ctx context.Context, scope models.Scope) ([]models.Artifact, error) {
-	names := []string{".claude/CLAUDE.md"}
+	names := []string{userDoc}
 	if scope.Project != "" {
 		names = append([]string{"CLAUDE.md"}, names...)
 	}

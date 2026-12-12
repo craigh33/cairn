@@ -39,13 +39,9 @@ func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]model
 	if scope.Project == "" {
 		return documents(ctx, filesystem.NewPlan(p.profile()), scope, nil)
 	}
-	data, found, err := filesystem.NewPlan(p.profile()).Read("config.toml")
+	cfg, err := p.config()
 	if err != nil {
 		return nil, err
-	}
-	var cfg native.Config
-	if found && toml.Unmarshal(data, &cfg) != nil {
-		return nil, errors.New("invalid Codex configuration")
 	}
 	const defaultBudget = 32768
 	budget := defaultBudget
@@ -133,4 +129,16 @@ func documents(
 		items[0].Warnings = warnings
 	}
 	return items, nil
+}
+
+func (p Provider) config() (native.Config, error) {
+	var cfg native.Config
+	data, found, err := filesystem.NewPlan(p.profile()).Read("config.toml")
+	if err != nil {
+		return cfg, err
+	}
+	if found && toml.Unmarshal(data, &cfg) != nil {
+		return cfg, errors.New("invalid Codex configuration")
+	}
+	return cfg, nil
 }

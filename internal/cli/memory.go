@@ -16,15 +16,16 @@ import (
 )
 
 const (
-	cmdInit    = "init"
-	cmdAdd     = "add"
-	cmdList    = "list"
-	cmdSearch  = "search"
-	cmdShow    = "show"
-	cmdUpdate  = "update"
-	cmdBackup  = "backup"
-	cmdRestore = "restore"
-	cmdDelete  = "delete"
+	cmdInventory = "inventory"
+	cmdInit      = "init"
+	cmdAdd       = "add"
+	cmdList      = "list"
+	cmdSearch    = "search"
+	cmdShow      = "show"
+	cmdUpdate    = "update"
+	cmdBackup    = "backup"
+	cmdRestore   = "restore"
+	cmdDelete    = "delete"
 )
 
 // OpenStore constructs the selected backend after parsing local flags.
@@ -40,6 +41,9 @@ type options struct {
 
 // Execute runs Cairn with lazily opened storage.
 func Execute(ctx context.Context, args []string, version string, out, errOut io.Writer, open OpenStore) int {
+	if len(args) > 0 && (args[0] == "diff" || args[0] == "apply" || args[0] == cmdInventory) {
+		return restoreCommand(ctx, args[0], args[1:], out, errOut)
+	}
 	if len(args) > 0 && (args[0] == "scan" || args[0] == "import") {
 		return transferCommand(ctx, args[0], args[1:], out, errOut)
 	}
@@ -84,6 +88,9 @@ func report(out io.Writer, err error) int {
 func (o *options) parse(command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	if command == cmdInit {
+		flags.StringVar(&o.cfg.Root, "root", o.cfg.Root, "portable checkout")
+	}
 	flags.StringVar(&o.cfg.Driver, "driver", o.cfg.Driver, "database driver")
 	flags.StringVar(&o.cfg.Database, "database", o.cfg.Database, "database connection")
 	flags.StringVar(&o.scope.Project, "project", "", "logical project")
@@ -111,6 +118,9 @@ func (o *options) run(ctx context.Context, command string, db *repository.Notes,
 	svc := service.NewMemories(db)
 	switch command {
 	case cmdInit:
+		if err := initialise(ctx, o.cfg.Root, db); err != nil {
+			return err
+		}
 		return o.message(out, "initialised")
 	case cmdRestore:
 		if err := dotfiles.Restore(ctx, o.args[0], db); err != nil {

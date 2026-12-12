@@ -1,0 +1,63 @@
+package dotfiles
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path"
+	"strings"
+
+	"github.com/craigh33/cairn/internal/agentskills"
+	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+// Read validates the manifest and reopens inert files without any local index.
+func Read(ctx context.Context, dir string) ([]models.Artifact, error) {
+	plan := filesystem.NewPlan(dir)
+	manifest, raw, err := Load(plan)
+	if err != nil {
+		return nil, err
+	}
+	if raw == nil {
+		return nil, errors.New("checkout has no cairn.json")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, errors.New("cannot open checkout")
+	}
+	defer root.Close()
+	items := make([]models.Artifact, 0, len(manifest.Entries))
+	for _, entry := range manifest.Entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !strings.HasPrefix(entry.Path, entry.Scope.Prefix()+"/") {
+			return nil, errors.New("entry outside its scope")
+		}
+		item, err := readOne(ctx, plan, root, entry)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func readOne(ctx context.Context, plan *filesystem.Plan, root *os.Root, entry models.Entry) (models.Artifact, error) {
+	item := models.Artifact{Entry: entry}
+	if entry.Kind == models.Bundle {
+		files, _, err := agentskills.Read(ctx, root, entry.Path)
+		if err != nil {
+			return models.Artifact{}, err
+		}
+		item.Files = files
+	} else {
+		data, exists, err := plan.Read(entry.Path)
+		if err != nil || !exists || len(data) == 0 {
+			return models.Artifact{}, errors.New("missing or empty document")
+		}
+		item.Files = []models.File{{Path: path.Base(entry.Path), Data: data}}
+	}
+	return item, nil
+}
