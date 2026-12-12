@@ -18,7 +18,8 @@ Usage: cairn [--help | --version]
        cairn memory delete --revision N ID
        cairn memory backup [--project NAME] NEW_DIRECTORY
        cairn memory restore DIRECTORY
-       cairn scan (--from claude|codex | --file NOTE.md) [--repo PATH --project NAME]
+       cairn scan (--from claude|codex | --file NOTE.md) [--repo PATH --project NAME] [--directory PATH]
+       cairn scan --from claude --memory-dir PATH --project NAME
        cairn import [scan options] [--root PATH] [--dry-run] ID...
 
 Place --json, --driver and --database before positional arguments.

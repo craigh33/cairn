@@ -107,3 +107,17 @@ Start a fresh session for each instruction comparison.
 Record outcomes separately for discovery and rendering. Nested skill
 collisions, managed settings, alternate roots, worktrees and older clients
 still need independent client checks.
+
+## Cairn reader
+
+Use `--directory services/api` with `--repo . --project demo` to include guidance from the repository root down to the selected working directory. References stay literal. Cairn skips private overrides and warns about possible fallback effects alongside selected guidance. Rule paths retain their directory base and native YAML. Invalid selectors stop discovery.
+
+Identify the exact memory directory from the client, including any configured override. Map worktrees sharing one directory to the same project. Cairn never chooses a memory directory from project-controlled settings.
+
+```sh
+cairn scan --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo
+cairn import --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo --dry-run ID
+cairn import --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo ID
+```
+
+Select a topic ID after review. The reader lists top-level Markdown topics, identifies simple local Markdown links from MEMORY.md, and reports missing targets and standalone prose separately. It excludes the index itself, transcripts and child directories. Use a separate `--file` excerpt for reviewed index prose. Imported topics remain inactive. Tests use synthetic files and do not establish live client behaviour.

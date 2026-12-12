@@ -39,7 +39,7 @@ Without `--project`, list, search and backup select personal notes only. Use `me
 
 See [storage and recovery](docs/architecture/storage.md) for PostgreSQL, private paths, migration and conflict handling.
 
-## Import a skill or reviewed note
+## Import instructions, skills and reviewed notes
 
 Run these from a project that has a `.claude/skills/` directory. Replace ID with a candidate from the scan.
 
@@ -49,9 +49,11 @@ Run these from a project that has a `.claude/skills/` directory. Replace ID with
 ./bin/cairn import --from claude --repo . --project demo ID
 ```
 
-Use `--from codex` for `.agents/skills/`. Omit both project flags to select your home directory. Use `--file review.md` instead of a provider to bring in an explicitly reviewed note. Add `--project demo` to keep that note project-specific.
+Scans include Claude guidance and rules. Use `--from codex` for AGENTS files and `.agents/skills/`. Add `--directory services/api` to inspect guidance at a nested working directory. Omit both project flags to select your home directory. Use `--file review.md` instead of a provider to bring in an explicitly reviewed note. Add `--project demo` to keep that note project-specific.
 
 The default checkout is `~/.dotfiles/cairn`. Override it with `CAIRN_ROOT` or `--root`. Scan and dry run are read-only. Dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Original manifests are backed up under `~/.local/state/cairn/backups`.
+
+See the [Claude topic workflow](docs/providers/claude.md#cairn-reader) and [Codex excerpt workflow](docs/providers/codex.md#cairn-reader) for memory import and limitations.
 
 ## Development
 

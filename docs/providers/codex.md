@@ -60,3 +60,17 @@ cd "$sample/project/services/orders"
 | Inspect generated memory | Both simulated stores stay private. Neither synthetic marker appears in logs, plans, notes or the local index. Only the separate reviewed note is eligible for selection. |
 
 Before marking the provider verified, compare these expectations with a fresh session on a recorded client version and the same effective configuration. Check custom root markers, empty overrides, a multi-byte character crossing the byte limit, disabled skills and linked directories separately. Record client differences and unsupported writes. The fixture alone cannot establish client behaviour.
+
+## Cairn reader
+
+Cairn tests local profiles with synthetic data. Personal discovery uses `CODEX_HOME` or `~/.codex`. Project discovery reads the profile's root markers, ordered fallback names and document budget. The reader treats blank files as empty, reports shadowed candidates alongside a selected document and warns about over-budget documents without truncating them. Layered client settings and effective session behaviour still need client verification.
+
+Generated `memories` and `memories_v2` directories are checked by name only. Cairn does not support writing native memories. Prepare a separate, reviewed Markdown excerpt outside both trees. Supply a logical project to keep the note project-specific.
+
+```sh
+cairn scan --from codex --file reviewed.md --project demo
+cairn import --from codex --file reviewed.md --project demo --dry-run ID
+cairn import --from codex --file reviewed.md --project demo ID
+```
+
+Replace ID with the selected candidate. This creates an inactive note. Never point Cairn at raw session evidence.

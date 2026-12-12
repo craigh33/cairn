@@ -23,6 +23,9 @@ func Discover(ctx context.Context, base, tool, dir string, scope models.Scope) (
 	}
 	defer root.Close()
 	prefix := path.Join(scope.Directory, dir)
+	if err := validateParents(root, prefix); err != nil {
+		return nil, err
+	}
 	entries, err := fs.ReadDir(root.FS(), prefix)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -65,4 +68,17 @@ func Discover(ctx context.Context, base, tool, dir string, scope models.Scope) (
 		result = append(result, item)
 	}
 	return result, nil
+}
+
+func validateParents(root *os.Root, prefix string) error {
+	for parent := prefix; parent != "."; parent = path.Dir(parent) {
+		info, statErr := root.Lstat(parent)
+		if errors.Is(statErr, fs.ErrNotExist) {
+			continue
+		}
+		if statErr != nil || !info.IsDir() {
+			return errors.New("unsafe skill root")
+		}
+	}
+	return nil
 }
