@@ -2,8 +2,7 @@
 
 Reviewed the [memory and instruction guide](https://code.claude.com/docs/en/memory)
 and [skills guide](https://code.claude.com/docs/en/skills) on 12 December 2026
-for the local terminal client. No Claude Code binary was available for this
-review. The versions below come from the documentation. Cairn tests reading and staged output with isolated fixtures. Live client verification remains open.
+for the local terminal client. The initial review used published documentation. The subsequent isolated client checks below cover a single build and session configuration.
 
 ## Planned transfer support
 
@@ -126,3 +125,18 @@ Select a topic ID after review. The reader lists top-level Markdown topics, iden
 Synthetic round trips cover CLAUDE.md, path rules in their original directory and manual-only skills. Staging blocks possible AGENTS.md suppression, private overrides and unresolved imports. Verify the final installation location and client version before use. Live discovery and settings remain unverified.
 
 Skill scans include ancestors within the selected checkout and flag competing names. Inspect personal scope separately. Enterprise, plugin and synced content are outside the authored skill inventory.
+
+## Isolated client checks
+
+Claude Code 2.1.346 on Linux x86_64 was exercised on 12 December 2026. Each run used a disposable HOME and Git repository, a synthetic API key and a loopback-only test endpoint. The client ran in print mode with session persistence disabled. The endpoint inspected synthetic markers and returned an error without model inference.
+
+| Synthetic input | Observed in the request |
+| --- | --- |
+| Personal CLAUDE.md and project AGENTS.md alone | Both markers |
+| Added project CLAUDE.md | Personal and project Claude markers. The AGENTS marker disappeared |
+| Added an explicit @AGENTS.md import | Both project markers |
+| Nested working directory and nested CLAUDE.md | Root and nested guidance |
+| Added CLAUDE.local.md | Private marker was present alongside the shared marker |
+| Ordinary and manual-only project skills with the Skill tool enabled | Only the ordinary skill description appeared |
+
+Cairn refuses output that could suppress existing AGENTS.md guidance. The test does not establish runtime path matching, explicit manual invocation, model adherence or behaviour in other clients and versions.

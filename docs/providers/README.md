@@ -1,16 +1,16 @@
 # Provider evidence
 
-The matrix records scope for the first implementation. The linked guides document native client behaviour, test cases and verification gaps. A proposed reader or writer is not a shipping feature. Check the main README for current CLI support.
+Cairn imports selected content into a portable checkout. Output below refers to staging in a directory chosen by the user. Direct writes to generated agent memory stores are unsupported.
 
-| Client | Instruction input and output | Memory input | Memory output | Skill input and output |
+| Client | Instructions and rules | Inactive notes | Skills | Verification |
 | --- | --- | --- | --- | --- |
-| [Claude Code](claude.md) | CLAUDE.md and scoped rules, check AGENTS.md fallback | Selected topics | No managed index writes | Preserve invocation policy |
-| [Codex](codex.md) | Effective AGENTS.md chain, check overrides | Reviewed excerpt | No generated store writes | Check shared directories and disabled skills |
-| [Cursor](cursor.md) | MDC candidates, verify activation before writing | Reviewed excerpt | No private store writes | Verify editor and CLI separately |
-| [Kiro](kiro.md) | Steering files by inclusion mode | Explicit JSONL export | No direct store writes | Check workspace and engine precedence |
-| [Antigravity](antigravity.md) | Rules by trigger and client | Reviewed excerpt | No knowledge store writes | Resolve workflow collisions |
+| [Claude Code](claude.md) | Read and stage guidance and native path rules | Selected topics and excerpts | Authored bundles and explicit-only translation | Fixtures and initial request inspection on Claude Code 2.1.346 |
+| [Codex](codex.md) | Read the effective chain and stage compatible guidance | Reviewed excerpts only | Shared bundles and explicit-only translation | Fixtures and initial request inspection on CLI 0.172.0-alpha.2 |
+| [Cursor](cursor.md) | Read project MDC files and preview only | Project excerpts | Project discovery only | Fixtures |
+| [Kiro](kiro.md) | Read steering and stage native v3 modes | Reviewed Markdown. JSONL pending a versioned sample | Native staging and opt-in shared discovery | Fixtures |
+| [Antigravity](antigravity.md) | Read App or CLI rules and stage compatible defaults | Reviewed excerpts | Default roots with workflow collision checks | Fixtures |
 
-Start with personal and project guidance plus complete skill bundles between Claude Code and Codex. Learned notes remain inactive. Never scan transcripts, credentials, private caches or synced identity directories as portable content. Do not execute helpers. Preserve other tools’ access boundaries when a destination is shared.
+Cross-provider output is limited to compatible Claude and Codex content. Private database notes only enter the checkout via an explicit push or backup. No CLI action turns notes into instructions.
 
 ## Verification
 

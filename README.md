@@ -80,9 +80,23 @@ stage=$(mktemp -d)
 
 For personal records omit `--project`. Use `--to claude` for the other direction. The final diff should be empty. Review the staged files before moving them to a client. Staging checks files in the selected directory only. Shared paths can expose a skill or guidance to multiple clients.
 
-`init` creates the manifest if needed and rebuilds private metadata and checksums from the checkout. Rerun it to refresh that snapshot after changes. Inventory, diff and apply use the checkout directly. Database notes remain separate. A note cannot become guidance through apply.
+`init` creates the manifest if needed and rebuilds private metadata and checksums from the checkout. Rerun it to refresh that snapshot after changes. Inventory, diff and apply use the checkout directly. Use the explicit transfer commands below to exchange a database note. A note cannot become guidance through apply.
 
 Existing different files, unsupported activation and scope changes stop the entire selection. Use a fresh staging directory to compare both versions. Claude path rules stay Claude-only. Explicit-only skill invocation is translated for the two tested layouts. [Provider evidence](docs/providers/README.md) tracks live client checks.
+
+### Edit a reviewed note locally
+
+Select an inactive note ID from `cairn inventory`. Use the revision shown by `memory show` in place of 1 below.
+
+```sh
+./bin/cairn memory pull ID
+./bin/cairn memory show ID
+./bin/cairn memory update --revision 1 ID "Use the local database for integration tests."
+./bin/cairn memory push --dry-run ID
+./bin/cairn memory push ID
+```
+
+Pull copies one reviewed note into your database. Push writes one selected note to the checkout, including a new note from `memory add`. Both accept `--root`. These commands never contact a Git remote. Repeat transfers keep the same ID and scope. A changed destination, deletion or conflicting edit stops the transfer. Keep both versions and compare them before retrying. Private comparison hashes stay in your database. A note always remains inactive.
 
 ### Native staging limits
 
