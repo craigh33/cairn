@@ -1,0 +1,6 @@
+---
+name: release-review
+description: Review a draft release note when explicitly requested.
+---
+
+Use the [review checklist](references/checklist.md) to identify missing details.

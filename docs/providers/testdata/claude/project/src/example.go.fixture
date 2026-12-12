@@ -1,0 +1,2 @@
+// Package orchard represents a fictional orchard catalogue.
+package orchard

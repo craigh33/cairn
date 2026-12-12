@@ -1,0 +1,1 @@
+Use the example style guide at #[[file:style.md]] for illustrations.

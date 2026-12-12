@@ -1,0 +1,7 @@
+---
+description: ""
+globs: "src/**/*.go"
+alwaysApply: false
+---
+
+For Go code in the sample project, document exported functions.

@@ -1,0 +1,4 @@
+---
+inclusion: manual
+---
+Include the marker MANUAL-CHECK in the example output.

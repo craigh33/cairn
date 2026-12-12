@@ -1,0 +1,62 @@
+# Codex
+
+**Research status (12 December 2026).** The local binary reported `codex-cli 0.172.0-alpha.2` via `codex --version`. The rules below come from OpenAI's rolling documentation. Discovery and activation have not been tested against that build. Cairn has no Codex reader or writer yet.
+
+## Proposed support
+
+| Content | Read into Cairn | Write from Cairn |
+| --- | --- | --- |
+| Personal and project instructions | Read the effective chain for a selected working directory. Report hidden candidates separately. | Preview Markdown at the same scope. Skip shadowed, ambiguous or lossy destinations. |
+| Agent Skills | Read selected user and project bundles with their invocation policy and dependencies. | Restore the whole bundle only after checking activation, collisions and other readers. |
+| Generated local memory | Report known store locations without crawling them. Accept a separately supplied, reviewed Markdown excerpt. | Keep the excerpt as an inactive dotfiles note. Never write to a generated store or automatically promote it to an instruction. |
+| Managed skills, sessions and settings | Consult effective discovery settings where needed. Exclude account data and chat evidence from the portable set. | Leave client configuration and managed files alone. |
+
+## Instructions
+
+The [AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md/) and [configuration reference](https://developers.openai.com/codex/config-reference/) describe the following order.
+
+1. Resolve `$CODEX_HOME` (default `~/.codex`). Use the first non-empty personal file in the order `AGENTS.override.md`, then `AGENTS.md`.
+2. Identify the project root using the effective `project_root_markers` (normally the Git root). If none is found, inspect only the working directory for project instructions.
+3. Walk from the root to the working directory. At each level consider `AGENTS.override.md`, `AGENTS.md`, then the filenames in `project_doc_fallback_filenames` in order. Include at most one file per directory. Codex documents that it skips empty files. Check the empty-override edge case on the target version.
+4. Preserve the order and directory boundaries. Later, nearer guidance takes precedence when instructions conflict. The documented default combined project budget is 32 KiB, configurable via `project_doc_max_bytes`.
+
+Keep the original file and relative directory for each entry. Combining a nested instruction into the root would change behaviour in sibling directories. Writing a new `AGENTS.md` can hide a fallback. An existing override can hide the new file. Preview both effects, flag other agents reading the same file and report budget overflow before writing. A conditional rule for Go files cannot safely become unconditional Markdown.
+
+## Skills
+
+The [skills guide](https://developers.openai.com/codex/skills/) places personal bundles under `$HOME/.agents/skills/`, independently of `CODEX_HOME`. It also describes `.agents/skills/` in each directory from the working directory up to the repository root. Exclude managed locations such as `/etc/codex/skills/` and bundled system skills from install targets.
+
+* Codex follows linked skill directories. For Cairn, reject links outside approved roots and cycles. Track each physical bundle once while retaining all discovery paths and readers. Distinct bundles with the same name can coexist in Codex. Report a collision before replacing either.
+* Keep `SKILL.md`, referenced files and optional `agents/openai.yaml` together. Preserve unknown fields and tool dependencies. A policy of `allow_implicit_invocation: false` still permits explicit invocation. A service that cannot honour this restriction should skip activation and explain why.
+* Check the effective `[[skills.config]]` entries in Codex configuration. Entries match a name or an absolute `SKILL.md` path. The last matching entry wins. A disabled skill is different from one requiring explicit invocation. Avoid exporting local paths or enabling a disabled bundle on restore.
+
+## Learned memory
+
+OpenAI's [local memories guide](https://developers.openai.com/codex/memories/) describes `$CODEX_HOME/memories/` and `$CODEX_HOME/memories_v2/` as generated state. An existing store, version selection and dual writing can affect which directories are present. Both may contain supporting evidence from chats. Their existence alone cannot identify a portable or authoritative memory record.
+
+An explicitly supplied note should retain its source and logical project scope. Review and redact it before copying into dotfiles. Do not include raw evidence, source home paths or private repository URLs. If the user later promotes it to guidance, preview that as a separate change.
+
+## Reproducible checks
+
+The [synthetic fixture](testdata/codex/) uses `.example` suffixes to keep these files inert. To prepare an isolated sample from the Cairn repository root on a POSIX system, run the following in a disposable shell. This only copies the fixture and creates an empty Git repository.
+
+```sh
+sample=$(mktemp -d)
+cp -R docs/providers/testdata/codex/. "$sample/"
+find "$sample" -type f -name '*.example' -exec sh -c '
+  for file do mv "$file" "${file%.example}"; done
+' sh {} +
+export HOME="$sample/home"
+export CODEX_HOME="$sample/profile"
+git init -q "$sample/project"
+cd "$sample/project/services/orders"
+```
+
+| Check | Expected result to verify |
+| --- | --- |
+| Resolve from `services/orders` | Read personal `AGENTS.md`, project `AGENTS.md`, `services/TEAM.md` via the configured fallback and the orders override, in that order. The ordinary orders file is shadowed. |
+| Resolve from the project root instead | Only personal and root instructions apply. No service or orders text reaches the root. |
+| Inspect the personal skill | Discover `release-review` under the temporary home, retain its checklist and preserve explicit-only invocation. A second render produces no changes. |
+| Inspect generated memory | Both simulated stores stay private. Neither synthetic marker appears in logs, plans, notes or the local index. Only the separate reviewed note is eligible for selection. |
+
+Before marking the provider verified, compare these expectations with a fresh session on a recorded client version and the same effective configuration. Check custom root markers, empty overrides, a multi-byte character crossing the byte limit, disabled skills and linked directories separately. Record client differences and unsupported writes. The fixture alone cannot establish client behaviour.

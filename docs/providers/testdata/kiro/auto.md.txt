@@ -1,0 +1,6 @@
+---
+inclusion: auto
+name: release-summary
+description: Use when preparing the sample project's release summary.
+---
+Include the marker RELEASE-SUMMARY in the example output.

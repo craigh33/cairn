@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "test-db",
+      "kind": "note",
+      "path": "projects/example/notes/test-db.md",
+      "scope": {
+        "project": "example"
+      },
+      "source": {
+        "tool": "claude",
+        "format": "markdown"
+      },
+      "revision": 1,
+      "updated": "2026-12-12T12:00:00Z"
+    }
+  ]
+}

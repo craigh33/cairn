@@ -1,0 +1,150 @@
+// Package models defines Cairn's portable records.
+package models
+
+import (
+	"errors"
+	"io/fs"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Kind identifies the semantics of a portable entry.
+type Kind string
+
+const (
+	// Note is inactive until explicitly promoted.
+	Note Kind = "note"
+	// Guidance is unconditional within its scope.
+	Guidance Kind = "instruction"
+	// Conditional needs a native activation rule.
+	Conditional Kind = "rule"
+	// Bundle is an Agent Skills directory.
+	Bundle Kind = "skill"
+)
+
+// Scope binds a record to a logical project and optional subdirectory.
+// The zero value represents personal scope.
+type Scope struct {
+	Project   string `json:"project,omitempty"`
+	Directory string `json:"directory,omitempty"`
+}
+
+// Origin identifies a source without recording a local machine path.
+type Origin struct {
+	Tool   string `json:"tool"`
+	Format string `json:"format"`
+}
+
+// Entry describes a portable content file or skill directory.
+type Entry struct {
+	ID         string            `json:"id"`
+	Kind       Kind              `json:"kind"`
+	Scope      Scope             `json:"scope"`
+	Source     Origin            `json:"source"`
+	Path       string            `json:"path"`
+	Revision   int64             `json:"revision"`
+	Updated    time.Time         `json:"updated"`
+	Tags       []string          `json:"tags,omitempty"`
+	Targets    []string          `json:"targets,omitempty"`
+	Activation string            `json:"activation,omitempty"`
+	Extensions map[string]string `json:"extensions,omitempty"`
+}
+
+// Manifest indexes the selected content of a portable checkout.
+type Manifest struct {
+	Version int     `json:"version"`
+	Entries []Entry `json:"entries"`
+}
+
+// Memory is a reviewed, inactive note.
+type Memory struct {
+	Entry
+
+	Content string `json:"content"`
+}
+
+// Instruction is guidance active throughout the entry's scope.
+type Instruction struct {
+	Entry
+
+	Content string `json:"content"`
+}
+
+// Rule retains the native activation expression alongside its text.
+type Rule struct {
+	Entry
+
+	Content string `json:"content"`
+}
+
+// Skill represents a complete bundle with relative filenames.
+type Skill struct {
+	Entry
+
+	Files map[string][]byte
+}
+
+// ValidName reports whether a value is a safe identifier.
+func ValidName(value string) bool {
+	valid, _ := regexp.MatchString(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`, value)
+	return valid
+}
+
+// ValidPath accepts only portable, slash-separated relative paths.
+func ValidPath(path string) bool {
+	return path != "." && fs.ValidPath(path) && !strings.ContainsAny(path, "\\:\x00")
+}
+
+// Validate checks project identity and relative scope.
+func (s Scope) Validate() error {
+	if s.Project == "" && s.Directory == "" {
+		return nil
+	}
+	if !ValidName(s.Project) || (s.Directory != "" && !ValidPath(s.Directory)) {
+		return errors.New("invalid project scope")
+	}
+	return nil
+}
+
+// Validate checks required identity, provenance and activation.
+func (e Entry) Validate() error {
+	if !ValidName(e.ID) || !ValidName(e.Source.Tool) || !ValidName(e.Source.Format) || !ValidPath(e.Path) {
+		return errors.New("invalid record identity, origin or path")
+	}
+	if e.Revision < 1 || e.Updated.IsZero() {
+		return errors.New("missing record revision or timestamp")
+	}
+	switch e.Kind {
+	case Note, Guidance:
+		if e.Activation != "" {
+			return errors.New("unexpected activation for note or instruction")
+		}
+	case Conditional:
+		if strings.TrimSpace(e.Activation) == "" {
+			return errors.New("missing rule activation")
+		}
+	case Bundle:
+	default:
+		return errors.New("unknown record kind")
+	}
+	return e.Scope.Validate()
+}
+
+// Validate rejects unsupported versions, collisions and invalid entries.
+func (m Manifest) Validate() error {
+	if m.Version != 1 || m.Entries == nil {
+		return errors.New("expected v1 manifest with entries")
+	}
+	ids, paths := map[string]bool{}, map[string]bool{}
+	for _, e := range m.Entries {
+		if err := e.Validate(); err != nil {
+			return err
+		}
+		if ids[e.ID] || paths[e.Path] {
+			return errors.New("duplicate record ID or path")
+		}
+		ids[e.ID], paths[e.Path] = true, true
+	}
+	return nil
+}
