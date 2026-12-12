@@ -1,0 +1,195 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+const (
+	cmdInit    = "init"
+	cmdAdd     = "add"
+	cmdList    = "list"
+	cmdSearch  = "search"
+	cmdShow    = "show"
+	cmdUpdate  = "update"
+	cmdBackup  = "backup"
+	cmdRestore = "restore"
+	cmdDelete  = "delete"
+)
+
+// OpenStore constructs the selected backend after parsing local flags.
+type OpenStore func(context.Context, config.Config) (*repository.Notes, error)
+
+type options struct {
+	cfg      config.Config
+	scope    models.Scope
+	json     bool
+	revision int64
+	args     []string
+}
+
+// Execute runs Cairn with lazily opened storage.
+func Execute(ctx context.Context, args []string, version string, out, errOut io.Writer, open OpenStore) int {
+	if len(args) == 0 || (args[0] != "memory" && args[0] != cmdInit) {
+		return Run(args, version, out, errOut)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return report(errOut, err)
+	}
+	opts := options{cfg: cfg}
+	command := args[0]
+	args = args[1:]
+	if command == "memory" {
+		if len(args) == 0 {
+			return Run(nil, version, out, errOut)
+		}
+		command, args = args[0], args[1:]
+	}
+	if err := opts.parse(command, args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return Run(nil, version, out, errOut)
+		}
+		return Run([]string{"invalid"}, version, out, errOut)
+	}
+	db, err := open(ctx, opts.cfg)
+	if err != nil {
+		return report(errOut, err)
+	}
+	defer db.DB.Close()
+	if err := opts.run(ctx, command, db, out); err != nil {
+		return report(errOut, err)
+	}
+	return 0
+}
+
+func report(out io.Writer, err error) int {
+	_, _ = fmt.Fprintln(out, "cairn:", err)
+	return 1
+}
+
+func (o *options) parse(command string, args []string) error {
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&o.cfg.Driver, "driver", o.cfg.Driver, "database driver")
+	flags.StringVar(&o.cfg.Database, "database", o.cfg.Database, "database connection")
+	flags.StringVar(&o.scope.Project, "project", "", "logical project")
+	flags.BoolVar(&o.json, "json", false, "use JSON")
+	flags.Int64Var(&o.revision, "revision", 0, "expected revision")
+	if err := flags.Parse(args); err != nil {
+		return fmt.Errorf("parse flags: %w", err)
+	}
+	o.args = flags.Args()
+	count, ok := map[string]int{cmdInit: 0, cmdAdd: 1, cmdList: 0, cmdSearch: 1, cmdShow: 1, cmdUpdate: 2, cmdBackup: 1, cmdRestore: 1, cmdDelete: 1}[command]
+	if !ok || len(o.args) != count {
+		return errors.New("unexpected arguments")
+	}
+	if (command == cmdUpdate || command == cmdDelete) && o.revision < 1 {
+		return errors.New("missing revision")
+	}
+	if o.scope.Project != "" && command != cmdAdd && command != cmdList && command != cmdSearch &&
+		command != cmdBackup {
+		return errors.New("unexpected scope")
+	}
+	return nil
+}
+
+func (o *options) run(ctx context.Context, command string, db *repository.Notes, out io.Writer) error {
+	svc := service.NewMemories(db)
+	switch command {
+	case cmdInit:
+		return o.message(out, "initialised")
+	case cmdRestore:
+		if err := dotfiles.Restore(ctx, o.args[0], db); err != nil {
+			return err
+		}
+		return o.message(out, "restored")
+	case cmdDelete:
+		if err := db.Delete(ctx, o.args[0], o.revision); err != nil {
+			return err
+		}
+		return o.message(out, "deleted")
+	case cmdBackup, cmdSearch, cmdList:
+		return o.list(ctx, command, svc, out)
+	default:
+		note, err := o.single(ctx, command, svc)
+		if err != nil {
+			return err
+		}
+		return o.print(out, note)
+	}
+}
+
+func (o *options) single(ctx context.Context, command string, svc service.Memories) (models.Memory, error) {
+	switch command {
+	case cmdAdd:
+		return svc.Add(ctx, o.scope, o.args[0])
+	case cmdShow:
+		return svc.Get(ctx, o.args[0])
+	default:
+		return svc.Update(ctx, o.args[0], o.revision, o.args[1])
+	}
+}
+
+func (o *options) list(ctx context.Context, command string, svc service.Memories, out io.Writer) error {
+	var query string
+	if command == cmdSearch {
+		query = o.args[0]
+	}
+	notes, err := svc.Search(ctx, o.scope, query)
+	if err != nil {
+		return err
+	}
+	if command == cmdBackup {
+		if err := dotfiles.Backup(o.args[0], notes); err != nil {
+			return err
+		}
+		return o.message(out, "backed up")
+	}
+	if o.json {
+		return writeJSON(out, notes)
+	}
+	for _, note := range notes {
+		if err := o.print(out, note); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (o *options) print(out io.Writer, note models.Memory) error {
+	if o.json {
+		return writeJSON(out, note)
+	}
+	if _, err := fmt.Fprintf(out, "%s  r%d  %s\n", note.ID, note.Revision, note.Content); err != nil {
+		return errors.New("cannot write note")
+	}
+	return nil
+}
+
+func (o *options) message(out io.Writer, message string) error {
+	if o.json {
+		return writeJSON(out, map[string]string{"status": message})
+	}
+	if _, err := fmt.Fprintln(out, message); err != nil {
+		return errors.New("cannot write status")
+	}
+	return nil
+}
+
+func writeJSON(out io.Writer, value any) error {
+	if err := json.NewEncoder(out).Encode(value); err != nil {
+		return errors.New("cannot write JSON")
+	}
+	return nil
+}

@@ -9,6 +9,17 @@ import (
 const usage = `Cairn — portable memory for coding agents
 
 Usage: cairn [--help | --version]
+       cairn init [--json]
+       cairn memory add [--project NAME] TEXT
+       cairn memory list [--project NAME]
+       cairn memory search [--project NAME] QUERY
+       cairn memory show ID
+       cairn memory update --revision N ID TEXT
+       cairn memory delete --revision N ID
+       cairn memory backup [--project NAME] NEW_DIRECTORY
+       cairn memory restore DIRECTORY
+
+Place --json, --driver and --database before positional arguments.
 
   -h, --help     Show this help
   -v, --version  Print the build version

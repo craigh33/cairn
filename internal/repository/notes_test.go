@@ -1,0 +1,132 @@
+package repository_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
+	"github.com/craigh33/cairn/internal/repository/postgres"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+func open(t *testing.T, driver string) *repository.Notes {
+	t.Helper()
+	var store *repository.Notes
+	var err error
+	if driver == "postgres" {
+		dsn := os.Getenv("CAIRN_TEST_POSTGRES")
+		if dsn == "" {
+			t.Skip("set CAIRN_TEST_POSTGRES to a disposable test database")
+		}
+		store, err = postgres.Open(t.Context(), dsn)
+	} else {
+		store, err = sqlite.Open(t.Context(), filepath.Join(t.TempDir(), "test #1.sqlite"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.DB.Close() })
+	return store
+}
+
+func TestRepository(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			checkRepository(t, open(t, driver))
+		})
+	}
+}
+
+func TestRestoreAcrossBackends(t *testing.T) {
+	t.Parallel()
+	for _, pair := range [][2]string{{"sqlite", "sqlite"}, {"sqlite", "postgres"}, {"postgres", "sqlite"}} {
+		t.Run(pair[0]+"-"+pair[1], func(t *testing.T) {
+			t.Parallel()
+			checkRestore(t, open(t, pair[0]), open(t, pair[1]))
+		})
+	}
+}
+
+func checkRepository(t *testing.T, db *repository.Notes) {
+	t.Helper()
+	ctx := t.Context()
+	svc := service.NewMemories(db)
+	scope := models.Scope{Project: uuid.NewString()}
+	note, err := svc.Add(ctx, scope, "Seed DATABASE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := svc.Search(ctx, scope, "database")
+	if err != nil || len(notes) != 1 || notes[0].ID != note.ID {
+		t.Fatalf("search %v, %v", notes, err)
+	}
+	other, err := svc.Search(ctx, models.Scope{Project: uuid.NewString()}, "")
+	if err != nil || len(other) != 0 {
+		t.Fatalf("scope leaked %v, %v", other, err)
+	}
+	updated, err := svc.Update(ctx, note.ID, 1, "updated")
+	if err != nil || updated.Revision != 2 {
+		t.Fatalf("update %v, %v", updated, err)
+	}
+	if _, err := svc.Update(ctx, note.ID, 1, "stale"); err == nil {
+		t.Fatal("stale update succeeded")
+	}
+	duplicate := updated
+	duplicate.ID = uuid.NewString()
+	if err := db.Save(ctx, []service.Change{{Memory: duplicate}, {Memory: updated}}); err == nil {
+		t.Fatal("expected conflict")
+	}
+	if _, err := db.Get(ctx, duplicate.ID); err == nil {
+		t.Fatal("partially applied batch")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := svc.Get(cancelled, note.ID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation lost: %v", err)
+	}
+	if db.Delete(ctx, note.ID, 1) == nil {
+		t.Fatal("stale deletion succeeded")
+	}
+	if err := db.Delete(ctx, note.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Get(ctx, note.ID); err == nil {
+		t.Fatal("deleted note still exists")
+	}
+}
+
+func checkRestore(t *testing.T, from, to *repository.Notes) {
+	t.Helper()
+	ctx := t.Context()
+	note, err := service.NewMemories(from).Add(ctx, models.Scope{Project: uuid.NewString()}, "test note")
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(t.TempDir(), "backup")
+	if err := dotfiles.Backup(folder, []models.Memory{note}); err != nil {
+		t.Fatal(err)
+	}
+	if err := dotfiles.Restore(ctx, folder, to); err != nil {
+		t.Fatal(err)
+	}
+	got, err := to.Get(ctx, note.ID)
+	if err != nil || !reflect.DeepEqual(got, note) {
+		t.Fatalf("roundtrip: %#v, %v", got, err)
+	}
+	for _, db := range []*repository.Notes{from, to} {
+		if err := db.Delete(ctx, note.ID, note.Revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

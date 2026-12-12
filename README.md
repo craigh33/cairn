@@ -12,7 +12,7 @@ Cairn is a Go library and CLI for carrying instructions, memories and skills bet
 
 The first goal is to move from Claude Code to Codex and back without losing project-specific guidance. Pick the instructions and skill bundles you want to keep, review them in your dotfiles, then preview what another agent will load. A note about one repository should stay with that repository.
 
-**Early development.** The CLI currently supports help and version reporting. Import, export and provider integrations are planned.
+**Early development.** You can manage local notes and transfer them between databases using a portable checkout. Native agent integrations are [under investigation](docs/providers/README.md).
 
 ## Build from source
 
@@ -23,6 +23,21 @@ make build
 ./bin/cairn --help
 ./bin/cairn --version
 ```
+
+## Try it offline
+
+```sh
+./bin/cairn init
+./bin/cairn memory add --project demo "Seed the test database before integration tests."
+./bin/cairn memory search --project demo --json seed
+./bin/cairn memory backup --project demo ./demo-backup
+./bin/cairn memory restore --database ./restored.sqlite ./demo-backup
+./bin/cairn memory list --database ./restored.sqlite --project demo
+```
+
+Without `--project`, list, search and backup select personal notes only. Use `memory show ID` to inspect a note, then `memory update --revision 1 ID "New text"` or `memory delete --revision 1 ID` with its current revision. IDs refer to a single record across scopes. Use `--json` before positional arguments for machine-readable output. Notes stay inactive.
+
+See [storage and recovery](docs/architecture/storage.md) for PostgreSQL, private paths, migration and conflict handling.
 
 ## Development
 

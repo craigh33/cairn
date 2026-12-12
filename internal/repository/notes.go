@@ -1,0 +1,148 @@
+// Package repository implements the shared transactional SQL note store.
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+// Notes uses portable SQL with positional parameters supported by both drivers.
+type Notes struct{ DB *sql.DB }
+
+// Get reads one record by ID.
+func (s *Notes) Get(ctx context.Context, id string) (models.Memory, error) {
+	var body string
+	err := s.DB.QueryRowContext(ctx, "SELECT payload FROM cairn_notes WHERE id=$1", id).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.Memory{}, errors.New("note not found")
+	}
+	if err != nil {
+		return models.Memory{}, failure(ctx)
+	}
+	return decode(body)
+}
+
+func failure(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return errors.New("note storage operation failed")
+}
+
+func decode(body string) (models.Memory, error) {
+	var note models.Memory
+	if json.Unmarshal([]byte(body), &note) != nil || note.Validate() != nil || note.Kind != models.Note {
+		return models.Memory{}, errors.New("invalid stored note")
+	}
+	return note, nil
+}
+
+// List orders an exact scope by stable ID.
+func (s *Notes) List(ctx context.Context, scope models.Scope) ([]models.Memory, error) {
+	rows, err := s.DB.QueryContext(
+		ctx,
+		"SELECT payload FROM cairn_notes WHERE project=$1 AND directory=$2 ORDER BY id",
+		scope.Project,
+		scope.Directory,
+	)
+	if err != nil {
+		return nil, failure(ctx)
+	}
+	defer rows.Close()
+	var result []models.Memory
+	for rows.Next() {
+		var body string
+		if err := rows.Scan(&body); err != nil {
+			return nil, failure(ctx)
+		}
+		note, err := decode(body)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, note)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, failure(ctx)
+	}
+	return result, nil
+}
+
+// Save commits all records together or leaves the old state intact.
+func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return failure(ctx)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, change := range changes {
+		if err := saveOne(ctx, tx, change); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return failure(ctx)
+	}
+	return nil
+}
+
+func saveOne(ctx context.Context, tx *sql.Tx, change service.Change) error {
+	n := change.Memory
+	if n.Validate() != nil || n.Kind != models.Note || change.Expected < 0 {
+		return errors.New("invalid note")
+	}
+	body, err := json.Marshal(n)
+	if err != nil {
+		return errors.New("invalid note encoding")
+	}
+	var result sql.Result
+	if change.Expected == 0 {
+		result, err = tx.ExecContext(
+			ctx,
+			"INSERT INTO cairn_notes (id,project,directory,revision,payload) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING",
+			n.ID,
+			n.Scope.Project,
+			n.Scope.Directory,
+			n.Revision,
+			string(body),
+		)
+	} else {
+		if n.Revision != change.Expected+1 {
+			return errors.New("invalid next revision")
+		}
+		result, err = tx.ExecContext(
+			ctx,
+			"UPDATE cairn_notes SET revision=$1,payload=$2 WHERE id=$3 AND revision=$4 AND project=$5 AND directory=$6",
+			n.Revision,
+			string(body),
+			n.ID,
+			change.Expected,
+			n.Scope.Project,
+			n.Scope.Directory,
+		)
+	}
+	if err != nil {
+		return failure(ctx)
+	}
+	return checkWrite(result)
+}
+
+func checkWrite(result sql.Result) error {
+	if count, err := result.RowsAffected(); err != nil || count != 1 {
+		return errors.New("note already exists or revision changed")
+	}
+	return nil
+}
+
+// Delete removes only the expected version of a note.
+func (s *Notes) Delete(ctx context.Context, id string, revision int64) error {
+	result, err := s.DB.ExecContext(ctx, "DELETE FROM cairn_notes WHERE id=$1 AND revision=$2", id, revision)
+	if err != nil {
+		return failure(ctx)
+	}
+	return checkWrite(result)
+}
