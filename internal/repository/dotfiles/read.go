@@ -47,7 +47,7 @@ func Read(ctx context.Context, dir string) ([]models.Artifact, error) {
 func readOne(ctx context.Context, plan *filesystem.Plan, root *os.Root, entry models.Entry) (models.Artifact, error) {
 	item := models.Artifact{Entry: entry}
 	if entry.Kind == models.Bundle {
-		files, _, err := agentskills.Read(ctx, root, entry.Path)
+		files, _, err := agentskills.ReadNative(ctx, root, entry.Path, entry.Source.Tool)
 		if err != nil {
 			return models.Artifact{}, err
 		}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -15,17 +16,21 @@ import (
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/provider/antigravity"
 	"github.com/craigh33/cairn/pkg/provider/claude"
 	"github.com/craigh33/cairn/pkg/provider/codex"
+	"github.com/craigh33/cairn/pkg/provider/cursor"
+	"github.com/craigh33/cairn/pkg/provider/kiro"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+const cursorTool = "cursor"
 const claudeTool = "claude"
 const codexTool = "codex"
 
 type transfer struct {
-	root, from, repo, project, file, directory, memory string
-	preview, json                                      bool
+	root, from, repo, project, file, directory, memory, client string
+	preview, json                                              bool
 }
 
 func transferCommand(ctx context.Context, command string, args []string, out, errOut io.Writer) int {
@@ -37,7 +42,8 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	flags.StringVar(&opts.root, "root", cfg.Root, "portable checkout")
-	flags.StringVar(&opts.from, "from", "", "provider: claude or codex")
+	flags.StringVar(&opts.from, "from", "", "claude, codex, cursor, kiro or antigravity")
+	flags.StringVar(&opts.client, "client", "", "Antigravity app or cli, Kiro cli-3.7.1+ for shared roots")
 	flags.StringVar(&opts.repo, "repo", "", "repository root")
 	flags.StringVar(&opts.project, "project", "", "logical project")
 	flags.StringVar(&opts.directory, "directory", "", "working directory relative to repository")
@@ -99,7 +105,7 @@ func display(out io.Writer, items []models.Artifact, asJSON bool) error {
 			item.ID,
 			item.Source.Tool,
 			item.Kind,
-			item.Path,
+			displayPath(item),
 			strings.Join(item.Warnings, ", "),
 		); err != nil {
 			return errors.New("cannot write inventory")
@@ -186,6 +192,16 @@ func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 		return nil, err
 	}
 	switch o.from {
+	case "kiro":
+		p := kiro.New(base)
+		if o.client == "cli-3.7.1+" {
+			p = p.WithSharedSkills()
+		}
+		return p, nil
+	case cursorTool:
+		return cursor.New(base), nil
+	case "antigravity":
+		return antigravity.New(base, o.client)
 	case claudeTool:
 		return claude.New(base), nil
 	case codexTool:
@@ -208,7 +224,7 @@ func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 		}
 		return codex.New(base).WithHome(configHome), nil
 	default:
-		return nil, errors.New("use --from claude, --from codex or --file")
+		return nil, errors.New("choose a supported provider or --file")
 	}
 }
 
@@ -216,7 +232,10 @@ func selectedFile(file, tool string, scope models.Scope) ([]models.Artifact, err
 	if tool == "" {
 		tool = "manual"
 	}
-	if tool != "manual" && tool != codexTool && tool != claudeTool {
+	if tool == cursorTool && scope.Project == "" {
+		return nil, errors.New("select a project for Cursor memories")
+	}
+	if !slices.Contains([]string{"manual", codexTool, claudeTool, cursorTool, "antigravity", "kiro"}, tool) {
 		return nil, errors.New("unknown note provider")
 	}
 	if err := profile().CheckPath(file); err != nil {
@@ -242,4 +261,11 @@ func selectedFile(file, tool string, scope models.Scope) ([]models.Artifact, err
 		Path:   scope.Prefix() + "/notes/" + name,
 	}, Files: []models.File{{Path: name, Data: data}}}
 	return []models.Artifact{item}, nil
+}
+
+func displayPath(item models.Artifact) string {
+	if native := item.Extensions["native.path"]; native != "" {
+		return native
+	}
+	return item.Path
 }

@@ -39,32 +39,31 @@ func Discover(ctx context.Context, base, tool, dir string, scope models.Scope) (
 			continue
 		}
 		if entry.Type()&fs.ModeSymlink != 0 {
-			return nil, errors.New("skill directory link requires review")
+			if err := checkAlias(root, prefix, entry.Name()); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if !entry.IsDir() {
 			continue
 		}
 		relative := path.Join(prefix, entry.Name())
-		files, meta, err := Read(ctx, root, relative)
+		files, meta, err := ReadNative(ctx, root, relative, tool)
 		if err != nil {
 			return nil, fmt.Errorf("skill %s: %w", entry.Name(), err)
 		}
 		item := models.Artifact{Entry: models.Entry{
-			ID:    models.StableID(tool, scope, relative),
-			Kind:  models.Bundle,
-			Scope: scope,
+			ID:         models.StableID(tool, scope, relative),
+			Extensions: map[string]string{"native.path": relative},
+			Kind:       models.Bundle,
+			Scope:      scope,
 			Source: models.Origin{
 				Tool:   tool,
 				Format: "agent-skills",
 			},
 			Path: path.Join(scope.Prefix(), "skills", scope.Directory, meta.Name),
 		}, Files: files}
-		if meta.Compatibility != "" {
-			item.Warnings = append(item.Warnings, "Check requirements: "+meta.Compatibility)
-		}
-		if slices.ContainsFunc(files, func(file models.File) bool { return file.Executable }) {
-			item.Warnings = append(item.Warnings, "Contains executable assets. Review before installation.")
-		}
+		warn(&item, meta)
 		result = append(result, item)
 	}
 	return result, nil
@@ -81,4 +80,26 @@ func validateParents(root *os.Root, prefix string) error {
 		}
 	}
 	return nil
+}
+
+// Only skip direct aliases of real sibling bundles already included in this scan.
+func checkAlias(root *os.Root, prefix, name string) error {
+	target, err := root.Readlink(path.Join(prefix, name))
+	if err != nil || !models.ValidName(target) || target == "synced" {
+		return errors.New("skill link leaves the selected directory or needs review")
+	}
+	info, err := root.Lstat(path.Join(prefix, target))
+	if err != nil || !info.IsDir() {
+		return errors.New("skill link cycle or missing target")
+	}
+	return nil
+}
+
+func warn(item *models.Artifact, meta Metadata) {
+	if meta.Compatibility != "" {
+		item.Warnings = append(item.Warnings, "Review skill compatibility requirements before installation.")
+	}
+	if slices.ContainsFunc(item.Files, func(file models.File) bool { return file.Executable }) {
+		item.Warnings = append(item.Warnings, "Contains executable assets. Review before installation.")
+	}
 }

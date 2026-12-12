@@ -35,6 +35,10 @@ func Frontmatter(data []byte) ([]byte, error) {
 
 // Parse validates portable metadata while keeping the original file intact.
 func Parse(dir string, data []byte) (Metadata, error) {
+	return parse(dir, data, false)
+}
+
+func parse(dir string, data []byte, infer bool) (Metadata, error) {
 	raw, err := Frontmatter(data)
 	if err != nil {
 		return Metadata{}, err
@@ -42,6 +46,9 @@ func Parse(dir string, data []byte) (Metadata, error) {
 	var meta Metadata
 	if yaml.Unmarshal(raw, &meta) != nil {
 		return Metadata{}, errors.New("invalid skill metadata")
+	}
+	if infer && meta.Name == "" {
+		meta.Name = dir
 	}
 	const maxDescription = 1024
 	const maxCompatibility = 500

@@ -14,6 +14,11 @@ import (
 
 // Read loads a selected bundle without following symlinks or executing files.
 func Read(ctx context.Context, root *os.Root, dir string) ([]models.File, Metadata, error) {
+	return ReadNative(ctx, root, dir, "")
+}
+
+// ReadNative allows the documented Antigravity name fallback.
+func ReadNative(ctx context.Context, root *os.Root, dir, tool string) ([]models.File, Metadata, error) {
 	if !models.ValidPath(dir) {
 		return nil, Metadata{}, errors.New("invalid skill directory")
 	}
@@ -35,7 +40,7 @@ func Read(ctx context.Context, root *os.Root, dir string) ([]models.File, Metada
 	}
 	for _, file := range files {
 		if file.Path == "SKILL.md" {
-			meta, err := Parse(path.Base(dir), file.Data)
+			meta, err := parse(path.Base(dir), file.Data, tool == "antigravity")
 			return files, meta, err
 		}
 	}

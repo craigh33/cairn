@@ -1,6 +1,6 @@
 # Google Antigravity
 
-Reviewed Google’s live documentation on 12 December 2026. The sources describe the App, CLI (`agy`), IDE and extensions. They do not pin a common build. No installed client has been verified. Cairn currently has **no Antigravity reader or writer**. The table describes proposed behaviour for local profiles.
+Reviewed Google’s live documentation on 12 December 2026. The sources describe the App, CLI (`agy`), IDE and extensions. They do not pin a common build. No installed client has been verified. Cairn has a fixture-tested App and CLI inventory. The table describes proposed behaviour for local profiles.
 
 | Content | Read into Cairn | Write from Cairn |
 | --- | --- | --- |
@@ -71,3 +71,7 @@ printf '%s\n' "$sample"
 4. In a disposable profile, add a distinct same-name skill under the CLI-only `~/.gemini/skills/` root. Compare the selected path in the CLI and App. The CLI should prefer its extra root and the App should keep the workspace copy. Repeat in the IDE using its **Customizations** panel and record differences.
 
 Record the product, build, OS, launch path, configured roots and observed winners for each check. These are expected results from documentation. Client verification, real read/write round trips, trigger behaviour after relocation and the availability of a separate learned-memory interchange remain open.
+
+## Cairn reader
+
+Select the App or CLI explicitly. Tests cover ancestor discovery in a Git repository, additive local rule entries with exact filters, invalid triggers, manual CLI rules, folder-name fallback, asset preservation and workflow warnings. The reader rejects manifest inheritance, unsafe paths and custom skill manifests. It leaves external references untouched. It does not inspect plugin state, run workflows or install output.

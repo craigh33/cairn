@@ -1,6 +1,6 @@
 # Cursor
 
-**Research only, 12 December 2026.** Cairn has no Cursor reader or writer yet.
+**Documentation review, 12 December 2026.** Cairn has a fixture-tested project reader.
 The table describes the proposed behaviour. No Cursor client was run. A
 documented feature in the editor does not establish how the CLI loads it.
 
@@ -83,3 +83,7 @@ Keep native representations in `internal/models/cursor`, conversions in
 `internal/mappers/cursor` and common skill parsing in `internal/agentskills`.
 Expose canonical `pkg/models` values and report reader and writer capabilities
 separately for each tested version.
+
+## Cairn reader
+
+Project scans inspect local MDC rules, legacy and shared guidance and project Cursor skills. The reader labels agent-selected, manual and path-based candidates and keeps the original bytes. Unverified or malformed metadata stays restricted. Personal and shared skill roots, native writes and activation in the editor or CLI remain unverified. Supply only a reviewed Markdown excerpt with an explicit project for memory notes.

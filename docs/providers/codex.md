@@ -78,3 +78,5 @@ Replace ID with the selected candidate. This creates an inactive note. Never poi
 ## Staging output
 
 The staging layout uses .codex/AGENTS.md for personal instructions and AGENTS.md for project guidance. It rejects an existing effective override or fallback and refuses conditional Claude rules. Manual-only bundles receive an explicit invocation policy. Tests rescan staged project files, verify inert assets and check that repeat output is empty. A live session with layered configuration may load different files.
+
+Skill scans retain each selected ancestor scope, collapse direct sibling aliases, reject cycles and check the last matching name or absolute path in the profile's skills.config list. Disabled candidates cannot be staged. System roots and layered configuration remain outside this reader.

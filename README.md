@@ -55,6 +55,16 @@ The default checkout is `~/.dotfiles/cairn`. Override it with `CAIRN_ROOT` or `-
 
 See the [Claude topic workflow](docs/providers/claude.md#cairn-reader) and [Codex excerpt workflow](docs/providers/codex.md#cairn-reader) for memory import and limitations.
 
+### Additional read-only providers
+
+```sh
+./bin/cairn scan --from cursor --repo . --project demo
+./bin/cairn scan --from kiro --repo . --project demo
+./bin/cairn scan --from antigravity --client cli --repo . --project demo
+```
+
+Use the same options with `import` and one or more IDs. Kiro uses native skills by default. Add `--client cli-3.7.1+` for shared Kiro CLI roots. Choose `--client app` for Antigravity App. Cursor requires a project. A reviewed note can use `--from cursor --file excerpt.md --project demo`. Unresolved controls stay restricted. These readers use synthetic fixtures and their output is excluded from cross-client rendering.
+
 ## Restore into a staging directory
 
 Use a separate empty directory for each project or personal profile. Choose IDs from the inventory. Replace ID below with an instruction or skill ID.
