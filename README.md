@@ -12,7 +12,7 @@ Cairn is a Go library and CLI for carrying instructions, memories and skills bet
 
 The first goal is to move from Claude Code to Codex and back without losing project-specific guidance. Pick the instructions and skill bundles you want to keep, review them in your dotfiles, then preview what another agent will load. A note about one repository should stay with that repository.
 
-**Early development.** You can manage local notes and transfer them between databases using a portable checkout. Native agent integrations are [under investigation](docs/providers/README.md).
+**Early development.** Cairn manages local notes and imports selected Claude Code and Codex skills. Check the [provider guides](docs/providers/README.md) for compatibility limits.
 
 ## Build from source
 
@@ -38,6 +38,20 @@ make build
 Without `--project`, list, search and backup select personal notes only. Use `memory show ID` to inspect a note, then `memory update --revision 1 ID "New text"` or `memory delete --revision 1 ID` with its current revision. IDs refer to a single record across scopes. Use `--json` before positional arguments for machine-readable output. Notes stay inactive.
 
 See [storage and recovery](docs/architecture/storage.md) for PostgreSQL, private paths, migration and conflict handling.
+
+## Import a skill or reviewed note
+
+Run these from a project that has a `.claude/skills/` directory. Replace ID with a candidate from the scan.
+
+```sh
+./bin/cairn scan --from claude --repo . --project demo
+./bin/cairn import --from claude --repo . --project demo --dry-run ID
+./bin/cairn import --from claude --repo . --project demo ID
+```
+
+Use `--from codex` for `.agents/skills/`. Omit both project flags to select your home directory. Use `--file review.md` instead of a provider to bring in an explicitly reviewed note. Add `--project demo` to keep that note project-specific.
+
+The default checkout is `~/.dotfiles/cairn`. Override it with `CAIRN_ROOT` or `--root`. Scan and dry run are read-only. Dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Original manifests are backed up under `~/.local/state/cairn/backups`.
 
 ## Development
 
