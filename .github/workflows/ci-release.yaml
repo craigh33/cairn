@@ -76,6 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: read
     env:
       RELEASE_TAG: ${{ needs.plan.outputs.tag }}
     steps:

@@ -28,7 +28,7 @@ Run `make snapshot` to build the release packages locally. On Linux amd64, run `
 
 ### Releases
 
-Each successful push to `main`, including documentation changes, builds a candidate from the pushed commit. Only a stable release changes the root version in `.release-please-manifest.json`. Leave this file to Release Please. Review its PR for the version, changelog and green checks before merging. A stable merge publishes only the stable tag and binaries.
+Each successful push to `main`, including documentation changes, builds a candidate from the pushed commit. Each candidate’s changelog links the tagged commit and its merged pull request. A direct push shows the commit and its subject. Only a stable release changes the root version in `.release-please-manifest.json`. Leave this file to Release Please. Review its PR for the version, changelog and green checks before merging. A stable merge publishes only the stable tag and binaries.
 
 The first series starts at `v0.1.0-rc.1`. The suffix counts first-parent commits since the last stable manifest update, starting with the introduction of the candidate workflow. Multiple commits in one push or failed checks can leave gaps. The next series starts at 1. Fixes and documentation target the next patch, features target the next minor and breaking changes target the next major (minor before 1.0). A stable `Release-As` footer overrides that target. The stable changelog continues from the last stable manifest version, ignoring candidate tags.
 
