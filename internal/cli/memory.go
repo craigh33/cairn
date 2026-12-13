@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	cmdPull      = "pull"
+	cmdPush      = "push"
 	cmdInventory = "inventory"
 	cmdInit      = "init"
 	cmdAdd       = "add"
@@ -32,11 +34,11 @@ const (
 type OpenStore func(context.Context, config.Config) (*repository.Notes, error)
 
 type options struct {
-	cfg      config.Config
-	scope    models.Scope
-	json     bool
-	revision int64
-	args     []string
+	cfg           config.Config
+	scope         models.Scope
+	json, preview bool
+	revision      int64
+	args          []string
 }
 
 // Execute runs Cairn with lazily opened storage.
@@ -88,7 +90,10 @@ func report(out io.Writer, err error) int {
 func (o *options) parse(command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	if command == cmdInit {
+	if command == cmdPush {
+		flags.BoolVar(&o.preview, "dry-run", false, "preview without writing")
+	}
+	if command == cmdInit || command == cmdPull || command == cmdPush {
 		flags.StringVar(&o.cfg.Root, "root", o.cfg.Root, "portable checkout")
 	}
 	flags.StringVar(&o.cfg.Driver, "driver", o.cfg.Driver, "database driver")
@@ -100,7 +105,7 @@ func (o *options) parse(command string, args []string) error {
 		return fmt.Errorf("parse flags: %w", err)
 	}
 	o.args = flags.Args()
-	count, ok := map[string]int{cmdInit: 0, cmdAdd: 1, cmdList: 0, cmdSearch: 1, cmdShow: 1, cmdUpdate: 2, cmdBackup: 1, cmdRestore: 1, cmdDelete: 1}[command]
+	count, ok := map[string]int{cmdPull: 1, cmdPush: 1, cmdInit: 0, cmdAdd: 1, cmdList: 0, cmdSearch: 1, cmdShow: 1, cmdUpdate: 2, cmdBackup: 1, cmdRestore: 1, cmdDelete: 1}[command]
 	if !ok || len(o.args) != count {
 		return errors.New("unexpected arguments")
 	}
@@ -117,6 +122,8 @@ func (o *options) parse(command string, args []string) error {
 func (o *options) run(ctx context.Context, command string, db *repository.Notes, out io.Writer) error {
 	svc := service.NewMemories(db)
 	switch command {
+	case cmdPull, cmdPush:
+		return o.exchange(ctx, command, db, out)
 	case cmdInit:
 		if err := initialise(ctx, o.cfg.Root, db); err != nil {
 			return err

@@ -111,7 +111,7 @@ func saveOne(ctx context.Context, tx *sql.Tx, change service.Change) error {
 			string(body),
 		)
 	} else {
-		if n.Revision != change.Expected+1 {
+		if n.Revision <= change.Expected {
 			return errors.New("invalid next revision")
 		}
 		result, err = tx.ExecContext(

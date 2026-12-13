@@ -130,3 +130,46 @@ func checkRestore(t *testing.T, from, to *repository.Notes) {
 		}
 	}
 }
+
+func TestPortableBaselines(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			checkBaselines(t, open(t, driver))
+		})
+	}
+}
+
+func checkBaselines(t *testing.T, db *repository.Notes) {
+	t.Helper()
+	ctx := t.Context()
+	dir := t.TempDir()
+	svc := service.NewMemories(db)
+	note, err := svc.Add(ctx, models.Scope{Project: uuid.NewString()}, "reviewed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RecordBaseline(ctx, dir, note); err != nil {
+		t.Fatal(err)
+	}
+	baseline, err := db.Baseline(ctx, dir, note.ID)
+	if err != nil || baseline == "" {
+		t.Fatal("missing private baseline")
+	}
+	note.Revision += 2
+	note.Content = "updated"
+	if err := svc.Pull(ctx, note, baseline); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RecordBaseline(ctx, dir, note); err != nil {
+		t.Fatal(err)
+	}
+	next, err := db.Baseline(ctx, dir, note.ID)
+	if err != nil || next == baseline {
+		t.Fatal("stale baseline")
+	}
+	if other, err := db.Baseline(ctx, t.TempDir(), note.ID); err != nil || other != "" {
+		t.Fatal("checkout identity leaked")
+	}
+}
