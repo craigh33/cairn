@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"strings"
 
 	"github.com/craigh33/cairn/internal/agentskills"
 	"github.com/craigh33/cairn/internal/filesystem"
@@ -54,7 +55,28 @@ func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Arti
 	if scope.Project == "" {
 		return nil, errors.New("select a project for Cursor")
 	}
-	items, err := agentskills.Roots(ctx, p.root, "cursor", scope, []string{".cursor/skills"})
+	return p.skills(ctx, scope, []string{".cursor/skills"})
+}
+
+// SkillCandidates compares native and shared roots without assuming client discovery or precedence.
+// The selected root is either a project or an isolated personal home.
+func (p Provider) SkillCandidates(ctx context.Context, scope models.Scope) ([]models.Artifact, error) {
+	items, err := p.skills(ctx, scope, []string{".cursor/skills", ".agents/skills"})
+	if err != nil {
+		return nil, err
+	}
+	for i, item := range items {
+		if scope.Project == "" ||
+			strings.HasPrefix(item.Extensions["native.path"], path.Join(scope.Directory, ".agents/skills")+"/") {
+			items[i].Extensions["cursor.candidate"] = "true"
+			items[i].Warnings = append(items[i].Warnings, "Scan only. Cursor discovery and precedence are unverified.")
+		}
+	}
+	return items, nil
+}
+
+func (p Provider) skills(ctx context.Context, scope models.Scope, roots []string) ([]models.Artifact, error) {
+	items, err := agentskills.Roots(ctx, p.root, "cursor", scope, roots)
 	if err != nil {
 		return nil, err
 	}

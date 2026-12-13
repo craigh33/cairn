@@ -98,7 +98,8 @@ func (d discovery) checkAlias(root *os.Root, prefix, name string) error {
 	}
 	for _, dir := range d.roots {
 		other := path.Join(d.scope.Directory, dir)
-		if d.tool == "kiro" && other != prefix && models.ValidName(name) && target == "../../"+dir+"/"+name {
+		if (d.tool == "kiro" || d.tool == "cursor") && other != prefix && models.ValidName(name) &&
+			target == "../../"+dir+"/"+name {
 			d.aliases[path.Join(other, name)] = alias
 			return nil
 		}
