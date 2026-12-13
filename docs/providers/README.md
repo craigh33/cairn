@@ -28,7 +28,7 @@ To inspect the context assembled by installed binaries, pass absolute paths to t
 python3 docs/providers/check_profiles.py --claude /path/to/claude --codex /path/to/codex
 ```
 
-On 13 December 2026, all four combinations passed on Linux x86-64 with Claude Code 2.1.346 and Codex 0.172.0-alpha.2. The receiving client included the guidance and ordinary skill description and omitted the manual-only description in both directions, for both personal and project scope. These checks establish initial visibility only. Explicit invocation and model adherence remain unverified.
+On 13 December 2026, all four combinations passed on Linux x86-64 with Claude Code 2.1.346 and Codex 0.172.0-alpha.2. The receiving client included the guidance and ordinary skill description and omitted the manual-only description in both directions, for both personal and project scope. A second request used `/local-explicit` in Claude Code and `$local-explicit` in Codex. Both clients included the manual skill body only after the explicit request. The ordinary skill body stayed absent. This verifies context assembly without testing model adherence.
 
 The Go tests also check a scoped Claude rule, a conflicting user edit, an unmatched project and an existing AGENTS.md fallback. Claude selectors have no verified Codex equivalent. Cairn preserves the native rule and rejects the translation. A selected memory stays inactive.
 

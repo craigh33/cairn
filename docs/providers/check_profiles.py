@@ -41,23 +41,36 @@ wire_api="responses"
 request_max_retries=0
 stream_max_retries=0
 """)
-            args = ["exec", "--ephemeral", "--sandbox", "read-only", "synthetic fixture"]
+            args = ["exec", "--ephemeral", "--sandbox", "read-only"]
         else:
             env.update(ANTHROPIC_API_KEY="synthetic-fixture", ANTHROPIC_BASE_URL=url,
                        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
-            args = ["-p", "--no-session-persistence", "--tools", "Skill", "--", "synthetic fixture"]
+            args = ["-p", "--no-session-persistence", "--tools", "Skill", "--"]
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            subprocess.run([binary, *args], cwd=repo, env=env, capture_output=True, timeout=25)
+            invoke = "$local-explicit" if tool == "codex" else "/local-explicit"
+            for prompt in ["synthetic fixture", invoke]:
+                server.requests.clear()
+                subprocess.run([binary, *args, prompt], cwd=repo, env=env,
+                               capture_output=True, timeout=25)
+                check_context(tool, server.requests, prompt == invoke)
         finally:
             server.shutdown()
             worker.join()
-        requests = json.dumps(server.requests)
-        if ("synthetic-guidance-check" not in requests or
-                "synthetic-transfer-normal" not in requests or
-                "synthetic-transfer-explicit" in requests):
-            raise RuntimeError(f"unexpected {tool} context or no request")
+
+
+def check_context(tool, requests, explicit):
+    payload = json.dumps(requests)
+    if "synthetic-guidance-check" not in payload:
+        raise RuntimeError(f"missing {tool} guidance or no request")
+    if ("synthetic-body-explicit-marker" in payload) != explicit:
+        raise RuntimeError(f"unexpected manual skill expansion in {tool}")
+    if "synthetic-body-normal-marker" in payload:
+        raise RuntimeError(f"unexpected ordinary skill expansion in {tool}")
+    if not explicit and ("synthetic-transfer-normal" not in payload or
+                         "synthetic-transfer-explicit" in payload):
+        raise RuntimeError(f"unexpected skill description in {tool}")
 
 
 def prepare(root, source, personal):
@@ -78,7 +91,7 @@ def prepare(root, source, personal):
                 (folder / "agents/openai.yaml").write_text("policy:\n  allow_implicit_invocation: false\n")
         (folder / "SKILL.md").write_text(
             f"---\nname: local-{name}\ndescription: synthetic-transfer-{name}\n"
-            f"{policy}---\n[Review](asset.md)\n")
+            f"{policy}---\n[Review](asset.md) synthetic-body-{name}-marker\n")
         (folder / "asset.md").write_text("fixture")
 
 
