@@ -1,6 +1,6 @@
 # Google Antigravity
 
-Reviewed Google’s live documentation on 12 December 2026. The sources describe the App, CLI (`agy`), IDE and extensions. They do not pin a common build. No installed client has been verified. Cairn has a fixture-tested App and CLI inventory. The table describes proposed behaviour for local profiles.
+Reviewed Google’s live documentation on 12 December 2026. The sources describe the App, CLI (`agy`), IDE and extensions. They do not pin a common build. Live discovery remains unverified. Cairn has a fixture-tested App and CLI inventory. The table describes proposed behaviour for local profiles.
 
 | Content | Read into Cairn | Write from Cairn |
 | --- | --- | --- |
@@ -79,3 +79,7 @@ Select the App or CLI explicitly. Tests cover ancestor discovery in a Git reposi
 ## Staging check
 
 Run `cairn diff --to antigravity --client app --project demo --output ./stage ID` with a selected App rule. For CLI records use `--client cli`. Replace `diff` with `apply` in a disposable directory and rescan. Synthetic tests cover all four triggers, manual CLI rejection, 24,000 and 24,001 bytes, references, repeated staging, folder-name inference and workflow collisions. Custom paths and unresolved references require manual review. Automatic learned-memory reads and writes remain unverified and disabled.
+
+## Installed CLI check
+
+On 13 December 2026, the official Linux x86-64 CLI archive passed its published SHA-512 check. Version 1.5.30 required authentication for `antigravity -p '/skills' --print-timeout 4s` in a clean Git repository containing a synthetic project skill. The App and IDE were not exercised. The CLI did not return a skill inventory.

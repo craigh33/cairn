@@ -7,7 +7,7 @@ share it as guidance.
 
 This is a documentation review of local Kiro IDE and CLI behaviour on
 12 December 2026. Cairn reads steering and local skill candidates. The paths and version
-thresholds below come from Kiro's documentation. No installed client was tested.
+thresholds below come from Kiro's documentation. The CLI version check below covers the terminal surface only.
 
 ## Transfer plan
 
@@ -137,4 +137,8 @@ The reader covers personal and workspace steering, AGENTS.md at each selected an
 
 ## Staging check
 
-Select a native steering ID from `cairn inventory`. In a disposable directory run `cairn diff --to kiro --client v3 --project demo --output ./stage ID`, then replace `diff` with `apply` and repeat the diff. Check the first byte of frontmatter, exact inclusion mode and relative file path. Synthetic tests cover all four modes, a conflicting edit and a second empty plan. The staging renderer blocks unresolved references, shared AGENTS files and older or unspecified engines. Review custom agent resources separately. No Kiro binary or engine was exercised.
+Select a native steering ID from `cairn inventory`. In a disposable directory run `cairn diff --to kiro --client v3 --project demo --output ./stage ID`, then replace `diff` with `apply` and repeat the diff. Check the first byte of frontmatter, exact inclusion mode and relative file path. Synthetic tests cover all four modes, a conflicting edit and a second empty plan. The staging renderer blocks unresolved references, shared AGENTS files and older or unspecified engines. Review custom agent resources separately. The project reader checks for same-name personal steering files and skill bundles when given a personal home. It does not import those files into the project.
+
+## Installed CLI check
+
+On 13 December 2026, Kiro CLI 3.10.2 on Linux x86-64 reported a sign-in requirement for `kiro-cli --v3 chat --no-interactive --trust-tools= '/memories'` in an empty profile. The v3 flag selected the requested engine. No conversation began. Steering activation, command selection and JSONL fields remain unverified.

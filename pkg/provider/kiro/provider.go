@@ -15,8 +15,8 @@ import (
 
 // Provider reads an explicit user home or workspace.
 type Provider struct {
-	root, engine string
-	shared       bool
+	root, engine, home string
+	shared             bool
 }
 
 // New uses Kiro-native skill roots only.
@@ -24,6 +24,9 @@ func New(root string) Provider { return Provider{root: root} }
 
 // WithSharedSkills includes shared roots on Kiro CLI 3.7.1 or newer.
 func (p Provider) WithSharedSkills() Provider { p.shared = true; return p }
+
+// WithHome selects a separate personal root for name collision checks.
+func (p Provider) WithHome(home string) Provider { p.home = home; return p }
 
 // Instructions discovers steering and ancestral AGENTS files.
 func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]models.Artifact, error) {
@@ -41,6 +44,12 @@ func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]model
 		return nil, err
 	}
 	for i, item := range items {
+		if p.conflict(scope, item.Extensions["native.path"]) {
+			items[i].Warnings = append(
+				items[i].Warnings,
+				"Workspace steering may override a personal file with the same name.",
+			)
+		}
 		if bytes.Contains(item.Files[0].Data, []byte("#[[")) {
 			items[i].Warnings = append(items[i].Warnings, "Check reference base. Referenced files were not read.")
 		}
@@ -74,5 +83,24 @@ func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Arti
 	if p.shared {
 		roots = append(roots, ".agents/skills")
 	}
-	return agentskills.Roots(ctx, p.root, "kiro", scope, roots)
+	items, err := agentskills.Roots(ctx, p.root, "kiro", scope, roots)
+	if err != nil {
+		return nil, err
+	}
+	for i, item := range items {
+		for _, dir := range roots {
+			if p.conflict(scope, path.Join(dir, path.Base(item.Path), "SKILL.md")) {
+				items[i].Warnings = append(
+					items[i].Warnings,
+					"Workspace skill takes priority over a personal skill of this name.",
+				)
+				break
+			}
+		}
+	}
+	return items, nil
+}
+
+func (p Provider) conflict(scope models.Scope, name string) bool {
+	return scope.Project != "" && p.home != "" && filesystem.NewPlan(p.home).Exists(name)
 }

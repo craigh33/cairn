@@ -198,7 +198,7 @@ func (o restoreOptions) destination(diagnostics io.Writer) (service.Renderers, e
 			return dest, errors.New("use diff for Cursor until native activation is verified")
 		}
 		p := cursor.New(o.output)
-		dest.Instructions, dest.Rules = p, p
+		dest.Instructions, dest.Rules, dest.Skills = p, p, p
 		_, _ = fmt.Fprintln(diagnostics, "Preview only. Cursor activation is unverified.")
 	case antigravityTool:
 		p, err := antigravity.New(o.output, o.client)

@@ -1,7 +1,7 @@
 # Cursor
 
 **Documentation review, 12 December 2026.** Cairn has a fixture-tested project reader.
-The table describes the proposed behaviour. No Cursor client was run. A
+The table describes the proposed behaviour. See the CLI check below. A
 documented feature in the editor does not establish how the CLI loads it.
 
 ## Evidence and scope
@@ -90,4 +90,8 @@ Project scans inspect local MDC rules, legacy and shared guidance and project Cu
 
 ## Preview check
 
-Use `cairn diff --to cursor --project demo --output ./stage ID` with a selected MDC rule. The preview preserves the original file and unknown metadata when the mode still matches. Ambiguous rules are blocked. Apply stays unavailable until attachment is verified on a recorded Cursor version and surface.
+Use `cairn diff --to cursor --project demo --output ./stage ID` with a selected MDC rule or project skill. The preview preserves the original file and unknown metadata when the mode still matches. Ambiguous rules are blocked. Apply stays unavailable until attachment is verified on a recorded Cursor version and surface.
+
+## Installed CLI check
+
+On 13 December 2026, Cursor Agent CLI `2026.12.10-bbb5732` on Linux x86-64 required authentication for `agent --print '/skills'` in a clean Git repository with a synthetic MDC rule and distinct skills in the project and shared roots. No editor check was performed. The skill preview preserves the original project path, files and manual-only flag. Changing that flag in the checkout requires review. Client discovery, precedence and manual invocation remain unverified.
