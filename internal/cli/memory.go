@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	cmdMemory    = "memory"
+	cmdDiff      = "diff"
 	cmdScan      = "scan"
 	cmdPull      = "pull"
 	cmdPush      = "push"
@@ -44,13 +46,13 @@ type options struct {
 
 // Execute runs Cairn with lazily opened storage.
 func Execute(ctx context.Context, args []string, version string, out, errOut io.Writer, open OpenStore) int {
-	if len(args) > 0 && (args[0] == "diff" || args[0] == "apply" || args[0] == cmdInventory) {
+	if len(args) > 0 && (args[0] == cmdDiff || args[0] == "apply" || args[0] == cmdInventory) {
 		return restoreCommand(ctx, args[0], args[1:], out, errOut)
 	}
 	if len(args) > 0 && (args[0] == cmdScan || args[0] == "import") {
 		return transferCommand(ctx, args[0], args[1:], out, errOut)
 	}
-	if len(args) == 0 || (args[0] != "memory" && args[0] != cmdInit) {
+	if len(args) == 0 || (args[0] != cmdMemory && args[0] != cmdInit) {
 		return Run(args, version, out, errOut)
 	}
 	cfg, err := config.Load()
@@ -60,7 +62,7 @@ func Execute(ctx context.Context, args []string, version string, out, errOut io.
 	opts := options{cfg: cfg}
 	command := args[0]
 	args = args[1:]
-	if command == "memory" {
+	if command == cmdMemory {
 		if len(args) == 0 {
 			return Run(nil, version, out, errOut)
 		}
@@ -89,6 +91,7 @@ func report(out io.Writer, err error) int {
 }
 
 func (o *options) parse(command string, args []string) error {
+	originalDriver := o.cfg.Driver
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	if command == cmdPush {
@@ -104,6 +107,19 @@ func (o *options) parse(command string, args []string) error {
 	flags.Int64Var(&o.revision, "revision", 0, "expected revision")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("parse flags: %w", err)
+	}
+	var explicitDatabase bool
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "database" {
+			explicitDatabase = true
+		}
+	})
+	if o.cfg.Driver != originalDriver && !explicitDatabase {
+		settings, err := config.LoadDriver(o.cfg.Driver)
+		if err != nil {
+			return err
+		}
+		o.cfg.Database = settings.Database
 	}
 	o.args = flags.Args()
 	count, ok := map[string]int{cmdPull: 1, cmdPush: 1, cmdInit: 0, cmdAdd: 1, cmdList: 0, cmdSearch: 1, cmdShow: 1, cmdUpdate: 2, cmdBackup: 1, cmdRestore: 1, cmdDelete: 1}[command]

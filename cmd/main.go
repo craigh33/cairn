@@ -11,13 +11,21 @@ import (
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/postgres"
 	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/internal/tui"
 )
 
 // GoReleaser sets version to the release tag at build time.
 var version = "dev"
 
 func main() {
-	os.Exit(cli.Execute(context.Background(), os.Args[1:], version, os.Stdout, os.Stderr, openStore))
+	root := cli.Command(
+		version,
+		os.Stdout,
+		os.Stderr,
+		openStore,
+		func(ctx context.Context) int { return tui.Launch(ctx, version, openStore) },
+	)
+	os.Exit(cli.ExitCode(root.ExecuteContext(context.Background()), os.Stderr))
 }
 
 func openStore(ctx context.Context, cfg config.Config) (*repository.Notes, error) {

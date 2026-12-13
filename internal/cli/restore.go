@@ -87,7 +87,7 @@ func restoreCommand(ctx context.Context, command string, args []string, out, err
 	if err != nil {
 		return report(errOut, err)
 	}
-	opts.preview = opts.preview || command == "diff"
+	opts.preview = opts.preview || command == cmdDiff
 	if err := opts.stage(ctx, selected, out, errOut); err != nil {
 		return report(errOut, err)
 	}
@@ -95,43 +95,9 @@ func restoreCommand(ctx context.Context, command string, args []string, out, err
 }
 
 func (o restoreOptions) stage(ctx context.Context, items []models.Artifact, out, diagnostics io.Writer) error {
-	if o.output == "" {
-		return errors.New("choose a staging directory with --output")
-	}
-	if err := profile().CheckPath(o.output); err != nil {
-		return err
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return errors.New("missing home")
-	}
-	if err := checkStaging(home, o.root, o.output); err != nil {
-		return err
-	}
-	dest, err := o.destination(diagnostics)
+	plan, err := o.stagePlan(ctx, items, diagnostics)
 	if err != nil {
 		return err
-	}
-	files, err := dest.Render(ctx, o.project, items)
-	if err != nil {
-		return err
-	}
-	if o.agent != "" {
-		if o.to != kiroTool {
-			return errors.New("--agent requires a Kiro destination")
-		}
-		if err := checkAgent(ctx, o.output, o.agent, items, diagnostics); err != nil {
-			return err
-		}
-	}
-	plan := filesystem.NewPlan(o.output)
-	if err := plan.CheckSkills(files); err != nil {
-		return err
-	}
-	for _, file := range files {
-		if err := plan.Add(file, nil); err != nil {
-			return err
-		}
 	}
 	if err := showPlan(out, plan, o.transfer); err != nil {
 		return err
@@ -139,7 +105,61 @@ func (o restoreOptions) stage(ctx context.Context, items []models.Artifact, out,
 	if o.preview {
 		return nil
 	}
+	return applyPlan(plan)
+}
+
+func applyPlan(plan *filesystem.Plan) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return errors.New("missing home")
+	}
 	return plan.Apply(filepath.Join(home, ".local", "state", "cairn", "backups"))
+}
+
+func (o restoreOptions) stagePlan(
+	ctx context.Context,
+	items []models.Artifact,
+	diagnostics io.Writer,
+) (*filesystem.Plan, error) {
+	if o.output == "" {
+		return nil, errors.New("choose a staging directory with --output")
+	}
+	if err := profile().CheckPath(o.output); err != nil {
+		return nil, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, errors.New("missing home")
+	}
+	if err := checkStaging(home, o.root, o.output); err != nil {
+		return nil, err
+	}
+	dest, err := o.destination(diagnostics)
+	if err != nil {
+		return nil, err
+	}
+	files, err := dest.Render(ctx, o.project, items)
+	if err != nil {
+		return nil, err
+	}
+	if o.agent != "" {
+		if o.to != kiroTool {
+			return nil, errors.New("--agent requires a Kiro destination")
+		}
+		if err := checkAgent(ctx, o.output, o.agent, items, diagnostics); err != nil {
+			return nil, err
+		}
+	}
+	plan := filesystem.NewPlan(o.output)
+	if err := plan.CheckSkills(files); err != nil {
+		return nil, err
+	}
+	for _, file := range files {
+		if err := plan.Add(file, nil); err != nil {
+			return nil, err
+		}
+	}
+	return plan, nil
 }
 
 func checkStaging(home, root, output string) error {

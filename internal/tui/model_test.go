@@ -1,0 +1,158 @@
+package tui_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/internal/tui"
+)
+
+type session struct {
+	t     *testing.T
+	model *tui.Model
+}
+
+func fresh(t *testing.T) (session, string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	for _, key := range []string{"CAIRN_ROOT", "CAIRN_DRIVER", "CAIRN_DATABASE"} {
+		t.Setenv(key, "")
+	}
+	m := tui.New(t.Context(), "test", func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		return sqlite.Open(ctx, cfg.Database)
+	})
+	return session{t, m}, home
+}
+
+func (s session) show(want string) {
+	s.t.Helper()
+	screen := ansi.Strip(s.model.View().Content)
+	if !strings.Contains(screen, want) {
+		s.t.Fatalf("missing %q in %s", want, screen)
+	}
+}
+
+func (s session) press(key rune) tea.Cmd {
+	event := tea.KeyPressMsg{Code: key}
+	if key == '\x13' {
+		event = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+	} else if key >= ' ' && key <= '~' {
+		event.Text = string(key)
+	}
+	_, cmd := s.model.Update(event)
+	return cmd
+}
+
+func (s session) complete(cmd tea.Cmd) {
+	s.t.Helper()
+	if cmd == nil {
+		s.t.Fatal("expected a pending operation")
+	}
+	s.model.Update(cmd())
+}
+
+func (s session) setup() {
+	s.t.Helper()
+	s.complete(s.model.Init())
+	s.show("Welcome")
+	s.press(tea.KeyEnter)
+	s.complete(s.press(tea.KeyEnter))
+	s.press(' ')
+	s.press('\x13')
+	s.show("Finish setup?")
+	s.show("settings.toml")
+	s.show("profile.toml")
+}
+
+func TestSetupAndCancellation(t *testing.T) {
+	s, home := fresh(t)
+	s.setup()
+	s.press('?')
+	s.press(tea.KeyEsc)
+	s.show("Choose providers")
+	for _, name := range []string{".cairn", ".local"} {
+		if _, err := os.Stat(filepath.Join(home, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("cancel wrote state")
+		}
+	}
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.show("Setup complete")
+	s.press('s')
+	s.show("portable")
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	s.complete(s.model.Init())
+	s.press('j')
+	s.press('j')
+	s.press(tea.KeyEnter)
+	s.show("› codex")
+}
+
+func TestPrivateNotes(t *testing.T) {
+	s, _ := fresh(t)
+	s.setup()
+	s.complete(s.press('y'))
+	s.complete(s.press(tea.KeyEnter))
+	s.show("No notes")
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "private example"})
+	s.press('\x13')
+	s.show("private example")
+	s.press(tea.KeyEsc)
+	s.show("private example")
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.show("Memory saved")
+	s.press('e')
+	s.model.Update(tea.PasteMsg{Content: " updated"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.show("revision 2")
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "unmatched"})
+	s.press(tea.KeyEnter)
+	s.show("No matches")
+	s.press(tea.KeyEsc)
+	s.complete(s.press(tea.KeyEnter))
+	s.press('d')
+	s.press(tea.KeyEsc)
+	s.show("updated")
+	s.press('d')
+	s.complete(s.press('y'))
+	s.show("Memory deleted")
+}
+
+func TestCancelledReadAndResize(t *testing.T) {
+	s, _ := fresh(t)
+	cmd := s.model.Init()
+	s.press(tea.KeyEsc)
+	s.complete(cmd)
+	s.show("Cancelled")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Welcome")
+	for _, width := range []int{36, 48, 72, 105} {
+		s.model.Update(tea.WindowSizeMsg{Width: width, Height: 16})
+		for line := range strings.SplitSeq(s.model.View().Content, "\n") {
+			if ansi.StringWidth(line) > width {
+				t.Errorf("overflow: %q", line)
+			}
+		}
+	}
+	s.model.Update(tea.WindowSizeMsg{Width: 25, Height: 10})
+	s.show("Enlarge")
+}

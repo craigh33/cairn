@@ -1,8 +1,10 @@
 # Local storage and recovery
 
-Cairn creates a private SQLite file at `~/.local/state/cairn/cairn.sqlite` by default. Set `CAIRN_DATABASE` to an alternative path. Keep this file outside your dotfiles checkout. New directories are owner-only and new files use mode 0600 where supported. Existing files retain their permissions. The database is unencrypted. Protect backups as carefully as the source.
+Cairn creates a private SQLite file at `~/.local/state/cairn/cairn.sqlite` by default. Use `cairn settings set sqlite_path /absolute/path/to/cairn.sqlite` to change the default. Keep this file outside your dotfiles checkout. New directories are owner-only and new files use mode 0600 where supported. Existing files retain their permissions. The database is unencrypted. Protect backups as carefully as the source.
 
-For PostgreSQL set `CAIRN_DRIVER=postgres` and supply a pgx connection string in `CAIRN_DATABASE` through your environment. Use a dedicated database with permission to create tables and indexes. Never commit credentials. Explicit `--driver` and `--database` flags override environment values. Use a path for SQLite and a DSN for PostgreSQL. Prefer the environment for credentials. The CLI reports generic connection errors.
+For PostgreSQL, configure a service in `~/.pg_service.conf` and keep authentication in your PostgreSQL credentials file. Select it with `cairn settings set postgres_service myservice` and `cairn settings set driver postgres`. To return to SQLite, use `cairn settings reset driver`. Changing drivers or files leaves your old database in place.
+
+`CAIRN_DRIVER` and `CAIRN_DATABASE` override the local profile. The settings display masks an external connection. Use a dedicated database with permission to create tables and indexes. Never commit credentials. Explicit `--driver` and `--database` flags override environment values. Use a path for SQLite and a DSN for PostgreSQL. The CLI reports generic connection errors.
 
 ## Upgrades and concurrent edits
 

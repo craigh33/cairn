@@ -1,12 +1,6 @@
 // Package config resolves machine-local settings.
 package config
 
-import (
-	"errors"
-	"os"
-	"path/filepath"
-)
-
 // Config holds local settings. Never serialise the database connection.
 type Config struct {
 	Driver   string
@@ -16,23 +10,17 @@ type Config struct {
 
 // Load resolves environment overrides and local defaults.
 func Load() (Config, error) {
-	home, err := os.UserHomeDir()
+	s, err := localProfile()
+	return s.Config, err
+}
+
+// LoadDriver selects the database after an explicit driver override.
+func LoadDriver(driver string) (Config, error) {
+	s, err := localProfile()
 	if err != nil {
-		return Config{}, errors.New("cannot resolve home directory")
+		return Config{}, err
 	}
-	cfg := Config{
-		Driver:   os.Getenv("CAIRN_DRIVER"),
-		Database: os.Getenv("CAIRN_DATABASE"),
-		Root:     os.Getenv("CAIRN_ROOT"),
-	}
-	if cfg.Driver == "" {
-		cfg.Driver = "sqlite"
-	}
-	if cfg.Root == "" {
-		cfg.Root = filepath.Join(home, ".cairn")
-	}
-	if cfg.Database == "" && cfg.Driver == "sqlite" {
-		cfg.Database = filepath.Join(home, ".local", "state", "cairn", "cairn.sqlite")
-	}
-	return cfg, nil
+	s.Config.Driver = driver
+	s.Config.Database = s.DatabaseFor(driver)
+	return s.Config, nil
 }

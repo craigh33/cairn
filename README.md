@@ -24,6 +24,23 @@ make build
 ./bin/cairn --version
 ```
 
+## Open the terminal app
+
+Run `./bin/cairn` in a terminal. On first launch choose a new or existing `.cairn` directory, select providers and review the paths before pressing **y**. SQLite works offline with no environment setup. An existing checkout with a manifest opens directly at Overview.
+
+| Screen | What to do |
+| --- | --- |
+| Overview | Move with the arrow keys or **j** and **k**. Press **Enter** to open, **?** for help, **Esc** to go back and **q** to quit. |
+| Project (**p**) | Pick a name and repository, or clear the name for personal scope. Cairn remembers this choice on this machine. Scripted commands still require explicit project flags. |
+| Memories | Press **a**, **e** or **d** to add, edit or delete a private note. **Ctrl+S** reviews an edit. Use **/** to filter. |
+| Providers | Scan one provider in the active scope. Press **Enter** to inspect a candidate, **Space** to select and **r** to review the import. |
+| Library | Browse imported skills, guidance, rules and notes. Select with **Space**, press **r** and choose a destination and separate staging directory. Review the diff, then press **Enter** and **y** to write. |
+| Settings (**s**) | Inspect each setting and its source. Press **Enter** to edit or **r** to reset. In the provider picker, **Space** toggles a provider and **Ctrl+S** reviews the order. |
+
+**Esc** cancels a preview. Cairn checks for conflicting edits before writing. Cursor output is preview-only. The terminal uses Kiro v3 and Antigravity CLI. Use the commands below for other client options, backups and explicit note exchange. Cairn leaves installation and Git pushes to you.
+
+Run `./bin/cairn --help` for scripts. Without an interactive input and output terminal, bare `cairn` prints help. Generate completion scripts with `cairn completion bash`, `zsh`, `fish` or `powershell`.
+
 ## Try it offline
 
 ```sh
@@ -56,14 +73,38 @@ Scans include Claude guidance and rules. Use `--from codex` for AGENTS files and
 Cairn keeps portable files in `~/.cairn/`. In a repository that mirrors your home directory, put `.cairn/` beside `.config/` and `.zshrc`. Point Cairn directly at that directory in your clone.
 
 ```sh
-export CAIRN_ROOT="$HOME/src/dotfiles/.cairn"
+./bin/cairn settings set root "$HOME/src/dotfiles/.cairn"
 ./bin/cairn init
 ./bin/cairn inventory
 ```
 
 Replace `$HOME/src/dotfiles` with your clone's location. The manifest is `.cairn/cairn.json`. Review the files before committing them, especially in a public repository. Keep SQLite and backups under `~/.local/state/cairn/` outside the portable directory.
 
-For a single command, `--root` overrides `CAIRN_ROOT`. If you already use the previous location, set `CAIRN_ROOT="$HOME/.dotfiles/cairn"` in your shell environment to keep using it. Cairn does not move or delete the original files.
+Use `--root` for one command. It takes precedence over `CAIRN_ROOT`, then the local profile and finally `~/.cairn`. For the previous location, run `cairn settings set root "$HOME/.dotfiles/cairn"`. Switching roots leaves existing files in place.
+
+### Preferences that travel with you
+
+```sh
+./bin/cairn settings set theme heather
+./bin/cairn settings set providers codex,claude
+./bin/cairn settings get theme
+./bin/cairn settings list --json
+./bin/cairn settings reset theme
+```
+
+The first two commands create a portable `.cairn/settings.toml` like this one.
+
+```toml
+version = 1
+theme = "heather"
+providers = ["codex", "claude"]
+```
+
+Choose `auto`, `heather`, `ocean` or `plain`. The first provider appears first in the menu. A cloned checkout cannot select a database or Git remote. Unsupported keys and versions stop settings changes. Saving rewrites the selected TOML file and backs up its previous contents locally.
+
+The private profile at `~/.local/state/cairn/profile.toml` stores the checkout path, active project binding, database driver, SQLite path and optional PostgreSQL service name. For example, `cairn settings set project "demo=$HOME/src/demo"` remembers a repository for the app. Use `cairn settings reset project` for personal scope. Keep the profile, database and backups out of Git.
+
+### Reviewing imports
 
 Scan and dry run are read-only. Dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Existing skill directories must match the complete bundle, including executable bits. Check additions and removals before retrying. Original manifests are backed up under `~/.local/state/cairn/backups`.
 
