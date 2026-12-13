@@ -1,7 +1,6 @@
 package kiro
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"path"
@@ -18,20 +17,16 @@ func (p Provider) WithEngine(engine string) Provider { p.engine = engine; return
 
 // RenderInstruction proposes authored steering in its original scope.
 func (p Provider) RenderInstruction(ctx context.Context, item models.Artifact) ([]models.File, error) {
+	if warning := mapper.ReferenceWarning(item, p.engine); warning != "" {
+		return nil, errors.New(warning)
+	}
 	if p.engine != "v3" {
 		return nil, errors.New("select Kiro CLI engine v3 to preserve steering activation")
 	}
 	if item.Scope.Directory != "" || path.Base(item.Extensions["native.path"]) == "AGENTS.md" {
 		return nil, errors.New("shared or nested guidance needs scope review")
 	}
-	files, err := markdown.Native(ctx, item, "kiro", ".kiro/steering", ".md", mapper.Mode)
-	if err != nil {
-		return nil, err
-	}
-	if bytes.Contains(files[0].Data, []byte("#[[")) {
-		return nil, errors.New("check Kiro reference base before relocation")
-	}
-	return files, nil
+	return markdown.Native(ctx, item, "kiro", ".kiro/steering", ".md", mapper.Mode)
 }
 
 // RenderRule keeps the exact native steering frontmatter.

@@ -2,7 +2,6 @@
 package kiro
 
 import (
-	"bytes"
 	"context"
 	"path"
 
@@ -50,9 +49,6 @@ func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]model
 				"Workspace steering may override a personal file with the same name.",
 			)
 		}
-		if bytes.Contains(item.Files[0].Data, []byte("#[[")) {
-			items[i].Warnings = append(items[i].Warnings, "Check reference base. Referenced files were not read.")
-		}
 	}
 	if scope.Project != "" {
 		for _, level := range scope.Levels() {
@@ -68,6 +64,11 @@ func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]model
 				return nil, err
 			}
 			items = append(items, files...)
+		}
+	}
+	for i, item := range items {
+		if warning := mapper.ReferenceWarning(item, p.engine); warning != "" {
+			items[i].Warnings = append(items[i].Warnings, warning)
 		}
 	}
 	return items, nil
