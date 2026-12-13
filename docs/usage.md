@@ -1,0 +1,132 @@
+# Using Cairn
+
+## Open the terminal app
+
+Run `cairn` in a terminal. On first launch, press **Enter** to start with SQLite. To choose a different library and providers, press **c**, enter a directory, select providers with **Space**, then press **Ctrl+S** to review and **y** to save. Existing libraries open at Overview.
+
+| Screen | What to do |
+| --- | --- |
+| Overview | Move with the arrow keys or **j** and **k**. Press **Enter** to open, **?** for help, **Esc** to go back and **q** to quit. |
+| Project (**p**) | Pick a name and repository, or clear the name for personal scope. Cairn remembers this choice on this machine. Scripted commands still require explicit project flags. |
+| Memories | Press **a**, **e** or **d** to add, edit or delete a private note. **Ctrl+S** reviews an edit. Use **/** to filter. |
+| Providers | Scan one provider in the active scope. Press **Enter** to inspect a candidate, **Space** to select and **r** to review the import. |
+| Library | Browse imported skills, guidance, rules and notes. Select with **Space**, press **r** and choose a destination and separate staging directory. Review the diff, then press **Enter** and **y** to write. |
+| Settings (**s**) | Inspect each setting and its source. Press **Enter** to edit or **r** to reset. In the provider picker, **Space** toggles a provider and **Ctrl+S** reviews the order. |
+
+**Esc** cancels a preview. Cairn checks for conflicting edits before writing. Cursor output is preview-only. The terminal uses Kiro v3 and Antigravity CLI. Use the commands below for other client options, backups and explicit note exchange. Cairn stages agent files for review and leaves Git operations to you.
+
+Run `cairn --help` for scripts. Without an interactive input and output terminal, bare `cairn` prints help. Generate completion scripts with `cairn completion bash`, `zsh`, `fish` or `powershell`.
+
+## Try it offline
+
+```sh
+cairn init
+cairn memory add --project demo "Seed the test database before integration tests."
+cairn memory search --project demo --json seed
+cairn memory backup --project demo ./demo-backup
+cairn memory restore --database ./restored.sqlite ./demo-backup
+cairn memory list --database ./restored.sqlite --project demo
+```
+
+Without `--project`, list, search and backup select personal notes only. Use `memory show ID` to inspect a note, then `memory update --revision 1 ID "New text"` or `memory delete --revision 1 ID` with its current revision. IDs refer to a single record across scopes. Use `--json` before positional arguments for machine-readable output. Notes stay inactive.
+
+See [storage and recovery](architecture/storage.md) for PostgreSQL, private paths, migration and conflict handling.
+
+## Preferences that travel with you
+
+```sh
+cairn settings set theme heather
+cairn settings set providers codex,claude
+cairn settings get theme
+cairn settings list --json
+cairn settings reset theme
+```
+
+The first two commands create a portable `.cairn/settings.toml` like this one.
+
+```toml
+version = 1
+theme = "heather"
+providers = ["codex", "claude"]
+```
+
+Choose `auto`, `heather`, `ocean` or `plain`. The first provider appears first in the menu. A portable library cannot select a database or Git remote. Unsupported keys and versions stop settings changes. Saving rewrites the selected TOML file and backs up its previous contents locally.
+
+The private profile at `~/.local/state/cairn/profile.toml` stores the library path, active project binding, database driver, SQLite path and optional PostgreSQL service name. For example, `cairn settings set project "demo=$HOME/src/demo"` remembers a repository for the app. Use `cairn settings reset project` for personal scope. Keep the profile, database and backups out of Git.
+
+Cairn creates the library under `~/.cairn` automatically. For a different existing library, use Settings. A one-off `--root` overrides `CAIRN_ROOT`, the saved location and the default, in that order.
+
+## Import instructions, skills and reviewed notes
+
+Run these from a project that has a `.claude/skills/` directory. Replace ID with a candidate from the scan.
+
+```sh
+cairn scan --from claude --repo . --project demo
+cairn import --from claude --repo . --project demo --dry-run ID
+cairn import --from claude --repo . --project demo ID
+```
+
+Scans include Claude guidance and rules. Use `--from codex` for AGENTS files and `.agents/skills/`. Add `--directory services/api` to inspect guidance at a nested working directory. Omit both project flags to select your home directory. Use `--file review.md` instead of a provider to bring in an explicitly reviewed note. Add `--project demo` to keep that note project-specific.
+
+### Reviewing imports
+
+Scan and dry run are read-only. Dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Existing skill directories must match the complete bundle, including executable bits. Check additions and removals before retrying. Original manifests are backed up under `~/.local/state/cairn/backups`.
+
+See the [Claude topic workflow](providers/claude.md#cairn-reader) and [Codex excerpt workflow](providers/codex.md#cairn-reader) for memory import and limitations.
+
+### Additional providers
+
+```sh
+cairn scan --from cursor --repo . --project demo
+cairn scan --from kiro --repo . --project demo
+cairn scan --from antigravity --client cli --repo . --project demo
+```
+
+Use the same options with `import` and one or more IDs. Kiro uses native skills by default. Add `--client cli-3.7.1+` for shared Kiro CLI roots. Use [`--agent NAME`](providers/kiro.md#check-a-custom-agent) to check a Kiro agent’s resource declarations without changing its configuration. Choose `--client app` for Antigravity App. Cursor requires a project. A reviewed note can use `--from cursor --file excerpt.md --project demo`. Unresolved controls stay restricted. These readers use synthetic fixtures and their output is excluded from cross-client rendering.
+
+## Restore into a staging directory
+
+Use a separate empty directory for each project or personal profile. Choose IDs from the inventory. Replace ID below with an instruction or skill ID.
+
+```sh
+cairn init
+cairn inventory
+stage=$(mktemp -d)
+cairn diff --project demo --to codex --output "$stage" ID
+cairn apply --project demo --to codex --output "$stage" ID
+cairn diff --project demo --to codex --output "$stage" ID
+```
+
+For personal records omit `--project`. Use `--to claude` for the other direction. The final diff should be empty. Review the staged files before moving them to a client. Staging checks files in the selected directory only. Shared paths can expose a skill or guidance to multiple clients.
+
+`init` creates the manifest if needed and rebuilds private metadata and checksums from the library. Rerun it to refresh that snapshot after changes. Inventory, diff and apply use the library directly. Use the explicit transfer commands below to exchange a database note. A note cannot become guidance through apply.
+
+Existing different files, unsupported activation and scope changes stop the entire selection. Use a fresh staging directory to compare both versions. Claude path rules stay Claude-only. Explicit-only skill invocation is translated for the two tested layouts. [Provider evidence](providers/README.md) tracks live client checks.
+
+A memory backup contains notes only. Restore checks the complete batch before saving. It rejects links, invalid text and note paths outside their declared personal or project notes directory. Use `init` and selective `memory pull` for a library containing both notes and skills.
+
+### Edit a reviewed note locally
+
+Select an inactive note ID from `cairn inventory`. Use the revision shown by `memory show` in place of 1 below.
+
+```sh
+cairn memory pull ID
+cairn memory show ID
+cairn memory update --revision 1 ID "Use the local database for integration tests."
+cairn memory push --dry-run ID
+cairn memory push ID
+```
+
+Pull copies one reviewed note into your database. Push writes one selected note to the library, including a new note from `memory add`. Both accept `--root`. These commands never contact a Git remote. Repeat transfers keep the same ID and scope. A changed destination, deletion or conflicting edit stops the transfer. Keep both versions and compare them before retrying. Private comparison hashes stay in your database. A note always remains inactive.
+
+### Native staging limits
+
+| Provider | Target flags | Staged output |
+| --- | --- | --- |
+| Claude Code | `--to claude` | Guidance, native path rules, compatible skill bundles |
+| Codex | `--to codex` | Guidance and compatible skill bundles |
+| Kiro | `--to kiro --client v3` | Native steering and skills only |
+| Antigravity | `--to antigravity --client app` or `--client cli` | Original client and default locations only. Manual rules require App |
+| Cursor | `--to cursor` | Project MDC rules and skills in `diff` only, pending client verification |
+
+Use the same staging commands and replace the target flags as needed. The fixture suite checks file contents and rescans. Verify effective discovery in the target client before installation. The CLI skips unresolved references conservatively.

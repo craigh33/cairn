@@ -143,17 +143,7 @@ func (m *Model) body(p palette) string {
 	case unavailable:
 		return ansi.Wrap("Check your local profile and settings.toml, then press Enter to retry.", m.contentWidth(), "")
 	case setup:
-		return ansi.Wrap(
-			"Create or open your checkout.\n\n"+p.accent.Render(
-				"◆ ",
-			)+clean(
-				m.prefs.Config.Root,
-			)+"\n\n"+p.quiet.Render(
-				"Choose providers next. Save only after review.",
-			),
-			m.contentWidth(),
-			"",
-		)
+		return m.welcome(p)
 	case entry:
 		return m.field.View()
 	case edit:
@@ -208,7 +198,7 @@ func (m *Model) listView(p palette) string {
 		lines = append(
 			lines,
 			"",
-			p.quiet.Render("CHECKOUT"),
+			p.quiet.Render("LIBRARY"),
 			clean(m.prefs.Config.Root),
 			p.quiet.Render("PROVIDERS"),
 			strings.Join(m.prefs.Enabled(), "  ·  "),
@@ -220,6 +210,8 @@ func (m *Model) listView(p palette) string {
 func (m *Model) footer() string {
 	if m.width < narrow {
 		switch m.page {
+		case setup:
+			return "Enter Start  c Customise  q Quit"
 		case notes:
 			return "a Add  e Edit  d Del  / Filter"
 		case home:
@@ -237,7 +229,7 @@ func (m *Model) footer() string {
 	case unavailable:
 		return "Enter  Retry    Esc  Quit"
 	case setup:
-		return "Enter  Start    Esc  Quit"
+		return "Enter Start  c Customise  Esc Quit"
 	case entry:
 		return "Enter  Continue    Esc  Cancel"
 	case edit:
@@ -337,4 +329,18 @@ func (m *Model) providerRows() []row {
 		rows = append(rows, row{label, hint, i})
 	}
 	return rows
+}
+
+func (m *Model) welcome(p palette) string {
+	intro := "Start a local library with SQLite."
+	if m.prefs.Config.Driver != config.SQLite {
+		intro = "Start with your configured database (" + clean(m.prefs.Config.Driver) + ")."
+	}
+	const welcomeRows = 8
+	if m.bodyHeight() < welcomeRows {
+		return ansi.Wrap(intro+"\n"+clean(m.prefs.Config.Root), m.contentWidth(), "")
+	}
+	location := p.accent.Render("Library") + "  " + clean(m.prefs.Config.Root)
+	message := intro + "\n\n" + location + "\n\nYou can change providers in Settings. Cairn only scans when you ask."
+	return ansi.Wrap(message, m.contentWidth(), "")
 }

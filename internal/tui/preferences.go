@@ -16,13 +16,13 @@ import (
 )
 
 func (m *Model) setupRoot() tea.Cmd {
-	return m.input("Create or open a .cairn directory", m.prefs.Config.Root, func(path string) tea.Cmd {
+	return m.input("Choose a library directory", m.prefs.Config.Root, func(path string) tea.Cmd {
 		if !filepath.IsAbs(path) {
 			m.status = "Enter an absolute directory"
 			return nil
 		}
 		if os.Getenv("CAIRN_ROOT") != "" && path != m.prefs.Config.Root {
-			m.status = "CAIRN_ROOT overrides the checkout. Unset it to switch."
+			m.status = "CAIRN_ROOT sets the library location. Unset it to switch."
 			return nil
 		}
 		return m.run(false, func(_ context.Context) result {
@@ -74,7 +74,7 @@ func (m *Model) saveProviders() tea.Cmd {
 		}
 	}
 	summary := fmt.Sprintf(
-		"Portable checkout\n%s\n\nProviders\n%s\n\nLocal database  ·  %s\n\n%s\n%s\n\nInitialise the manifest, save settings and rebuild the private index. No provider scan or Git push.",
+		"Library\n%s\n\nProviders\n%s\n\nLocal database  ·  %s\n\n%s\n%s\n\nSave settings and prepare the library. Your agent files stay untouched.",
 		prefs.Config.Root,
 		strings.Join(m.choices, ", "),
 		prefs.Config.Driver,
@@ -82,23 +82,31 @@ func (m *Model) saveProviders() tea.Cmd {
 		filepath.Join(prefs.PrivateDir, "profile.toml"),
 	)
 	return m.ask("Finish setup?", summary, func() tea.Cmd {
-		return m.run(true, func(ctx context.Context) result {
-			db, err := m.open(ctx, prefs.Config)
-			if err != nil {
-				return result{err: err}
-			}
-			defer db.DB.Close()
-			if err = (cli.Workspace{Root: prefs.Config.Root}).Init(ctx, db); err != nil {
-				return result{err: err}
-			}
+		return m.startLibrary(prefs, true)
+	})
+}
+
+// Starting with defaults leaves the user's profile and preferences untouched.
+func (m *Model) startLibrary(prefs config.Settings, customise bool) tea.Cmd {
+	open := m.open
+	return m.run(true, func(ctx context.Context) result {
+		db, err := open(ctx, prefs.Config)
+		if err != nil {
+			return result{err: err}
+		}
+		defer db.DB.Close()
+		if err = (cli.Workspace{Root: prefs.Config.Root}).Init(ctx, db); err != nil {
+			return result{err: err}
+		}
+		if customise {
 			if err = prefs.Save(config.ProvidersKey); err != nil {
 				return result{err: err}
 			}
 			if err = prefs.Save(config.RootKey); err != nil {
 				return result{err: err}
 			}
-			return refreshed("Setup complete")
-		})
+		}
+		return refreshed("Ready  ·  Open Memories to add a note or Providers to scan")
 	})
 }
 
@@ -122,7 +130,7 @@ func (m *Model) setting() tea.Cmd {
 	case config.DriverKey:
 		label = "Local driver   sqlite · postgres (requires a connection)"
 	case config.RootKey:
-		label = "Local checkout   absolute .cairn directory"
+		label = "Library   absolute directory"
 	case config.ServiceKey:
 		label = "PostgreSQL service name from .pg_service.conf"
 	case config.PathKey:
