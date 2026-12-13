@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite" // Register the pure Go SQLite driver.
 
@@ -27,7 +28,12 @@ func Open(ctx context.Context, path string) (*repository.Notes, error) {
 	if err := file.Close(); err != nil {
 		return nil, errors.New("cannot close SQLite file")
 	}
-	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(abs), RawQuery: "_pragma=busy_timeout(5000)"}
+	// Keep the drive letter in the URI path. Otherwise file://C:/... treats C: as a host.
+	localPath := filepath.ToSlash(abs)
+	if !strings.HasPrefix(localPath, "/") {
+		localPath = "/" + localPath
+	}
+	uri := url.URL{Scheme: "file", Path: localPath, RawQuery: "_pragma=busy_timeout(5000)"}
 	db, err := database.Open(ctx, "sqlite", uri.String())
 	if err != nil {
 		return nil, err

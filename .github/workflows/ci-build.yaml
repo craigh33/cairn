@@ -61,6 +61,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Check native SQLite paths
+        run: go test ./internal/repository/sqlite
       - name: Build native executable
         run: go build -o cairn-native.exe ./cmd
       - name: Install, remove the original and use SQLite
