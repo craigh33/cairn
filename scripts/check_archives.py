@@ -42,15 +42,18 @@ def check_contents(archive, system, arch, tag):
             require(package.testzip() is None, f"Corrupt ZIP in {archive}")
             require(package.getinfo("cairn.exe").file_size > 0, f"Empty executable in {archive}")
             guide = package.read("README.md")
+            licence = package.read("LICENSE")
     else:
         with tarfile.open(archive) as package:
             member = package.getmember("cairn")
             require(member.isfile() and member.size and member.mode & 0o111,
                     f"Missing executable in {archive}")
             guide = package.extractfile("README.md").read()
+            licence = package.extractfile("LICENSE").read()
             if (system, arch) == ("linux", "amd64"):
                 check_cli(package.extractfile(member).read(), tag)
     require(guide == Path("docs/releases/README.md").read_bytes(), f"Wrong guide in {archive}")
+    require(licence == Path("LICENSE").read_bytes(), f"Wrong licence in {archive}")
 
 
 def main():
