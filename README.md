@@ -84,6 +84,8 @@ For personal records omit `--project`. Use `--to claude` for the other direction
 
 Existing different files, unsupported activation and scope changes stop the entire selection. Use a fresh staging directory to compare both versions. Claude path rules stay Claude-only. Explicit-only skill invocation is translated for the two tested layouts. [Provider evidence](docs/providers/README.md) tracks live client checks.
 
+A memory backup contains notes only. Restore checks the complete batch before saving. It rejects links, invalid text and note paths outside their declared personal or project notes directory. Use `init` and selective `memory pull` for a mixed dotfiles checkout.
+
 ### Edit a reviewed note locally
 
 Select an inactive note ID from `cairn inventory`. Use the revision shown by `memory show` in place of 1 below.
