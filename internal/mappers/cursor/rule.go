@@ -14,30 +14,30 @@ import (
 )
 
 // Mode identifies conservative MDC candidates.
-func Mode(name string, data []byte) (string, error) {
+func Mode(name string, data []byte) (markdown.Activation, error) {
 	if !strings.HasSuffix(name, ".mdc") {
-		return "", errors.New("verify legacy or shared rule discovery")
+		return markdown.Activation{}, errors.New("verify legacy or shared rule discovery")
 	}
 	raw, err := agentskills.Frontmatter(data)
 	var rule native.Rule
 	if err != nil || yaml.Unmarshal(raw, &rule) != nil || rule.Always == nil {
-		return "", errors.New("invalid or ambiguous Cursor activation")
+		return markdown.Activation{}, errors.New("invalid or ambiguous Cursor activation")
 	}
 	glob := markdown.Patterns(rule.Globs)
 	if rule.Globs != nil && rule.Globs != "" && !glob {
-		return "", errors.New("invalid Cursor glob")
+		return markdown.Activation{}, errors.New("invalid Cursor glob")
 	}
 	switch {
 	case *rule.Always && glob:
-		return "", errors.New("conflicting Cursor selectors")
+		return markdown.Activation{}, errors.New("conflicting Cursor selectors")
 	case *rule.Always:
-		return "", nil
+		return markdown.Activation{}, nil
 	case glob:
-		return "glob", nil
+		return markdown.Selected("glob", rule.Globs)
 	case strings.TrimSpace(rule.Description) != "":
-		return "agent", nil
+		return markdown.Selected("agent", rule.Description)
 	default:
-		return "manual", nil
+		return markdown.Activation{Mode: "manual"}, nil
 	}
 }
 
