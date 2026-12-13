@@ -18,8 +18,7 @@ archives:
       - src: docs/releases/README.md
         strip_parent: true
       - CHANGELOG*
-      - LICENCE*
-      - LICENSE*
+      - LICENSE
     format_overrides:
       - goos: windows
         formats: [zip]

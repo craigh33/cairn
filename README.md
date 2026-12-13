@@ -132,3 +132,7 @@ The [standalone discovery example](examples/discovery/main.go) runs without a da
 Use [Conventional Commits](https://www.conventionalcommits.org/) for changes to `main`. A `feat:` or `fix:` commit contributes to the next version. [Release Please](https://github.com/googleapis/release-please) maintains a pull request with the version and changelog. Merging it creates the tag and GitHub release. GoReleaser then builds macOS, Linux and Windows archives for amd64 and arm64 and attaches them with SHA-256 checksums.
 
 Maintainers should enable **Allow GitHub Actions to create and approve pull requests** in Settings → Actions → General for the default workflow token. For private repositories with code scanning enabled, set the Actions variable `ENABLE_CODEQL` to `true` to scan Go and workflow files.
+
+## Licence
+
+Cairn is licensed under the [Apache License 2.0](LICENSE).
