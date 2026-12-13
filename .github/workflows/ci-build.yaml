@@ -30,6 +30,9 @@ jobs:
       - name: Build CLI
         run: make build
 
+      - name: Restore synthetic personal and project profiles offline
+        run: python3 docs/providers/check_profiles.py
+
       - name: Check snapshot packaging
         uses: goreleaser/goreleaser-action@v7
         with:

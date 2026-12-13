@@ -6,11 +6,31 @@ Cairn imports selected content into a portable checkout. Output below refers to 
 | --- | --- | --- | --- | --- |
 | [Claude Code](claude.md) | Read and stage guidance and native path rules | Selected topics and excerpts | Authored bundles and explicit-only translation | Fixtures and initial request inspection on Claude Code 2.1.346 |
 | [Codex](codex.md) | Read the effective chain and stage compatible guidance | Reviewed excerpts only | Shared bundles and explicit-only translation | Fixtures and initial request inspection on CLI 0.172.0-alpha.2 |
-| [Cursor](cursor.md) | Read project MDC files and preview only | Project excerpts | Project discovery only | Fixtures |
-| [Kiro](kiro.md) | Read steering and stage native v3 modes | Reviewed Markdown. JSONL pending a versioned sample | Native staging and opt-in shared discovery | Fixtures |
-| [Antigravity](antigravity.md) | Read App or CLI rules and stage compatible defaults | Reviewed excerpts | Default roots with workflow collision checks | Fixtures |
+| [Cursor](cursor.md) | Read project MDC files and preview only | Project excerpts | Project discovery and preview | Fixtures. CLI requires sign-in |
+| [Kiro](kiro.md) | Read steering and stage native v3 modes | Reviewed Markdown. JSONL pending a versioned sample | Native staging and opt-in shared discovery | Fixtures. CLI requires sign-in |
+| [Antigravity](antigravity.md) | Read App or CLI rules and stage compatible defaults | Reviewed excerpts | Default roots with workflow collision checks | Fixtures. CLI requires sign-in |
 
 Cross-provider output is limited to compatible Claude and Codex content. Private database notes only enter the checkout via an explicit push or backup. No CLI action turns notes into instructions.
+
+## Claude Code and Codex round trip
+
+Use Python 3.10 or newer and Git on Linux. From the repository root, build Cairn and run the offline file checks. The script creates empty homes for the source and destination, imports synthetic guidance and two skills, and rebuilds the private index from the dotfiles checkout. It compares the preview with the applied paths and expects an empty second diff.
+
+```sh
+make build
+python3 docs/providers/check_profiles.py
+go test ./internal/cli -run 'TestPortableRestore|TestScopeAndFallback' -count=1
+```
+
+To inspect the context assembled by installed binaries, pass absolute paths to the native Claude Code and Codex executables. The script uses temporary homes, a synthetic key and a loopback endpoint that returns an error. It runs no model inference. It does not isolate system-wide client settings. Use a clean test environment.
+
+```sh
+python3 docs/providers/check_profiles.py --claude /path/to/claude --codex /path/to/codex
+```
+
+On 13 December 2026, all four combinations passed on Linux x86-64 with Claude Code 2.1.346 and Codex 0.172.0-alpha.2. The receiving client included the guidance and ordinary skill description and omitted the manual-only description in both directions, for both personal and project scope. These checks establish initial visibility only. Explicit invocation and model adherence remain unverified.
+
+The Go tests also check a scoped Claude rule, a conflicting user edit, an unmatched project and an existing AGENTS.md fallback. Claude selectors have no verified Codex equivalent. Cairn preserves the native rule and rejects the translation. A selected memory stays inactive.
 
 ## Verification
 
