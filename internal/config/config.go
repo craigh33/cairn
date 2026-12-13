@@ -29,7 +29,7 @@ func Load() (Config, error) {
 		cfg.Driver = "sqlite"
 	}
 	if cfg.Root == "" {
-		cfg.Root = filepath.Join(home, ".dotfiles", "cairn")
+		cfg.Root = filepath.Join(home, ".cairn")
 	}
 	if cfg.Database == "" && cfg.Driver == "sqlite" {
 		cfg.Database = filepath.Join(home, ".local", "state", "cairn", "cairn.sqlite")
