@@ -129,9 +129,19 @@ The [standalone discovery example](examples/discovery/main.go) runs without a da
 
 ## Releases
 
-Use [Conventional Commits](https://www.conventionalcommits.org/) for changes to `main`. A `feat:` or `fix:` commit contributes to the next version. [Release Please](https://github.com/googleapis/release-please) maintains a pull request with the version and changelog. Merging it creates the tag and GitHub release. GoReleaser then builds macOS, Linux and Windows archives for amd64 and arm64 and attaches them with SHA-256 checksums.
+Every successful push to `main` publishes a [GitHub prerelease](https://github.com/craigh33/cairn/releases) with its own tag, such as `v0.1.0-rc.1`. The exception is merging the reviewed [Release Please](https://github.com/googleapis/release-please) PR, which publishes the stable release instead. Candidates leave GitHub’s latest stable release unchanged.
 
-Cairn starts with release candidates. Merging the first release PR publishes the Git tag `v0.1.0-rc.1` and a GitHub prerelease with the same binaries and checksums as a stable release. Each subsequent candidate gets a new tag. Find candidates on the [Releases page](https://github.com/craigh33/cairn/releases) by tag. GitHub keeps the latest stable release separate. See [promoting a candidate](CONTRIBUTING.md#promoting-a-candidate).
+To install a candidate, select a tag on the releases page. For example, on an Apple Silicon Mac with the GitHub CLI signed in, download and verify the archive in an empty directory.
+
+```sh
+tag=v0.1.0-rc.1
+archive="cairn_${tag#v}_darwin_arm64.tar.gz"
+gh release download "$tag" --repo craigh33/cairn --pattern "$archive" --pattern checksums.txt
+grep -F "  $archive" checksums.txt | shasum -a 256 -c - &&
+  tar -xzf "$archive" && ./cairn --version
+```
+
+Use the matching archive for macOS, Linux or Windows on amd64 or arm64. See [release maintenance](CONTRIBUTING.md#releases) for versioning and retries.
 
 Maintainers should enable **Allow GitHub Actions to create and approve pull requests** in Settings → Actions → General for the default workflow token. For private repositories with code scanning enabled, set the Actions variable `ENABLE_CODEQL` to `true` to scan Go and workflow files.
 
