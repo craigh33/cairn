@@ -9,12 +9,16 @@ type Rule struct {
 	Description string `yaml:"description"`
 }
 
-// Manifest lists additive discovery locations.
+// Manifest contains additive customisations and exact exclusions.
 type Manifest struct {
-	Entries []struct {
-		Path    string   `json:"path"`
-		Include []string `json:"include_only"`
-		Exclude []string `json:"exclude"`
-	} `json:"entries"`
-	Inherits []string `json:"inherits"`
+	Entries  []Location `json:"entries"`
+	Inherits []Location `json:"inherits"`
+	Exclude  []string   `json:"exclude"`
+}
+
+// Location selects a single file, directory or inherited manifest.
+type Location struct {
+	Path    string   `json:"path"`
+	Include []string `json:"include_only"`
+	Exclude []string `json:"exclude"`
 }

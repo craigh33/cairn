@@ -48,22 +48,10 @@ func Discover(ctx context.Context, base, tool, dir string, scope models.Scope) (
 			continue
 		}
 		relative := path.Join(prefix, entry.Name())
-		files, meta, err := ReadNative(ctx, root, relative, tool)
+		item, err := Bundle(ctx, root, tool, relative, scope)
 		if err != nil {
-			return nil, fmt.Errorf("skill %s: %w", entry.Name(), err)
+			return nil, err
 		}
-		item := models.Artifact{Entry: models.Entry{
-			ID:         models.StableID(tool, scope, relative),
-			Extensions: map[string]string{"native.path": relative},
-			Kind:       models.Bundle,
-			Scope:      scope,
-			Source: models.Origin{
-				Tool:   tool,
-				Format: "agent-skills",
-			},
-			Path: path.Join(scope.Prefix(), "skills", scope.Directory, meta.Name),
-		}, Files: files}
-		warn(&item, meta)
 		result = append(result, item)
 	}
 	return result, nil
@@ -102,4 +90,29 @@ func warn(item *models.Artifact, meta Metadata) {
 	if slices.ContainsFunc(item.Files, func(file models.File) bool { return file.Executable }) {
 		item.Warnings = append(item.Warnings, "Contains executable assets. Review before installation.")
 	}
+}
+
+// Bundle reads one explicitly named directory from an approved discovery root.
+func Bundle(ctx context.Context, root *os.Root, tool, relative string, scope models.Scope) (models.Artifact, error) {
+	if err := scope.Validate(); err != nil {
+		return models.Artifact{}, err
+	}
+	files, meta, err := ReadNative(ctx, root, relative, tool)
+	if err != nil {
+		return models.Artifact{}, fmt.Errorf("skill %s: %w", path.Base(relative), err)
+	}
+	item := models.Artifact{Entry: models.Entry{
+		ID:         models.StableID(tool, scope, relative),
+		Extensions: map[string]string{"native.path": relative},
+		Kind:       models.Bundle,
+		Scope:      scope,
+		Source: models.Origin{
+			Tool:   tool,
+			Format: "agent-skills",
+		},
+		Path: path.Join(scope.Prefix(), "skills", scope.Directory, meta.Name),
+	}, Files: files}
+	warn(&item, meta)
+
+	return item, nil
 }

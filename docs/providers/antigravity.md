@@ -74,7 +74,7 @@ Record the product, build, OS, launch path, configured roots and observed winner
 
 ## Cairn reader
 
-Select the App or CLI explicitly. Tests cover ancestor discovery in a Git repository, additive local rule entries with exact filters, invalid triggers, manual CLI rules, folder-name fallback, asset preservation and workflow warnings. The reader rejects manifest inheritance, unsafe paths and custom skill manifests. It leaves external references untouched. It does not inspect plugin state, run workflows or install output.
+Select the App or CLI explicitly. Tests cover ancestor discovery in a Git repository, additive local rule entries with exact filters, invalid triggers, manual CLI rules, folder-name fallback, asset preservation and workflow warnings. The reader supports additive rules and skills, exact filters and local project inheritance. It rejects cycles, absolute and escaping paths, hidden private roots and external or personal inheritance. Fallback stays inside the nearest repository. A repository personal override stops discovery for review because Cairn cannot yet establish its priority. Nested skill containers are skipped unless explicitly selected. Custom locations remain discovery-only. It leaves external references untouched. It does not inspect plugin state, run workflows or install output.
 
 ## Staging check
 

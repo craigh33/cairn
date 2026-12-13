@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/craigh33/cairn/internal/agentskills"
 	"github.com/craigh33/cairn/internal/filesystem"
@@ -42,7 +43,7 @@ func (p Provider) levels(scope models.Scope) []models.Scope {
 
 func locations(scope models.Scope) []string {
 	if scope.Project == "" {
-		return []string{".gemini/config"}
+		return []string{personalRoot}
 	}
 	return []string{".agents", ".agent", "_agents", "_agent"}
 }
@@ -54,12 +55,23 @@ func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]model
 	}
 	plan := filesystem.NewPlan(p.root)
 	var items []models.Artifact
-	for _, level := range p.levels(scope) {
-		names, err := ruleNames(plan, level)
+	levels := p.levels(scope)
+	inv, err := discover(plan, levels, rules)
+	if err != nil {
+		return nil, err
+	}
+	for _, level := range levels {
+		names, err := ruleNames(plan, level, inv)
 		if err != nil {
 			return nil, err
 		}
-		docs, err := markdown.Inventory(ctx, plan, level, "antigravity", names, mapper.Mode)
+		mode := func(name string, data []byte) (string, error) {
+			if standalone(level, name) {
+				return "", nil
+			}
+			return mapper.Modular(data)
+		}
+		docs, err := markdown.Inventory(ctx, plan, level, "antigravity", names, mode)
 		if err != nil {
 			return nil, err
 		}
@@ -69,6 +81,25 @@ func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]model
 		items = append(items, docs...)
 	}
 	return items, nil
+}
+
+func standalone(scope models.Scope, name string) bool {
+	if path.Base(name) != "AGENTS.md" && path.Base(name) != "GEMINI.md" {
+		return false
+	}
+	base := scope.Directory
+	if scope.Project == "" {
+		base = personalBase
+	}
+	if name == path.Join(base, path.Base(name)) {
+		return true
+	}
+	for _, dir := range locations(scope) {
+		if path.Dir(name) == path.Join(scope.Directory, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p Provider) annotate(item *models.Artifact) {
@@ -89,40 +120,66 @@ func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Arti
 	}
 	plan := filesystem.NewPlan(p.root)
 	levels := p.levels(scope)
+	inv, err := discover(plan, levels, skills)
+	if err != nil {
+		return nil, err
+	}
 	slices.Reverse(levels)
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return nil, errors.New("cannot open skill root")
+	}
+	defer root.Close()
 	var items []models.Artifact
+	seen := map[string]bool{}
 	for _, level := range levels {
-		roots, err := p.skillRoots(plan, level)
+		names, err := p.skillNames(plan, level, inv)
 		if err != nil {
 			return nil, err
 		}
-		found, err := agentskills.Roots(ctx, p.root, "antigravity", level, roots)
-		if err != nil {
-			return nil, err
-		}
-		for i := range found {
-			item := &found[i]
-			item.Extensions["antigravity.client"] = p.client
-			if err := workflows(plan, item); err != nil {
+		for _, name := range names {
+			item, err := agentskills.Bundle(ctx, root, "antigravity", name, level)
+			if err != nil {
 				return nil, err
 			}
+			item.Targets = []string{"antigravity"}
+			item.Extensions["antigravity.client"] = p.client
+			if seen[path.Base(name)] {
+				item.Warnings = append(item.Warnings, "Competing skill name. Verify discovery order.")
+			}
+			seen[path.Base(name)] = true
+			if strings.Contains(name, ".agents/skills/") {
+				item.Warnings = append(item.Warnings, "Shared skill root. Check Codex and Kiro discovery.")
+			}
+			if err := workflows(plan, &item); err != nil {
+				return nil, err
+			}
+			items = append(items, item)
 		}
-		items = append(items, found...)
 	}
 	return items, nil
 }
-func (p Provider) skillRoots(plan *filesystem.Plan, scope models.Scope) ([]string, error) {
-	var roots []string
+
+func (p Provider) skillNames(plan *filesystem.Plan, scope models.Scope, inv inventory) ([]string, error) {
+	var names []string
 	if scope.Project == "" && p.client == cliClient {
-		roots = []string{".gemini/antigravity-cli/skills", ".gemini/skills"}
-	}
-	for _, dir := range locations(scope) {
-		if _, found, err := plan.Read(path.Join(scope.Directory, dir, "skills.json")); err != nil || found {
-			return nil, errors.New("review custom Antigravity skill manifest before import")
+		for _, dir := range []string{".gemini/antigravity-cli/skills", ".gemini/skills"} {
+			extra, err := list(plan, dir, skills)
+			if err != nil {
+				return nil, err
+			}
+			names = append(names, extra...)
 		}
-		roots = append(roots, path.Join(dir, "skills"))
 	}
-	return roots, nil
+	var defaults []string
+	for _, base := range locations(scope) {
+		extra, err := list(plan, path.Join(scope.Directory, base, skills), skills)
+		if err != nil {
+			return nil, err
+		}
+		defaults = append(defaults, extra...)
+	}
+	return append(names, inv.combine(scope, defaults)...), nil
 }
 func workflows(plan *filesystem.Plan, item *models.Artifact) error {
 	for _, base := range locations(item.Scope) {

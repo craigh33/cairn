@@ -17,6 +17,11 @@ func Mode(name string, data []byte) (string, error) {
 	if path.Base(name) == "AGENTS.md" || path.Base(name) == "GEMINI.md" {
 		return "", nil
 	}
+	return Modular(data)
+}
+
+// Modular requires a valid trigger even when a rule shares a standalone filename.
+func Modular(data []byte) (string, error) {
 	raw, err := agentskills.Frontmatter(data)
 	var rule native.Rule
 	if err != nil || yaml.Unmarshal(raw, &rule) != nil {

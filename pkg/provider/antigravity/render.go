@@ -42,7 +42,7 @@ func (p Provider) RenderInstruction(ctx context.Context, item models.Artifact) (
 func ruleDirectory(scope models.Scope, name string) (string, error) {
 	base := scope.Directory
 	if scope.Project == "" {
-		base = ".gemini"
+		base = personalBase
 	}
 	if base == "" {
 		base = "."
