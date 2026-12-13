@@ -28,7 +28,7 @@ On Windows, use PowerShell.
 .\cairn.exe memory search --project demo seed
 ```
 
-By default, Cairn uses `.dotfiles/cairn` and `.local/state/cairn/cairn.sqlite` under your home directory. Set `CAIRN_ROOT` and `CAIRN_DATABASE` before running `init` to choose a different checkout and SQLite file. Keep the database outside your dotfiles. Project notes stay private until you explicitly export them, and they never become agent instructions.
+By default, Cairn uses `.cairn/` and `.local/state/cairn/cairn.sqlite` under your home directory. Set `CAIRN_ROOT` and `CAIRN_DATABASE` before running `init` to choose a different checkout and SQLite file. For a repository that mirrors your home, point `CAIRN_ROOT` at the clone’s `.cairn/` directory beside `.config/`. To keep an older checkout, set `CAIRN_ROOT` to its existing path. Keep the database outside your dotfiles. Project notes stay private until you explicitly export them, and they never become agent instructions.
 
 ## Explore a project
 

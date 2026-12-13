@@ -31,6 +31,8 @@ def check_cli(binary, tag):
 
         require(run("--version") == f"cairn {tag}", "Wrong embedded version")
         run("init")
+        require((Path(home) / ".cairn/cairn.json").is_file(), "Missing portable manifest")
+        require((Path(home) / ".local/state/cairn/cairn.sqlite").is_file(), "Missing private database")
         run("memory", "add", "--project", "demo", "Seed the database before integration tests.")
         results = run("memory", "search", "--project", "demo", "seed")
         require("Seed the database" in results, "Quick start search failed")

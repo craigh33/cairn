@@ -51,7 +51,21 @@ Run these from a project that has a `.claude/skills/` directory. Replace ID with
 
 Scans include Claude guidance and rules. Use `--from codex` for AGENTS files and `.agents/skills/`. Add `--directory services/api` to inspect guidance at a nested working directory. Omit both project flags to select your home directory. Use `--file review.md` instead of a provider to bring in an explicitly reviewed note. Add `--project demo` to keep that note project-specific.
 
-The default checkout is `~/.dotfiles/cairn`. Override it with `CAIRN_ROOT` or `--root`. Scan and dry run are read-only. Dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Existing skill directories must match the complete bundle, including executable bits. Check additions and removals before retrying. Original manifests are backed up under `~/.local/state/cairn/backups`.
+### Using a dotfiles repository
+
+Cairn keeps portable files in `~/.cairn/`. In a repository that mirrors your home directory, put `.cairn/` beside `.config/` and `.zshrc`. Point Cairn directly at that directory in your clone.
+
+```sh
+export CAIRN_ROOT="$HOME/src/dotfiles/.cairn"
+./bin/cairn init
+./bin/cairn inventory
+```
+
+Replace `$HOME/src/dotfiles` with your clone's location. The manifest is `.cairn/cairn.json`. Review the files before committing them, especially in a public repository. Keep SQLite and backups under `~/.local/state/cairn/` outside the portable directory.
+
+For a single command, `--root` overrides `CAIRN_ROOT`. If you already use the previous location, set `CAIRN_ROOT="$HOME/.dotfiles/cairn"` in your shell environment to keep using it. Cairn does not move or delete the original files.
+
+Scan and dry run are read-only. Dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Existing skill directories must match the complete bundle, including executable bits. Check additions and removals before retrying. Original manifests are backed up under `~/.local/state/cairn/backups`.
 
 See the [Claude topic workflow](docs/providers/claude.md#cairn-reader) and [Codex excerpt workflow](docs/providers/codex.md#cairn-reader) for memory import and limitations.
 
@@ -70,7 +84,7 @@ Use the same options with `import` and one or more IDs. Kiro uses native skills 
 Use a separate empty directory for each project or personal profile. Choose IDs from the inventory. Replace ID below with an instruction or skill ID.
 
 ```sh
-./bin/cairn init --root ~/.dotfiles/cairn
+./bin/cairn init
 ./bin/cairn inventory
 stage=$(mktemp -d)
 ./bin/cairn diff --project demo --to codex --output "$stage" ID
