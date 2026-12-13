@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,13 +18,13 @@ type Activation struct {
 	Selector string
 }
 
-// Selected records validated selector fields in provider-defined order.
+// Selected fingerprints validated selector fields in provider-defined order.
 func Selected(mode string, fields ...any) (Activation, error) {
 	data, err := json.Marshal(fields)
 	if err != nil {
 		return Activation{}, fmt.Errorf("encode rule selector: %w", err)
 	}
-	return Activation{Mode: mode, Selector: string(data)}, nil
+	return Activation{Mode: mode, Selector: fmt.Sprintf("sha256:%x", sha256.Sum256(data))}, nil
 }
 
 // Inventory maps only named files and retains uninterpretable controls as restricted candidates.

@@ -14,7 +14,7 @@ Cross-provider output is limited to compatible Claude and Codex content. Private
 
 ## Editing conditional rules
 
-Edit the Markdown body in your checkout to change the guidance. Cairn records the original selector in `cairn.json` under `native.selector`. It checks Kiro file patterns and auto names and descriptions, Cursor globs and agent descriptions, and Antigravity globs and model decision descriptions before preview or staging.
+Edit the Markdown body in your checkout to change the guidance. Cairn records a SHA-256 fingerprint of the original selector in `cairn.json` under `native.selector`. It checks Kiro file patterns and auto names and descriptions, Cursor globs and agent descriptions, and Antigravity globs and model decision descriptions before preview or staging.
 
 If a selector changed or an older checkout lacks it, review the rule in its native location and import it into a fresh checkout. Compare the two checkouts and carry over any reviewed body edits. Keep the previous checkout until you have verified the new preview. The manifest is part of the review and must be trusted alongside its files.
 

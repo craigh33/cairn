@@ -85,3 +85,13 @@ func TestLegacyRuleNeedsReview(t *testing.T) {
 	write(t, root, "cairn.json", string(data))
 	transfer(t, 1, "diff", "--root", root, "--to", "kiro", "--client", "v3", "--output", dest, "--project", "demo", id)
 }
+
+func TestScanOmitsSelectorText(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	write(t, repo, ".cursor/rules/go.mdc", "---\nalwaysApply: false\ndescription: sensitive example\n---\nBody.")
+	output := transfer(t, 0, "scan", "--from", "cursor", "--repo", repo, "--project", "demo", "--json")
+	if strings.Contains(output, "sensitive example") || !strings.Contains(output, "native.selector") {
+		t.Fatal("expected only a selector fingerprint")
+	}
+}
