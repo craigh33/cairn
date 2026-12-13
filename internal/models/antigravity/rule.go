@@ -22,3 +22,8 @@ type Location struct {
 	Include []string `json:"include_only"`
 	Exclude []string `json:"exclude"`
 }
+
+// Config contains repository-specific discovery options.
+type Config struct {
+	Personal string `json:"personal_customization_dir"`
+}

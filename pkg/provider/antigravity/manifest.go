@@ -39,17 +39,19 @@ const skills = "skills"
 type inventory struct {
 	kind       string
 	repository string
+	override   string
+	priority   []string
 	resolved   int
 	added      map[models.Scope][]string
 	exclude    []string
 	visiting   map[string]bool
 }
 
-func discover(plan *filesystem.Plan, levels []models.Scope, kind string) (inventory, error) {
+func (p Provider) discover(plan *filesystem.Plan, levels []models.Scope, kind string) (inventory, error) {
 	inv := inventory{kind: kind, added: map[models.Scope][]string{}, visiting: map[string]bool{}}
 	inv.repository = levels[0].Directory
 	if levels[0].Project != "" {
-		if err := inv.checkOverrides(plan); err != nil {
+		if err := inv.checkOverrides(plan, p.user); err != nil {
 			return inv, err
 		}
 	}
@@ -66,18 +68,50 @@ func discover(plan *filesystem.Plan, levels []models.Scope, kind string) (invent
 	return inv, nil
 }
 
-func (inv *inventory) checkOverrides(plan *filesystem.Plan) error {
+func (inv *inventory) checkOverrides(plan *filesystem.Plan, user string) error {
 	data, exists, err := plan.Read(path.Join(inv.repository, ".gemini/config.json"))
 	if err != nil || !exists {
 		return err
 	}
-	var config struct {
-		Personal string `json:"personal_customization_dir"`
+	var config native.Config
+	if json.Unmarshal(data, &config) != nil {
+		return errors.New("invalid repository customisation settings")
 	}
-	if json.Unmarshal(data, &config) != nil || config.Personal != "" {
-		return errors.New("review repository personal customisation override before discovery")
+	if config.Personal == "" {
+		return nil
 	}
+	if !models.ValidName(user) {
+		return errors.New("select --antigravity-user to inspect the repository personal folder")
+	}
+	dir := strings.ReplaceAll(config.Personal, "{user}", user)
+	if !safe(dir) || strings.ContainsAny(dir, "{}") {
+		return errors.New("unsafe repository personal folder")
+	}
+	inv.override = path.Join(inv.repository, dir, ".agents")
+	manifest := path.Join(inv.override, inv.kind+".json")
+	extras, err := inv.resolve(plan, manifest, false, true)
+	if err != nil {
+		return err
+	}
+	defaults, err := list(plan, path.Join(inv.override, inv.kind), inv.kind)
+	if err != nil {
+		return err
+	}
+	if inv.kind == rules {
+		defaults = append(defaults, path.Join(inv.override, "AGENTS.md"), path.Join(inv.override, "GEMINI.md"))
+	}
+	inv.priority = slices.Concat(defaults, extras)
 	return nil
+}
+
+func (inv *inventory) personalPaths() []string {
+	var result []string
+	for _, name := range inv.priority {
+		if !matches(inv.exclude, name) && !slices.Contains(result, name) {
+			result = append(result, name)
+		}
+	}
+	return result
 }
 
 func (inv *inventory) local(plan *filesystem.Plan, base, name string) string {
@@ -91,7 +125,7 @@ func (inv *inventory) local(plan *filesystem.Plan, base, name string) string {
 func (inv *inventory) combine(scope models.Scope, defaults []string) []string {
 	var names []string
 	for _, name := range append(defaults, inv.added[scope]...) {
-		if !matches(inv.exclude, name) && !slices.Contains(names, name) {
+		if !matches(inv.exclude, name) && !slices.Contains(names, name) && !slices.Contains(inv.priority, name) {
 			names = append(names, name)
 		}
 	}
@@ -137,6 +171,9 @@ func (inv *inventory) resolve(plan *filesystem.Plan, file string, personal, opti
 	}
 	inv.exclude = append(inv.exclude, manifest.Exclude...)
 	base := path.Dir(path.Dir(file))
+	if path.Dir(file) == inv.override {
+		base = inv.repository
+	}
 	if personal {
 		base = personalRoot
 	}

@@ -41,6 +41,9 @@ func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 		if !ok {
 			return nil, errors.New("unknown candidate ID")
 		}
+		if item.Extensions["antigravity.personal"] != "" {
+			return nil, errors.New("repository personal overrides are scan-only")
+		}
 		if old, found := paths[item.Path]; found {
 			if !sameFiles(old.Files, item.Files) || old.Activation != item.Activation || old.Scope != item.Scope ||
 				!slices.Equal(old.Targets, item.Targets) {

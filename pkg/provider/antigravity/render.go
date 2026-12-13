@@ -18,7 +18,7 @@ import (
 
 // RenderInstruction stages only known native locations in the original client.
 func (p Provider) RenderInstruction(ctx context.Context, item models.Artifact) ([]models.File, error) {
-	if item.Extensions["antigravity.client"] != p.client {
+	if item.Extensions["antigravity.personal"] != "" || item.Extensions["antigravity.client"] != p.client {
 		return nil, errors.New("select the original Antigravity client")
 	}
 	name := item.Extensions["native.path"]
@@ -72,7 +72,8 @@ func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]mode
 	}
 	dir := path.Join(locations(item.Scope)[0], "skills")
 	name := path.Base(item.Path)
-	if item.Source.Tool != "antigravity" || item.Extensions["antigravity.client"] != p.client ||
+	if item.Extensions["antigravity.personal"] != "" || item.Source.Tool != "antigravity" ||
+		item.Extensions["antigravity.client"] != p.client ||
 		item.Extensions["native.path"] != path.Join(item.Scope.Directory, dir, name) {
 		return nil, errors.New("review skill client or non-default root")
 	}
@@ -110,9 +111,12 @@ func (p Provider) checkTarget(item models.Artifact) error {
 		return errors.New("a skill would replace a same-name workflow command")
 	}
 	levels := p.levels(item.Scope)
-	inv, err := discover(plan, levels, skills)
+	inv, err := p.discover(plan, levels, skills)
 	if err != nil {
 		return err
+	}
+	if inv.override != "" {
+		return errors.New("review repository personal override before staging")
 	}
 	target := item.Extensions["native.path"]
 	if matches(inv.exclude, target) {
