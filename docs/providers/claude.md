@@ -120,9 +120,15 @@ cairn import --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo ID
 
 Select a topic ID after review. The reader lists top-level Markdown topics, identifies simple local Markdown links from MEMORY.md, and reports missing targets and standalone prose separately. It excludes the index itself, transcripts and child directories. Use a separate `--file` excerpt for reviewed index prose. Imported topics remain inactive. Tests use synthetic files and do not establish live client behaviour.
 
+### Configuration and path checks
+
+Personal scans respect `CLAUDE_CONFIG_DIR`. A customised root has the same logical IDs as the default location. Project scans keep repository paths independent of personal configuration. Where no local or ancestor Claude guidance is present, an AGENTS.md file is labelled as a possible fallback. Cairn does not convert that candidate to a new CLAUDE.md automatically.
+
+Claude Code 2.1.346 on Linux x86_64 was tested with only the Read tool enabled in two separate print-mode sessions. An isolated loopback endpoint requested a single read inside a synthetic project and then returned a test error. The marker from a rule scoped to `**/*.go` appeared after reading `test.go` and stayed absent after reading `guide.txt`. This checks context attachment for one matcher and version.
+
 ## Staging output
 
-Synthetic round trips cover CLAUDE.md, path rules in their original directory and manual-only skills. Staging blocks possible AGENTS.md suppression, private overrides and unresolved imports. Verify the final installation location and client version before use. Live discovery and settings remain unverified.
+Synthetic round trips cover CLAUDE.md, path rules in their original directory and manual-only skills. Staging blocks possible AGENTS.md suppression, private overrides and unresolved imports. Verify the final installation location and client version before use. Verify custom session settings separately.
 
 Skill scans include ancestors within the selected checkout and flag competing names. Inspect personal scope separately. Enterprise, plugin and synced content are outside the authored skill inventory.
 

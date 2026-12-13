@@ -17,6 +17,9 @@ func (p Provider) RenderInstruction(ctx context.Context, item models.Artifact) (
 	if item.Kind != models.Guidance || len(item.Files) != 1 || item.Scope.Validate() != nil {
 		return nil, errors.New("invalid instruction")
 	}
+	if item.Extensions["claude.fallback"] != "" {
+		return nil, errors.New("review possible Claude fallback before translating it to Codex guidance")
+	}
 	data := item.Files[0].Data
 	if item.Source.Tool == "claude" && bytes.Contains(data, []byte("@")) {
 		return nil, errors.New("review Claude references before translation")

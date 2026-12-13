@@ -205,7 +205,17 @@ func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 	case antigravityTool:
 		return antigravity.New(base, o.client)
 	case claudeTool:
-		return claude.New(base), nil
+		dir := os.Getenv("CLAUDE_CONFIG_DIR")
+		if dir == "" && o.project != "" {
+			home, _ := os.UserHomeDir()
+			dir = filepath.Join(home, ".claude")
+		}
+		if dir != "" {
+			if err := profile().CheckPath(dir); err != nil {
+				return nil, err
+			}
+		}
+		return claude.New(base).WithConfigDir(dir), nil
 	case codexTool:
 		stores, err := profile().MemoryStores()
 		if err != nil {
