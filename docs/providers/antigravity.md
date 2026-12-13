@@ -74,7 +74,7 @@ Record the product, build, OS, launch path, configured roots and observed winner
 
 ## Cairn reader
 
-Select the App or CLI explicitly. Tests cover ancestor discovery in a Git repository, additive local rule entries with exact filters, invalid triggers, manual CLI rules, folder-name fallback, asset preservation and workflow warnings. The reader supports additive rules and skills, exact filters and local project inheritance. It rejects cycles, absolute and escaping paths, hidden private roots and external or personal inheritance. Fallback stays inside the nearest repository. A repository personal override stops discovery for review because Cairn cannot yet establish its priority. Nested skill containers are skipped unless explicitly selected. Custom locations remain discovery-only. It leaves external references untouched. It does not inspect plugin state, run workflows or install output.
+Select the App or CLI explicitly. Tests cover ancestor discovery in a Git repository, additive local rule entries with exact filters, invalid triggers, manual CLI rules, folder-name fallback, asset preservation and workflow warnings. The reader supports additive rules and skills, exact filters and local project inheritance. It rejects cycles, absolute and escaping paths, hidden private roots and external or personal inheritance. Fallback stays inside the nearest repository. Repository personal overrides require explicit selection and remain scan-only. Nested skill containers are skipped unless explicitly selected. Custom locations remain discovery-only. It leaves external references untouched. It does not inspect plugin state, run workflows or install output.
 
 ## Staging check
 
@@ -83,3 +83,13 @@ Run `cairn diff --to antigravity --client app --project demo --output ./stage ID
 ## Installed CLI check
 
 On 13 December 2026, the official Linux x86-64 CLI archive passed its published SHA-512 check. Version 1.5.30 required authentication for `antigravity -p '/skills' --print-timeout 4s` in a clean Git repository containing a synthetic project skill. The App and IDE were not exercised. The CLI did not return a skill inventory.
+
+## Repository personal folders
+
+If the repository has `personal_customization_dir` in `.gemini/config.json`, pass an explicit user when inspecting it.
+
+```sh
+cairn scan --from antigravity --client cli --repo . --project demo --antigravity-user alex
+```
+
+For `people/{user}` this checks `people/alex/.agents/`. Customisation manifests there resolve relative to the repository root. Cairn lists personal candidates first, reports same-name workspace skills and keeps cumulative rules. It does not infer a user from your login. Personal overrides are excluded from import and staging. To select ordinary workspace records in the same repository, repeat the user flag with import. Relative local paths only are supported. The separate CLI-only global roots can still override a workspace winner. Check them in a personal scan. This ordering follows the documented discovery rules and awaits a signed-in client comparison.

@@ -33,6 +33,7 @@ const codexTool = "codex"
 type transfer struct {
 	root, from, repo, project, file, directory, memory, client, agent string
 	preview, json                                                     bool
+	antigravityUser                                                   string
 }
 
 func transferCommand(ctx context.Context, command string, args []string, out, errOut io.Writer) int {
@@ -49,6 +50,12 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	flags.StringVar(&opts.agent, "agent", "", "check a Kiro custom agent by name in the selected root")
 	flags.StringVar(&opts.repo, "repo", "", "repository root")
 	flags.StringVar(&opts.project, "project", "", "logical project")
+	flags.StringVar(
+		&opts.antigravityUser,
+		"antigravity-user",
+		"",
+		"select a repository personal folder for Antigravity discovery",
+	)
 	flags.StringVar(&opts.directory, "directory", "", "working directory relative to repository")
 	flags.StringVar(&opts.memory, "memory-dir", "", "selected Claude memory directory")
 	flags.StringVar(&opts.file, "file", "", "reviewed Markdown note")
@@ -150,6 +157,9 @@ func profile() codex.Provider {
 }
 
 func (o transfer) discover(ctx context.Context, diagnostics io.Writer) ([]models.Artifact, error) {
+	if o.antigravityUser != "" && (o.from != antigravityTool || o.repo == "" || !models.ValidName(o.antigravityUser)) {
+		return nil, errors.New("select a valid Antigravity user and repository")
+	}
 	scope := models.Scope{Project: o.project, Directory: o.directory}
 	if err := scope.Validate(); err != nil {
 		return nil, err
@@ -210,7 +220,8 @@ func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 	case cursorTool:
 		return cursor.New(base), nil
 	case antigravityTool:
-		return antigravity.New(base, o.client)
+		p, err := antigravity.New(base, o.client)
+		return p.WithUser(o.antigravityUser), err
 	case claudeTool:
 		dir := os.Getenv("CLAUDE_CONFIG_DIR")
 		if dir == "" && o.project != "" {
