@@ -145,4 +145,8 @@ Claude Code 2.1.346 on Linux x86_64 was exercised on 12 December 2026. Each run 
 | Added CLAUDE.local.md | Private marker was present alongside the shared marker |
 | Ordinary and manual-only project skills with the Skill tool enabled | Only the ordinary skill description appeared |
 
-Cairn refuses output that could suppress existing AGENTS.md guidance. The test does not establish runtime path matching, explicit manual invocation, model adherence or behaviour in other clients and versions.
+Cairn refuses output that could suppress existing AGENTS.md guidance. This initial check covered discovery only.
+
+## Explicit invocation after transfer
+
+On 13 December 2026, the [profile check](README.md#claude-code-and-codex-round-trip) verified both project and personal skills on the same Linux CLI version. A neutral prompt omitted the manual-only description and body. An explicit `/local-explicit` request included the transferred skill body. No model completed a turn.

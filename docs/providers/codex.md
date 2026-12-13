@@ -96,6 +96,10 @@ On 12 December 2026, Codex CLI 0.172.0-alpha.2 on Linux x86_64 ran with a dispos
 | Both skills explicitly manual | Neither description appeared |
 | One skill disabled by name | Only the other skill appeared |
 
-Cairn stops on an empty highest-priority project file to avoid importing hidden guidance. It preserves source bytes and warns on overflow. Verify other Codex builds independently. Explicit invocation and model adherence were not tested.
+Cairn stops on an empty highest-priority project file to avoid importing hidden guidance. It preserves source bytes and warns on overflow. Verify other Codex builds independently. This initial test did not cover explicit invocation or model adherence.
 
 Cairn compares declared MCP tool names in `agents/openai.yaml` with the selected profile's `mcp_servers` settings. A missing or disabled entry produces a warning. It does not connect to servers, check credentials or infer availability from inherited settings. Dependencies require manual review before staging.
+
+## Explicit invocation after transfer
+
+On 13 December 2026, the [profile check](README.md#claude-code-and-codex-round-trip) verified both project and personal skills on the same Linux CLI version. A neutral prompt omitted the manual-only description and body. An explicit `$local-explicit` request included the transferred skill body. No model completed a turn.
