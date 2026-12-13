@@ -41,6 +41,9 @@ func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 		if !ok {
 			return nil, errors.New("unknown candidate ID")
 		}
+		if item.Extensions["cursor.candidate"] != "" {
+			return nil, errors.New("unverified Cursor skill locations are scan-only")
+		}
 		if item.Extensions["antigravity.personal"] != "" {
 			return nil, errors.New("repository personal overrides are scan-only")
 		}

@@ -32,19 +32,12 @@ const codexTool = "codex"
 
 type transfer struct {
 	root, from, repo, project, file, directory, memory, client, agent string
-	preview, json                                                     bool
+	preview, json, cursorCandidates                                   bool
 	antigravityUser                                                   string
 }
 
-func transferCommand(ctx context.Context, command string, args []string, out, errOut io.Writer) int {
-	cfg, err := config.Load()
-	if err != nil {
-		return report(errOut, err)
-	}
-	opts := transfer{root: cfg.Root}
-	flags := flag.NewFlagSet(command, flag.ContinueOnError)
-	flags.SetOutput(errOut)
-	flags.StringVar(&opts.root, "root", cfg.Root, "portable checkout")
+func registerTransferFlags(flags *flag.FlagSet, opts *transfer) {
+	flags.StringVar(&opts.root, "root", opts.root, "portable checkout")
 	flags.StringVar(&opts.from, "from", "", "claude, codex, cursor, kiro or antigravity")
 	flags.StringVar(&opts.client, "client", "", "Antigravity app or cli, Kiro cli-3.7.1+ for shared roots")
 	flags.StringVar(&opts.agent, "agent", "", "check a Kiro custom agent by name in the selected root")
@@ -59,13 +52,33 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	flags.StringVar(&opts.directory, "directory", "", "working directory relative to repository")
 	flags.StringVar(&opts.memory, "memory-dir", "", "selected Claude memory directory")
 	flags.StringVar(&opts.file, "file", "", "reviewed Markdown note")
+	flags.BoolVar(
+		&opts.cursorCandidates,
+		"cursor-skill-candidates",
+		false,
+		"compare Cursor and shared skill directories in this scope (scan only)",
+	)
 	flags.BoolVar(&opts.preview, "dry-run", false, "only show the proposed changes")
 	flags.BoolVar(&opts.json, "json", false, "JSON output")
+}
+
+func transferCommand(ctx context.Context, command string, args []string, out, errOut io.Writer) int {
+	cfg, err := config.Load()
+	if err != nil {
+		return report(errOut, err)
+	}
+	opts := transfer{root: cfg.Root}
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	registerTransferFlags(flags, &opts)
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
+	}
+	if opts.cursorCandidates && command != cmdScan {
+		return report(errOut, errors.New("--cursor-skill-candidates is for scan only"))
 	}
 	items, err := opts.discover(ctx, errOut)
 	if err != nil {
@@ -163,6 +176,9 @@ func (o transfer) discover(ctx context.Context, diagnostics io.Writer) ([]models
 	scope := models.Scope{Project: o.project, Directory: o.directory}
 	if err := scope.Validate(); err != nil {
 		return nil, err
+	}
+	if o.cursorCandidates {
+		return o.candidates(ctx, scope)
 	}
 	if o.file != "" {
 		if o.repo != "" || o.memory != "" || o.directory != "" {
@@ -325,4 +341,22 @@ func (o transfer) checkSource(ctx context.Context, items []models.Artifact, diag
 		base, _ = os.UserHomeDir()
 	}
 	return checkAgent(ctx, base, o.agent, items, diagnostics)
+}
+
+func (o transfer) candidates(ctx context.Context, scope models.Scope) ([]models.Artifact, error) {
+	if o.from != cursorTool || o.file != "" || o.memory != "" || (o.repo == "") != (o.project == "") {
+		return nil, errors.New("select a Cursor profile or a project and repository for skill candidates")
+	}
+	base := o.repo
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, errors.New("missing home")
+		}
+		base = home
+	}
+	if err := profile().CheckPath(base); err != nil {
+		return nil, err
+	}
+	return cursor.New(base).SkillCandidates(ctx, scope)
 }

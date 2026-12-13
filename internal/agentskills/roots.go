@@ -44,7 +44,7 @@ func Roots(ctx context.Context, base, tool string, scope models.Scope, roots []s
 		if alias, ok := d.aliases[name]; ok {
 			items[i].Warnings = append(
 				items[i].Warnings,
-				"Also visible at "+alias+". Check Kiro, Codex and Antigravity discovery.",
+				"Also visible at "+alias+". Check Kiro, Codex, Cursor and Antigravity discovery.",
 			)
 			delete(d.aliases, name)
 		}

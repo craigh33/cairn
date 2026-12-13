@@ -95,3 +95,16 @@ Use `cairn diff --to cursor --project demo --output ./stage ID` with a selected 
 ## Installed CLI check
 
 On 13 December 2026, Cursor Agent CLI `2026.12.10-bbb5732` on Linux x86-64 required authentication for `agent --print '/skills'` in a clean Git repository with a synthetic MDC rule and distinct skills in the project and shared roots. No editor check was performed. The skill preview preserves the original project path, files and manual-only flag. Changing that flag in the checkout requires review. Client discovery, precedence and manual invocation remain unverified.
+
+## Compare skill locations
+
+To inventory candidate bundles separately from normal project discovery, use a disposable home and project. These scans inspect only skills. They do not open settings, install bundles or run scripts.
+
+```sh
+cairn scan --from cursor --cursor-skill-candidates --repo ./example --project demo
+HOME="$PWD/test-home" cairn scan --from cursor --cursor-skill-candidates
+```
+
+Each command compares `.cursor/skills/` with `.agents/skills/` under the selected root. Different copies of one name remain distinct. Review their paths and invocation controls without assuming the order indicates precedence. A direct same-name relative link between these directories is reported once with the real bundle. Links are never traversed. A missing target, cycle or link outside the two roots needs review.
+
+The flag works only with `scan`. To import a supported project bundle, repeat the normal project scan without the flag and select its ID. Shared and personal candidates cannot be imported through the Cursor adapter. Both editor and CLI activation still need a signed-in check.
