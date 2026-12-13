@@ -51,8 +51,13 @@ Preserve references such as `#[[file:docs/style.md]]` as text. Workspace
 steering resolves them from the workspace root, personal steering from
 `~/.kiro/steering/`, and `AGENTS.md` from its containing directory. The IDE
 and CLI V3 also document line ranges and one-level folder listings. A scan
-must not expand references. If copying a rule would change the file it points
-to, show the conflict before writing.
+never opens a reference target. It reports the base and flags unsafe
+relative paths or malformed ranges without printing the target name.
+For example, `#[[file:style.md:2-4]]` selects three lines and
+`#[[folder:config]]` lists one directory level. Cairn reports those forms
+as unsupported for CLI V1 and V2. It preserves the literal text on import
+and blocks staging any reference because the destination may resolve
+it to different content.
 
 ## Skills
 

@@ -212,7 +212,7 @@ func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 	switch o.from {
 	case kiroTool:
 		home, _ := os.UserHomeDir()
-		p := kiro.New(base).WithHome(home)
+		p := kiro.New(base).WithHome(home).WithEngine(o.client)
 		if o.client == "cli-3.7.1+" {
 			p = p.WithSharedSkills()
 		}
