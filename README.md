@@ -106,7 +106,7 @@ Pull copies one reviewed note into your database. Push writes one selected note 
 | Codex | `--to codex` | Guidance and compatible skill bundles |
 | Kiro | `--to kiro --client v3` | Native steering and skills only |
 | Antigravity | `--to antigravity --client app` or `--client cli` | Original client and default locations only. Manual rules require App |
-| Cursor | `--to cursor` | MDC rules in `diff` only, pending client verification |
+| Cursor | `--to cursor` | Project MDC rules and skills in `diff` only, pending client verification |
 
 Use the same staging commands and replace the target flags as needed. The fixture suite checks file contents and rescans. Verify effective discovery in the target client before installation. The CLI skips unresolved references conservatively.
 
