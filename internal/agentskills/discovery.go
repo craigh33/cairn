@@ -14,6 +14,18 @@ import (
 
 // Discover inventories user-owned bundles at a single scope.
 func Discover(ctx context.Context, base, tool, dir string, scope models.Scope) ([]models.Artifact, error) {
+	return discovery{tool: tool, scope: scope}.scan(ctx, base, dir)
+}
+
+type discovery struct {
+	tool    string
+	scope   models.Scope
+	roots   []string
+	aliases map[string]string
+}
+
+func (d discovery) scan(ctx context.Context, base, dir string) ([]models.Artifact, error) {
+	scope, tool := d.scope, d.tool
 	if err := scope.Validate(); err != nil {
 		return nil, err
 	}
@@ -39,7 +51,7 @@ func Discover(ctx context.Context, base, tool, dir string, scope models.Scope) (
 			continue
 		}
 		if entry.Type()&fs.ModeSymlink != 0 {
-			if err := checkAlias(root, prefix, entry.Name()); err != nil {
+			if err := d.checkAlias(root, prefix, entry.Name()); err != nil {
 				return nil, err
 			}
 			continue
@@ -70,17 +82,28 @@ func validateParents(root *os.Root, prefix string) error {
 	return nil
 }
 
-// Only skip direct aliases of real sibling bundles already included in this scan.
-func checkAlias(root *os.Root, prefix, name string) error {
-	target, err := root.Readlink(path.Join(prefix, name))
-	if err != nil || !models.ValidName(target) || target == "synced" {
-		return errors.New("skill link leaves the selected directory or needs review")
+// Never traverse a link. A direct alias must name a real directory in this scan.
+func (d discovery) checkAlias(root *os.Root, prefix, name string) error {
+	alias := path.Join(prefix, name)
+	target, err := root.Readlink(alias)
+	if err != nil {
+		return errors.New("cannot inspect skill alias")
 	}
-	info, err := root.Lstat(path.Join(prefix, target))
-	if err != nil || !info.IsDir() {
-		return errors.New("skill link cycle or missing target")
+	if models.ValidName(target) && target != "synced" {
+		info, err := root.Lstat(path.Join(prefix, target))
+		if err != nil || !info.IsDir() {
+			return errors.New("skill link cycle or missing target")
+		}
+		return nil
 	}
-	return nil
+	for _, dir := range d.roots {
+		other := path.Join(d.scope.Directory, dir)
+		if d.tool == "kiro" && other != prefix && models.ValidName(name) && target == "../../"+dir+"/"+name {
+			d.aliases[path.Join(other, name)] = alias
+			return nil
+		}
+	}
+	return errors.New("skill link leaves the selected directory or needs review")
 }
 
 func warn(item *models.Artifact, meta Metadata) {
