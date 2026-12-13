@@ -2,6 +2,7 @@ package agentskills
 
 import (
 	"context"
+	"errors"
 	"path"
 	"strings"
 
@@ -12,8 +13,9 @@ import (
 func Roots(ctx context.Context, base, tool string, scope models.Scope, roots []string) ([]models.Artifact, error) {
 	var items []models.Artifact
 	seen := map[string]bool{}
+	d := discovery{tool: tool, scope: scope, roots: roots, aliases: map[string]string{}}
 	for _, dir := range roots {
-		found, err := Discover(ctx, base, tool, dir, scope)
+		found, err := d.scan(ctx, base, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -36,6 +38,19 @@ func Roots(ctx context.Context, base, tool string, scope models.Scope, roots []s
 			seen[name] = true
 			items = append(items, item)
 		}
+	}
+	for i, item := range items {
+		name := item.Extensions["native.path"]
+		if alias, ok := d.aliases[name]; ok {
+			items[i].Warnings = append(
+				items[i].Warnings,
+				"Also visible at "+alias+". Check Kiro, Codex and Antigravity discovery.",
+			)
+			delete(d.aliases, name)
+		}
+	}
+	if len(d.aliases) > 0 {
+		return nil, errors.New("shared skill alias cycle or missing target")
 	}
 	return items, nil
 }

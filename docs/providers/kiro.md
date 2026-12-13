@@ -69,6 +69,13 @@ Do not infer IDE support for the additional CLI directories. Report the
 effective bundle and each shadowed path. If two paths resolve to the same
 bundle, show the other readers and import it once.
 
+With both CLI roots selected, Cairn recognises a direct same-name relative link such as
+`.agents/skills/review` pointing to `../../.kiro/skills/review`, or the reverse.
+It reads only the real directory, reports the other path and keeps the real path
+as the source. Only a real Kiro-native source can be staged. Cairn never creates
+links. Cycles, missing targets, absolute links and links outside the selected
+roots require review.
+
 Each bundle has a `SKILL.md` with a YAML `name` matching its directory
 (up to 64 lowercase letters, digits and hyphens) and a `description` of up to
 1,024 characters. Keep supporting files together. Never run bundled scripts or
