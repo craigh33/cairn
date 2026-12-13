@@ -1,0 +1,189 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+func (m *Model) setupRoot() tea.Cmd {
+	return m.input("Create or open a .cairn directory", m.prefs.Config.Root, func(path string) tea.Cmd {
+		if !filepath.IsAbs(path) {
+			m.status = "Enter an absolute directory"
+			return nil
+		}
+		if os.Getenv("CAIRN_ROOT") != "" && path != m.prefs.Config.Root {
+			m.status = "CAIRN_ROOT overrides the checkout. Unset it to switch."
+			return nil
+		}
+		return m.run(false, func(_ context.Context) result {
+			prefs, err := config.ReadSettings(path)
+			if err != nil {
+				return result{err: err}
+			}
+			return result{apply: func(ui *Model) { ui.prefs = prefs; ui.providerPicker(setup) }}
+		})
+	})
+}
+
+func (m *Model) providerPicker(source string) {
+	m.goTo(choose)
+	m.choices = m.prefs.Enabled()
+	m.source = source
+	m.back = source
+}
+
+func (m *Model) toggleProvider() {
+	name := config.Providers()[m.pos]
+	i := slices.Index(m.choices, name)
+	if i < 0 {
+		m.choices = append(m.choices, name)
+	} else {
+		m.choices = slices.Delete(m.choices, i, i+1)
+	}
+	m.status = ""
+}
+
+func (m *Model) saveProviders() tea.Cmd {
+	if len(m.choices) == 0 {
+		m.status = "Select at least one provider"
+		return nil
+	}
+	value := strings.Join(m.choices, ",")
+	if m.source != setup {
+		return m.changeSetting(config.ProvidersKey, value)
+	}
+	prefs := m.prefs
+	if err := prefs.Change(config.ProvidersKey, value); err != nil {
+		m.status = err.Error()
+		return nil
+	}
+	if os.Getenv("CAIRN_ROOT") == "" {
+		if err := prefs.Change(config.RootKey, prefs.Config.Root); err != nil {
+			m.status = err.Error()
+			return nil
+		}
+	}
+	summary := fmt.Sprintf(
+		"Portable checkout\n%s\n\nProviders\n%s\n\nLocal database  ·  %s\n\n%s\n%s\n\nInitialise the manifest, save settings and rebuild the private index. No provider scan or Git push.",
+		prefs.Config.Root,
+		strings.Join(m.choices, ", "),
+		prefs.Config.Driver,
+		filepath.Join(prefs.Config.Root, config.PreferencesFile),
+		filepath.Join(prefs.PrivateDir, "profile.toml"),
+	)
+	return m.ask("Finish setup?", summary, func() tea.Cmd {
+		return m.run(true, func(ctx context.Context) result {
+			db, err := m.open(ctx, prefs.Config)
+			if err != nil {
+				return result{err: err}
+			}
+			defer db.DB.Close()
+			if err = (cli.Workspace{Root: prefs.Config.Root}).Init(ctx, db); err != nil {
+				return result{err: err}
+			}
+			if err = prefs.Save(config.ProvidersKey); err != nil {
+				return result{err: err}
+			}
+			if err = prefs.Save(config.RootKey); err != nil {
+				return result{err: err}
+			}
+			return refreshed("Setup complete")
+		})
+	})
+}
+
+func (m *Model) setting() tea.Cmd {
+	f := m.prefs.Fields()[m.pos]
+	if strings.HasPrefix(f.Source, "CAIRN_") {
+		m.status = "Unset " + f.Source + " to change this setting"
+		return nil
+	}
+	if f.Key == config.ProjectKey {
+		return m.scope()
+	}
+	if f.Key == config.ProvidersKey {
+		m.providerPicker(settings)
+		return nil
+	}
+	label := f.Key
+	switch f.Key {
+	case config.ThemeKey:
+		label = "Theme   auto · ocean · heather · plain"
+	case config.DriverKey:
+		label = "Local driver   sqlite · postgres (requires a connection)"
+	case config.RootKey:
+		label = "Local checkout   absolute .cairn directory"
+	case config.ServiceKey:
+		label = "PostgreSQL service name from .pg_service.conf"
+	case config.PathKey:
+		label = "Local SQLite file   absolute path"
+	}
+	return m.input(label, f.Value, func(value string) tea.Cmd {
+		return m.changeSetting(f.Key, value)
+	})
+}
+
+func (m *Model) changeSetting(key, value string) tea.Cmd {
+	prefs := m.prefs
+	if err := prefs.Change(key, value); err != nil {
+		m.status = err.Error()
+		return nil
+	}
+	file := filepath.Join(prefs.PrivateDir, "profile.toml")
+	if key == config.ThemeKey || key == config.ProvidersKey {
+		file = filepath.Join(prefs.Config.Root, config.PreferencesFile)
+	}
+	newValue := value
+	if newValue == "" {
+		newValue = "Reset to default"
+	}
+	return m.ask("Save "+key+"?", newValue+"\n\n"+file, func() tea.Cmd {
+		return m.run(true, func(_ context.Context) result {
+			if err := prefs.Save(key); err != nil {
+				return result{err: err}
+			}
+			return refreshed("Settings saved")
+		})
+	})
+}
+
+func (m *Model) scope() tea.Cmd {
+	return m.input("Project name   ·   leave blank for personal", m.project, func(v string) tea.Cmd {
+		v = strings.TrimSpace(v)
+		if err := (models.Scope{Project: v}).Validate(); err != nil {
+			m.status = err.Error()
+			return nil
+		}
+		if v == "" {
+			return m.changeSetting(config.ProjectKey, "")
+		}
+		wd, _ := os.Getwd()
+		if v == m.project && m.repo != "" {
+			wd = m.repo
+		}
+		m.page = m.back
+		return m.input("Repository directory for "+v, wd, func(path string) tea.Cmd {
+			abs, err := filepath.Abs(path)
+			if err != nil || path == "" {
+				m.status = "Enter a repository directory"
+				return nil
+			}
+			info, err := os.Stat(abs)
+			if err != nil || !info.IsDir() {
+				m.status = "Choose an existing directory"
+				return nil
+			}
+			return m.changeSetting(config.ProjectKey, v+"="+abs)
+		})
+	})
+}

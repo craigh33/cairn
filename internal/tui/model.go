@@ -1,0 +1,448 @@
+// Package tui presents Cairn's local services in an interactive terminal.
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"golang.org/x/term"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+const (
+	home              = "Overview"
+	notes             = "Memories"
+	library           = "Library"
+	providers         = "Providers"
+	settings          = "Settings"
+	scan              = "Scan results"
+	targets           = "Stage for"
+	inspect           = "Details"
+	review            = "Review changes"
+	setup             = "Welcome to Cairn"
+	edit              = "Edit memory"
+	entry             = "Input"
+	choose            = "Choose providers"
+	confirm           = "Confirm"
+	keyEnter          = "enter"
+	keyEsc            = "esc"
+	keyDown           = "down"
+	keyUp             = "up"
+	keyQuit           = "ctrl+c"
+	defaultWidth      = 80
+	defaultHeight     = 24
+	horizontalPadding = 4
+	chromeHeight      = 9
+	unavailable       = "Could not load settings"
+	keySave           = "ctrl+s"
+	keySpace          = "space"
+	narrow            = 72
+	minWidth          = 36
+	minHeight         = 13
+)
+
+// Launch starts an interactive session only when both ends are terminals.
+func Launch(ctx context.Context, version string, open cli.OpenStore) int {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) || os.Getenv("TERM") == "dumb" {
+		return cli.Run(nil, version, os.Stdout, os.Stderr)
+	}
+	m := New(ctx, version, open)
+	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, "cairn: terminal session ended unexpectedly")
+		return 1
+	}
+	return 0
+}
+
+type result struct {
+	apply func(*Model)
+	err   error
+}
+type task func(context.Context) result
+
+// Model holds terminal navigation and selections for one session.
+type Model struct {
+	ctx                       context.Context
+	open                      cli.OpenStore
+	version                   string
+	width, height             int
+	page, back, status, query string
+	pos, offset               int
+	prefs                     config.Settings
+	project, repo             string
+	memories                  []models.Memory
+	items                     []models.Artifact
+	selected                  map[string]bool
+	workspace                 cli.Workspace
+	plan                      cli.Review
+	diagnostics               string
+	prompt, detail            string
+	field                     textinput.Model
+	area                      textarea.Model
+	submit                    func(string) tea.Cmd
+	accept                    func() tea.Cmd
+	choices                   []string
+	source                    string
+	generation                int
+	cancel                    context.CancelFunc
+	writing                   bool
+	cancelPrompt              func()
+	fileCount                 int
+}
+
+// New constructs a terminal application without opening storage.
+func New(ctx context.Context, version string, open cli.OpenStore) *Model {
+	return &Model{
+		ctx:     ctx,
+		open:    open,
+		version: version,
+		width:   defaultWidth,
+		height:  defaultHeight,
+		page:    unavailable,
+		field:   textinput.New(),
+		area:    textarea.New(),
+	}
+}
+
+// Init reads preferences before deciding whether to start onboarding.
+func (m *Model) Init() tea.Cmd { return m.reload() }
+
+type finished struct {
+	result
+
+	id int
+}
+
+func (m *Model) run(write bool, job task) tea.Cmd {
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancel = cancel
+	m.writing = write
+	m.generation++
+	id := m.generation
+	m.status = "Working…"
+	return func() tea.Msg { defer cancel(); return finished{result: job(ctx), id: id} }
+}
+
+func (m *Model) reload() tea.Cmd {
+	return m.run(false, func(_ context.Context) result { return refreshed("") })
+}
+
+func refreshed(message string) result {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return result{err: err}
+	}
+	_, err = os.Stat(filepath.Join(prefs.Config.Root, "cairn.json"))
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
+		return result{err: errors.New("cannot read checkout")}
+	}
+	return result{apply: func(ui *Model) {
+		ui.prefs = prefs
+		ui.project, ui.repo = prefs.Machine.Project, prefs.Machine.Repository
+		ui.goTo(home)
+		if missing {
+			ui.goTo(setup)
+		}
+		ui.status = message
+	}}
+}
+
+func (m *Model) goTo(page string) {
+	m.page = page
+	m.cancelPrompt = nil
+	m.accept = nil
+	m.submit = nil
+	m.plan = cli.Review{}
+	m.detail = ""
+	m.pos = 0
+	m.offset = 0
+	m.status = ""
+	m.query = ""
+	m.selected = make(map[string]bool)
+}
+
+func (m *Model) finish(done finished) {
+	if done.id != m.generation {
+		return
+	}
+	m.cancel = nil
+	m.writing = false
+	m.status = ""
+	if done.err != nil {
+		m.status = done.err.Error()
+		return
+	}
+	if done.apply != nil {
+		done.apply(m)
+	}
+}
+
+// Update handles window events, asynchronous service results and keyboard input.
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch v := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = v.Width, v.Height
+		m.resize()
+		return m, nil
+	case finished:
+		m.finish(v)
+		return m, nil
+	case tea.KeyPressMsg:
+		key := v.String()
+		if m.cancel != nil {
+			return m, m.busyKey(key)
+		}
+		if key == keyQuit {
+			return m, tea.Quit
+		}
+		if m.tooSmall() {
+			return m, nil
+		}
+		if m.page != entry && m.page != edit {
+			return m, m.keys(key)
+		}
+		if key == keyEsc {
+			m.cancelInput()
+			return m, nil
+		}
+		if m.page == entry && key == keyEnter {
+			return m, m.submit(m.field.Value())
+		}
+		if m.page == edit && key == keySave {
+			return m, m.submit(m.area.Value())
+		}
+	}
+	var cmd tea.Cmd
+	switch m.page {
+	case entry:
+		m.field, cmd = m.field.Update(msg)
+	case edit:
+		m.area, cmd = m.area.Update(msg)
+	}
+	return m, cmd
+}
+
+func (m *Model) busyKey(key string) tea.Cmd {
+	if key != keyEsc && key != keyQuit {
+		return nil
+	}
+	if m.writing {
+		m.status = "Finishing the write…"
+		return nil
+	}
+	m.cancel()
+	m.cancel = nil
+	m.generation++
+	m.status = "Cancelled"
+	if key == keyQuit {
+		return tea.Quit
+	}
+	return nil
+}
+
+func (m *Model) resize() {
+	m.field.SetWidth(max(1, m.width-10))
+	m.area.SetWidth(max(1, m.contentWidth()-2))
+	m.area.SetHeight(max(1, m.height-10))
+}
+
+func (m *Model) input(label, value string, submit func(string) tea.Cmd) tea.Cmd {
+	m.back, m.page, m.prompt, m.submit = m.page, entry, label, submit
+	m.field = textinput.New()
+	m.field.Prompt = "› "
+	m.field.SetValue(value)
+	m.field.CursorEnd()
+	m.status = ""
+	m.resize()
+	return m.field.Focus()
+}
+
+func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
+	page, prompt, previousDetail, offset := m.page, m.prompt, m.detail, m.offset
+	m.cancelPrompt = func() {
+		m.page, m.prompt, m.detail, m.offset = page, prompt, previousDetail, offset
+		m.status = ""
+		m.accept = nil
+		m.cancelPrompt = nil
+	}
+	m.page, m.prompt, m.detail, m.accept = confirm, title, detail, accept
+	m.offset = 0
+	m.status = ""
+	return nil
+}
+
+func (m *Model) keys(key string) tea.Cmd {
+	switch key {
+	case "q":
+		return tea.Quit
+	case keyEsc, "left":
+		switch m.page {
+		case setup, unavailable:
+			return tea.Quit
+		case confirm:
+			m.cancelPrompt()
+		case inspect, review, choose, targets:
+			if m.page == targets {
+				m.pos = 0
+			}
+			m.page = m.back
+			m.offset = 0
+			m.status = ""
+		case scan:
+			m.goTo(providers)
+		default:
+			m.goTo(home)
+		}
+		return nil
+	case keyDown, "j":
+		m.move(1)
+	case keyUp, "k":
+		m.move(-1)
+	case "pgdown":
+		m.move(m.height - 10)
+	case "pgup":
+		m.move(10 - m.height)
+	case keyEnter, "right":
+		return m.enter()
+	case "y":
+		if m.page == confirm {
+			return m.accept()
+		}
+	case "?":
+		if m.page == home || m.page == notes || m.page == library || m.page == scan || m.page == settings ||
+			m.page == providers {
+			m.show("Keyboard shortcuts", helpText)
+		}
+	default:
+		return m.shortcut(key)
+	}
+	return nil
+}
+
+func (m *Model) move(delta int) {
+	if m.page == inspect || m.page == review || m.page == confirm {
+		m.offset = min(max(0, m.offset+delta), m.maxOffset())
+		return
+	}
+	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
+}
+
+func (m *Model) show(title, body string) {
+	m.back, m.page, m.prompt, m.detail = m.page, inspect, title, body
+	m.offset = 0
+}
+
+func (m *Model) shortcut(key string) tea.Cmd {
+	switch m.page {
+	case notes:
+		if key != "/" {
+			return m.noteKey(key)
+		}
+	case scan, library:
+		if key == keySpace || key == " " {
+			m.toggleItem()
+		}
+		if key == "r" {
+			return m.transfer()
+		}
+	case choose:
+		return m.pickKey(key)
+	case settings:
+		if key == "r" {
+			return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
+		}
+	case review:
+		if key == "a" {
+			return m.applyReview()
+		}
+	case home:
+		if key == "p" {
+			return m.scope()
+		}
+		if key == "s" {
+			m.goTo(settings)
+		}
+	}
+	if key == "/" && (m.page == notes || m.page == library || m.page == scan) {
+		return m.input("Filter by text, kind or provider", m.query, func(v string) tea.Cmd {
+			m.page = m.back
+			m.query = strings.TrimSpace(v)
+			m.pos = 0
+			return nil
+		})
+	}
+	return nil
+}
+
+func (m *Model) enter() tea.Cmd {
+	switch m.page {
+	case unavailable:
+		return m.reload()
+	case setup:
+		return m.setupRoot()
+	case home:
+		return m.openPage()
+	case settings:
+		return m.setting()
+	case providers:
+		return m.discover()
+	case targets:
+		return m.stage()
+	case notes, library, scan:
+		m.inspectRow()
+	case choose:
+		m.toggleProvider()
+	case review:
+		return m.applyReview()
+	case inspect:
+		m.page = m.back
+		m.offset = 0
+	case confirm:
+		m.status = "Press y to confirm or Esc to cancel"
+	}
+	return nil
+}
+
+func (m *Model) noteKey(key string) tea.Cmd {
+	switch key {
+	case "a":
+		return m.editor(false)
+	case "e":
+		return m.editor(true)
+	case "d":
+		return m.removeNote()
+	}
+	return nil
+}
+
+func (m *Model) pickKey(key string) tea.Cmd {
+	if key == keySpace || key == " " {
+		m.toggleProvider()
+	}
+	if key == keySave {
+		return m.saveProviders()
+	}
+	return nil
+}
+
+func (m *Model) tooSmall() bool { return m.width < minWidth || m.height < minHeight }
+
+func (m *Model) cancelInput() {
+	m.page = m.back
+	if m.page == targets {
+		m.back = library
+	}
+	m.status = ""
+}

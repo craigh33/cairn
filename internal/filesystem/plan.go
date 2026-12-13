@@ -225,3 +225,13 @@ func (p *Plan) rollback(root *os.Root, count int) error {
 	}
 	return result
 }
+
+// Baseline returns a copy of the original content for an exact change preview.
+func (p *Plan) Baseline(name string) ([]byte, bool) {
+	for _, item := range p.changes {
+		if item.file.Path == name {
+			return bytes.Clone(item.previous), item.exists
+		}
+	}
+	return nil, false
+}

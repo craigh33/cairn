@@ -8,7 +8,9 @@ Cairn is one Go module. A command line application and third-party programs use 
 | `pkg/models` | Portable records, identity, scope, kind and validation |
 | `pkg/service` | Discovery, selection, revisions, conflict decisions, import and export. Define small interfaces here where consumed |
 | `pkg/provider/<tool>` | Concrete standalone constructors and native discovery, reading or rendering for one tool |
-| `internal/cli` and `internal/config` | Arguments, help, terminal and JSON output, exit codes and local configuration |
+| `internal/cli` | Cobra command tree, flag parsing, JSON output, exit codes and shared workspace operations |
+| `internal/tui` | Bubble Tea v2 event loop, Bubbles editors and Lip Gloss terminal views |
+| `internal/config` | Typed TOML preferences, private profile, precedence and conflict checks |
 | `internal/models/<tool>` and `internal/mappers/<tool>` | Private wire formats and pure conversions |
 | `internal/agentskills` and `internal/filesystem` | Shared skill parsing and validation, confined file access, backups and atomic replacement |
 | `internal/repository/{dotfiles,sqlite,postgres}` | Portable tree and local state implementations |
@@ -29,7 +31,7 @@ Services consume canonical models and small capabilities, such as a memory reade
 
 Run `go run ./cmd --help` to see the available surface. The planned workflow is init, memory add/list/show/search/update, scan, import, diff, apply and doctor. Support JSON on stdout for automation. Send diagnostics to stderr. Exit 0 means success, 1 an operational or validation failure and 2 invalid syntax. Wrap errors for callers and redact credentials.
 
-Explicit flags override environment settings, then local defaults. SQLite is the offline default. PostgreSQL requires an explicit driver and connection. Never take a database connection or a local checkout binding from a portable file. See the [format decision](manifest.md).
+Explicit flags override environment settings, followed by the machine profile and built-in defaults. Portable settings hold only a schema version, theme and provider order. The terminal calls the same memory services and file planning code as the scripted commands. SQLite is the offline default. PostgreSQL requires an explicit driver and connection. Never take a database connection or a local checkout binding from a portable file. See the [format decision](manifest.md).
 
 ## Adding a provider
 

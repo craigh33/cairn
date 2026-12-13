@@ -1,0 +1,242 @@
+package tui
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/aymanbagabas/go-udiff"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+func (m *Model) openPage() tea.Cmd {
+	switch m.rows()[m.pos].label {
+	case notes:
+		return m.loadNotes()
+	case library:
+		return m.inventory()
+	case providers:
+		m.goTo(providers)
+	case settings:
+		m.goTo(settings)
+	case "Project":
+		return m.scope()
+	}
+	return nil
+}
+
+func (m *Model) workspaceFor(tool string) cli.Workspace {
+	w := cli.Workspace{Root: m.prefs.Config.Root, Project: m.project, Repo: m.repo, Tool: tool}
+	switch tool {
+	case "kiro":
+		w.Client = "v3"
+	case "antigravity":
+		w.Client = "cli"
+	}
+	return w
+}
+
+func (m *Model) inventory() tea.Cmd {
+	w := m.workspaceFor("")
+	return m.run(false, func(ctx context.Context) result {
+		items, err := w.Inventory(ctx)
+		scoped := make([]models.Artifact, 0, len(items))
+		for _, item := range items {
+			if item.Scope.Project == w.Project {
+				scoped = append(scoped, item)
+			}
+		}
+		return result{err: err, apply: func(ui *Model) {
+			ui.items = scoped
+			ui.workspace = w
+			ui.diagnostics = ""
+			ui.goTo(library)
+		}}
+	})
+}
+
+func (m *Model) discover() tea.Cmd {
+	w := m.workspaceFor(m.prefs.Enabled()[m.pos])
+	if w.Tool == "cursor" && w.Project == "" {
+		m.status = "Cursor needs a project. Return to Overview and press p."
+		return nil
+	}
+	return m.run(false, func(ctx context.Context) result {
+		var warnings strings.Builder
+		items, err := w.Discover(ctx, &warnings)
+		return result{err: err, apply: func(ui *Model) {
+			ui.items = items
+			ui.workspace = w
+			ui.diagnostics = warnings.String()
+			ui.goTo(scan)
+			ui.status = ui.diagnostics
+		}}
+	})
+}
+
+func (m *Model) toggleItem() {
+	rows := m.rows()
+	if len(rows) == 0 {
+		return
+	}
+	id := m.items[rows[m.pos].index].ID
+	if m.selected[id] {
+		delete(m.selected, id)
+	} else {
+		m.selected[id] = true
+	}
+	m.status = fmt.Sprintf("%d selected", len(m.selected))
+}
+
+func (m *Model) transfer() tea.Cmd {
+	if len(m.selected) == 0 {
+		m.status = "Select items with Space first"
+		return nil
+	}
+	if m.page == scan {
+		return m.prepare(m.workspace, "", scan)
+	}
+	m.page, m.back, m.pos = targets, library, 0
+	return nil
+}
+
+func (m *Model) stage() tea.Cmd {
+	w := m.workspaceFor(m.prefs.Enabled()[m.pos])
+	return m.input("Stage for "+w.Tool+" in a separate directory", "", func(path string) tea.Cmd {
+		abs, err := filepath.Abs(path)
+		if err != nil || strings.TrimSpace(path) == "" {
+			m.status = "Choose a staging directory"
+			return nil
+		}
+		return m.prepare(w, abs, library)
+	})
+}
+
+func (m *Model) prepare(w cli.Workspace, output, from string) tea.Cmd {
+	var ids []string
+	for _, item := range m.items {
+		if m.selected[item.ID] {
+			ids = append(ids, item.ID)
+		}
+	}
+	items := m.items
+	var diagnostics strings.Builder
+	diagnostics.WriteString(m.diagnostics)
+	for _, item := range items {
+		if m.selected[item.ID] && len(item.Warnings) > 0 {
+			fmt.Fprintf(&diagnostics, "%s  %s\n", item.Path, strings.Join(item.Warnings, "\n"))
+		}
+	}
+	return m.run(false, func(ctx context.Context) result {
+		var warnings strings.Builder
+		plan, err := w.Prepare(ctx, items, ids, output, &warnings)
+		if err != nil {
+			return result{err: err}
+		}
+		var body strings.Builder
+		fmt.Fprintf(&body, "Destination   %s\n%s", plan.Destination, diagnostics.String()+warnings.String())
+		files := plan.Files()
+		for _, file := range files {
+			appendChange(&body, plan, file)
+		}
+		if len(files) == 0 {
+			body.WriteString("\nAlready up to date. No files to write.")
+		}
+		return result{apply: func(ui *Model) {
+			ui.plan = plan
+			ui.fileCount = len(files)
+			ui.page, ui.back, ui.prompt, ui.detail = review, from, review, body.String()
+			ui.offset, ui.pos = 0, 0
+		}}
+	})
+}
+
+func (m *Model) applyReview() tea.Cmd {
+	if m.plan.PreviewOnly || m.fileCount == 0 {
+		return nil
+	}
+	plan := m.plan
+	return m.ask(
+		"Write the reviewed files?",
+		fmt.Sprintf("%d files → %s", m.fileCount, plan.Destination),
+		func() tea.Cmd {
+			return m.run(true, func(_ context.Context) result {
+				return result{err: plan.Apply(), apply: func(ui *Model) {
+					ui.goTo(home)
+					ui.status = "Saved to " + plan.Destination
+				}}
+			})
+		},
+	)
+}
+
+func appendFile(b *strings.Builder, file models.File) {
+	fmt.Fprintf(b, "\n\n── %s ──\n", file.Path)
+	if !utf8.Valid(file.Data) {
+		fmt.Fprintf(b, "Binary asset · %d bytes", len(file.Data))
+		return
+	}
+	b.Write(file.Data)
+}
+
+func (m *Model) inspectRow() {
+	rows := m.rows()
+	if len(rows) == 0 {
+		return
+	}
+	i := rows[m.pos].index
+	if m.page == notes {
+		note := m.memories[i]
+		m.show(fmt.Sprintf("Private memory · revision %d", note.Revision), note.Content)
+		return
+	}
+	item := m.items[i]
+	var b strings.Builder
+	fmt.Fprintf(
+		&b,
+		"%s · %s · %s\n%s\n%s",
+		item.Source.Tool,
+		item.Kind,
+		item.Activation,
+		item.Path,
+		strings.Join(item.Warnings, "\n"),
+	)
+	if item.Kind == models.Note {
+		b.WriteString("Inactive note")
+	}
+	for _, file := range item.Files {
+		if service.Sensitive(file) {
+			b.WriteString("\nPotentially sensitive file hidden. Review the original.")
+			continue
+		}
+		appendFile(&b, file)
+	}
+	m.show("Source preview", b.String())
+}
+
+// Show text as a unified diff. Binary files need an identity even when they cannot be rendered.
+func appendChange(b *strings.Builder, plan cli.Review, file models.File) {
+	old, exists := plan.Baseline(file.Path)
+	label := "/dev/null"
+	if exists {
+		label = "a/" + file.Path
+	}
+	b.WriteString("\n")
+	if file.Executable {
+		b.WriteString("Executable file\n")
+	}
+	if !utf8.Valid(file.Data) || !utf8.Valid(old) || bytes.IndexByte(file.Data, 0) >= 0 ||
+		len(file.Data) == 0 {
+		fmt.Fprintf(b, "%s  ·  %d bytes  ·  SHA-256 %x\n", file.Path, len(file.Data), sha256.Sum256(file.Data))
+		return
+	}
+	b.WriteString(udiff.Unified(label, "b/"+file.Path, string(old), string(file.Data)))
+}
