@@ -131,6 +131,8 @@ The [standalone discovery example](examples/discovery/main.go) runs without a da
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for changes to `main`. A `feat:` or `fix:` commit contributes to the next version. [Release Please](https://github.com/googleapis/release-please) maintains a pull request with the version and changelog. Merging it creates the tag and GitHub release. GoReleaser then builds macOS, Linux and Windows archives for amd64 and arm64 and attaches them with SHA-256 checksums.
 
+Cairn starts with release candidates. Merging the first release PR publishes the Git tag `v0.1.0-rc.1` and a GitHub prerelease with the same binaries and checksums as a stable release. Each subsequent candidate gets a new tag. Find candidates on the [Releases page](https://github.com/craigh33/cairn/releases) by tag. GitHub keeps the latest stable release separate. See [promoting a candidate](CONTRIBUTING.md#promoting-a-candidate).
+
 Maintainers should enable **Allow GitHub Actions to create and approve pull requests** in Settings → Actions → General for the default workflow token. For private repositories with code scanning enabled, set the Actions variable `ENABLE_CODEQL` to `true` to scan Go and workflow files.
 
 ## Licence
