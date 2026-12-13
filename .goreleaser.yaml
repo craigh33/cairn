@@ -29,6 +29,6 @@ checksum:
 changelog:
   disable: true
 
-# Release Please creates the release and owns its notes.
+# CI uploads verified archives. Release Please owns stable releases.
 release:
   disable: true

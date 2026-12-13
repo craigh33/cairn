@@ -26,17 +26,13 @@ Install both hook stages before contributing. The hooks check whitespace, final 
 
 Run `make snapshot` to build the release packages locally. On Linux amd64, run `python3 scripts/check_archives.py` with Python 3.10 or newer to verify the six archives and run the extracted CLI in a temporary home. CI repeats the check against the release tag before uploading. Update [the packaged quick start](docs/releases/README.md) when changing CLI examples. Review the version and changelog in the Release Please PR. Merging that PR publishes a GitHub release and attaches the archives and checksums. See [release settings](README.md#releases) for repository configuration.
 
-### Promoting a candidate
+### Releases
 
-While `prerelease` is true in `release-please-config.json`, review each proposed candidate before merging. Release Please publishes the tag and marks the GitHub release as a prerelease. CI verifies the tag commit and release status before packaging. An ordinary push to main only updates the proposal.
+Each successful push to `main`, including documentation changes, builds a candidate from the pushed commit. Only a stable release changes the root version in `.release-please-manifest.json`. Leave this file to Release Please. Review its PR for the version, changelog and green checks before merging. A stable merge publishes only the stable tag and binaries.
 
-To promote a tested candidate such as `v0.1.0-rc.2`, set `prerelease` to `false` in a separate PR. Keep the prerelease versioning strategy. Include the following footer after a blank line in the squash commit message, using the intended stable version.
+The first series starts at `v0.1.0-rc.1`. The suffix counts first-parent commits since the last stable manifest update, starting with the introduction of the candidate workflow. Multiple commits in one push or failed checks can leave gaps. The next series starts at 1. Fixes and documentation target the next patch, features target the next minor and breaking changes target the next major (minor before 1.0). A stable `Release-As` footer overrides that target. The stable changelog continues from the last stable manifest version, ignoring candidate tags.
 
-```text
-Release-As: 0.1.0
-```
-
-Review the resulting release PR for the exact stable version and merge it when ready to publish. The candidate tags remain available. Leave `prerelease` false for normal stable bumps. Set it back to true before the next candidate series.
+Use the original Actions run to retry a failed build. The same commit computes the same candidate tag. A tag pointing elsewhere fails the run. An interrupted draft upload can resume. Published candidate assets stay unchanged. Dispatching CI Release on main rechecks the current commit. Check the candidate release on GitHub and use the SHA-256 checksums in its assets.
 
 ## Database checks
 

@@ -8,63 +8,98 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   build:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci-build.yaml
 
-  release-please:
+  plan:
     needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.plan.outputs.channel }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: plan
+        run: python3 scripts/candidate.py >> "$GITHUB_OUTPUT"
+
+  # Only a stable manifest change can publish the reviewed Release Please PR.
+  release-please:
+    needs: plan
+    if: needs.plan.outputs.channel == 'stable'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       issues: write
       pull-requests: write
-    outputs:
-      created: ${{ steps.release.outputs.release_created }}
-      tag: ${{ steps.release.outputs.tag_name }}
-      sha: ${{ steps.release.outputs.sha }}
     steps:
       - uses: googleapis/release-please-action@v5
-        id: release
         with:
+          skip-github-pull-request: true
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # Tags created with GITHUB_TOKEN do not trigger a separate push workflow.
+  # A newer run can replace a queued PR refresh, never a build or publication.
+  propose-stable:
+    needs: [plan, release-please]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.release-please.result == 'skipped' || needs.release-please.result == 'success')
+    concurrency:
+      group: stable-release-please
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: googleapis/release-please-action@v5
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
+
+  # A stable tag is created by Release Please. A candidate tag stays local
+  # until its binaries have passed verification.
   package:
-    needs: release-please
-    if: needs.release-please.outputs.created == 'true'
+    needs: [plan, release-please]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.channel == 'candidate' || needs.release-please.result == 'success')
+    concurrency:
+      group: package-${{ github.sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      RELEASE_TAG: ${{ needs.release-please.outputs.tag }}
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - name: Verify release tag and channel
+      - name: Check tag ownership and prepare the build
         env:
-          RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
-          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_SHA"
-          prerelease=false
-          if [[ "$RELEASE_TAG" == *-* ]]; then
-            prerelease=true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$CHANNEL" == candidate ]]; then
+            if ! git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+              git tag "$RELEASE_TAG" "$GITHUB_SHA"
+            fi
+          else
+            gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease |
+              jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and (.isDraft or .isPrerelease | not)'
           fi
-          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease |
-            jq -e --arg tag "$RELEASE_TAG" --argjson pre "$prerelease" \
-              '.tagName == $tag and .isDraft == false and .isPrerelease == $pre'
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$GITHUB_SHA"
 
       - uses: actions/setup-go@v7
         with:
@@ -81,7 +116,14 @@ jobs:
       - name: Verify tagged archives
         run: python3 scripts/check_archives.py "$RELEASE_TAG"
 
-      - name: Attach archives to the Release Please release
+      - name: Publish verified candidate
+        if: needs.plan.outputs.channel == 'candidate'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish_candidate.sh
+
+      - name: Attach archives to the stable Release Please release
+        if: needs.plan.outputs.channel == 'stable'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" dist/*.tar.gz dist/*.zip dist/checksums.txt --clobber
