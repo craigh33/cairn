@@ -24,7 +24,7 @@ Install both hook stages before contributing. The hooks check whitespace, final 
 
 ## Maintainers
 
-Run `make snapshot` to test the release packages locally. Review the version and changelog in the Release Please PR. Merging that PR publishes a GitHub release and attaches the archives and checksums. See [release settings](README.md#releases) for repository configuration.
+Run `make snapshot` to build the release packages locally. On Linux amd64, run `python3 scripts/check_archives.py` with Python 3.10 or newer to verify the six archives and run the extracted CLI in a temporary home. CI repeats the check against the release tag before uploading. Update [the packaged quick start](docs/releases/README.md) when changing CLI examples. Review the version and changelog in the Release Please PR. Merging that PR publishes a GitHub release and attaches the archives and checksums. See [release settings](README.md#releases) for repository configuration.
 
 ## Database checks
 

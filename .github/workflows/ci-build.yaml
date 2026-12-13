@@ -40,6 +40,9 @@ jobs:
           version: "~> v2"
           args: release --snapshot --clean
 
+      - name: Verify snapshot archives
+        run: python3 scripts/check_archives.py
+
   database-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15

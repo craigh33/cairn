@@ -14,6 +14,12 @@ builds:
 
 archives:
   - formats: [tar.gz]
+    files:
+      - src: docs/releases/README.md
+        strip_parent: true
+      - CHANGELOG*
+      - LICENCE*
+      - LICENSE*
     format_overrides:
       - goos: windows
         formats: [zip]
