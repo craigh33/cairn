@@ -11,6 +11,7 @@ const usage = `Cairn — portable memory for coding agents
 Run cairn in a terminal to open the interactive app.
 
 Usage: cairn [--help | --version]
+       cairn install [--dir PATH] [--replace]
        cairn settings list|get KEY|set KEY VALUE|reset KEY [--json] [--root PATH]
        cairn completion bash|zsh|fish|powershell
        cairn init [--root PATH] [--json]

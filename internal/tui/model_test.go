@@ -68,7 +68,7 @@ func (s session) setup() {
 	s.t.Helper()
 	s.complete(s.model.Init())
 	s.show("Welcome")
-	s.press(tea.KeyEnter)
+	s.press('c')
 	s.complete(s.press(tea.KeyEnter))
 	s.press(' ')
 	s.press('\x13')
@@ -90,7 +90,7 @@ func TestSetupAndCancellation(t *testing.T) {
 	}
 	s.press('\x13')
 	s.complete(s.press('y'))
-	s.show("Setup complete")
+	s.show("Ready")
 	s.press('s')
 	s.show("portable")
 	s.press(tea.KeyEnter)
@@ -155,4 +155,31 @@ func TestCancelledReadAndResize(t *testing.T) {
 	}
 	s.model.Update(tea.WindowSizeMsg{Width: 25, Height: 10})
 	s.show("Enlarge")
+}
+
+func TestDefaultStart(t *testing.T) {
+	s, home := fresh(t)
+	s.complete(s.model.Init())
+	s.show("SQLite")
+	s.show("Customise")
+	if _, err := os.Stat(filepath.Join(home, ".cairn")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("welcome wrote files")
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Overview")
+	if _, err := os.Stat(filepath.Join(home, ".cairn", "cairn.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(
+		filepath.Join(home, ".local", "state", "cairn", "profile.toml"),
+	); !errors.Is(
+		err,
+		os.ErrNotExist,
+	) {
+		t.Fatal("default start pinned this machine's paths")
+	}
+	s.complete(s.model.Init())
+	s.show("Overview")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("No notes")
 }

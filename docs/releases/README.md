@@ -1,41 +1,26 @@
 # Cairn
 
-Cairn keeps your coding agent instructions, skills and notes in a portable checkout. The executable in this directory runs offline. You can start with the bundled CLI and its built-in SQLite support.
+Run Cairn directly from the extracted folder, or install a copy for your user. Both use the same local library and private notes. You can delete the extracted folder after installation.
 
-## Check the download
+## Choose a download
 
-Compare the archive's SHA-256 digest with the matching line in `checksums.txt` from the same GitHub release. Use `sha256sum` on Linux, `shasum -a 256` on macOS or `Get-FileHash -Algorithm SHA256` in PowerShell. Run the commands below from the extracted directory.
+Open [GitHub Releases](https://github.com/craigh33/cairn/releases) and choose a release. Sign in if the repository is private. Select `darwin` for macOS, `linux` for Linux or `windows` for Windows. Choose `arm64` for Apple silicon or other ARM64 machines and `amd64` for Intel or AMD PCs and Intel Macs.
 
-## Open the app
+Compare the archive’s SHA-256 hash with `checksums.txt` from the same release. Use `shasum -a 256` on macOS, `sha256sum` on Linux or `Get-FileHash -Algorithm SHA256` in PowerShell. Extract the archive and open a terminal in that folder.
 
-Run `./cairn` in a terminal or `.\cairn.exe` in PowerShell. Choose a checkout and providers. Press **Ctrl+S** to review setup and **y** to confirm. From Overview press **p** for project scope, **s** for settings and **?** for help. Use **Esc** to go back and **q** to quit. Scripted commands also work without a terminal.
+| Platform | Run directly | Install | Default destination |
+| --- | --- | --- | --- |
+| macOS or Linux | `./cairn` | `./cairn install` | `~/.local/bin/cairn` |
+| Windows PowerShell | `.\cairn.exe` | `.\cairn.exe install` | `%LOCALAPPDATA%\Programs\Cairn\cairn.exe` |
 
-## Try a project note
+The installer prints the full path. Run `cairn` if the directory is on your PATH, or use the printed path. To install into a directory already on PATH, add `--dir PATH` to the install command. Cairn leaves your shell configuration unchanged.
 
-On macOS or Linux, run the following commands.
+## First launch
 
-```sh
-./cairn --version
-./cairn --help
-./cairn init
-./cairn memory add --project demo "Seed the database before integration tests."
-./cairn memory search --project demo seed
-```
+Press **Enter** to start with the local defaults. Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, **?** shows help and **q** quits.
 
-On Windows, use PowerShell.
+## Update or remove
 
-```powershell
-.\cairn.exe --version
-.\cairn.exe --help
-.\cairn.exe init
-.\cairn.exe memory add --project demo "Seed the database before integration tests."
-.\cairn.exe memory search --project demo seed
-```
+Close the app. From a newly verified download, run the install command again with `--replace` and the same optional `--dir`. Check the installed copy with `cairn --version`. To uninstall, remove only the installed executable. Your library, preferences and private notes stay in your user account.
 
-By default, Cairn uses `.cairn/` and `.local/state/cairn/cairn.sqlite` under your home directory. Use `cairn settings set root /absolute/path/to/dotfiles/.cairn` to remember your checkout. Set `sqlite_path` the same way for a private database. Theme and provider order travel in `.cairn/settings.toml`. Local paths stay in `.local/state/cairn/profile.toml` under your home directory. Use `cairn settings list` to check settings and any environment overrides. Keep the database outside your dotfiles. Project notes stay private until you explicitly export them, and they never become agent instructions.
-
-## Explore a project
-
-From the extracted directory, run `./cairn scan --from claude --project demo --repo /path/to/project` with your project path. In PowerShell, use `.\cairn.exe` and a Windows path. A scan lists candidates without changing the project. Review the source and use `import --dry-run` with a candidate ID before importing. Use `diff` to preview output in a separate staging directory.
-
-See the [source guide](https://github.com/craigh33/cairn#readme) for transfer commands and the [provider guides](https://github.com/craigh33/cairn/tree/main/docs/providers) for tested client versions and limitations.
+[User guide](https://github.com/craigh33/cairn/blob/main/docs/usage.md) · [Storage and recovery](https://github.com/craigh33/cairn/blob/main/docs/architecture/storage.md)

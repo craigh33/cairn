@@ -14,6 +14,8 @@ make build
 pre-commit run --all-files
 ```
 
+Run `./bin/cairn` after building. The [package guide](docs/architecture/README.md) describes the layout. The [discovery example](examples/discovery/main.go) runs without a database via `go run ./examples/discovery /path/to/project`.
+
 Install both hook stages before contributing. The hooks check whitespace, final newlines and YAML, prevent direct commits to main, lint changed Go code, scan staged changes for secrets and check commit messages. CI runs the complete Go lint and test suite and builds a release snapshot.
 
 ## Review
@@ -24,9 +26,11 @@ Install both hook stages before contributing. The hooks check whitespace, final 
 
 ## Maintainers
 
-Run `make snapshot` to build the release packages locally. On Linux amd64, run `python3 scripts/check_archives.py` with Python 3.10 or newer to verify the six archives and run the extracted CLI in a temporary home. CI repeats the check against the release tag before uploading. Update [the packaged quick start](docs/releases/README.md) when changing CLI examples. Review the version and changelog in the Release Please PR. Merging that PR publishes a GitHub release and attaches the archives and checksums. See [release settings](README.md#releases) for repository configuration.
+Run `make snapshot` to build the release packages locally. On Linux amd64, run `python3 scripts/check_archives.py` with Python 3.10 or newer to verify the six archives and run the extracted CLI in a temporary home. CI repeats the check against the release tag before uploading. Native macOS and Windows jobs also install the executable in a temporary home, remove the original and exercise SQLite. Update [the packaged quick start](docs/releases/README.md) when changing CLI examples. Review the version and changelog in the Release Please PR. Merging that PR publishes a GitHub release and attaches the archives and checksums.
 
 ### Releases
+
+Maintainers should enable **Allow GitHub Actions to create and approve pull requests** in Settings → Actions → General for the default workflow token. For private repositories with code scanning enabled, set the Actions variable `ENABLE_CODEQL` to `true` to scan Go and workflow files.
 
 Each successful push to `main`, including documentation changes, builds a candidate from the pushed commit. Each candidate’s changelog links the tagged commit and its merged pull request. A direct push shows the commit and its subject. Only a stable release changes the root version in `.release-please-manifest.json`. Leave this file to Release Please. Review its PR for the version, changelog and green checks before merging. A stable merge publishes only the stable tag and binaries.
 

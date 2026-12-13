@@ -146,7 +146,7 @@ func refreshed(message string) result {
 	_, err = os.Stat(filepath.Join(prefs.Config.Root, "cairn.json"))
 	missing := errors.Is(err, os.ErrNotExist)
 	if err != nil && !missing {
-		return result{err: errors.New("cannot read checkout")}
+		return result{err: errors.New("cannot open the library")}
 	}
 	return result{apply: func(ui *Model) {
 		ui.prefs = prefs
@@ -285,6 +285,10 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 
 func (m *Model) keys(key string) tea.Cmd {
 	switch key {
+	case "c":
+		if m.page == setup {
+			return m.setupRoot()
+		}
 	case "q":
 		return tea.Quit
 	case keyEsc, "left":
@@ -293,7 +297,12 @@ func (m *Model) keys(key string) tea.Cmd {
 			return tea.Quit
 		case confirm:
 			m.cancelPrompt()
-		case inspect, review, choose, targets:
+		case choose:
+			if m.back == setup {
+				return m.reload()
+			}
+			m.goTo(settings)
+		case inspect, review, targets:
 			if m.page == targets {
 				m.pos = 0
 			}
@@ -314,7 +323,12 @@ func (m *Model) keys(key string) tea.Cmd {
 		m.move(m.height - 10)
 	case "pgup":
 		m.move(10 - m.height)
-	case keyEnter, "right":
+	case "right":
+		if m.page == setup {
+			return nil
+		}
+		return m.enter()
+	case keyEnter:
 		return m.enter()
 	case "y":
 		if m.page == confirm {
@@ -391,7 +405,7 @@ func (m *Model) enter() tea.Cmd {
 	case unavailable:
 		return m.reload()
 	case setup:
-		return m.setupRoot()
+		return m.startLibrary(m.prefs, false)
 	case home:
 		return m.openPage()
 	case settings:

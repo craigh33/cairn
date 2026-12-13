@@ -46,6 +46,26 @@ jobs:
       - name: Verify snapshot archives
         run: python3 scripts/check_archives.py
 
+  native-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build native executable
+        run: go build -o cairn-native.exe ./cmd
+      - name: Install, remove the original and use SQLite
+        run: python3 scripts/check_archives.py --binary cairn-native.exe
+
   database-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -3,7 +3,9 @@
 import argparse
 import hashlib
 import json
+import os
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -18,22 +20,35 @@ def require(condition, message):
 
 
 def check_cli(binary, tag):
-    with tempfile.TemporaryDirectory() as home:
-        executable = Path(home) / "cairn"
+    with tempfile.TemporaryDirectory(prefix="cairn smoke ") as home:
+        windows = os.name == "nt"
+        env = {"HOME": home, "USERPROFILE": home, "LOCALAPPDATA": home}
+        if windows:
+            env["SystemRoot"] = os.environ["SystemRoot"]
+        executable = Path(home) / ("cairn.exe" if windows else "cairn")
         executable.write_bytes(binary)
         executable.chmod(0o700)
 
         def run(*args):
             return subprocess.run(
-                [executable, *args], env={"HOME": home}, cwd=home,
+                [executable, *args], env=env, cwd=home,
                 check=True, text=True, stdout=subprocess.PIPE, timeout=30,
             ).stdout.strip()
 
         require(run("--version") == f"cairn {tag}", "Wrong embedded version")
+        installed = Path(home) / ("Programs/Cairn/cairn.exe" if windows else ".local/bin/cairn")
+        run("install")
+        require(installed.is_file(), "User install failed")
+        require(not (Path(home) / ".cairn").exists(), "Install created a library")
+        run("install")
+        executable.unlink()
+        executable = installed
+        require(run("--version") == f"cairn {tag}", "Installed version differs")
         run("init")
         require((Path(home) / ".cairn/cairn.json").is_file(), "Missing portable manifest")
         require((Path(home) / ".local/state/cairn/cairn.sqlite").is_file(), "Missing private database")
         run("memory", "add", "--project", "demo", "Seed the database before integration tests.")
+        run("install")
         results = run("memory", "search", "--project", "demo", "seed")
         require("Seed the database" in results, "Quick start search failed")
 
@@ -61,7 +76,12 @@ def check_contents(archive, system, arch, tag):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", nargs="?", help="expected release tag, omit for a snapshot")
+    parser.add_argument("--binary", type=Path, help="smoke test a native build instead of archives")
     args = parser.parse_args()
+    if args.binary:
+        check_cli(args.binary.read_bytes(), args.tag or "dev")
+        print(f"Verified installation on {sys.platform}")
+        return
     metadata = json.loads((DIST / "metadata.json").read_text())
     version = metadata["version"]
     tag = metadata["tag"]
