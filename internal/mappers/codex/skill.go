@@ -3,6 +3,7 @@ package codex
 
 import (
 	"errors"
+	"fmt"
 
 	"go.yaml.in/yaml/v3"
 
@@ -26,6 +27,32 @@ func ApplyPolicy(item *models.Artifact) error {
 		if len(opts.Dependencies) > 0 {
 			item.Warnings = append(item.Warnings, "Check Codex tool dependencies before use")
 			item.Targets = []string{"codex"}
+		}
+	}
+	return nil
+}
+
+// CheckTools reports missing local MCP settings without starting any servers.
+func CheckTools(item *models.Artifact, cfg native.Config) error {
+	for _, file := range item.Files {
+		if file.Path != "agents/openai.yaml" {
+			continue
+		}
+		var doc native.ToolRequirements
+		if yaml.Unmarshal(file.Data, &doc) != nil {
+			return errors.New("invalid Codex tool requirements")
+		}
+		for _, tool := range doc.Dependencies.Tools {
+			if tool.Type != "mcp" {
+				continue
+			}
+			server, ok := cfg.Servers[tool.Value]
+			if !ok || server.Enabled != nil && !*server.Enabled {
+				item.Warnings = append(
+					item.Warnings,
+					fmt.Sprintf("MCP tool %q is missing or disabled in this profile.", tool.Value),
+				)
+			}
 		}
 	}
 	return nil

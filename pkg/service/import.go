@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -65,7 +66,8 @@ func sameFiles(a, b []models.File) bool {
 // Sensitive flags common credentials and machine-specific paths before preview.
 func Sensitive(file models.File) bool {
 	name := strings.ToLower(file.Path)
-	if strings.HasSuffix(name, ".pem") || strings.HasSuffix(name, ".key") || strings.HasPrefix(name, ".env") {
+	if strings.HasSuffix(name, ".pem") || strings.HasSuffix(name, ".key") ||
+		strings.HasPrefix(path.Base(name), ".env") {
 		return true
 	}
 	pattern := regexp.MustCompile(

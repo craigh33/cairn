@@ -54,16 +54,13 @@ func readOne(ctx context.Context, plan *filesystem.Plan, root *os.Root, entry mo
 			return models.Artifact{}, err
 		}
 		item.Files = files
-		if err := verifyPolicy(item); err != nil {
-			return models.Artifact{}, err
-		}
-	} else {
-		data, exists, err := plan.Read(entry.Path)
-		if err != nil || !exists || len(data) == 0 {
-			return models.Artifact{}, errors.New("missing or empty document")
-		}
-		item.Files = []models.File{{Path: path.Base(entry.Path), Data: data}}
+		return verifyBundle(item)
 	}
+	data, exists, err := plan.Read(entry.Path)
+	if err != nil || !exists || len(data) == 0 {
+		return models.Artifact{}, errors.New("missing or empty document")
+	}
+	item.Files = []models.File{{Path: path.Base(entry.Path), Data: data}}
 	return item, nil
 }
 
@@ -79,4 +76,11 @@ func verifyPolicy(item models.Artifact) error {
 	default:
 		return nil
 	}
+}
+
+func verifyBundle(item models.Artifact) (models.Artifact, error) {
+	if err := agentskills.ValidateReferences(item.Files); err != nil {
+		item.Warnings = append(item.Warnings, err.Error())
+	}
+	return item, verifyPolicy(item)
 }
