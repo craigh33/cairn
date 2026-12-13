@@ -78,7 +78,7 @@ Select the App or CLI explicitly. Tests cover ancestor discovery in a Git reposi
 
 ## Staging check
 
-Run `cairn diff --to antigravity --client app --project demo --output ./stage ID` with a selected App rule. For CLI records use `--client cli`. Replace `diff` with `apply` in a disposable directory and rescan. Synthetic tests cover all four triggers, manual CLI rejection, 24,000 and 24,001 bytes, references, repeated staging, folder-name inference and workflow collisions. Custom paths and unresolved references require manual review. Automatic learned-memory reads and writes remain unverified and disabled.
+Run `cairn diff --to antigravity --client app --project demo --output ./stage ID` with a selected App rule. For CLI records use `--client cli`. Replace `diff` with `apply` in a disposable directory and rescan. Synthetic tests cover all four triggers, manual CLI rejection, 24,000 and 24,001 bytes, references, repeated staging, folder-name inference and workflow collisions. The destination scan blocks same-name legacy skills, manifest exclusions and workflow collisions that could replace a command. Custom paths and unresolved references require manual review. Automatic learned-memory reads and writes remain unverified and disabled.
 
 ## Installed CLI check
 

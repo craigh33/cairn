@@ -99,3 +99,74 @@ func TestNestedRepositoryBoundary(t *testing.T) {
 		t.Fatal("unreported priority override")
 	}
 }
+
+func TestCLIOnlyLocations(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	put(t, dir, ".gemini/config/skills.json", `{"exclude":["review"]}`)
+	for _, base := range []string{".gemini/config", ".gemini", ".gemini/antigravity-cli"} {
+		put(t, dir, base+"/skills/review/SKILL.md", "---\ndescription: Review\n---\nSummary")
+	}
+	for _, test := range []struct {
+		client string
+		want   int
+	}{{"app", 0}, {"cli", 2}} {
+		p, err := antigravity.New(dir, test.client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, err := p.Skills(t.Context(), models.Scope{})
+		if err != nil || len(items) != test.want {
+			t.Fatal(items, err)
+		}
+		if len(items) > 0 && len(items[1].Warnings) == 0 {
+			t.Fatal("missing collision warning")
+		}
+	}
+}
+
+func TestNativeSkillDestination(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p, err := antigravity.New(dir, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := models.Scope{Project: "demo"}
+	const doc = "---\ndescription: Review\nmetadata:\n  name: example\n---\nRead."
+	const target = ".agents/skills/review/SKILL.md"
+	put(t, dir, target, doc)
+	items, err := p.Skills(t.Context(), scope)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	if _, err := p.RenderSkill(t.Context(), items[0]); err != nil {
+		t.Fatal(err)
+	}
+	put(t, dir, ".agent/skills/review/SKILL.md", doc)
+	if _, err := p.RenderSkill(t.Context(), items[0]); err == nil {
+		t.Fatal("accepted competing legacy root")
+	}
+	put(t, dir, target, "---\nname: review\n---\nMissing description")
+	if _, err := p.Skills(t.Context(), scope); err == nil {
+		t.Fatal("accepted missing description")
+	}
+}
+
+func TestDestinationExclusions(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p, err := antigravity.New(dir, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, dir, ".agents/skills/example/SKILL.md", "---\ndescription: Example\n---\nReview.")
+	items, err := p.Skills(t.Context(), models.Scope{Project: "demo"})
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	put(t, dir, ".agents/skills.json", `{"exclude":["example"]}`)
+	if _, err := p.RenderSkill(t.Context(), items[0]); err == nil {
+		t.Fatal("ignored destination manifest")
+	}
+}

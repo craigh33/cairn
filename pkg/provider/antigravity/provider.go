@@ -179,7 +179,12 @@ func (p Provider) skillNames(plan *filesystem.Plan, scope models.Scope, inv inve
 		}
 		defaults = append(defaults, extra...)
 	}
-	return append(names, inv.combine(scope, defaults)...), nil
+	for _, name := range inv.combine(scope, defaults) {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
 }
 func workflows(plan *filesystem.Plan, item *models.Artifact) error {
 	for _, base := range locations(item.Scope) {

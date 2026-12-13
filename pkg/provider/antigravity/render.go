@@ -6,7 +6,8 @@ import (
 	"errors"
 	"path"
 	"slices"
-	"strings"
+
+	"go.yaml.in/yaml/v3"
 
 	"github.com/craigh33/cairn/internal/agentskills"
 	"github.com/craigh33/cairn/internal/filesystem"
@@ -75,9 +76,8 @@ func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]mode
 		item.Extensions["native.path"] != path.Join(item.Scope.Directory, dir, name) {
 		return nil, errors.New("review skill client or non-default root")
 	}
-	item.Warnings = nil
-	if err := workflows(filesystem.NewPlan(p.root), &item); err != nil || len(item.Warnings) > 0 {
-		return nil, errors.New("review workflow collision before staging")
+	if err := p.checkTarget(item); err != nil {
+		return nil, err
 	}
 	item.Files = slices.Clone(item.Files)
 	for i, file := range item.Files {
@@ -88,10 +88,53 @@ func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]mode
 		if err != nil {
 			return nil, err
 		}
-		if !strings.Contains(string(head), "name:") {
+		var fields map[string]any
+		if yaml.Unmarshal(head, &fields) != nil {
+			return nil, errors.New("invalid skill metadata")
+		}
+		if _, ok := fields["name"]; !ok {
 			_, body, _ := bytes.Cut(file.Data, []byte("\n"))
 			item.Files[i].Data = append([]byte("---\nname: "+name+"\n"), body...)
 		}
 	}
 	return agentskills.Render(item, dir)
+}
+
+func (p Provider) checkTarget(item models.Artifact) error {
+	if err := item.Scope.Validate(); err != nil {
+		return err
+	}
+	plan := filesystem.NewPlan(p.root)
+	item.Warnings = nil
+	if err := workflows(plan, &item); err != nil || len(item.Warnings) > 0 {
+		return errors.New("a skill would replace a same-name workflow command")
+	}
+	levels := p.levels(item.Scope)
+	inv, err := discover(plan, levels, skills)
+	if err != nil {
+		return err
+	}
+	target := item.Extensions["native.path"]
+	if matches(inv.exclude, target) {
+		return errors.New("destination manifest excludes this skill")
+	}
+	for _, level := range levels {
+		if err := p.checkCompetition(plan, level, inv, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p Provider) checkCompetition(plan *filesystem.Plan, scope models.Scope, inv inventory, target string) error {
+	names, err := p.skillNames(plan, scope, inv)
+	if err != nil {
+		return err
+	}
+	for _, candidate := range names {
+		if candidate != target && path.Base(candidate) == path.Base(target) {
+			return errors.New("competing skill at destination, review discovery order")
+		}
+	}
+	return nil
 }
