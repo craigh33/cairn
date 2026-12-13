@@ -14,7 +14,7 @@ func Native(
 	ctx context.Context,
 	item models.Artifact,
 	tool, dir, suffix string,
-	mode func(string, []byte) (string, error),
+	mode func(string, []byte) (Activation, error),
 ) ([]models.File, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -27,11 +27,16 @@ func Native(
 	}
 	data := item.Files[0].Data
 	activation, err := mode(name, data)
-	if err != nil || activation != item.Activation {
+	if err != nil || activation.Mode != item.Activation {
 		return nil, errors.New("unverified or changed native activation")
 	}
+	if activation.Selector != item.Extensions["native.selector"] {
+		return nil, errors.New(
+			"missing or changed native selector. Review the source and reimport into a fresh checkout",
+		)
+	}
 	kind := models.Guidance
-	if activation != "" {
+	if activation.Mode != "" {
 		kind = models.Conditional
 	}
 	if item.Kind != kind {

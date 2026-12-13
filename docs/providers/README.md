@@ -12,6 +12,12 @@ Cairn imports selected content into a portable checkout. Output below refers to 
 
 Cross-provider output is limited to compatible Claude and Codex content. Private database notes only enter the checkout via an explicit push or backup. No CLI action turns notes into instructions.
 
+## Editing conditional rules
+
+Edit the Markdown body in your checkout to change the guidance. Cairn records a SHA-256 fingerprint of the original selector in `cairn.json` under `native.selector`. It checks Kiro file patterns and auto names and descriptions, Cursor globs and agent descriptions, and Antigravity globs and model decision descriptions before preview or staging.
+
+If a selector changed or an older checkout lacks it, review the rule in its native location and import it into a fresh checkout. Compare the two checkouts and carry over any reviewed body edits. Keep the previous checkout until you have verified the new preview. The manifest is part of the review and must be trusted alongside its files.
+
 ## Claude Code and Codex round trip
 
 Use Python 3.10 or newer and Git on Linux. From the repository root, build Cairn and run the offline file checks. The script creates empty homes for the source and destination, imports synthetic guidance and two skills, and rebuilds the private index from the dotfiles checkout. It compares the preview with the applied paths and expects an empty second diff.

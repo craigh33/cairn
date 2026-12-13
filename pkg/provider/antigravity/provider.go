@@ -75,9 +75,9 @@ func (p Provider) Instructions(ctx context.Context, scope models.Scope) ([]model
 		if err != nil {
 			return nil, err
 		}
-		mode := func(name string, data []byte) (string, error) {
+		mode := func(name string, data []byte) (markdown.Activation, error) {
 			if standalone(level, name) {
-				return "", nil
+				return markdown.Activation{}, nil
 			}
 			return mapper.Modular(data)
 		}
@@ -99,7 +99,7 @@ func (p Provider) personalRules(
 	scope models.Scope,
 	inv inventory,
 ) ([]models.Artifact, error) {
-	mode := func(name string, data []byte) (string, error) {
+	mode := func(name string, data []byte) (markdown.Activation, error) {
 		if path.Dir(name) == inv.override {
 			return mapper.Mode(name, data)
 		}

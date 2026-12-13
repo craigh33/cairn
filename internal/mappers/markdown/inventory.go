@@ -2,6 +2,8 @@ package markdown
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,6 +12,21 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 )
 
+// Activation holds the native mode and the fields that determine when it applies.
+type Activation struct {
+	Mode     string
+	Selector string
+}
+
+// Selected fingerprints validated selector fields in provider-defined order.
+func Selected(mode string, fields ...any) (Activation, error) {
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return Activation{}, fmt.Errorf("encode rule selector: %w", err)
+	}
+	return Activation{Mode: mode, Selector: fmt.Sprintf("sha256:%x", sha256.Sum256(data))}, nil
+}
+
 // Inventory maps only named files and retains uninterpretable controls as restricted candidates.
 func Inventory(
 	ctx context.Context,
@@ -17,7 +34,7 @@ func Inventory(
 	scope models.Scope,
 	tool string,
 	names []string,
-	mode func(string, []byte) (string, error),
+	mode func(string, []byte) (Activation, error),
 ) ([]models.Artifact, error) {
 	var items []models.Artifact
 	for _, name := range names {
@@ -38,12 +55,15 @@ func Inventory(
 		item.Targets = []string{tool}
 		activation, err := mode(name, data)
 		if err != nil {
-			activation = "unresolved"
+			activation = Activation{Mode: "unresolved"}
 			item.Warnings = append(item.Warnings, err.Error())
 		}
-		if activation != "" {
+		if activation.Selector != "" {
+			item.Extensions["native.selector"] = activation.Selector
+		}
+		if activation.Mode != "" {
 			item.Kind = models.Conditional
-			item.Activation = activation
+			item.Activation = activation.Mode
 			item.Path = scope.Prefix() + "/rules/" + item.ID + ".md"
 		}
 		if strings.HasSuffix(name, "AGENTS.md") {

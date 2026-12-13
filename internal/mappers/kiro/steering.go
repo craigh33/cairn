@@ -15,39 +15,39 @@ import (
 )
 
 // Mode preserves explicit and implicit inclusion without resolving references.
-func Mode(name string, data []byte) (string, error) {
+func Mode(name string, data []byte) (markdown.Activation, error) {
 	if path.Base(name) == "AGENTS.md" {
-		return "", nil
+		return markdown.Activation{}, nil
 	}
 	if !bytes.HasPrefix(data, []byte("---")) {
 		if bytes.Contains(data, []byte("inclusion:")) || bytes.Contains(data, []byte("fileMatchPattern:")) {
-			return "", errors.New("misplaced steering controls")
+			return markdown.Activation{}, errors.New("misplaced steering controls")
 		}
-		return "", nil
+		return markdown.Activation{}, nil
 	}
 	raw, err := agentskills.Frontmatter(data)
 	var meta native.Steering
 	if err != nil || yaml.Unmarshal(raw, &meta) != nil {
-		return "", errors.New("invalid Kiro frontmatter")
+		return markdown.Activation{}, errors.New("invalid Kiro frontmatter")
 	}
 	return activation(meta)
 }
-func activation(meta native.Steering) (string, error) {
+func activation(meta native.Steering) (markdown.Activation, error) {
 	switch meta.Inclusion {
 	case "always", "":
 		if meta.Pattern == nil {
-			return "", nil
+			return markdown.Activation{}, nil
 		}
 	case "manual":
-		return "manual", nil
+		return markdown.Activation{Mode: "manual"}, nil
 	case "auto":
 		if strings.TrimSpace(meta.Name) != "" && strings.TrimSpace(meta.Description) != "" {
-			return "auto", nil
+			return markdown.Selected("auto", meta.Name, meta.Description)
 		}
 	case "fileMatch":
 		if markdown.Patterns(meta.Pattern) {
-			return "fileMatch", nil
+			return markdown.Selected("fileMatch", meta.Pattern)
 		}
 	}
-	return "", errors.New("unknown or incomplete steering mode")
+	return markdown.Activation{}, errors.New("unknown or incomplete steering mode")
 }
