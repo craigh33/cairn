@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	cmdScan      = "scan"
 	cmdPull      = "pull"
 	cmdPush      = "push"
 	cmdInventory = "inventory"
@@ -46,7 +47,7 @@ func Execute(ctx context.Context, args []string, version string, out, errOut io.
 	if len(args) > 0 && (args[0] == "diff" || args[0] == "apply" || args[0] == cmdInventory) {
 		return restoreCommand(ctx, args[0], args[1:], out, errOut)
 	}
-	if len(args) > 0 && (args[0] == "scan" || args[0] == "import") {
+	if len(args) > 0 && (args[0] == cmdScan || args[0] == "import") {
 		return transferCommand(ctx, args[0], args[1:], out, errOut)
 	}
 	if len(args) == 0 || (args[0] != "memory" && args[0] != cmdInit) {

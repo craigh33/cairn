@@ -63,7 +63,7 @@ See the [Claude topic workflow](docs/providers/claude.md#cairn-reader) and [Code
 ./bin/cairn scan --from antigravity --client cli --repo . --project demo
 ```
 
-Use the same options with `import` and one or more IDs. Kiro uses native skills by default. Add `--client cli-3.7.1+` for shared Kiro CLI roots. Choose `--client app` for Antigravity App. Cursor requires a project. A reviewed note can use `--from cursor --file excerpt.md --project demo`. Unresolved controls stay restricted. These readers use synthetic fixtures and their output is excluded from cross-client rendering.
+Use the same options with `import` and one or more IDs. Kiro uses native skills by default. Add `--client cli-3.7.1+` for shared Kiro CLI roots. Use [`--agent NAME`](docs/providers/kiro.md#check-a-custom-agent) to check a Kiro agent’s resource declarations without changing its configuration. Choose `--client app` for Antigravity App. Cursor requires a project. A reviewed note can use `--from cursor --file excerpt.md --project demo`. Unresolved controls stay restricted. These readers use synthetic fixtures and their output is excluded from cross-client rendering.
 
 ## Restore into a staging directory
 

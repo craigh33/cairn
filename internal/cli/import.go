@@ -31,8 +31,8 @@ const claudeTool = "claude"
 const codexTool = "codex"
 
 type transfer struct {
-	root, from, repo, project, file, directory, memory, client string
-	preview, json                                              bool
+	root, from, repo, project, file, directory, memory, client, agent string
+	preview, json                                                     bool
 }
 
 func transferCommand(ctx context.Context, command string, args []string, out, errOut io.Writer) int {
@@ -46,6 +46,7 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	flags.StringVar(&opts.root, "root", cfg.Root, "portable checkout")
 	flags.StringVar(&opts.from, "from", "", "claude, codex, cursor, kiro or antigravity")
 	flags.StringVar(&opts.client, "client", "", "Antigravity app or cli, Kiro cli-3.7.1+ for shared roots")
+	flags.StringVar(&opts.agent, "agent", "", "check a Kiro custom agent by name in the selected root")
 	flags.StringVar(&opts.repo, "repo", "", "repository root")
 	flags.StringVar(&opts.project, "project", "", "logical project")
 	flags.StringVar(&opts.directory, "directory", "", "working directory relative to repository")
@@ -63,21 +64,26 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	if err != nil {
 		return report(errOut, err)
 	}
-	if command == "scan" {
+	if command != cmdScan {
+		items, err = service.Select(items, flags.Args())
+		if err != nil {
+			return report(errOut, err)
+		}
+	}
+	if err := opts.checkSource(ctx, items, errOut); err != nil {
+		return report(errOut, err)
+	}
+	if command == cmdScan {
 		if err := display(out, items, opts.json); err != nil {
 			return report(errOut, err)
 		}
 		return 0
 	}
-	selected, err := service.Select(items, flags.Args())
-	if err != nil {
-		return report(errOut, err)
-	}
 	if err := profile().CheckPath(opts.root); err != nil {
 		return report(errOut, err)
 	}
 	plan := filesystem.NewPlan(opts.root)
-	if err := dotfiles.Import(plan, selected); err != nil {
+	if err := dotfiles.Import(plan, items); err != nil {
 		return report(errOut, err)
 	}
 	if err := showPlan(out, plan, opts); err != nil {
@@ -281,4 +287,31 @@ func displayPath(item models.Artifact) string {
 		return native
 	}
 	return item.Path
+}
+
+func checkAgent(ctx context.Context, root, agent string, items []models.Artifact, diagnostics io.Writer) error {
+	warnings, err := kiro.New(root).CheckResources(ctx, agent, items)
+	if err != nil {
+		return err
+	}
+	for _, warning := range warnings {
+		if _, err := fmt.Fprintln(diagnostics, warning); err != nil {
+			return errors.New("cannot write Kiro diagnostics")
+		}
+	}
+	return nil
+}
+
+func (o transfer) checkSource(ctx context.Context, items []models.Artifact, diagnostics io.Writer) error {
+	if o.agent == "" {
+		return nil
+	}
+	if o.from != kiroTool || o.file != "" || o.memory != "" {
+		return errors.New("--agent requires a Kiro profile or workspace")
+	}
+	base := o.repo
+	if base == "" {
+		base, _ = os.UserHomeDir()
+	}
+	return checkAgent(ctx, base, o.agent, items, diagnostics)
 }

@@ -87,7 +87,14 @@ func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Arti
 	if err != nil {
 		return nil, err
 	}
+	seen := map[string]string{}
 	for i, item := range items {
+		name := path.Base(item.Path)
+		if first, ok := seen[name]; ok {
+			items[i].Warnings = append(items[i].Warnings, "Shadowed by "+first+" under Kiro CLI discovery rules.")
+			continue
+		}
+		seen[name] = item.Extensions["native.path"]
 		for _, dir := range roots {
 			if p.conflict(scope, path.Join(dir, path.Base(item.Path), "SKILL.md")) {
 				items[i].Warnings = append(
