@@ -84,6 +84,9 @@ func checkAlias(root *os.Root, prefix, name string) error {
 }
 
 func warn(item *models.Artifact, meta Metadata) {
+	if err := ValidateReferences(item.Files); err != nil {
+		item.Warnings = append(item.Warnings, err.Error())
+	}
 	if meta.Compatibility != "" {
 		item.Warnings = append(item.Warnings, "Review skill compatibility requirements before installation.")
 	}

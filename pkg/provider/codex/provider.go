@@ -32,6 +32,9 @@ func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Arti
 		if err := mapper.ApplyPolicy(&items[i]); err != nil {
 			return nil, err
 		}
+		if err := mapper.CheckTools(&items[i], cfg); err != nil {
+			return nil, err
+		}
 		if p.disabled(items[i], cfg.Skills.Config) {
 			items[i].Activation = "disabled"
 			items[i].Warnings = append(items[i].Warnings, "Disabled in this Codex profile. Installation is blocked.")

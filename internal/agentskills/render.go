@@ -18,6 +18,9 @@ func Render(item models.Artifact, dir string) ([]models.File, error) {
 	if item.Activation != "" && item.Activation != "manual" {
 		return nil, errors.New("unsupported or disabled invocation policy")
 	}
+	if err := ValidateReferences(item.Files); err != nil {
+		return nil, err
+	}
 	name := path.Base(item.Path)
 	files := slices.Clone(item.Files)
 	translate := dir == ".claude/skills" && item.Activation == "manual" && item.Source.Tool != "claude"

@@ -97,3 +97,5 @@ On 12 December 2026, Codex CLI 0.172.0-alpha.2 on Linux x86_64 ran with a dispos
 | One skill disabled by name | Only the other skill appeared |
 
 Cairn stops on an empty highest-priority project file to avoid importing hidden guidance. It preserves source bytes and warns on overflow. Verify other Codex builds independently. Explicit invocation and model adherence were not tested.
+
+Cairn compares declared MCP tool names in `agents/openai.yaml` with the selected profile's `mcp_servers` settings. A missing or disabled entry produces a warning. It does not connect to servers, check credentials or infer availability from inherited settings. Dependencies require manual review before staging.
