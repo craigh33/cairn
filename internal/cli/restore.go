@@ -58,6 +58,7 @@ func restoreCommand(ctx context.Context, command string, args []string, out, err
 	flags.BoolVar(&opts.json, "json", false, "JSON output")
 	if command != cmdInventory {
 		flags.StringVar(&opts.client, "client", "", "Kiro v3 or Antigravity app or cli")
+		flags.StringVar(&opts.agent, "agent", "", "check a Kiro agent by name in the staging directory")
 		flags.StringVar(&opts.to, "to", "", "destination provider")
 		flags.StringVar(&opts.project, "project", "", "logical project")
 		flags.StringVar(&opts.output, "output", "", "explicit staging directory")
@@ -114,6 +115,14 @@ func (o restoreOptions) stage(ctx context.Context, items []models.Artifact, out,
 	files, err := dest.Render(ctx, o.project, items)
 	if err != nil {
 		return err
+	}
+	if o.agent != "" {
+		if o.to != kiroTool {
+			return errors.New("--agent requires a Kiro destination")
+		}
+		if err := checkAgent(ctx, o.output, o.agent, items, diagnostics); err != nil {
+			return err
+		}
 	}
 	plan := filesystem.NewPlan(o.output)
 	if err := plan.CheckSkills(files); err != nil {

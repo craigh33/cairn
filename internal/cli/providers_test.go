@@ -3,6 +3,7 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/pkg/models"
@@ -73,7 +74,8 @@ func TestKiroModes(t *testing.T) {
 		t.Fatal(items)
 	}
 	shared := scan(t, append(args, "--client", "cli-3.7.1+"))
-	if len(shared) != 9 || len(shared[8].Warnings) < 2 {
+	if len(shared) != 9 ||
+		!strings.Contains(strings.Join(shared[8].Warnings, " "), "Shadowed by .kiro/skills/check-heading") {
 		t.Fatal(shared)
 	}
 	transfer(

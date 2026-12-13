@@ -142,3 +142,16 @@ Select a native steering ID from `cairn inventory`. In a disposable directory ru
 ## Installed CLI check
 
 On 13 December 2026, Kiro CLI 3.10.2 on Linux x86-64 reported a sign-in requirement for `kiro-cli --v3 chat --no-interactive --trust-tools= '/memories'` in an empty profile. The v3 flag selected the requested engine. No conversation began. Steering activation, command selection and JSONL fields remain unverified.
+
+## Check a custom agent
+
+Use `--agent review` to inspect `.kiro/agents/review.json` below the selected source root for scan and import or the staging root for diff and apply. The file must already exist. Omit the flag to avoid opening any agent configuration.
+
+```sh
+cairn scan --from kiro --client cli-3.7.1+ --agent review --repo . --project demo
+cairn diff --to kiro --client v3 --agent review --output ./stage --project demo ID
+```
+
+Cairn checks the top-level `resources` array against each original path. Examples include `skill://.kiro/skills/*/SKILL.md`, `skill://~/.kiro/skills/*/SKILL.md` and `file://.kiro/steering/**/*.md`. A whole `**` segment matches zero or more directories. Personal paths require the `~/` prefix. Configuration fields other than resources are ignored. Warnings on standard error identify unmatched paths. The check never opens resource targets, modifies the agent configuration or copies it into dotfiles. Matching a declaration does not prove that a client attached the content.
+
+The check covers local JSON and documented path patterns. Complex or inherited settings need manual review. Kiro CLI 3.10.2 also required sign-in for `kiro-cli --v3 agent validate --path .kiro/agents/review.json` in a synthetic project.

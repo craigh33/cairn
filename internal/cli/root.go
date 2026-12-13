@@ -21,11 +21,12 @@ Usage: cairn [--help | --version]
        cairn memory pull [--root PATH] ID
        cairn memory push [--root PATH] [--dry-run] ID
        cairn scan (--from claude|codex|kiro|cursor|antigravity | --file NOTE.md) [--repo PATH --project NAME] [--directory PATH]
+       cairn scan --from kiro [--agent NAME] [--client cli-3.7.1+] [--repo PATH --project NAME]
        cairn scan --from claude --memory-dir PATH --project NAME
        cairn import [scan options] [--root PATH] [--dry-run] ID...
 
        cairn inventory [--root PATH] [--json]
-       cairn diff|apply --to PROVIDER [--client CLIENT] --output STAGING [--project NAME] ID...
+       cairn diff|apply --to PROVIDER [--client CLIENT] [--agent NAME] --output STAGING [--project NAME] ID...
 
 Place --json, --driver and --database before positional arguments.
 
