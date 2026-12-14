@@ -24,7 +24,10 @@ PRIVATE = '''  class ReleaseDownloadStrategy < AbstractFileDownloadStrategy
         asset = basename.to_s
         args = ["release", "download", "v#{version}", "--repo", "github.com/craigh33/cairn",
                 "--pattern", asset, "--dir", dir]
-        command! "gh", args: args, env: { "GH_TOKEN" => ENV["HOMEBREW_GITHUB_API_TOKEN"] }, timeout: timeout
+        gh = which("gh", ORIGINAL_PATHS)
+        odie "Install GitHub CLI and sign in with gh auth login to download private releases." unless gh
+
+        command! gh, args: args, env: { "GH_TOKEN" => ENV["HOMEBREW_GITHUB_API_TOKEN"] }, timeout: timeout
         File.rename(Pathname(dir)/asset, cached_location)
       end
     end
