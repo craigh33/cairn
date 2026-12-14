@@ -30,7 +30,7 @@ Run `make snapshot` to build the release packages locally. On Linux amd64, run `
 
 ### Releases
 
-Maintainers should enable **Allow GitHub Actions to create and approve pull requests** in Settings → Actions → General for the default workflow token. For private repositories with code scanning enabled, set the Actions variable `ENABLE_CODEQL` to `true` to scan Go and workflow files.
+Maintainers should enable **Allow GitHub Actions to create and approve pull requests** in Settings → Actions → General for the default workflow token. CodeQL runs automatically on public repositories for Go and GitHub Actions. On a private repository with code scanning enabled, set the Actions variable `ENABLE_CODEQL` to `true`.
 
 Each successful push to `main`, including documentation changes, builds a candidate from the pushed commit. Each candidate’s changelog links the tagged commit and its merged pull request. A direct push shows the commit and its subject. Only a stable release changes the root version in `.release-please-manifest.json`. Leave this file to Release Please. Review its PR for the version, changelog and green checks before merging. A stable merge publishes only the stable tag and binaries.
 

@@ -10,7 +10,7 @@ Run Cairn directly from the extracted folder or use `cairn install` to copy the 
 
 ### Choose a download
 
-Open [GitHub Releases](https://github.com/craigh33/cairn/releases) and choose a release. Sign in if the repository is private. Select `darwin` for macOS, `linux` for Linux or `windows` for Windows. Choose `arm64` for Apple silicon or other ARM64 machines and `amd64` for Intel or AMD PCs and Intel Macs.
+Open [GitHub Releases](https://github.com/craigh33/cairn/releases) and choose a release. Select `darwin` for macOS, `linux` for Linux or `windows` for Windows. Choose `arm64` for Apple silicon or other ARM64 machines and `amd64` for Intel or AMD PCs and Intel Macs.
 
 Compare the archive’s SHA-256 hash with `checksums.txt` from the same release. Use `shasum -a 256` on macOS, `sha256sum` on Linux or `Get-FileHash -Algorithm SHA256` in PowerShell. Extract the archive and open a terminal in that folder.
 
