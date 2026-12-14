@@ -21,6 +21,7 @@ Esc           Back or cancel
 Space         Select an item
 r             Review selected changes
 a             Adopt existing agent configuration
+m             Review managed files by scope
 i             Import existing context
 c             Customise library and providers
 r             Refresh memories from Overview
@@ -51,6 +52,7 @@ func (m *Model) rows() []row {
 			{label: "Project", hint: "Personal or project scope"},
 			{label: settings, hint: "Preferences and storage"},
 			{label: adopt, hint: "a  Review existing files"},
+			{label: managed, hint: "m  Update agent files"},
 		}
 	case settings:
 		for i, f := range m.prefs.Fields() {
@@ -62,7 +64,9 @@ func (m *Model) rows() []row {
 		}
 	case providers:
 		return m.sourceRows()
-	case share, targets, choose:
+	case managed:
+		return m.managedRows()
+	case share, targets, choose, destinations:
 		return m.providerRows()
 	case notes:
 		return m.noteRows()
@@ -224,12 +228,17 @@ func (m *Model) listView(p palette) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *Model) footer() string {
+func (m *Model) contextFooter() string {
+	switch m.page {
+	case managed:
+		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
+	case destinations:
+		return "Space Toggle  Ctrl+S Review  Esc Back"
+	case adopt:
+		return "Space Toggle  r Review  n Details  Enter View  Esc Skip"
+	}
 	if m.page == choose && m.source == firstRun {
 		return "Space Toggle  Enter Sync  Esc Quit"
-	}
-	if m.page == adopt {
-		return "Space Toggle  r Review  n Details  Enter View  Esc Skip"
 	}
 
 	if m.page == providers {
@@ -242,6 +251,13 @@ func (m *Model) footer() string {
 		return "Space Pick  r Review  f File  / Filter  Enter View  Esc Back"
 	}
 
+	return ""
+}
+
+func (m *Model) footer() string {
+	if footer := m.contextFooter(); footer != "" {
+		return footer
+	}
 	if m.width < narrow {
 		if short := m.smallFooter(); short != "" {
 			return short
@@ -362,12 +378,12 @@ func (m *Model) providerRows() []row {
 	if m.page == share {
 		list = append(list, portable)
 	}
-	if m.page == choose {
+	if m.page == choose || m.page == destinations {
 		list = config.Providers()
 	}
 	for i, name := range list {
 		label := name
-		if m.page == choose {
+		if m.page == choose || m.page == destinations {
 			label = mark(slices.Contains(m.choices, name)) + name
 		}
 		hint := map[string]string{"kiro": "v3", "antigravity": "CLI", "cursor": "Project · preview only"}[name]

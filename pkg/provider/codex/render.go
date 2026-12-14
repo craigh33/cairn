@@ -64,6 +64,20 @@ func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]mode
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// Only a live, explicitly selected profile participates in installation.
+	// Staging in an arbitrary directory must not load the user's configuration.
+	if p.home != "" {
+		cfg, err := p.config()
+		if err != nil {
+			return nil, err
+		}
+		// A translated skill may have originated outside .agents/skills.
+		target := path.Join(item.Scope.Directory, ".agents/skills", path.Base(item.Path))
+		item.Extensions = map[string]string{"native.path": target}
+		if p.disabled(item, cfg.Skills.Config) {
+			return nil, errors.New("destination skill is disabled in this Codex profile")
+		}
+	}
 	check := models.Artifact{Files: item.Files}
 	if err := mapper.ApplyPolicy(&check); err != nil {
 		return nil, err

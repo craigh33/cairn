@@ -1,0 +1,270 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+// Destinations returns the portable opt-in list independently of activation restrictions.
+func Destinations(item models.Artifact) []string {
+	if value := item.Extensions[managedKey]; value != "" && item.Kind != models.Note {
+		return strings.Split(value, ",")
+	}
+	return nil
+}
+
+// Updates holds a single scope's active file changes and machine-local receipts.
+type Updates struct {
+	Review
+
+	Notices []string
+	Matches []string
+
+	receipts *filesystem.Plan
+}
+
+type pendingFiles struct {
+	Updates
+
+	workspace Workspace
+	prefs     config.Settings
+	items     []models.Artifact
+	owners    map[string]string
+}
+
+// Pending compares the portable records to the last approved local output.
+func (w Workspace) Pending(ctx context.Context) (Updates, error) {
+	p, err := w.pending(ctx)
+	if err != nil {
+		return Updates{}, err
+	}
+	snapshot := p
+	p.check = func() error {
+		now, readErr := w.pending(context.WithoutCancel(ctx))
+		if readErr != nil || !reflect.DeepEqual(snapshot, now) {
+			return errors.New("configuration or destination changed, review again")
+		}
+		return nil
+	}
+	return p.Updates, nil
+}
+
+// NeedsApproval includes unchanged files that have no trusted local baseline yet.
+func (u Updates) NeedsApproval() bool { return len(u.Files()) > 0 || len(u.receipts.Paths()) > 0 }
+
+// Apply records receipts only after the active file writes have succeeded.
+func (u Updates) Apply() error {
+	if err := u.Review.Apply(); err != nil {
+		return err
+	}
+	if err := applyPlan(u.receipts); err != nil {
+		return errors.New("files applied, review again to save local baselines")
+	}
+	return nil
+}
+
+func (w Workspace) pending(ctx context.Context) (pendingFiles, error) {
+	var p pendingFiles
+	prefs, err := config.ReadSettings(w.Root)
+	if err != nil {
+		return p, err
+	}
+	root, err := w.ManagedRoot()
+	if err != nil {
+		return p, err
+	}
+	if w.Project != "" && (w.Project != prefs.Machine.Project || w.Repo != prefs.Machine.Repository) {
+		return p, errors.New("confirm this project directory on this machine first")
+	}
+	if err = checkPrivateState(prefs.PrivateDir); err != nil {
+		return p, err
+	}
+	p.workspace, p.prefs = w, prefs
+	p.Review = Review{plan: filesystem.NewPlan(root), Destination: root}
+	p.receipts = filesystem.NewPlan(prefs.PrivateDir)
+	p.owners = map[string]string{}
+	p.items, err = w.Inventory(ctx)
+	if err != nil {
+		return p, err
+	}
+	for _, item := range p.items {
+		if item.Scope.Project != w.Project {
+			continue
+		}
+		for _, tool := range Destinations(item) {
+			if err = p.queue(ctx, item, tool); err != nil {
+				return p, err
+			}
+		}
+	}
+	return p, ctx.Err()
+}
+
+func checkPrivateState(dir string) error {
+	for cur := dir; cur != filepath.Dir(cur); cur = filepath.Dir(cur) {
+		_, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || checkNotePath(cur) != nil {
+			return errors.New("choose private storage without links")
+		}
+		return nil
+	}
+	return errors.New("cannot resolve private storage")
+}
+
+func (p *pendingFiles) queue(ctx context.Context, item models.Artifact, tool string) error {
+	label := item.Path + " → " + tool + " · "
+	if !slices.Contains(p.prefs.Portable.Providers, tool) {
+		p.Notices = append(p.Notices, label+"provider disabled")
+		return nil
+	}
+	w := p.workspace
+	w.Tool = tool
+	files, err := w.ManagedFiles(ctx, item)
+	if err != nil {
+		p.Notices = append(p.Notices, label+err.Error())
+		return ctx.Err()
+	}
+	for _, f := range files {
+		name := strings.ToLower(f.Path)
+		if other := p.owners[name]; other != "" {
+			return fmt.Errorf("both %s and %s target %s, detach one first", other, item.Path, f.Path)
+		}
+		p.owners[name] = item.Path
+	}
+	group, err := p.compare(item.ID, tool, files)
+	if err != nil {
+		p.Notices = append(p.Notices, label+err.Error())
+		return ctx.Err()
+	}
+	for _, entry := range group {
+		if err = p.plan.Add(entry.file, entry.old); err != nil {
+			return err
+		}
+		if err = p.receipts.Add(entry.stamp, entry.prior); err != nil {
+			return err
+		}
+		p.Matches = append(p.Matches, tool+" · "+entry.file.Path)
+	}
+	return nil
+}
+
+type comparison struct {
+	file, stamp models.File
+	old, prior  []byte
+}
+
+func (p *pendingFiles) compare(id, tool string, files []models.File) ([]comparison, error) {
+	var group []comparison
+	var originals []models.File
+	for _, file := range files {
+		old, found, err := p.plan.Read(file.Path)
+		if err != nil {
+			return nil, err
+		}
+		key := strings.Join([]string{p.workspace.Root, p.Destination, p.workspace.Project, id, tool, file.Path}, "\x00")
+		name := fmt.Sprintf("managed/%x.sha256", sha256.Sum256([]byte(key)))
+		prior, known, err := p.receipts.Read(name)
+		if err != nil {
+			return nil, err
+		}
+		if !found && known || found && !bytes.Equal(old, file.Data) && !bytes.Equal(prior, digest(old)) {
+			return nil, fmt.Errorf("%s differs from the last approved copy or has no local baseline", file.Path)
+		}
+		original := file
+		if found {
+			original.Data = old
+			if !file.Executable && executableAt(p.Destination, file.Path) {
+				return nil, errors.New("review executable mode before updating")
+			}
+		}
+		originals = append(originals, original)
+		group = append(group, comparison{file, models.File{Path: name, Data: digest(file.Data)}, old, prior})
+	}
+	return group, p.plan.CheckSkills(originals)
+}
+
+func executableAt(dir, name string) bool {
+	const executable = 0o111
+	info, err := os.Lstat(filepath.Join(dir, name))
+	return err != nil || info.Mode()&executable != 0
+}
+
+func digest(data []byte) []byte { return fmt.Appendf(nil, "%x", sha256.Sum256(data)) }
+
+// recordAdoption remembers only exact native matches for the newly approved items.
+// A missing, changed or unsupported destination gets no authority to overwrite.
+func (w Workspace) recordAdoption(ctx context.Context, items []models.Artifact) error {
+	prefs, err := config.ReadSettings(w.Root)
+	if err != nil {
+		return err
+	}
+	if err = checkPrivateState(prefs.PrivateDir); err != nil {
+		return err
+	}
+	p := pendingFiles{workspace: w, Updates: Updates{receipts: filesystem.NewPlan(prefs.PrivateDir)}}
+	for _, item := range items {
+		if item.Scope.Project != w.Project {
+			continue
+		}
+		w.Tool = item.Source.Tool
+		files, renderErr := w.ManagedFiles(ctx, item)
+		if renderErr != nil {
+			continue
+		}
+		root, rootErr := w.ManagedRoot()
+		if rootErr != nil {
+			return rootErr
+		}
+		p.Review = Review{Destination: root, plan: filesystem.NewPlan(root)}
+		group, checkErr := p.compare(item.ID, w.Tool, files)
+		if checkErr != nil {
+			continue
+		}
+		for _, entry := range group {
+			if entry.old == nil || !bytes.Equal(entry.old, entry.file.Data) {
+				continue
+			}
+			if err = p.receipts.Add(entry.stamp, entry.prior); err != nil {
+				return err
+			}
+		}
+	}
+	return applyPlan(p.receipts)
+}
+
+// RecordMatches seeds the local receipts for an approved adoption.
+func (a Adoption) RecordMatches(ctx context.Context, ids []string) error {
+	w := Workspace{Root: a.workspace.Root}
+	stored, err := w.Inventory(ctx)
+	if err != nil {
+		return err
+	}
+	selected, err := service.Select(stored, ids)
+	if err != nil {
+		return err
+	}
+	if err = w.recordAdoption(ctx, selected); err != nil {
+		return err
+	}
+	if a.Project != "" {
+		w.Project, w.Repo = a.Project, a.Repo
+		return w.recordAdoption(ctx, selected)
+	}
+	return nil
+}

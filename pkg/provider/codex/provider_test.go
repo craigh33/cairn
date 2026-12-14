@@ -45,3 +45,44 @@ func TestMissingTools(t *testing.T) {
 		t.Fatal("staged unverified tools")
 	}
 }
+
+func TestRenderSkillChecksDestinationProfile(t *testing.T) {
+	t.Parallel()
+	repo, profile := t.TempDir(), t.TempDir()
+	item := models.Artifact{
+		Entry: models.Entry{
+			Kind:       models.Bundle,
+			Path:       "projects/demo/skills/sub/check",
+			Scope:      models.Scope{Project: "demo", Directory: "sub"},
+			Source:     models.Origin{Tool: "claude"},
+			Extensions: map[string]string{"native.path": "sub/.claude/skills/check"},
+		},
+		Files: []models.File{
+			{Path: "SKILL.md", Data: []byte("---\nname: check\ndescription: Check docs\n---\nReview.")},
+		},
+	}
+	file := filepath.Join(profile, "config.toml")
+	target := filepath.Join(repo, "sub/.agents/skills/check/SKILL.md")
+	config := "[[skills.config]]\npath='" + target + "'\nenabled=false\n"
+	if err := os.WriteFile(file, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := codex.New(repo)
+	if _, err := p.RenderSkill(t.Context(), item); err != nil {
+		t.Fatal("unrelated profile blocked staging", err)
+	}
+	p = p.WithHome(profile)
+	if _, err := p.RenderSkill(t.Context(), item); err == nil {
+		t.Fatal("ignored disabled target path")
+	}
+	config += "[[skills.config]]\nname='check'\nenabled=true\n"
+	if err := os.WriteFile(file, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.RenderSkill(t.Context(), item); err != nil {
+		t.Fatal("ignored last matching override", err)
+	}
+	if item.Extensions["native.path"] != "sub/.claude/skills/check" {
+		t.Fatal("rewrote source path")
+	}
+}

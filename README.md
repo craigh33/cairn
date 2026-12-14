@@ -43,7 +43,7 @@ Homebrew manages the executable and upgrades. Skip `cairn install`.
 
 Choose which providers to sync. Cairn preselects detected tools. Press **Space** to toggle and **Enter** to save in `~/.cairn/settings.toml`. Cairn refreshes portable notes and, if selected, Claude Code memory topics on each launch.
 
-Review existing instructions, rules and skills together or press **Esc** to skip. Resume with **a** on Overview. Your agent files stay untouched.
+Review existing instructions, rules and skills together or press **Esc** to skip. Resume with **a** on Overview. Use **m** to [review updates to agent files](docs/usage.md#update-providers-from-cairn).
 
 Open **Memories** to search with **/**, add a private note with **a** or [share a copy](docs/usage.md#share-a-memory) with **s**.
 

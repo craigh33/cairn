@@ -6,6 +6,12 @@ For PostgreSQL, configure a service in `~/.pg_service.conf` and keep authenticat
 
 `CAIRN_DRIVER` and `CAIRN_DATABASE` override the local profile. The settings display masks an external connection. Use a dedicated database with permission to create tables and indexes. Never commit credentials. Explicit `--driver` and `--database` flags override environment values. Use a path for SQLite and a DSN for PostgreSQL. The CLI reports generic connection errors.
 
+## Managed configuration
+
+The portable manifest stores provider names in `cairn.managed` separately from activation and target restrictions. Machine-local SHA-256 hashes under `~/.local/state/cairn/managed/` identify the last approved content for each library, scope, destination, record and path. Absolute paths and previous content stay out of the manifest. Approved replacements save the original bytes under `~/.local/state/cairn/backups/`. Treat this directory as private.
+
+Adoption records identical source files locally. Restoring a library on a new machine requires approval before establishing trust. If the active files were written but the hashes could not be saved, repeat the review to approve the matching files.
+
 ## Upgrades and concurrent edits
 
 Each open applies pending embedded SQL scripts in one transaction. An unsupported newer schema or failed migration stops the operation. Keep a backup before upgrading. PostgreSQL uses a transaction advisory lock to serialise schema changes. SQLite uses one connection per process with a five-second lock wait. PostgreSQL uses the server's transaction and lock settings. Updates and deletes compare the supplied revision in the write itself. If another writer wins, inspect the new record before retrying.
