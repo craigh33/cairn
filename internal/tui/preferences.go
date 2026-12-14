@@ -106,7 +106,7 @@ func (m *Model) startLibrary(prefs config.Settings, customise bool) tea.Cmd {
 				return result{err: err}
 			}
 		}
-		return refreshed("Ready  ·  Open Memories to add a note or Providers to scan")
+		return refreshed("Ready  ·  Press i to import existing context or Enter for Memories")
 	})
 }
 
@@ -155,10 +155,24 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 	if newValue == "" {
 		newValue = "Reset to default"
 	}
+	fromProviders := key == config.ProjectKey && m.back == providers
 	return m.ask("Save "+key+"?", newValue+"\n\n"+file, func() tea.Cmd {
-		return m.run(true, func(_ context.Context) result {
+		return m.run(true, func(ctx context.Context) result {
 			if err := prefs.Save(key); err != nil {
 				return result{err: err}
+			}
+			if fromProviders {
+				s, err := config.ReadSettings("")
+				if err != nil {
+					return result{err: err}
+				}
+				w := cli.Workspace{Project: s.Machine.Project, Repo: s.Machine.Repository, Root: s.Config.Root}
+				sources, err := w.Detect(ctx, s.Enabled())
+				return result{err: err, apply: func(ui *Model) {
+					ui.project, ui.repo, ui.prefs = w.Project, w.Repo, s
+					ui.goTo(providers)
+					ui.discoveryState = discoveryState{sources: sources, results: map[string]inventoryResult{}}
+				}}
 			}
 			return refreshed("Settings saved")
 		})

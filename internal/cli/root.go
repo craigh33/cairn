@@ -14,6 +14,7 @@ Usage: cairn [--help | --version]
        cairn install [--dir PATH] [--replace]
        cairn settings list|get KEY|set KEY VALUE|reset KEY [--json] [--root PATH]
        cairn completion bash|zsh|fish|powershell
+       cairn detect [--personal | --repo PATH --project NAME] [--root PATH] [--json]
        cairn init [--root PATH] [--json]
        cairn memory add [--project NAME] TEXT
        cairn memory list [--project NAME]
@@ -28,6 +29,7 @@ Usage: cairn [--help | --version]
        cairn scan (--from claude|codex|kiro|cursor|antigravity | --file NOTE.md) [--repo PATH --project NAME] [--directory PATH]
        cairn scan --from kiro [--agent NAME] [--client cli-3.7.1+] [--repo PATH --project NAME]
        cairn scan --from claude --memory-dir PATH --project NAME
+       cairn scan --from claude --memory --repo PATH --project NAME
        cairn import [scan options] [--root PATH] [--dry-run] ID...
 
        cairn inventory [--root PATH] [--json]

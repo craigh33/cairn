@@ -1,0 +1,287 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/discovery"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+const claudeName = "claude"
+
+type discoveryState struct {
+	sources    []discovery.Provider
+	results    map[string]inventoryResult
+	sourcePos  int
+	sourceNote noteSource
+}
+
+type inventoryResult struct {
+	items    []models.Artifact
+	warnings string
+	err      error
+}
+
+func (m *Model) detect() tea.Cmd {
+	w, enabled := m.workspaceFor(""), m.prefs.Enabled()
+	return m.run(false, func(ctx context.Context) result {
+		sources, err := w.Detect(ctx, enabled)
+		return result{err: err, apply: func(ui *Model) {
+			ui.goTo(providers)
+			ui.discoveryState = discoveryState{sources: sources, results: map[string]inventoryResult{}}
+		}}
+	})
+}
+
+func (m *Model) returnToProviders() {
+	m.goTo(providers)
+	m.pos = m.sourcePos
+	m.sourceNote = noteSource{}
+}
+
+func (m *Model) sourceRows() []row {
+	rows := make([]row, 0, len(m.sources))
+	for i, p := range m.sources {
+		label := mark(m.selected[p.Tool]) + p.Tool + "  ·  " + p.Status
+		hint := "Not scanned"
+		if p.NeedsProject {
+			hint = "Needs project"
+		}
+		if r, ok := m.results[p.Tool]; ok {
+			hint = r.summary()
+			if m.width < narrow {
+				label = mark(m.selected[p.Tool]) + p.Tool + "  " + fmt.Sprintf("%d found", len(r.items))
+				if r.err != nil {
+					label = mark(m.selected[p.Tool]) + p.Tool + "  Scan failed"
+				}
+			}
+		}
+		rows = append(rows, row{label, hint, i})
+	}
+	return rows
+}
+
+func (r inventoryResult) summary() string {
+	if r.err != nil {
+		return "Scan failed"
+	}
+	counts := map[models.Kind]int{}
+	for _, item := range r.items {
+		counts[item.Kind]++
+	}
+	return strings.Join(
+		[]string{
+			countLabel(counts[models.Guidance], "instruction"),
+			countLabel(counts[models.Conditional], "rule"),
+			countLabel(counts[models.Bundle], "skill"),
+		},
+		" · ",
+	)
+}
+
+func countLabel(count int, noun string) string {
+	if count != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", count, noun)
+}
+
+func (m *Model) providerStatus() string {
+	p := m.sources[m.pos]
+	if r, ok := m.results[p.Tool]; ok && r.err != nil {
+		return r.err.Error()
+	}
+	if p.NeedsProject {
+		return "Press p to select a project"
+	}
+	if p.Reason != "" {
+		return p.Reason
+	}
+	return "Space to select multiple sources · Esc to go back"
+}
+
+func (m *Model) providerDetails(lines []string, count int) []string {
+	p := m.sources[m.pos]
+	memory := "Memories  ·  f Choose reviewed Markdown"
+	if p.Tool == claudeName && m.project == "" {
+		memory = "Memories  ·  p Choose a project for Claude topics or f Choose Markdown"
+	}
+	if p.Tool == claudeName && m.project != "" {
+		memory = "Memories  ·  m Find Claude topics or f Choose Markdown"
+		if r, ok := m.results[topicKey]; ok && r.err == nil {
+			memory = "Memories  ·  " + countLabel(len(r.items), "Claude topic") + "   m Open   f Choose Markdown"
+		}
+	}
+	features := []string{}
+	if p.Instructions {
+		features = append(features, "instructions")
+	}
+	if p.Rules {
+		features = append(features, "rules")
+	}
+	if p.Skills {
+		features = append(features, "skills")
+	}
+	if len(lines) < count {
+		lines = append(lines, "", memory)
+	}
+	if !p.NeedsProject {
+		lines = append(
+			lines,
+			"Scan  ·  "+strings.Join(features, ", "),
+			"Space selects multiple providers. Press s to review the scan.",
+		)
+	}
+	if m.width < narrow {
+		if r, ok := m.results[p.Tool]; ok {
+			lines = append(lines, r.summary())
+		}
+		lines = append(lines, "p Project   m Topics   r Refresh")
+	}
+	return lines
+}
+
+func (m *Model) providerKey(key string) tea.Cmd {
+	tool := m.sources[m.pos].Tool
+	switch key {
+	case keySpace, " ":
+		if m.selected[tool] {
+			delete(m.selected, tool)
+		} else {
+			m.selected[tool] = true
+		}
+		m.status = ""
+	case "s":
+		return m.scanSelected()
+	case "p":
+		return m.scope()
+	case "f":
+		return m.reviewedFile()
+	case "m":
+		return m.findTopics()
+	case "r":
+		return m.detect()
+	}
+	return nil
+}
+
+func (m *Model) openSource() tea.Cmd {
+	p := m.sources[m.pos]
+	if r, ok := m.results[p.Tool]; ok && r.err == nil {
+		m.openInventory(m.workspaceFor(p.Tool), r, noteSource{})
+		return nil
+	}
+	return m.askScan([]discovery.Provider{p})
+}
+
+func (m *Model) scanSelected() tea.Cmd {
+	var list []discovery.Provider
+	for _, p := range m.sources {
+		if m.selected[p.Tool] {
+			list = append(list, p)
+		}
+	}
+	if len(list) == 0 {
+		list = append(list, m.sources[m.pos])
+	}
+	return m.askScan(list)
+}
+
+func scanRoot(w cli.Workspace) string {
+	if w.Repo != "" {
+		return w.Repo
+	}
+	home, _ := os.UserHomeDir()
+	switch w.Tool {
+	case claudeName:
+		if custom := os.Getenv("CLAUDE_CONFIG_DIR"); custom != "" {
+			return custom
+		}
+		return filepath.Join(home, ".claude")
+	case "codex":
+		dir := os.Getenv("CODEX_HOME")
+		if dir == "" {
+			dir = filepath.Join(home, ".codex")
+		}
+		return dir + " + " + filepath.Join(home, ".agents", "skills")
+	}
+	return home
+}
+
+func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
+	var work []cli.Workspace
+	var detail strings.Builder
+	fmt.Fprintf(&detail, "Scope  ·  %s\n\n", m.scopeName())
+	for _, p := range list {
+		if p.NeedsProject {
+			m.status = "Cursor needs a project. Press p or deselect Cursor."
+			return nil
+		}
+		w := m.workspaceFor(p.Tool)
+		work = append(work, w)
+		fmt.Fprintf(&detail, "%s  ·  %s\n", p.Tool, scanRoot(w))
+	}
+	detail.WriteString(
+		"\nRead instructions, rules, skills and relevant profile settings. Memories require a separate selection. No files will change.",
+	)
+	return m.ask("Scan selected sources?", detail.String(), func() tea.Cmd {
+		return m.run(false, func(ctx context.Context) result {
+			results := make(map[string]inventoryResult, len(work))
+			for _, w := range work {
+				if err := ctx.Err(); err != nil {
+					return result{err: err}
+				}
+				var warnings strings.Builder
+				items, err := w.Discover(ctx, &warnings)
+				results[w.Tool] = inventoryResult{items: items, warnings: warnings.String(), err: err}
+			}
+			return result{apply: func(ui *Model) { ui.finishScan(work, results) }}
+		})
+	})
+}
+
+func (m *Model) finishScan(work []cli.Workspace, results map[string]inventoryResult) {
+	m.cancelPrompt()
+	failed := 0
+	for tool, r := range results {
+		m.results[tool] = r
+		if r.err != nil {
+			failed++
+		}
+	}
+	clear(m.selected)
+	if len(work) == 1 {
+		w := work[0]
+		m.pos = slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == w.Tool })
+		if r := results[w.Tool]; r.err == nil {
+			m.openInventory(w, r, noteSource{})
+		}
+		return
+	}
+	m.status = fmt.Sprintf("%d scanned · %d failed · Enter opens results", len(work)-failed, failed)
+}
+
+func (m *Model) openInventory(w cli.Workspace, r inventoryResult, src noteSource) {
+	m.sourcePos = slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == w.Tool })
+	m.goTo(scan)
+	m.workspace, m.items, m.diagnostics, m.sourceNote = w, r.items, r.warnings, src
+	m.status = r.warnings
+	if len(r.items) == 0 && m.status == "" {
+		m.status = "No results · f Choose reviewed Markdown"
+	}
+}
+
+func artifactLabel(item models.Artifact) string {
+	if name := item.Extensions["native.path"]; name != "" {
+		return name
+	}
+	return item.Path
+}

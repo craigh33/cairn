@@ -28,7 +28,7 @@ func fresh(t *testing.T) (session, string) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
-	for _, key := range []string{"CAIRN_ROOT", "CAIRN_DRIVER", "CAIRN_DATABASE"} {
+	for _, key := range []string{"CAIRN_ROOT", "CAIRN_DRIVER", "CAIRN_DATABASE", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PROJECT_DIR_NAME"} {
 		t.Setenv(key, "")
 	}
 	m := tui.New(t.Context(), "test", func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
@@ -99,8 +99,8 @@ func TestSetupAndCancellation(t *testing.T) {
 	s.complete(s.model.Init())
 	s.press('j')
 	s.press('j')
-	s.press(tea.KeyEnter)
-	s.show("› codex")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("› [ ] codex")
 }
 
 func TestPrivateNotes(t *testing.T) {

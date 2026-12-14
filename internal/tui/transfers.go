@@ -24,7 +24,7 @@ func (m *Model) openPage() tea.Cmd {
 	case library:
 		return m.inventory()
 	case providers:
-		m.goTo(providers)
+		return m.detect()
 	case settings:
 		m.goTo(settings)
 	case "Project":
@@ -63,25 +63,6 @@ func (m *Model) inventory() tea.Cmd {
 	})
 }
 
-func (m *Model) discover() tea.Cmd {
-	w := m.workspaceFor(m.prefs.Enabled()[m.pos])
-	if w.Tool == "cursor" && w.Project == "" {
-		m.status = "Cursor needs a project. Return to Overview and press p."
-		return nil
-	}
-	return m.run(false, func(ctx context.Context) result {
-		var warnings strings.Builder
-		items, err := w.Discover(ctx, &warnings)
-		return result{err: err, apply: func(ui *Model) {
-			ui.items = items
-			ui.workspace = w
-			ui.diagnostics = warnings.String()
-			ui.goTo(scan)
-			ui.status = ui.diagnostics
-		}}
-	})
-}
-
 func (m *Model) toggleItem() {
 	rows := m.rows()
 	if len(rows) == 0 {
@@ -102,6 +83,9 @@ func (m *Model) transfer() tea.Cmd {
 		return nil
 	}
 	if m.page == scan {
+		if m.sourceNote.path != "" {
+			return m.previewNotes()
+		}
 		return m.prepare(m.workspace, "", scan)
 	}
 	m.page, m.back, m.pos = targets, library, 0
@@ -206,7 +190,7 @@ func (m *Model) inspectRow() {
 		item.Source.Tool,
 		item.Kind,
 		item.Activation,
-		item.Path,
+		artifactLabel(item),
 		strings.Join(item.Warnings, "\n"),
 	)
 	if item.Kind == models.Note {

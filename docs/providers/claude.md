@@ -110,7 +110,21 @@ still need independent client checks.
 
 Use `--directory services/api` with `--repo . --project demo` to include guidance from the repository root down to the selected working directory. References stay literal. Cairn skips private overrides and warns about possible fallback effects alongside selected guidance. Rule paths retain their directory base and native YAML. Invalid selectors stop discovery.
 
-Identify the exact memory directory from the client, including any configured override. Map worktrees sharing one directory to the same project. Cairn never chooses a memory directory from project-controlled settings.
+### Find existing project memories
+
+In the terminal app, select the project, highlight Claude in Providers and press **m**. Check the proposed memory directory and project before pressing **Enter** to list topics. If the field is empty, enter the directory shown by Claude's `/memory` command. Press **f** for a separately reviewed Markdown file.
+
+For a scripted scan, use the Git repository root and an explicit logical project. Use the same logical name for linked worktrees. An ordinary provider scan reads guidance and skills. The separate `--memory` option requests topic discovery.
+
+```sh
+cairn scan --from claude --memory --repo . --project demo
+```
+
+Cairn checks the user configuration under `CLAUDE_CONFIG_DIR` or `~/.claude`. An absolute or home-relative `autoMemoryDirectory` in the user's `settings.json` takes precedence. A simple `CLAUDE_CODE_PROJECT_DIR_NAME` beside an explicit `CLAUDE_CONFIG_DIR` selects a shared store. Check the project association carefully when several repositories use the same location.
+
+Otherwise Cairn checks one existing `projects/<key>/memory` directory. The key replaces each non-alphanumeric character in the canonical Git root with a hyphen. Linked worktrees require an absolute Git pointer and matching main repository records. Cairn never enumerates sibling stores. Different paths can generate the same key. Choose the exact directory if ownership is unclear.
+
+Use `--memory-dir` instead for a project override, a non-Git workspace, an unverified mapping or an explicit client setting. Repository settings cannot authorise another directory. Long paths with hashed keys, non-ASCII paths and nonstandard worktree layouts require the explicit fallback. Linked topic files and linked parent directories are refused. The following import commands save selected topics to the portable Library.
 
 ```sh
 cairn scan --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo
@@ -118,7 +132,11 @@ cairn import --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo --d
 cairn import --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo ID
 ```
 
-Select a topic ID after review. The reader lists top-level Markdown topics, identifies simple local Markdown links from MEMORY.md, and reports missing targets and standalone prose separately. It excludes the index itself, transcripts and child directories. Use a separate `--file` excerpt for reviewed index prose. Imported topics remain inactive. Tests use synthetic files and do not establish live client behaviour.
+Select a topic ID after review. The reader lists top-level Markdown topics, identifies simple local Markdown links from MEMORY.md, and reports missing targets and standalone prose separately. It excludes the index itself, transcripts and child directories. Use a separate `--file` excerpt for reviewed index prose. Imported topics remain inactive.
+
+### Directory verification
+
+On 14 December 2026, Claude Code 2.1.346 on Linux x86-64 created memory directories in disposable profiles for a Git root with punctuation and spaces, a linked worktree, a named project override and a user settings override. In each case Cairn located the same directory, listed a twice-linked synthetic topic once and flagged a missing link. The user settings override also won when both overrides were present. Checks used an isolated local endpoint with no successful model request. Other client versions, platforms and policy combinations remain unverified.
 
 ### Configuration and path checks
 

@@ -17,7 +17,7 @@ The installer prints the full path. Run `cairn` if the directory is on your PATH
 
 ## First launch
 
-Press **Enter** to start with the local defaults. Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, **?** shows help and **q** quits.
+Press **Enter** to start with the local defaults. Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
 
 ## Update or remove
 

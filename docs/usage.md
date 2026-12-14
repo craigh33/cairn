@@ -7,15 +7,32 @@ Run `cairn` in a terminal. On first launch, press **Enter** to start with SQLite
 | Screen | What to do |
 | --- | --- |
 | Overview | Move with the arrow keys or **j** and **k**. Press **Enter** to open, **?** for help, **Esc** to go back and **q** to quit. |
-| Project (**p**) | Pick a name and repository, or clear the name for personal scope. Cairn remembers this choice on this machine. Scripted commands still require explicit project flags. |
+| Project (**p**) | Pick a name and repository, or clear the name for personal scope. Cairn remembers this choice on this machine. Scripted scans and imports require explicit project flags. |
 | Memories | Press **a**, **e** or **d** to add, edit or delete a private note. **Ctrl+S** reviews an edit. Use **/** to filter. |
-| Providers | Scan one provider in the active scope. Press **Enter** to inspect a candidate, **Space** to select and **r** to review the import. |
+| Providers (**i**) | Check available sources, select a provider and review existing context. Press **r** on the provider list to refresh detection. |
 | Library | Browse imported skills, guidance, rules and notes. Select with **Space**, press **r** and choose a destination and separate staging directory. Review the diff, then press **Enter** and **y** to write. |
 | Settings (**s**) | Inspect each setting and its source. Press **Enter** to edit or **r** to reset. In the provider picker, **Space** toggles a provider and **Ctrl+S** reviews the order. |
 
 **Esc** cancels a preview. Cairn checks for conflicting edits before writing. Cursor output is preview-only. The terminal uses Kiro v3 and Antigravity CLI. Use the commands below for other client options, backups and explicit note exchange. Cairn stages agent files for review and leaves Git operations to you.
 
 Run `cairn --help` for scripts. Without an interactive input and output terminal, bare `cairn` prints help. Generate completion scripts with `cairn completion bash`, `zsh`, `fish` or `powershell`.
+
+## Bring in existing memories
+
+1. Press **i** from Overview. Cairn checks installed commands and known paths without reading note contents. Use **p** to choose a project or return to personal scope.
+2. Highlight Claude and press **m** to find its project topics. Check or edit the proposed directory before pressing **Enter**. For any provider, **f** opens a reviewed Markdown file by absolute path or `~/` path. Cursor requires a project.
+3. Press **Enter** to inspect an item and **Esc** to return. Select notes with **Space**, then press **r** to review the text and duplicate warnings. Press **y** to save or **Esc** to cancel. Find saved notes in **Memories**. They stay private and inactive, outside the portable library.
+
+For instructions, rules and skills, press **Enter** on a provider or select several with **Space** and press **s**. Confirm the scan with **y**, then open the results. Select items with **Space** and press **r** to review the portable import.
+
+To check [supported sources](providers/detection.md) or list Claude topics from a shell, run these read-only commands from your repository.
+
+```sh
+cairn detect --repo . --project demo
+cairn scan --from claude --memory --repo . --project demo
+```
+
+Use the terminal app for private imports. The scripted `import` command writes to the portable library. Cairn skips generated Codex and Kiro memory stores and conversations. Use a Markdown excerpt you have reviewed.
 
 ## Try it offline
 
