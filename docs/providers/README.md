@@ -12,6 +12,12 @@ Cairn refreshes portable notes and enabled Claude topics on launch. [Share a mem
 
 Cross-provider output is limited to compatible Claude and Codex content. Private notes enter the checkout through an explicit portable share, push or backup. Library staging never turns notes into instructions.
 
+## Moving between agents
+
+A compatible skill can move as a bundle. A learned memory needs a way for the destination to retrieve it. On a clean machine, approved portable notes are searchable in Cairn even when the source agent is absent. See the [Claude to Codex memory experiment](codex.md#claude-code-memory-import) for the limits of native import.
+
+On 14 December 2026 the personal and project skill checks below also passed with Claude Code 2.1.346 and Codex CLI 0.177.4 on Linux. That Codex version advertised the ordinary skill by name and path. The manual-only skill remained absent until explicitly requested. The checks inspect requests sent to a local test endpoint and do not measure model behaviour.
+
 ## Editing conditional rules
 
 Edit the Markdown body in your checkout to change the guidance. Cairn records a SHA-256 fingerprint of the original selector in `cairn.json` under `native.selector`. It checks Kiro file patterns and auto names and descriptions, Cursor globs and agent descriptions, and Antigravity globs and model decision descriptions before preview or staging.

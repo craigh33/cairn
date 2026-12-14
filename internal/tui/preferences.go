@@ -54,11 +54,10 @@ func (m *Model) toggleProvider() {
 }
 
 func (m *Model) saveProviders() tea.Cmd {
-	if len(m.choices) == 0 {
-		m.status = "Select at least one provider"
-		return nil
-	}
 	value := strings.Join(m.choices, ",")
+	if value == "" {
+		value = config.NoProviders
+	}
 	if m.source != setup && m.source != firstRun {
 		return m.changeSetting(config.ProvidersKey, value)
 	}
@@ -79,7 +78,7 @@ func (m *Model) saveProviders() tea.Cmd {
 	summary := fmt.Sprintf(
 		"Library\n%s\n\nProviders\n%s\n\nLocal database  ·  %s\n\n%s\n%s\n\nSave settings and prepare the library. Your agent files stay untouched.",
 		prefs.Config.Root,
-		strings.Join(m.choices, ", "),
+		value,
 		prefs.Config.Driver,
 		filepath.Join(prefs.Config.Root, config.PreferencesFile),
 		filepath.Join(prefs.PrivateDir, "profile.toml"),
@@ -147,11 +146,15 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 	if newValue == "" {
 		newValue = "Reset to default"
 	}
+	open := m.open
 	fromProviders := key == config.ProjectKey && m.back == providers
 	return m.ask("Save "+key+"?", newValue+"\n\n"+file, func() tea.Cmd {
 		return m.run("Saving settings", true, func(ctx context.Context) result {
 			if err := prefs.Save(key); err != nil {
 				return result{err: err}
+			}
+			if key == config.ProvidersKey {
+				return openLibrary(ctx, open)
 			}
 			if fromProviders {
 				s, err := config.ReadSettings("")

@@ -20,7 +20,7 @@ import (
 func (m *Model) openPage() tea.Cmd {
 	switch m.rows()[m.pos].label {
 	case notes:
-		return m.loadNotes()
+		return m.searchNotes("")
 	case library:
 		return m.inventory()
 	case providers:
@@ -91,6 +91,10 @@ func (m *Model) transfer() tea.Cmd {
 			return m.previewNotes()
 		}
 		return m.prepare(m.workspace, "", scan)
+	}
+	if len(m.prefs.Enabled()) == 0 {
+		m.status = "Connect a provider in Settings"
+		return nil
 	}
 	m.page, m.back, m.pos = targets, library, 0
 	return nil

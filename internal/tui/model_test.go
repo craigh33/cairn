@@ -182,9 +182,7 @@ func TestDefaultStart(t *testing.T) {
 	s, home := firstSession(t)
 	s.complete(s.model.Init())
 	s.show("Choose providers to sync")
-	s.press(tea.KeyEnter)
-	s.show("Select at least one provider")
-	s.press(' ')
+	s.show("No providers")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Ready")
 	if _, err := os.Stat(filepath.Join(home, ".cairn", "settings.toml")); err != nil {
@@ -202,6 +200,7 @@ func TestDefaultStart(t *testing.T) {
 	) {
 		t.Fatal("default start pinned this machine's paths")
 	}
+	fixture(t, home, ".claude/projects/demo/memory/test.md", "Unselected memory")
 	s.complete(s.model.Init())
 	s.show("Overview")
 	s.complete(s.press(tea.KeyEnter))

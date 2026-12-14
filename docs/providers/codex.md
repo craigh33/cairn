@@ -38,6 +38,27 @@ OpenAI's [local memories guide](https://developers.openai.com/codex/memories/) d
 
 An explicitly supplied note should retain its source and logical project scope. Review and redact it before copying into dotfiles. Do not include raw evidence, source home paths or private repository URLs. If the user later promotes it to guidance, preview that as a separate change.
 
+## Claude Code memory import
+
+Cairn can restore a saved [Claude Code auto-memory topic](https://code.claude.com/docs/en/memory#auto-memory) from `.cairn` and search it privately. It cannot yet make Codex recall that topic natively. The existing provider share action makes the text an instruction, which changes when and how it is used.
+
+The [Codex migration reader](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/external-agent-migration/src/memory.rs) finds Markdown in a Claude project’s memory directory. It uses session evidence to resolve the working directory. The [importer](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/external-agent-migration/src/memory_import.rs) takes project keys and reads the source again. Its selection covers a project, including files a user might have excluded from Cairn. A portable checkout alone cannot satisfy that contract. Keep the importer separate from automatic sync.
+
+On 14 December 2026, the Linux CLI builds 0.172.0-alpha.2 and [0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4) both listed `external_agent_memory_import` as under development and disabled. This optional probe launches each app server in a temporary environment with synthetic projects, first with defaults and then with the flag enabled for that process only. Use a disposable Linux environment without system-wide client settings. No model session is started.
+
+```sh
+python3 docs/providers/check_codex_memory.py --codex /path/to/codex
+```
+
+| Probe | Observed on both builds |
+| --- | --- |
+| Default settings | No memory migration offered |
+| Two synthetic projects with sessions and one without | Only the two with session evidence appeared |
+| Send only the first project in a `MEMORY` migration | Codex reported success and stored the selected topic with its working directory. No instruction or session files appeared in the target profile. |
+| Detect again, then change the original topic | The unchanged project disappeared and returned after the edit |
+
+This verifies input to Codex’s [memory pipeline](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/memories/README.md). Later consolidation, model recall, isolation between sessions and reverse migration remain unverified.
+
 ## Reproducible checks
 
 The [synthetic fixture](testdata/codex/) uses `.example` suffixes to keep these files inert. To prepare an isolated sample from the Cairn repository root on a POSIX system, run the following in a disposable shell. This only copies the fixture and creates an empty Git repository.

@@ -2,7 +2,7 @@
 
 ## Open the terminal app
 
-Run `cairn` in a terminal. If your library has no saved provider list, Cairn checks for installed tools and configuration markers. Press **Space** to change the suggested selection. **Esc** quits without saving. **Enter** saves your choices in `~/.cairn/settings.toml`, opens the private database and refreshes supported memories. Change the list later in **Settings → Providers**.
+Run `cairn` in a terminal. If your library has no saved provider list, Cairn checks for installed tools and configuration markers. Press **Space** to change the suggested selection. **Esc** quits without saving. **Enter** saves your choices in `~/.cairn/settings.toml`, opens the private database and refreshes supported memories. Leave all unchecked to keep your library disconnected. Change the list later in **Settings → Providers**. Saving that list refreshes memories immediately.
 
 SQLite is built in. Homebrew users can run `cairn` directly. The optional `install` command copies a manual download. To choose a different library and providers, press **c**, enter a directory, select providers with **Space**, then press **Ctrl+S** to review and **y** to save.
 
@@ -15,7 +15,7 @@ Cairn bundles its illustration for offline use. In a roomy terminal, Overview an
 | Overview | Move with the arrow keys or **j** and **k**. Press **Enter** to open, **?** for help, **Esc** to go back and **q** to quit. |
 | Project (**p**) | Pick a name and repository, or clear the name for personal scope. Cairn remembers this choice on this machine. Scripted scans and imports require explicit project flags. |
 | Memories | Press **a**, **e** or **d** to add, edit or delete a private note. **Ctrl+S** reviews an edit. Use **/** to filter by content, project, provider or ID. Press **g** to expand identical notes and **s** to share one. |
-| Adopt configuration (**a** on Overview) | Review personal files and the bound project or nearest Git repository. Press **Enter** to inspect a file, **n** for discovery details, **Space** to toggle items, **r** to review the combined diff and **y** to save. **Esc** skips adoption. |
+| Adopt configuration (**a** on Overview) | Review personal files and the bound project or nearest Git repository. Press **Enter** to inspect a file, **n** for discovery details, **s** to select skills only, **Space** to toggle items, **r** to review the combined diff and **y** to save. **Esc** skips adoption. |
 | Providers (**i**) | Check available sources, select a provider and review existing context. Press **r** on the provider list to refresh detection. |
 | Library | Browse imported skills, guidance, rules and notes. Select with **Space**, press **r** and choose a destination and separate staging directory. Review the diff, then press **Enter** and **y** to write. |
 | Managed files (**m**) | View personal and project files, edit guidance with **e**, choose destinations with **d** or review provider changes for the highlighted scope with **r**. |
@@ -31,9 +31,17 @@ Run `cairn --help` for scripts. Without an interactive input and output terminal
 | --- | --- |
 | New agents and no previous Cairn setup | Choose the providers you want to use, even if they have no configuration yet. Open **Memories** and press **a** to write your first note. No provider files are created on launch. |
 | Existing Cairn library | Cairn reuses your settings and private store. Restoring only `.cairn` on a different machine brings back the portable copies. Existing agent guidance stays in place. |
-| Existing agents and no previous Cairn setup | Confirm your providers. Claude topics appear in **Memories** if enabled. Cairn offers one review of eligible configuration. Approving project items remembers the repository locally. Shared project instructions appear once. For Codex, press **i**, select Codex and press **f** to choose a reviewed Markdown excerpt. Press **a** on Overview to resume a skipped review. |
+| Existing agents and no previous Cairn setup | Confirm your providers. Claude topics appear in **Memories** if enabled. Overview counts skills and other eligible files separately from memory results. Approving project items remembers the repository locally. Shared project instructions appear once. For Codex, press **i**, select Codex and press **f** to choose a reviewed Markdown excerpt. Press **a** on Overview to review skills, instructions and rules. |
 
 Use `.cairn` to keep the configuration you want to carry between machines. A private note becomes portable when you share it to **.cairn**. Changes to provider files require a separate reviewed action. Adopted configuration remembers the source provider as its first destination.
+
+## Switch from Claude Code to Codex
+
+1. Open `cairn` in your repository and select both providers. Press **/** on Overview and search for a decision from Claude Code. Check its project and source with **Enter**. To carry it to another machine, press **Esc**, **s**, then **Enter** to preview a portable memory. Confirm with **y**.
+2. On Overview, press **a**, then **s** to select only the discovered skills. Each bundle includes its companion files. Use **Space** to exclude any you want to keep private, **r** to review and **y** to save.
+3. Press **m** to [select Codex as a destination](#update-providers-from-cairn) for the skills. Review the project and the combined changes before applying. An explicit-only skill stays manual. Try it in a fresh Codex session with `$skill-name`.
+
+Cairn can find the memory again after you restore `.cairn`. Codex does not automatically recall it. Choosing a provider in **Share** turns a copy into active instructions. [Codex’s experimental memory importer](providers/codex.md#claude-code-memory-import) is separate from this workflow.
 
 ## Update providers from Cairn
 
@@ -51,7 +59,7 @@ Open Cairn with the trusted `~/.cairn` folder in place. Portable settings, guida
 
 ## Automatic memory sync
 
-Open Cairn or press **r** on Overview to refresh. For scripts, set your providers once with e.g. `cairn settings set providers claude,codex`. Without a saved list only portable notes refresh. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. JSON includes conflicting IDs. Help, detection and ordinary subcommands do not run this refresh.
+Open Cairn or press **r** on Overview to refresh. For scripts, set your providers once with e.g. `cairn settings set providers claude,codex`. Use `cairn settings set providers none` for a library without connected providers. This saves `providers = []`, which Cairn 0.1.0 rejects. To downgrade, choose at least one provider first. An absent key prompts for selection on interactive launch. Both cases refresh only portable notes in scripts. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. JSON includes conflicting IDs. Help, detection and ordinary subcommands do not run this refresh.
 
 - Cairn reads inactive notes from the trusted `.cairn/cairn.json` manifest across all projects and providers. Restoring that folder on another machine brings those notes and preferences back on launch.
 - When Claude is enabled, Cairn reads [local Claude topics](providers/claude.md#learned-memory) across projects. It gives each store a stable project label with a short digest. The selected project sets the scope for new notes and manual scans. Memories shows all scopes.
@@ -89,7 +97,7 @@ Cairn keeps the private original inactive and never writes to a generated memory
 
 ## Bring in existing memories
 
-On first launch, choose your providers and press **Enter**. If Cairn offers to adopt configuration, **Esc** skips that review. From Overview, press **Enter** to open **Memories**. Press **/** and search for a phrase from a Claude topic. The list covers personal and project notes.
+On first launch, choose your providers and press **Enter**. From Overview, press **/** and search for a phrase from a Claude topic. The list covers personal and project notes.
 
 | Provider | First import | If a note is missing |
 | --- | --- | --- |

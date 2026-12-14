@@ -75,12 +75,13 @@ type Model struct {
 	discoveryState
 	artwork
 
-	weather   hillWeather
-	adoption  cli.Adoption
-	overview  []string
-	expanded  bool
-	shareNote models.Memory
-	sharePos  int
+	weather    hillWeather
+	adoption   cli.Adoption
+	overview   []string
+	reviewHint string
+	expanded   bool
+	shareNote  models.Memory
+	sharePos   int
 
 	ctx                       context.Context
 	open                      cli.OpenStore
@@ -128,15 +129,19 @@ func New(ctx context.Context, version string, open cli.OpenStore) *Model {
 func (m *Model) Init() tea.Cmd {
 	open := m.open
 	return m.run("Refreshing memories", true, func(ctx context.Context) result {
-		prefs, err := config.ReadSettings("")
-		if err != nil {
-			return result{err: err}
-		}
-		if prefs.Portable.Providers == nil {
-			return firstChoice(ctx, prefs)
-		}
-		return synced(ctx, prefs, open)
+		return openLibrary(ctx, open)
 	})
+}
+
+func openLibrary(ctx context.Context, open cli.OpenStore) result {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return result{err: err}
+	}
+	if prefs.Portable.Providers == nil {
+		return firstChoice(ctx, prefs)
+	}
+	return synced(ctx, prefs, open)
 }
 
 func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) result {
@@ -144,7 +149,30 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) resu
 	if err != nil {
 		return result{err: err}
 	}
-	return refreshed(ctx, "Ready · "+report.Summary(), report)
+	return refreshed(ctx, refreshStatus(report), report)
+}
+
+func refreshStatus(report cli.SyncReport) string {
+	var parts []string
+	if n := len(report.Conflicts); n > 0 {
+		parts = append(parts, countLabel(n, "conflict"))
+	}
+	if report.Skipped > 0 {
+		parts = append(parts, fmt.Sprintf("%d skipped", report.Skipped))
+	}
+	if report.New > 0 {
+		parts = append(parts, fmt.Sprintf("%d new", report.New))
+	}
+	if report.Updated > 0 {
+		parts = append(parts, fmt.Sprintf("%d updated", report.Updated))
+	}
+	if report.Unchanged > 0 {
+		parts = append(parts, fmt.Sprintf("%d unchanged", report.Unchanged))
+	}
+	if len(parts) == 0 {
+		return "Ready · 0 new · Enter for notes"
+	}
+	return "Memories · " + strings.Join(parts, " · ")
 }
 
 type finished struct {
@@ -183,6 +211,7 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 	}
 	return result{apply: func(ui *Model) {
 		ui.overview = overviewLines(sources, report)
+		ui.reviewHint = ""
 		ui.prefs = prefs
 		ui.loadArtwork()
 		ui.project, ui.repo = prefs.Machine.Project, prefs.Machine.Repository
@@ -435,12 +464,7 @@ func (m *Model) actionKey(key string) tea.Cmd {
 			return m.applyReview()
 		}
 	case home:
-		if key == "p" {
-			return m.scope()
-		}
-		if key == "s" {
-			m.goTo(settings)
-		}
+		return m.homeKey(key)
 	}
 	if key == "/" && (m.page == notes || m.page == library || m.page == scan) {
 		return m.input("Filter by text, kind or provider", m.query, func(v string) tea.Cmd {
@@ -449,6 +473,21 @@ func (m *Model) actionKey(key string) tea.Cmd {
 			m.pos = 0
 			return nil
 		})
+	}
+	return nil
+}
+
+func (m *Model) homeKey(key string) tea.Cmd {
+	switch key {
+	case "/":
+		return m.input("Search memories", "", func(v string) tea.Cmd {
+			m.page = home
+			return m.searchNotes(strings.TrimSpace(v))
+		})
+	case "p":
+		return m.scope()
+	case "s":
+		m.goTo(settings)
 	}
 	return nil
 }
