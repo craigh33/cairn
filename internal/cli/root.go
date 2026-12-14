@@ -8,7 +8,7 @@ import (
 
 const usage = `Cairn — portable memory for coding agents
 
-Run cairn in a terminal to open the interactive app.
+Run cairn in a terminal to open the interactive app and choose providers on first use.
 Homebrew users can skip cairn install. It only copies a manual download.
 
 Usage: cairn [--help | --version]

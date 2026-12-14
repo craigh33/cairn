@@ -20,6 +20,7 @@ Esc           Back or cancel
 /             Filter the current list
 Space         Select an item
 r             Review selected changes
+a             Adopt existing agent configuration
 i             Import existing context
 c             Customise library and providers
 r             Refresh memories from Overview
@@ -49,6 +50,7 @@ func (m *Model) rows() []row {
 			{label: providers, hint: "i  Import existing context"},
 			{label: "Project", hint: "Personal or project scope"},
 			{label: settings, hint: "Preferences and storage"},
+			{label: adopt, hint: "a  Review existing files"},
 		}
 	case settings:
 		for i, f := range m.prefs.Fields() {
@@ -64,6 +66,8 @@ func (m *Model) rows() []row {
 		return m.providerRows()
 	case notes:
 		return m.noteRows()
+	case adopt:
+		return m.adoptionRows()
 	case library, scan:
 		for i, item := range m.items {
 			label := fmt.Sprintf("%s%s  %s", mark(m.selected[item.ID]), item.Kind, artifactLabel(item))
@@ -198,6 +202,15 @@ func (m *Model) listView(p palette) string {
 	if m.page == providers {
 		lines = m.providerDetails(lines, count)
 	}
+	if m.page == choose && m.source == firstRun {
+		lines = append(
+			lines,
+			"",
+			"Sync supported memories on launch.",
+			"Review configuration before importing.",
+			"Agent files stay untouched.",
+		)
+	}
 	if m.page == home && count >= 10 {
 		lines = append(
 			lines,
@@ -212,6 +225,13 @@ func (m *Model) listView(p palette) string {
 }
 
 func (m *Model) footer() string {
+	if m.page == choose && m.source == firstRun {
+		return "Space Toggle  Enter Sync  Esc Quit"
+	}
+	if m.page == adopt {
+		return "Space Toggle  r Review  n Details  Enter View  Esc Skip"
+	}
+
 	if m.page == providers {
 		if m.width < narrow {
 			return "Enter Open  s Scan  f File  ?"
@@ -274,6 +294,10 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
+	case choose:
+		if m.source == firstRun {
+			return firstRun
+		}
 	case confirm, inspect, entry, edit:
 		return m.prompt
 	case scan:
@@ -347,6 +371,9 @@ func (m *Model) providerRows() []row {
 			label = mark(slices.Contains(m.choices, name)) + name
 		}
 		hint := map[string]string{"kiro": "v3", "antigravity": "CLI", "cursor": "Project · preview only"}[name]
+		if m.page == choose && m.source == firstRun {
+			hint = m.sources[i].Status
+		}
 		if m.page == share {
 			hint = "Active guidance"
 			if name == "cursor" {

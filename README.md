@@ -41,8 +41,10 @@ Homebrew manages the executable and upgrades. Skip `cairn install`.
 
 ### First launch
 
-Cairn sets up `~/.cairn` and a private SQLite database automatically. Every launch refreshes portable notes and Claude Code memory topics across projects. Open **Memories** to search with **/** or add a note with **a**.
+Choose which providers to sync. Cairn preselects detected tools. Press **Space** to toggle and **Enter** to save in `~/.cairn/settings.toml`. Cairn refreshes portable notes and, if selected, Claude Code memory topics on each launch.
 
-Press **s** on a memory to preview a portable copy or share it as [active guidance](docs/usage.md#share-a-memory) with a provider. Press **i** from Overview to import reviewed Markdown, instructions, rules or skills.
+Review existing instructions, rules and skills together or press **Esc** to skip. Resume with **a** on Overview. Your agent files stay untouched.
+
+Open **Memories** to search with **/**, add a private note with **a** or [share a copy](docs/usage.md#share-a-memory) with **s**.
 
 [Install and upgrade](docs/releases/README.md) · [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

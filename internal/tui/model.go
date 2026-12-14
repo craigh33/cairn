@@ -75,6 +75,7 @@ type Model struct {
 	discoveryState
 	artwork
 
+	adoption  cli.Adoption
 	overview  []string
 	expanded  bool
 	shareNote models.Memory
@@ -130,6 +131,9 @@ func (m *Model) Init() tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
+		if prefs.Portable.Providers == nil {
+			return firstChoice(ctx, prefs)
+		}
 		return synced(ctx, prefs, open)
 	})
 }
@@ -184,6 +188,7 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 func (m *Model) goTo(page string) {
 	m.page = page
 	if page == home || page == notes {
+		m.adoption = cli.Adoption{}
 		m.items = nil
 		m.diagnostics = ""
 		m.discoveryState = discoveryState{}
@@ -319,31 +324,7 @@ func (m *Model) keys(key string) tea.Cmd {
 	case "q":
 		return tea.Quit
 	case keyEsc, "left":
-		switch m.page {
-		case unavailable:
-			return tea.Quit
-		case confirm:
-			m.cancelPrompt()
-		case choose:
-			if m.back == setup {
-				return m.reload()
-			}
-			m.goTo(settings)
-		case share:
-			m.page, m.pos, m.status = notes, m.sharePos, ""
-		case inspect, review, targets:
-			if m.page == targets {
-				m.pos = 0
-			}
-			m.page = m.back
-			m.offset = 0
-			m.status = ""
-		case scan:
-			m.returnToProviders()
-		default:
-			m.goTo(home)
-		}
-		return nil
+		return m.escape()
 	case keyDown, "j":
 		m.move(1)
 	case keyUp, "k":
@@ -353,6 +334,9 @@ func (m *Model) keys(key string) tea.Cmd {
 	case "pgup":
 		m.move(10 - m.height)
 	case "right":
+		if m.page == choose && m.source == firstRun {
+			return nil
+		}
 		return m.enter()
 	case keyEnter:
 		return m.enter()
@@ -387,6 +371,12 @@ func (m *Model) show(title, body string) {
 func (m *Model) shortcut(key string) tea.Cmd {
 	if m.page == providers {
 		return m.providerKey(key)
+	}
+	if m.page == adopt {
+		return m.adoptionKey(key)
+	}
+	if key == "a" && m.page == home {
+		return m.discoverConfig()
 	}
 	if key == "r" && m.page == home {
 		return m.Init()
@@ -456,9 +446,12 @@ func (m *Model) enter() tea.Cmd {
 		return m.openSource()
 	case targets:
 		return m.stage()
-	case notes, library, scan:
+	case notes, library, scan, adopt:
 		m.inspectRow()
 	case choose:
+		if m.source == firstRun {
+			return m.saveProviders()
+		}
 		m.toggleProvider()
 	case review:
 		return m.applyReview()
@@ -510,4 +503,35 @@ func (m *Model) cancelInput() {
 		m.back = library
 	}
 	m.status = ""
+}
+
+func (m *Model) escape() tea.Cmd {
+	switch m.page {
+	case unavailable:
+		return tea.Quit
+	case confirm:
+		m.cancelPrompt()
+	case choose:
+		if m.source == firstRun {
+			return tea.Quit
+		}
+		if m.back == setup {
+			return m.reload()
+		}
+		m.goTo(settings)
+	case share:
+		m.page, m.pos, m.status = notes, m.sharePos, ""
+	case inspect, review, targets:
+		if m.page == targets {
+			m.pos = 0
+		}
+		m.page = m.back
+		m.offset = 0
+		m.status = ""
+	case scan:
+		m.returnToProviders()
+	default:
+		m.goTo(home)
+	}
+	return nil
 }

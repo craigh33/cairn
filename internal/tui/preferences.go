@@ -59,13 +59,16 @@ func (m *Model) saveProviders() tea.Cmd {
 		return nil
 	}
 	value := strings.Join(m.choices, ",")
-	if m.source != setup {
+	if m.source != setup && m.source != firstRun {
 		return m.changeSetting(config.ProvidersKey, value)
 	}
 	prefs := m.prefs
 	if err := prefs.Change(config.ProvidersKey, value); err != nil {
 		m.status = err.Error()
 		return nil
+	}
+	if m.source == firstRun {
+		return m.initialSync(prefs)
 	}
 	if os.Getenv("CAIRN_ROOT") == "" {
 		if err := prefs.Change(config.RootKey, prefs.Config.Root); err != nil {

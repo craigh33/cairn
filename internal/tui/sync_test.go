@@ -100,7 +100,7 @@ func TestAutoRestoreDotfiles(t *testing.T) {
 	s.show("Copy private memory")
 	s.complete(s.press('y'))
 	s.show("Saved to")
-	second, next := fresh(t)
+	second, next := firstSession(t)
 	if err := os.CopyFS(filepath.Join(next, ".cairn"), os.DirFS(filepath.Join(home, ".cairn"))); err != nil {
 		t.Fatal(err)
 	}

@@ -56,7 +56,7 @@ func TestArtworkResizesAndLeavesContentScreens(t *testing.T) {
 }
 
 func TestArtworkPlain(t *testing.T) {
-	s, _ := fresh(t)
+	s, _ := firstSession(t)
 	t.Setenv("NO_COLOR", "1")
 	s.complete(s.model.Init())
 	v := s.model.View()

@@ -51,7 +51,11 @@ func TestAutoPortableAndNative(t *testing.T) {
 	a(0, "update", "--revision", "1", id, "SYNTHETIC_PRIVATE second")
 	a(0, "push", "--root", root, id)
 	write(t, home, ".cairn/settings.toml", "version = 1\n")
-	if result := runRefresh(t); result.New != 1 || result.Updated != 1 {
+	if result := runRefresh(t); result.New != 0 || result.Updated != 1 {
+		t.Fatal(result)
+	}
+	write(t, home, ".cairn/settings.toml", "version = 1\nproviders = ['claude']\n")
+	if result := runRefresh(t); result.New != 1 || result.Unchanged != 1 {
 		t.Fatal(result)
 	}
 	if result := runRefresh(t); result.Unchanged != 2 || result.New != 0 {
