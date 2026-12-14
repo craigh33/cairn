@@ -98,3 +98,56 @@ jobs:
             host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }}
             dbname=cairn_test user=cairn password=disposable sslmode=disable
         run: go test -race -count=1 ./...
+
+  tap-changes:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.paths.outputs.changed }}
+    steps:
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/paths"
+          if grep -Eq '^(Formula/|scripts/(brew_formula\.py|check_brew\.sh|propose_formula\.py)|\.github/workflows/homebrew\.yaml)' "$RUNNER_TEMP/paths"; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  verify-tap:
+    needs: tap-changes
+    if: needs.tap-changes.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Homebrew/actions/setup-homebrew@9938643fc0d849caeb9950072e7d54294e160eb2
+      - name: Match each formula to the verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for path in Formula/cairn*.rb; do
+            tag=$(head -1 "$path" | awk '{print $6}')
+            commit=$(head -1 "$path" | awk '{print $NF}')
+            python3 scripts/brew_formula.py --tag "$tag" --commit "$commit" --output "$RUNNER_TEMP/verified"
+            cmp "$path" "$RUNNER_TEMP/verified/$path"
+          done
+      - name: Install and exercise the formula
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for path in Formula/cairn*.rb; do
+            tag=$(head -1 "$path" | awk '{print $6}')
+            bash scripts/check_brew.sh "$path" "$tag"
+          done

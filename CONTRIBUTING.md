@@ -38,6 +38,14 @@ The first series starts at `v0.1.0-rc.1`. The suffix counts first-parent commits
 
 Use the original Actions run to retry a failed build. The same commit computes the same candidate tag. A tag pointing elsewhere fails the run. An interrupted draft upload can resume. Published candidate assets stay unchanged. Dispatching CI Release on main rechecks the current commit. Check the candidate release on GitHub and use the SHA-256 checksums in its assets.
 
+### Homebrew release reviews
+
+The [Cairn tap](docs/releases/homebrew.md) lives in this repository. After verified binaries are published, CI Release calls the Homebrew workflow. It checks the tag target against the release commit and release digests, generates one formula and tests the same bytes on Linux and macOS with read-only permissions. Only the proposal job can push a review branch and open or update its pull request. The repository's default Actions token is sufficient. No cross-repository token is required.
+
+Review `automation/homebrew-cairn-rc` for candidates and `automation/homebrew-cairn` for stable releases. Each PR links its release and verification run. Check both before merging. If GitHub requests approval for the bot PR's checks, verify that only the expected formula changed before approving the run. A push changing only `Formula/` still publishes a candidate. It skips the automatic formula refresh to prevent an endless sequence of release PRs.
+
+To retry a failed handoff, dispatch **Homebrew** from `main` with the published tag. For example, use `gh workflow run homebrew.yaml --ref main -f tag=v0.1.0-rc.5` while that candidate is current. This verifies the release again without republishing it. A newer version on main or the review branch blocks a downgrade. Hand edits on an automation branch require maintainer review.
+
 ## Database checks
 
 CI runs a separate race-enabled job with a temporary PostgreSQL service. To reproduce it, export `CAIRN_TEST_POSTGRES` with a connection string for a disposable database and run `go test -race -count=1 ./...`. The account needs schema creation privileges. The suite creates synthetic records and drops its temporary schema. Keep real credentials out of fixtures, logs and Git.
