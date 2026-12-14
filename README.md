@@ -30,4 +30,14 @@ Press **Enter** on first launch. Open **Memories**, press **a** to write a note,
 
 Press **i** to find existing agent context. Choose a provider, then press **m** for Claude project memories, **f** for reviewed Markdown or **Enter** to scan instructions, rules and skills.
 
+## Why Cairn?
+
+> … shared<br>
+> with those who went before<br>
+> and shall come after.
+
+— Gael Turnbull, [*A Cairn*](https://www.scottishpoetrylibrary.org.uk/poem/cairn/), from *There Are Words* (Shearsman, 2006)
+
+On a Scottish hill, a cairn helps the next walker find their way. A note about why you chose a particular design can do the same for the next person to open your project. Sometimes that’s you, six months later, using a different tool.
+
 [Install and upgrade](docs/releases/README.md) · [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
