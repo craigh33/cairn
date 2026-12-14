@@ -28,15 +28,35 @@ func Open(ctx context.Context, path string) (*repository.Notes, error) {
 	if err := file.Close(); err != nil {
 		return nil, errors.New("cannot close SQLite file")
 	}
+	db, err := database.Open(ctx, "sqlite", fileURI(abs))
+	if err != nil {
+		return nil, err
+	}
+	return &repository.Notes{DB: db}, nil
+}
+
+// Preview reads an existing SQLite file without migration or file creation.
+func Preview(ctx context.Context, path string) (*repository.Notes, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, errors.New("invalid SQLite location")
+	}
+	info, err := os.Stat(abs)
+	if errors.Is(err, os.ErrNotExist) {
+		return repository.Preview(ctx, "sqlite", ":memory:")
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("cannot inspect SQLite file")
+	}
+	return repository.Preview(ctx, "sqlite", fileURI(abs)+"&mode=ro")
+}
+
+func fileURI(abs string) string {
 	// Keep the drive letter in the URI path. Otherwise file://C:/... treats C: as a host.
 	localPath := filepath.ToSlash(abs)
 	if !strings.HasPrefix(localPath, "/") {
 		localPath = "/" + localPath
 	}
 	uri := url.URL{Scheme: "file", Path: localPath, RawQuery: "_pragma=busy_timeout(5000)"}
-	db, err := database.Open(ctx, "sqlite", uri.String())
-	if err != nil {
-		return nil, err
-	}
-	return &repository.Notes{DB: db}, nil
+	return uri.String()
 }

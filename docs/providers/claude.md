@@ -128,12 +128,12 @@ Cairn checks the user configuration under `CLAUDE_CONFIG_DIR` or `~/.claude`. An
 
 Otherwise Cairn checks one existing `projects/<key>/memory` directory. The key replaces each non-alphanumeric character in the canonical Git root with a hyphen. Linked worktrees require an absolute Git pointer and matching main repository records. This single-project command never enumerates sibling stores. Different paths can generate the same key. Choose the exact directory if ownership is unclear.
 
-Use `--memory-dir` instead for a project override, a non-Git workspace, an unverified mapping or an explicit client setting. Repository settings cannot authorise another directory. Long paths with hashed keys, non-ASCII paths and nonstandard worktree layouts require the explicit fallback. Linked topic files and linked parent directories are refused. The following import commands save selected topics to the portable Library.
+Use `--memory-dir` instead for a project override, a non-Git workspace, an unverified mapping or an explicit client setting. Repository settings cannot authorise another directory. Long paths with hashed keys, non-ASCII paths and nonstandard worktree layouts require the explicit fallback. Linked topic files and linked parent directories are refused. The following commands save selected topics to Private Memories. Omit `--private` for a portable Library import.
 
 ```sh
 cairn scan --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo
-cairn import --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo --dry-run ID
-cairn import --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo ID
+cairn import --private --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo --dry-run ID
+cairn import --private --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo ID
 ```
 
 Select a topic ID after review. The reader lists top-level Markdown topics, identifies simple local Markdown links from MEMORY.md, and reports missing targets and standalone prose separately. It excludes the index itself, transcripts and child directories. Use a separate `--file` excerpt for reviewed index prose. Imported topics remain inactive.

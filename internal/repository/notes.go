@@ -12,7 +12,10 @@ import (
 )
 
 // Notes uses portable SQL with positional parameters supported by both drivers.
-type Notes struct{ DB *sql.DB }
+type Notes struct {
+	DB    *sql.DB
+	empty bool
+}
 
 // Get reads one record by ID.
 func (s *Notes) Get(ctx context.Context, id string) (models.Memory, error) {
@@ -58,6 +61,9 @@ func (s *Notes) ListAll(ctx context.Context) ([]models.Memory, error) {
 }
 
 func (s *Notes) list(ctx context.Context, query string, args ...any) ([]models.Memory, error) {
+	if s.empty {
+		return nil, ctx.Err()
+	}
 	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, failure(ctx)
