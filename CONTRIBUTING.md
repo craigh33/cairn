@@ -38,6 +38,8 @@ The first series starts at `v0.1.0-rc.1`. The suffix counts first-parent commits
 
 Use the original Actions run to retry a failed build. The same commit computes the same candidate tag. A tag pointing elsewhere fails the run. An interrupted draft upload can resume. Published candidate assets stay unchanged. Dispatching CI Release on main rechecks the current commit. Check the candidate release on GitHub and use the SHA-256 checksums in its assets.
 
+If the original workflow cannot start and a verified candidate tag already exists, dispatch **CI Release** on `main` with `recover_tag` set to that tag. Cairn checks the main first-parent history and validates the candidate number against its original commit. This recovers the tagged binaries and changelog without refreshing the stable PR or proposing an older formula.
+
 ### Homebrew release reviews
 
 The [Cairn tap](docs/releases/homebrew.md) lives in this repository. After verified binaries are published, CI Release calls the Homebrew workflow. It checks the tag target against the release commit and release digests, generates one formula and tests the same bytes on Linux and macOS with read-only permissions. Only the proposal job can push a review branch and open or update its pull request. The repository's default Actions token is sufficient. No cross-repository token is required.

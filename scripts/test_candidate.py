@@ -80,3 +80,24 @@ class CandidateTests(unittest.TestCase):
         ]:
             with self.subTest(message=message):
                 self.assertEqual(next_version("1.1.0", message, "0.1.0"), expected)
+
+    def retry(self, tag):
+        script = Path(__file__).with_name("verify_retry.py").resolve()
+        return subprocess.run([sys.executable, script, tag], cwd=self.repo, text=True,
+                              capture_output=True, timeout=15)
+
+    def test_recovery(self):
+        target = self.git("rev-parse", "HEAD")
+        self.git("tag", "v0.1.0-rc.1")
+        self.commit("fix: repair the workflow")
+        self.assertEqual(self.retry("v0.1.0-rc.1").stdout.strip(), target)
+        self.git("tag", "v0.1.0")
+        for bad in ["v0.1.0", "HEAD", "v0.1.0-rc.1^", "v0.1.0-rc.2", "--help"]:
+            with self.subTest(bad=bad):
+                self.assertNotEqual(self.retry(bad).returncode, 0)
+        self.git("checkout", "-qb", "side")
+        self.commit("feat: unpublished change")
+        self.git("tag", "v0.1.0-rc.3")
+        self.git("checkout", "-q", "-")
+        self.git("merge", "--no-ff", "-qm", "merge side branch", "side")
+        self.assertNotEqual(self.retry("v0.1.0-rc.3").returncode, 0)

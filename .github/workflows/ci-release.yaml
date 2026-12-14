@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      recover_tag:
+        description: Existing RC tag to recover from main history (leave blank for normal release)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -20,6 +25,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     outputs:
+      commit: ${{ steps.plan.outputs.commit }}
       channel: ${{ steps.plan.outputs.channel }}
       refresh: ${{ steps.formula.outputs.refresh }}
       tag: ${{ steps.plan.outputs.tag }}
@@ -28,10 +34,25 @@ jobs:
         with:
           fetch-depth: 0
       - id: plan
-        run: python3 scripts/candidate.py >> "$GITHUB_OUTPUT"
+        env:
+          RECOVER_TAG: ${{ inputs.recover_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$RECOVER_TAG" ]]; then
+            commit=$(python3 scripts/verify_retry.py "$RECOVER_TAG")
+            git switch --detach "$commit"
+          fi
+          python3 scripts/candidate.py > "$RUNNER_TEMP/plan"
+          if [[ -n "$RECOVER_TAG" ]]; then
+            grep -Fx 'channel=candidate' "$RUNNER_TEMP/plan"
+            grep -Fx "tag=$RECOVER_TAG" "$RUNNER_TEMP/plan"
+          fi
+          cat "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       # Formula-only pushes still get a candidate. Never recursively bump the tap.
       - id: formula
+        if: inputs.recover_tag == ''
         env:
           BEFORE: ${{ github.event.before }}
         run: |
@@ -59,7 +80,7 @@ jobs:
   propose-stable:
     needs: [plan, release-please]
     if: >-
-      !cancelled() && needs.plan.result == 'success' &&
+      !cancelled() && inputs.recover_tag == '' && needs.plan.result == 'success' &&
       (needs.release-please.result == 'skipped' || needs.release-please.result == 'success')
     concurrency:
       group: stable-release-please
@@ -84,7 +105,7 @@ jobs:
       !cancelled() && needs.plan.result == 'success' &&
       (needs.plan.outputs.channel == 'candidate' || needs.release-please.result == 'success')
     concurrency:
-      group: package-${{ github.sha }}
+      group: package-${{ needs.plan.outputs.commit }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
@@ -92,10 +113,11 @@ jobs:
       pull-requests: read
     env:
       RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+      RELEASE_COMMIT: ${{ needs.plan.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.plan.outputs.commit }}
           fetch-depth: 0
 
       - name: Check tag ownership and prepare the build
@@ -104,16 +126,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
           if [[ "$CHANNEL" == candidate ]]; then
             if ! git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
-              git tag "$RELEASE_TAG" "$GITHUB_SHA"
+              git tag "$RELEASE_TAG" "$RELEASE_COMMIT"
             fi
           else
             gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease |
               jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and (.isDraft or .isPrerelease | not)'
           fi
-          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$GITHUB_SHA"
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_COMMIT"
 
       - uses: actions/setup-go@v7
         with:
@@ -134,7 +156,7 @@ jobs:
         if: needs.plan.outputs.channel == 'candidate'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/publish_candidate.sh
+        run: GITHUB_SHA="$RELEASE_COMMIT" bash scripts/publish_candidate.sh
 
       - name: Attach archives to the stable Release Please release
         if: needs.plan.outputs.channel == 'stable'
