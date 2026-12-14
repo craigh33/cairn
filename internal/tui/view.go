@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -80,6 +81,9 @@ func (m *Model) rows() []row {
 				label = "Inactive " + label
 			}
 			if m.matches(label + " " + hint + " " + item.Scope.Project + " " + item.Scope.Directory) {
+				if m.width < narrow && m.page == scan && m.sourceNote.path != "" && item.Kind == "note" {
+					label = "Inactive " + mark(m.selected[item.ID]) + path.Base(artifactLabel(item))
+				}
 				rows = append(rows, row{label: label, hint: hint, index: i})
 			}
 		}
@@ -255,13 +259,13 @@ func (m *Model) contextFooter() string {
 }
 
 func (m *Model) footer() string {
-	if footer := m.contextFooter(); footer != "" {
-		return footer
-	}
 	if m.width < narrow {
 		if short := m.smallFooter(); short != "" {
 			return short
 		}
+	}
+	if footer := m.contextFooter(); footer != "" {
+		return footer
 	}
 	switch m.page {
 	case share:
@@ -429,9 +433,19 @@ func (m *Model) smallFooter() string {
 		return "a Add  e Edit  d Del  s Share  /"
 	case home:
 		return "r Sync  i Import  p Project  ?"
-	case library, scan:
+	case adopt:
+		return "Space Pick  r Review  Esc Skip"
+	case scan:
+		if m.sourceNote.path != "" {
+			return "Space Pick  r Review  Esc Back"
+		}
+		return "Space Pick  r Review  / Filter"
+	case library:
 		return "Space Pick  r Review  / Filter"
 	case choose:
+		if m.source == firstRun {
+			return "Space Pick  Enter Sync  Esc Quit"
+		}
 		return "Space Toggle  Ctrl+S Review"
 	case settings:
 		return "Enter Edit  r Reset  Esc Back"
