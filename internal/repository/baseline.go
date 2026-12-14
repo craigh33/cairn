@@ -10,7 +10,7 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
-// Baseline identifies the last explicitly exchanged note in a particular checkout.
+// Baseline identifies the last agreed private note for a particular source directory.
 func (s *Notes) Baseline(ctx context.Context, root, id string) (string, error) {
 	dir, err := filepath.Abs(root)
 	if err != nil {
@@ -38,8 +38,43 @@ func (s *Notes) RecordBaseline(ctx context.Context, root string, note models.Mem
 	if err != nil {
 		return err
 	}
-	if _, err := s.DB.ExecContext(ctx, `INSERT INTO cairn_note_baselines(checkout,id,digest) VALUES ($1,$2,$3)
- ON CONFLICT (checkout,id) DO UPDATE SET digest=excluded.digest`, dir, note.ID, digest); err != nil {
+	return writeBaseline(ctx, s.DB, dir, note.ID, digest)
+}
+
+type executor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func writeBaseline(ctx context.Context, db executor, dir, id, digest string) error {
+	if _, err := db.ExecContext(ctx, `INSERT INTO cairn_note_baselines(checkout,id,digest) VALUES ($1,$2,$3)
+ ON CONFLICT (checkout,id) DO UPDATE SET digest=excluded.digest`, dir, id, digest); err != nil {
+		return failure(ctx)
+	}
+	return nil
+}
+
+// SaveSynced commits a revision together with the hash that protects subsequent local edits.
+func (s *Notes) SaveSynced(ctx context.Context, root string, change service.Change) error {
+	dir, err := filepath.Abs(root)
+	if err != nil {
+		return errors.New("invalid source directory")
+	}
+	digest, err := service.Fingerprint(change.Memory)
+	if err != nil {
+		return err
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return failure(ctx)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err = saveOne(ctx, tx, change); err != nil {
+		return err
+	}
+	if err = writeBaseline(ctx, tx, dir, change.Memory.ID, digest); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
 		return failure(ctx)
 	}
 	return nil

@@ -1,0 +1,249 @@
+package cli
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/provider/claude"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+// SyncReport summarises a private refresh without disclosing note text or local paths.
+type SyncReport struct {
+	Portable     int      `json:"portable"`
+	ClaudeTopics int      `json:"claude_topics"`
+	New          int      `json:"new"`
+	Updated      int      `json:"updated"`
+	Unchanged    int      `json:"unchanged"`
+	Skipped      int      `json:"skipped"`
+	Conflicts    []string `json:"conflicts,omitempty"`
+}
+
+// Summary is the compact status displayed after launch.
+func (r SyncReport) Summary() string {
+	return fmt.Sprintf(
+		"%d new · %d updated · %d unchanged · %d skipped · %d conflicts",
+		r.New,
+		r.Updated,
+		r.Unchanged,
+		r.Skipped,
+		len(r.Conflicts),
+	)
+}
+
+type refresh struct {
+	SyncReport
+
+	db    *repository.Notes
+	byID  map[string]models.Memory
+	paths map[string]string
+}
+
+// SyncMemories prepares a fresh library and refreshes all supported sources.
+// Only absent defaults and private state can be written here.
+func SyncMemories(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, error) {
+	var r refresh
+	if err := ctx.Err(); err != nil {
+		return r.SyncReport, err
+	}
+	db, err := open(ctx, prefs.Config)
+	if err != nil {
+		return r.SyncReport, err
+	}
+	defer db.DB.Close()
+	current, err := db.ListAll(ctx)
+	if err != nil {
+		return r.SyncReport, err
+	}
+	r.db = db
+	r.byID = make(map[string]models.Memory, len(current))
+	r.paths = make(map[string]string, len(current))
+	for _, n := range current {
+		r.byID[n.ID] = n
+		r.paths[n.Path] = n.ID
+	}
+	if err = r.portable(ctx, prefs); err != nil {
+		return r.SyncReport, err
+	}
+	if slices.Contains(prefs.Enabled(), claudeTool) {
+		if err = r.claude(ctx); err != nil {
+			return r.SyncReport, err
+		}
+	}
+	return r.SyncReport, ctx.Err()
+}
+
+func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
+	root := prefs.Config.Root
+	plan := filesystem.NewPlan(root)
+	manifest, raw, err := dotfiles.Load(plan)
+	if err != nil {
+		r.Skipped++
+		return ctx.Err()
+	}
+	if raw == nil {
+		if err = dotfiles.Import(plan, nil); err != nil {
+			return err
+		}
+		if err = plan.Apply(""); err != nil {
+			return err
+		}
+		if err = prefs.EnsurePreferences(); err != nil {
+			return err
+		}
+	}
+	for _, entry := range manifest.Entries {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if entry.Kind != models.Note {
+			continue
+		}
+		note, err := dotfiles.ReadNote(plan, entry)
+		if err != nil {
+			r.Skipped++
+			continue
+		}
+		if err = r.accept(ctx, root, note); err != nil {
+			return err
+		}
+		r.Portable++
+	}
+	return nil
+}
+
+func (r *refresh) claude(ctx context.Context) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return errors.New("cannot resolve home")
+	}
+	configDir := cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude"))
+	if profile().CheckPath(configDir) != nil {
+		r.Skipped++
+		return ctx.Err()
+	}
+	roots, skipped, err := claude.New("").WithConfigDir(configDir).MemoryRoots(ctx, home)
+	r.Skipped += skipped
+	if err != nil {
+		r.Skipped++
+		return ctx.Err()
+	}
+	for _, dir := range roots {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if checkNotePath(dir) != nil {
+			r.Skipped++
+			continue
+		}
+		project := topicProject(configDir, dir)
+		items, bad, err := claude.New(dir).SyncTopics(ctx, project)
+		r.Skipped += bad
+		if err != nil {
+			r.Skipped++
+			continue
+		}
+		for _, item := range items {
+			if service.Sensitive(item.Files[0]) {
+				r.Skipped++
+				continue
+			}
+			note := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
+			if err = r.accept(ctx, dir, note); err != nil {
+				return err
+			}
+			r.ClaudeTopics++
+		}
+	}
+	return ctx.Err()
+}
+
+// An encoded Claude directory is not a reversible repository path. Keep the
+// same logical scope even when the user changes the active workspace.
+func topicProject(configDir, dir string) string {
+	key := filepath.Base(filepath.Dir(dir))
+	if filepath.Join(configDir, "projects", key, "memory") != dir {
+		return "claude-custom-" + models.StableID(claudeTool, models.Scope{}, dir)[:8]
+	}
+	label := key[strings.LastIndex(key, "-")+1:]
+	if !models.ValidName(label) || len(label) > 64 {
+		label = "project"
+	}
+	return label + "-" + models.StableID(claudeTool, models.Scope{}, key)[:8]
+}
+
+func (r *refresh) accept(ctx context.Context, root string, note models.Memory) error {
+	if id := r.paths[note.Path]; id != "" && id != note.ID {
+		r.Conflicts = append(r.Conflicts, note.ID)
+		return nil
+	}
+	baseline, err := r.db.Baseline(ctx, root, note.ID)
+	if err != nil {
+		return err
+	}
+	old := r.byID[note.ID]
+	change, err := service.Reconcile(note, old, baseline)
+	switch {
+	case errors.Is(err, service.ErrSyncConflict):
+		r.Conflicts = append(r.Conflicts, note.ID)
+	case err != nil:
+		r.Skipped++
+	case change == nil:
+		r.Unchanged++
+		if baseline == "" {
+			return r.db.RecordBaseline(ctx, root, old)
+		}
+	default:
+		if err = r.db.SaveSynced(ctx, root, *change); err != nil {
+			return err
+		}
+		r.byID[note.ID] = change.Memory
+		r.paths[note.Path] = note.ID
+		if change.Expected == 0 {
+			r.New++
+		} else {
+			r.Updated++
+		}
+	}
+	return nil
+}
+
+func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
+	var jsonOut bool
+	cmd := &cobra.Command{Use: "sync", Short: "Refresh private memories across all projects", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			prefs, err := config.ReadSettings("")
+			if err != nil {
+				return exitError(report(diagnostics, err))
+			}
+			result, err := SyncMemories(cmd.Context(), prefs, open)
+			if err != nil {
+				return exitError(report(diagnostics, err))
+			}
+			if jsonOut {
+				err = writeJSON(out, result)
+			} else {
+				_, err = fmt.Fprintln(out, result.Summary())
+			}
+			if err != nil {
+				return exitError(report(diagnostics, err))
+			}
+			return nil
+		}}
+	cmd.Flags().BoolVar(&jsonOut, "json", false, "show counts and conflicting IDs as JSON")
+	return cmd
+}

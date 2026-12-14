@@ -60,6 +60,10 @@ func (d discovery) scan(ctx context.Context, base, dir string) ([]models.Artifac
 			continue
 		}
 		relative := path.Join(prefix, entry.Name())
+		// Unrelated folders (including macOS metadata) are not skill bundles.
+		if _, err := root.Lstat(path.Join(relative, "SKILL.md")); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		item, err := Bundle(ctx, root, tool, relative, scope)
 		if err != nil {
 			return nil, err

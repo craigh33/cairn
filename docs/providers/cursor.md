@@ -1,5 +1,7 @@
 # Cursor
 
+[Sharing a memory](../usage.md#share-a-memory) creates a reviewed copy as authored guidance. The original stays inactive. Cairn leaves generated memory stores untouched.
+
 **Documentation review, 12 December 2026.** Cairn has a fixture-tested project reader.
 The table describes the proposed behaviour. See the CLI check below. A
 documented feature in the editor does not establish how the CLI loads it.

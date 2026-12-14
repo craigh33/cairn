@@ -114,15 +114,27 @@ func ambiguousSettings(repo string) bool {
 
 // Reject linked parents before examining their children.
 func safeDirectory(dir string) bool {
+	return checkDirectory(dir) == nil
+}
+
+func checkDirectory(dir string) error {
 	dir = filepath.Clean(dir)
 	if runtime.GOOS == "darwin" && (dir == "/tmp" || dir == "/var") {
 		dir = "/private" + dir
 	}
-	if parent := filepath.Dir(dir); parent != dir && !safeDirectory(parent) {
-		return false
+	if parent := filepath.Dir(dir); parent != dir {
+		if err := checkDirectory(parent); err != nil {
+			return err
+		}
 	}
 	info, err := os.Lstat(dir)
-	return err == nil && info.IsDir()
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("expected an unlinked directory")
+	}
+	return nil
 }
 
 func projectKey(repo string) string {

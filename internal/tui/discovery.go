@@ -37,6 +37,11 @@ func (m *Model) detect() tea.Cmd {
 		return result{err: err, apply: func(ui *Model) {
 			ui.goTo(providers)
 			ui.discoveryState = discoveryState{sources: sources, results: map[string]inventoryResult{}}
+			first := slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Configured })
+			if first < 0 {
+				first = slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Installed })
+			}
+			ui.pos = max(0, first)
 		}}
 	})
 }
@@ -60,18 +65,18 @@ func (m *Model) sourceRows() []row {
 			if m.width < narrow {
 				label = mark(m.selected[p.Tool]) + p.Tool + "  " + fmt.Sprintf("%d found", len(r.items))
 				if r.err != nil {
-					label = mark(m.selected[p.Tool]) + p.Tool + "  Scan failed"
+					label = mark(m.selected[p.Tool]) + p.Tool + "  Context error"
 				}
 			}
 		}
-		rows = append(rows, row{label, hint, i})
+		rows = append(rows, row{label: label, hint: hint, index: i})
 	}
 	return rows
 }
 
 func (r inventoryResult) summary() string {
 	if r.err != nil {
-		return "Scan failed"
+		return "Context error"
 	}
 	counts := map[models.Kind]int{}
 	for _, item := range r.items {
@@ -112,7 +117,7 @@ func (m *Model) providerDetails(lines []string, count int) []string {
 	p := m.sources[m.pos]
 	memory := "Memories  ·  f Choose reviewed Markdown"
 	if p.Tool == claudeName && m.project == "" {
-		memory = "Memories  ·  p Choose a project for Claude topics or f Choose Markdown"
+		memory = "Memories  ·  Sync checks all projects. Press f for reviewed Markdown."
 	}
 	if p.Tool == claudeName && m.project != "" {
 		memory = "Memories  ·  m Find Claude topics or f Choose Markdown"
@@ -175,7 +180,14 @@ func (m *Model) providerKey(key string) tea.Cmd {
 
 func (m *Model) openSource() tea.Cmd {
 	p := m.sources[m.pos]
-	if r, ok := m.results[p.Tool]; ok && r.err == nil {
+	if r, ok := m.results[p.Tool]; ok {
+		if r.err != nil {
+			m.show(
+				"Context scan · "+p.Tool,
+				r.err.Error()+"\n\nMemory sync runs separately. Press s to retry the context scan.",
+			)
+			return nil
+		}
 		m.openInventory(m.workspaceFor(p.Tool), r, noteSource{})
 		return nil
 	}
@@ -230,7 +242,7 @@ func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
 		fmt.Fprintf(&detail, "%s  ·  %s\n", p.Tool, scanRoot(w))
 	}
 	detail.WriteString(
-		"\nRead instructions, rules, skills and relevant profile settings. Memories require a separate selection. No files will change.",
+		"\nRead instructions, rules, skills and relevant profile settings. Memory sync runs separately. No files will change.",
 	)
 	return m.ask("Scan selected sources?", detail.String(), func() tea.Cmd {
 		return m.run(false, func(ctx context.Context) result {
@@ -263,6 +275,8 @@ func (m *Model) finishScan(work []cli.Workspace, results map[string]inventoryRes
 		m.pos = slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == w.Tool })
 		if r := results[w.Tool]; r.err == nil {
 			m.openInventory(w, r, noteSource{})
+		} else {
+			m.status = r.err.Error() + " · Enter for details"
 		}
 		return
 	}
@@ -284,4 +298,36 @@ func artifactLabel(item models.Artifact) string {
 		return name
 	}
 	return item.Path
+}
+
+// Keep profile detection distinct from the number of usable memory inputs.
+func overviewLines(sources []discovery.Provider, report cli.SyncReport) []string {
+	var lines, manual []string
+	if report.Portable > 0 {
+		lines = append(lines, ".cairn  ·  "+countLabel(report.Portable, "portable note"))
+	}
+	for _, p := range sources {
+		if p.Tool == claudeName && report.ClaudeTopics > 0 {
+			lines = append(lines, "Claude  ·  "+countLabel(report.ClaudeTopics, "topic")+" across projects")
+			continue
+		}
+		if !p.Installed && !p.Configured {
+			continue
+		}
+		switch p.Tool {
+		case claudeName:
+			lines = append(lines, "Claude  ·  Automatic project scan")
+		case "codex":
+			lines = append(lines, "Codex  ·  Generated memory stays private")
+		default:
+			manual = append(manual, p.Tool)
+		}
+	}
+	if len(manual) > 0 {
+		lines = append(lines, strings.Join(manual, " · ")+"  ·  Markdown")
+	}
+	if len(lines) == 0 {
+		return []string{"Open Memories to add a note.", "Press i to check agent profiles."}
+	}
+	return append(lines, "i Providers  →  f Import reviewed Markdown")
 }

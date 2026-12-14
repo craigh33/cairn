@@ -23,7 +23,7 @@ const (
 
 func (m *Model) illustrated() bool {
 	switch m.page {
-	case home, setup:
+	case home:
 		return true
 	case inspect:
 		return m.prompt == shortcuts

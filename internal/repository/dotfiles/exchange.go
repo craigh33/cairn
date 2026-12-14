@@ -18,13 +18,14 @@ func SelectedNote(plan *filesystem.Plan, id string) (models.Memory, error) {
 	}
 	for _, entry := range manifest.Entries {
 		if entry.ID == id && entry.Kind == models.Note {
-			return readNote(plan, entry)
+			return ReadNote(plan, entry)
 		}
 	}
 	return models.Memory{}, errors.New("select an existing note ID")
 }
 
-func readNote(plan *filesystem.Plan, entry models.Entry) (models.Memory, error) {
+// ReadNote reads one validated manifest entry without loading unrelated artifacts.
+func ReadNote(plan *filesystem.Plan, entry models.Entry) (models.Memory, error) {
 	data, exists, err := plan.Read(entry.Path)
 	if err != nil || !exists {
 		return models.Memory{}, errors.New("missing note file")
@@ -53,7 +54,7 @@ func Push(plan *filesystem.Plan, note models.Memory, baseline string) error {
 		}
 		manifest.Entries = append(manifest.Entries, note.Entry)
 	} else {
-		current, err := readNote(plan, manifest.Entries[idx])
+		current, err := ReadNote(plan, manifest.Entries[idx])
 		if err != nil {
 			return err
 		}

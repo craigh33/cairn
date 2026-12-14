@@ -26,6 +26,7 @@ func fresh(t *testing.T) (session, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("PATH", "")
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	for _, key := range []string{"CAIRN_ROOT", "CAIRN_DRIVER", "CAIRN_DATABASE", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PROJECT_DIR_NAME"} {
@@ -67,7 +68,7 @@ func (s session) complete(cmd tea.Cmd) {
 func (s session) setup() {
 	s.t.Helper()
 	s.complete(s.model.Init())
-	s.show("Welcome")
+	s.show("Overview")
 	s.press('c')
 	s.complete(s.press(tea.KeyEnter))
 	s.press(' ')
@@ -83,10 +84,17 @@ func TestSetupAndCancellation(t *testing.T) {
 	s.press('?')
 	s.press(tea.KeyEsc)
 	s.show("Choose providers")
-	for _, name := range []string{".cairn", ".local"} {
-		if _, err := os.Stat(filepath.Join(home, name)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("cancel wrote state")
-		}
+	prefs, err := config.ReadSettings("")
+	if err != nil || len(prefs.Enabled()) != len(config.Providers()) {
+		t.Fatal("cancel changed preferences")
+	}
+	if _, err = os.Stat(
+		filepath.Join(home, ".local", "state", "cairn", "profile.toml"),
+	); !errors.Is(
+		err,
+		os.ErrNotExist,
+	) {
+		t.Fatal("cancel pinned library")
 	}
 	s.press('\x13')
 	s.complete(s.press('y'))
@@ -139,12 +147,12 @@ func TestPrivateNotes(t *testing.T) {
 
 func TestCancelledReadAndResize(t *testing.T) {
 	s, _ := fresh(t)
-	cmd := s.model.Init()
+	s.complete(s.model.Init())
+	cmd := s.press('i')
 	s.press(tea.KeyEsc)
 	s.complete(cmd)
 	s.show("Cancelled")
-	s.complete(s.press(tea.KeyEnter))
-	s.show("Welcome")
+	s.show("Overview")
 	for _, width := range []int{36, 48, 72, 105} {
 		s.model.Update(tea.WindowSizeMsg{Width: width, Height: 16})
 		for line := range strings.SplitSeq(s.model.View().Content, "\n") {
@@ -160,12 +168,10 @@ func TestCancelledReadAndResize(t *testing.T) {
 func TestDefaultStart(t *testing.T) {
 	s, home := fresh(t)
 	s.complete(s.model.Init())
-	s.show("SQLite")
-	s.show("Customise")
-	if _, err := os.Stat(filepath.Join(home, ".cairn")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("welcome wrote files")
+	s.show("Ready")
+	if _, err := os.Stat(filepath.Join(home, ".cairn", "settings.toml")); err != nil {
+		t.Fatal(err)
 	}
-	s.complete(s.press(tea.KeyEnter))
 	s.show("Overview")
 	if _, err := os.Stat(filepath.Join(home, ".cairn", "cairn.json")); err != nil {
 		t.Fatal(err)

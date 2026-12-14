@@ -13,7 +13,6 @@ import (
 )
 
 func (m *Model) loadNotes() tea.Cmd {
-	scope := models.Scope{Project: m.project}
 	cfg, open := m.prefs.Config, m.open
 	return m.run(false, func(ctx context.Context) result {
 		db, err := open(ctx, cfg)
@@ -21,7 +20,7 @@ func (m *Model) loadNotes() tea.Cmd {
 			return result{err: err}
 		}
 		defer db.DB.Close()
-		list, err := service.NewMemories(db).Search(ctx, scope, "")
+		list, err := db.ListAll(ctx)
 		return result{err: err, apply: func(ui *Model) { ui.goTo(notes); ui.memories = list }}
 	})
 }
@@ -30,11 +29,11 @@ func (m *Model) editor(existing bool) tea.Cmd {
 	note := models.Memory{Entry: models.Entry{Scope: models.Scope{Project: m.project}}}
 	label := "Add memory"
 	if existing {
-		rows := m.rows()
-		if len(rows) == 0 {
+		var ok bool
+		note, ok = m.singleNote()
+		if !ok {
 			return nil
 		}
-		note = m.memories[rows[m.pos].index]
 		label = "Edit memory"
 	}
 	m.page, m.back, m.prompt = edit, notes, label
@@ -56,11 +55,10 @@ func (m *Model) editor(existing bool) tea.Cmd {
 }
 
 func (m *Model) removeNote() tea.Cmd {
-	rows := m.rows()
-	if len(rows) == 0 {
+	note, ok := m.singleNote()
+	if !ok {
 		return nil
 	}
-	note := m.memories[rows[m.pos].index]
 	return m.ask(fmt.Sprintf("Delete revision %d?", note.Revision), note.Content, func() tea.Cmd {
 		return m.writeNote(note, "")
 	})
@@ -86,7 +84,7 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		list, err := svc.Search(ctx, note.Scope, "")
+		list, err := db.ListAll(ctx)
 		return result{err: err, apply: func(ui *Model) {
 			ui.goTo(notes)
 			ui.memories = list
@@ -96,4 +94,65 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 			}
 		}}
 	})
+}
+
+func scopeLabel(scope models.Scope) string {
+	if scope.Project == "" {
+		return "Personal"
+	}
+	if scope.Directory != "" {
+		return scope.Project + "/" + scope.Directory
+	}
+	return scope.Project
+}
+
+func (m *Model) noteRows() []row {
+	type key struct {
+		scope models.Scope
+		text  string
+	}
+	groups := map[key]int{}
+	var rows []row
+	for i, n := range m.memories {
+		location := scopeLabel(n.Scope)
+		source := n.Source.Tool
+		if !m.matches(n.Content + " " + location + " " + source + " " + n.Extensions["native.path"] + " " + n.ID) {
+			continue
+		}
+		k := key{n.Scope, n.Content}
+		if idx, ok := groups[k]; ok && !m.expanded {
+			rows[idx].copies++
+			rows[idx].hint = fmt.Sprintf("%s · %d sources", location, rows[idx].copies)
+			continue
+		}
+		groups[k] = len(rows)
+		hint := fmt.Sprintf("%s · %s · revision %d", location, source, n.Revision)
+		rows = append(rows, row{label: clean(n.Content), hint: hint, index: i, copies: 1})
+	}
+	return rows
+}
+
+func (m *Model) singleNote() (models.Memory, bool) {
+	rows := m.rows()
+	if len(rows) == 0 {
+		return models.Memory{}, false
+	}
+	r := rows[m.pos]
+	if r.copies > 1 {
+		m.status = "Press g to expand sources and choose a single memory"
+		return models.Memory{}, false
+	}
+	return m.memories[r.index], true
+}
+
+func (m *Model) noteDetails(note models.Memory) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n", scopeLabel(note.Scope))
+	for _, n := range m.memories {
+		if n.Scope != note.Scope || n.Content != note.Content || m.expanded && n.ID != note.ID {
+			continue
+		}
+		fmt.Fprintf(&b, "%s  %s  %s\n", n.Source.Tool, n.Extensions["native.path"], n.ID)
+	}
+	return b.String() + "\n" + note.Content
 }

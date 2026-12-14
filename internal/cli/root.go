@@ -9,12 +9,14 @@ import (
 const usage = `Cairn — portable memory for coding agents
 
 Run cairn in a terminal to open the interactive app.
+Homebrew users can skip cairn install. It only copies a manual download.
 
 Usage: cairn [--help | --version]
        cairn install [--dir PATH] [--replace]
        cairn settings list|get KEY|set KEY VALUE|reset KEY [--json] [--root PATH]
        cairn completion bash|zsh|fish|powershell
        cairn detect [--personal | --repo PATH --project NAME] [--root PATH] [--json]
+       cairn sync [--json]
        cairn init [--root PATH] [--json]
        cairn memory add [--project NAME] TEXT
        cairn memory list [--project NAME]

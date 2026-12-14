@@ -197,11 +197,11 @@ func (o transfer) discover(ctx context.Context, diagnostics io.Writer) ([]models
 	}
 	items, err := reader.Instructions(ctx, scope)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("instructions and rules: %w", err)
 	}
 	skills, err := reader.Skills(ctx, scope)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("skills: %w", err)
 	}
 	return append(items, skills...), nil
 }

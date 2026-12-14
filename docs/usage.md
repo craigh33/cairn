@@ -2,22 +2,59 @@
 
 ## Open the terminal app
 
-Run `cairn` in a terminal. On first launch, press **Enter** to start with SQLite. To choose a different library and providers, press **c**, enter a directory, select providers with **Space**, then press **Ctrl+S** to review and **y** to save. Existing libraries open at Overview.
+Run `cairn` in a terminal. Cairn opens at Overview, creates missing library files on first use and refreshes memories on every launch. SQLite is built in. Homebrew users can run `cairn` directly. The optional `install` command copies a manual download. To choose a different library and providers, press **c**, enter a directory, select providers with **Space**, then press **Ctrl+S** to review and **y** to save.
 
-Cairn bundles its illustration for offline use. In a roomy terminal, the welcome screen, Overview and **?** show it using the available terminal graphics or coloured blocks. The plain theme and `NO_COLOR` use a small text logo. Narrow screens and redirected help omit the artwork.
+Cairn bundles its illustration for offline use. In a roomy terminal, Overview and **?** show it using the available terminal graphics or coloured blocks. The plain theme and `NO_COLOR` use a small text logo. Narrow screens and redirected help omit the artwork.
 
 | Screen | What to do |
 | --- | --- |
 | Overview | Move with the arrow keys or **j** and **k**. Press **Enter** to open, **?** for help, **Esc** to go back and **q** to quit. |
 | Project (**p**) | Pick a name and repository, or clear the name for personal scope. Cairn remembers this choice on this machine. Scripted scans and imports require explicit project flags. |
-| Memories | Press **a**, **e** or **d** to add, edit or delete a private note. **Ctrl+S** reviews an edit. Use **/** to filter. |
+| Memories | Press **a**, **e** or **d** to add, edit or delete a private note. **Ctrl+S** reviews an edit. Use **/** to filter by content, project, provider or ID. Press **g** to expand identical notes and **s** to share one. |
 | Providers (**i**) | Check available sources, select a provider and review existing context. Press **r** on the provider list to refresh detection. |
 | Library | Browse imported skills, guidance, rules and notes. Select with **Space**, press **r** and choose a destination and separate staging directory. Review the diff, then press **Enter** and **y** to write. |
 | Settings (**s**) | Inspect each setting and its source. Press **Enter** to edit or **r** to reset. In the provider picker, **Space** toggles a provider and **Ctrl+S** reviews the order. |
 
-**Esc** cancels a preview. Cairn checks for conflicting edits before writing. Cursor output is preview-only. The terminal uses Kiro v3 and Antigravity CLI. Use the commands below for other client options, backups and explicit note exchange. Cairn stages agent files for review and leaves Git operations to you.
+**Esc** cancels a preview. Cairn checks for conflicting edits before writing. Library transfers to Cursor are preview-only. The terminal uses Kiro v3 and Antigravity CLI. Use the commands below for other client options, backups and explicit note exchange. Cairn stages agent files for review and leaves Git operations to you.
 
 Run `cairn --help` for scripts. Without an interactive input and output terminal, bare `cairn` prints help. Generate completion scripts with `cairn completion bash`, `zsh`, `fish` or `powershell`.
+
+## What happens when you open Cairn
+
+| Starting point | What to expect |
+| --- | --- |
+| New agents and no previous Cairn setup | Open **Memories** and press **a** to write your first note. No provider files are created on launch. |
+| Existing Cairn library | Cairn reuses your settings and private store. Restoring only `.cairn` on a different machine brings back the portable copies. Existing agent guidance stays in place. |
+| Existing agents and no previous Cairn setup | Overview shows detected memory sources. Supported Claude topics appear in **Memories** automatically. For Codex, press **i**, select Codex and press **f** to choose a reviewed Markdown excerpt. Use **s** in Providers to review existing instructions and skills separately. |
+
+Use `.cairn` to keep the configuration you want to carry between machines. A private note becomes portable when you share it to **.cairn**. Changes to provider files require a separate reviewed action. Cairn currently leaves the choice of destination to you each time.
+
+## Automatic memory sync
+
+Open Cairn or press **r** on Overview to refresh. For the same operation in a script, run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. JSON includes conflicting IDs. Help, detection and ordinary subcommands do not run this refresh.
+
+- Cairn reads inactive notes from the trusted `.cairn/cairn.json` manifest across all projects and providers. Restoring that folder on another machine brings those notes and preferences back on launch.
+- When Claude is enabled, Cairn reads [local Claude topics](providers/claude.md#learned-memory) across projects. It gives each store a stable project label with a short digest. The selected project sets the scope for new notes and manual scans. Memories shows all scopes.
+- Codex, Cursor, Kiro and Antigravity support reviewed Markdown excerpts. Their internal memory stores, conversations and generated files stay outside the scan. Instructions, rules and skills have their own review flow.
+- Only the configured private database receives newly discovered content. The default SQLite file stays outside `.cairn`. If you selected PostgreSQL, that server receives the memories. No files are sent to agents or Git on launch.
+
+Identical text in the same scope appears together. Press **Enter** to see sources or **g** to work on one record. Changes to a known source refresh a clean local copy. Portable updates require a newer revision. Missing files never delete notes, and a changed or deleted local note stays protected. Compare conflicting IDs with `cairn memory show ID` and the source before deciding what to keep.
+
+## Share a memory
+
+In **Memories**, choose one note, press **s** and pick a destination. Select **.cairn** for a portable, inactive copy. Choose a provider to turn a copy into **active guidance**. Confirm the repository directory if the project is unbound. Check the scope, path and diff, then press **y** to write or **Esc** to cancel.
+
+| Provider | Project file | Personal file under home |
+| --- | --- | --- |
+| Claude Code | `.claude/rules/cairn.md` | `.claude/rules/cairn.md` |
+| Codex | `AGENTS.md` | `.codex/AGENTS.md` |
+| Cursor | `.cursor/rules/cairn.mdc` | Unsupported |
+| Kiro v3 | `.kiro/steering/cairn.md` | `.kiro/steering/cairn-personal.md` |
+| Antigravity | `.agents/rules/cairn.md` | `.gemini/config/rules/cairn.md` |
+
+Other tools may also read project `AGENTS.md`. Cursor's rule requests always-on attachment. Check activation in your client. Cairn refuses directory-specific notes and incompatible target restrictions. Personal Claude and Codex writes require their default profile paths.
+
+Cairn keeps the private original inactive and never writes to a generated memory store. It backs up changed files and preserves unrelated text. Sharing again updates the marked block. If you edit that block in the provider or change a file during review, Cairn stops. Changes in Cairn only reach providers when you repeat the share action.
 
 ## Bring in existing memories
 
@@ -61,7 +98,7 @@ cairn settings list --json
 cairn settings reset theme
 ```
 
-The first two commands create a portable `.cairn/settings.toml` like this one.
+The first two commands update the portable `.cairn/settings.toml` like this one.
 
 ```toml
 version = 1

@@ -3,10 +3,8 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
@@ -29,7 +27,8 @@ const (
 	targets           = "Stage for"
 	inspect           = "Details"
 	review            = "Review changes"
-	setup             = "Welcome to Cairn"
+	setup             = "Customise"
+	share             = "Share memory"
 	edit              = "Edit memory"
 	entry             = "Input"
 	choose            = "Choose providers"
@@ -76,6 +75,11 @@ type Model struct {
 	discoveryState
 	artwork
 
+	overview  []string
+	expanded  bool
+	shareNote models.Memory
+	sharePos  int
+
 	ctx                       context.Context
 	open                      cli.OpenStore
 	version                   string
@@ -118,8 +122,25 @@ func New(ctx context.Context, version string, open cli.OpenStore) *Model {
 	}
 }
 
-// Init reads preferences before deciding whether to start onboarding.
-func (m *Model) Init() tea.Cmd { return m.reload() }
+// Init prepares defaults and refreshes private memories on every launch.
+func (m *Model) Init() tea.Cmd {
+	open := m.open
+	return m.run(true, func(ctx context.Context) result {
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			return result{err: err}
+		}
+		return synced(ctx, prefs, open)
+	})
+}
+
+func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) result {
+	report, err := cli.SyncMemories(ctx, prefs, open)
+	if err != nil {
+		return result{err: err}
+	}
+	return refreshed(ctx, "Ready · "+report.Summary(), report)
+}
 
 type finished struct {
 	result
@@ -138,34 +159,31 @@ func (m *Model) run(write bool, job task) tea.Cmd {
 }
 
 func (m *Model) reload() tea.Cmd {
-	return m.run(false, func(_ context.Context) result { return refreshed("") })
+	return m.run(false, func(ctx context.Context) result { return refreshed(ctx, "", cli.SyncReport{}) })
 }
 
-func refreshed(message string) result {
+func refreshed(ctx context.Context, message string, report cli.SyncReport) result {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return result{err: err}
 	}
-	_, err = os.Stat(filepath.Join(prefs.Config.Root, "cairn.json"))
-	missing := errors.Is(err, os.ErrNotExist)
-	if err != nil && !missing {
-		return result{err: errors.New("cannot open the library")}
+	sources, err := (cli.Workspace{}).Detect(ctx, prefs.Enabled())
+	if err != nil {
+		return result{err: err}
 	}
 	return result{apply: func(ui *Model) {
+		ui.overview = overviewLines(sources, report)
 		ui.prefs = prefs
 		ui.loadArtwork()
 		ui.project, ui.repo = prefs.Machine.Project, prefs.Machine.Repository
 		ui.goTo(home)
-		if missing {
-			ui.goTo(setup)
-		}
 		ui.status = message
 	}}
 }
 
 func (m *Model) goTo(page string) {
 	m.page = page
-	if page == home || page == setup || page == notes {
+	if page == home || page == notes {
 		m.items = nil
 		m.diagnostics = ""
 		m.discoveryState = discoveryState{}
@@ -295,14 +313,14 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 func (m *Model) keys(key string) tea.Cmd {
 	switch key {
 	case "c":
-		if m.page == setup {
+		if m.page == home {
 			return m.setupRoot()
 		}
 	case "q":
 		return tea.Quit
 	case keyEsc, "left":
 		switch m.page {
-		case setup, unavailable:
+		case unavailable:
 			return tea.Quit
 		case confirm:
 			m.cancelPrompt()
@@ -311,6 +329,8 @@ func (m *Model) keys(key string) tea.Cmd {
 				return m.reload()
 			}
 			m.goTo(settings)
+		case share:
+			m.page, m.pos, m.status = notes, m.sharePos, ""
 		case inspect, review, targets:
 			if m.page == targets {
 				m.pos = 0
@@ -333,9 +353,6 @@ func (m *Model) keys(key string) tea.Cmd {
 	case "pgup":
 		m.move(10 - m.height)
 	case "right":
-		if m.page == setup {
-			return nil
-		}
 		return m.enter()
 	case keyEnter:
 		return m.enter()
@@ -371,7 +388,10 @@ func (m *Model) shortcut(key string) tea.Cmd {
 	if m.page == providers {
 		return m.providerKey(key)
 	}
-	if key == "i" && m.page == home {
+	if key == "r" && m.page == home {
+		return m.Init()
+	}
+	if key == "i" && (m.page == home || m.page == notes) {
 		return m.detect()
 	}
 	if key == "f" && m.page == scan {
@@ -425,9 +445,9 @@ func (m *Model) actionKey(key string) tea.Cmd {
 func (m *Model) enter() tea.Cmd {
 	switch m.page {
 	case unavailable:
-		return m.reload()
-	case setup:
-		return m.startLibrary(m.prefs, false)
+		return m.Init()
+	case share:
+		return m.shareDestination()
 	case home:
 		return m.openPage()
 	case settings:
@@ -453,6 +473,12 @@ func (m *Model) enter() tea.Cmd {
 
 func (m *Model) noteKey(key string) tea.Cmd {
 	switch key {
+	case "s":
+		return m.chooseDestination()
+	case "g":
+		m.expanded = !m.expanded
+		m.pos = 0
+		m.status = ""
 	case "a":
 		return m.editor(false)
 	case "e":
@@ -477,6 +503,9 @@ func (m *Model) tooSmall() bool { return m.width < minWidth || m.height < minHei
 
 func (m *Model) cancelInput() {
 	m.page = m.back
+	if m.page == share {
+		m.back = notes
+	}
 	if m.page == targets {
 		m.back = library
 	}

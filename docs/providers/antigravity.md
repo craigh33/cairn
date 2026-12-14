@@ -1,5 +1,7 @@
 # Google Antigravity
 
+[Sharing a memory](../usage.md#share-a-memory) creates a reviewed copy as authored guidance. The original stays inactive. Cairn leaves generated memory stores untouched.
+
 Reviewed Google’s live documentation on 12 December 2026. The sources describe the App, CLI (`agy`), IDE and extensions. They do not pin a common build. Live discovery remains unverified. Cairn has a fixture-tested App and CLI inventory. The table describes proposed behaviour for local profiles.
 
 | Content | Read into Cairn | Write from Cairn |
