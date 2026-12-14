@@ -130,6 +130,28 @@ The private profile at `~/.local/state/cairn/profile.toml` stores the library pa
 
 Cairn creates the library under `~/.cairn` automatically. For a different existing library, use Settings. A one-off `--root` overrides `CAIRN_ROOT`, the saved location and the default, in that order.
 
+## Import private memories from a script
+
+For one reviewed Markdown file, give Cairn its path and provider. No ID or repository is needed for a personal Codex note. Keep the excerpt outside generated memory directories.
+
+```sh
+cairn import --private --from codex --file review.md --dry-run --json
+cairn import --private --from codex --file review.md --json
+cairn memory search "review"
+```
+
+Use the same commands with `claude`, `kiro` or `antigravity`. Add `--project demo` for a project note. Cursor requires a project. To import selected Claude topics as a batch, replace the IDs with those from the scan.
+
+```sh
+cairn scan --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo
+cairn import --private --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo --dry-run --json ID1 ID2
+cairn import --private --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo ID1 ID2
+```
+
+Private imports use the configured database, including a configured PostgreSQL server. Notes stay inactive. The dry run reads existing notes without initialising or upgrading the database. Each invocation reads the current source. JSON reports selected IDs, new, saved, unchanged and skipped counts, and possible duplicate IDs. It omits note text and file paths. The saved count is zero in a dry run.
+
+Cairn skips matching content under a different ID in the same scope unless you add `--keep-duplicates`. It rejects a conflicting identity or changed source before saving the batch. Review the source and local version before retrying. An identical repeat saves nothing. Use `memory push` separately to publish a portable copy.
+
 ## Import instructions, skills and reviewed notes
 
 Run these from a project that has a `.claude/skills/` directory. Replace ID with a candidate from the scan.
@@ -144,7 +166,7 @@ Scans include Claude guidance and rules. Use `--from codex` for AGENTS files and
 
 ### Reviewing imports
 
-Scan and dry run are read-only. Dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Existing skill directories must match the complete bundle, including executable bits. Check additions and removals before retrying. Original manifests are backed up under `~/.local/state/cairn/backups`.
+A plain `cairn import` targets the portable library. Scan and dry run are read-only. A portable dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Existing skill directories must match the complete bundle, including executable bits. Check additions and removals before retrying. Original manifests are backed up under `~/.local/state/cairn/backups`.
 
 See the [Claude topic workflow](providers/claude.md#cairn-reader) and [Codex excerpt workflow](providers/codex.md#cairn-reader) for memory import and limitations.
 

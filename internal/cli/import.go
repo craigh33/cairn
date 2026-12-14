@@ -64,7 +64,7 @@ func registerTransferFlags(flags *flag.FlagSet, opts *transfer) {
 	flags.BoolVar(&opts.json, "json", false, "JSON output")
 }
 
-func transferCommand(ctx context.Context, command string, args []string, out, errOut io.Writer) int {
+func transferCommand(ctx context.Context, command string, args []string, out, errOut io.Writer, open OpenStore) int {
 	cfg, err := config.Load()
 	if err != nil {
 		return report(errOut, err)
@@ -73,6 +73,11 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	registerTransferFlags(flags, &opts)
+	var private, keep bool
+	if command != cmdScan {
+		flags.BoolVar(&private, "private", false, "save inactive notes to the configured private store")
+		flags.BoolVar(&keep, "keep-duplicates", false, "include identical private notes under different IDs")
+	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -82,36 +87,46 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	if opts.cursorCandidates && command != cmdScan {
 		return report(errOut, errors.New("--cursor-skill-candidates is for scan only"))
 	}
-	items, err := opts.discover(ctx, errOut)
+	if private {
+		return opts.privateCommand(ctx, cfg, open, flags, keep, out, errOut)
+	}
+	if keep {
+		return report(errOut, errors.New("--keep-duplicates requires --private"))
+	}
+	return opts.portableCommand(ctx, command, flags.Args(), out, errOut)
+}
+
+func (o transfer) portableCommand(ctx context.Context, command string, ids []string, out, errOut io.Writer) int {
+	items, err := o.discover(ctx, errOut)
 	if err != nil {
 		return report(errOut, err)
 	}
 	if command != cmdScan {
-		items, err = service.Select(items, flags.Args())
+		items, err = service.Select(items, ids)
 		if err != nil {
 			return report(errOut, err)
 		}
 	}
-	if err := opts.checkSource(ctx, items, errOut); err != nil {
+	if err := o.checkSource(ctx, items, errOut); err != nil {
 		return report(errOut, err)
 	}
 	if command == cmdScan {
-		if err := display(out, items, opts.json); err != nil {
+		if err := display(out, items, o.json); err != nil {
 			return report(errOut, err)
 		}
 		return 0
 	}
-	if err := profile().CheckPath(opts.root); err != nil {
+	if err := profile().CheckPath(o.root); err != nil {
 		return report(errOut, err)
 	}
-	plan := filesystem.NewPlan(opts.root)
+	plan := filesystem.NewPlan(o.root)
 	if err := dotfiles.Import(plan, items); err != nil {
 		return report(errOut, err)
 	}
-	if err := showPlan(out, plan, opts); err != nil {
+	if err := showPlan(out, plan, o); err != nil {
 		return report(errOut, err)
 	}
-	if opts.preview {
+	if o.preview {
 		return 0
 	}
 	home, err := os.UserHomeDir()

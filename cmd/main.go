@@ -31,8 +31,14 @@ func main() {
 func openStore(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 	switch cfg.Driver {
 	case "sqlite":
+		if cfg.ReadOnly {
+			return sqlite.Preview(ctx, cfg.Database)
+		}
 		return sqlite.Open(ctx, cfg.Database)
 	case "postgres":
+		if cfg.ReadOnly {
+			return postgres.Preview(ctx, cfg.Database)
+		}
 		return postgres.Open(ctx, cfg.Database)
 	default:
 		return nil, errors.New("unknown driver, choose sqlite or postgres")

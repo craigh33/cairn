@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Personal and project instructions | Read the effective chain for a selected working directory. Report hidden candidates separately. | Preview Markdown at the same scope. Skip shadowed, ambiguous or lossy destinations. |
 | Agent Skills | Read selected user and project bundles with their invocation policy and dependencies. | Restore the whole bundle only after checking activation, collisions and other readers. |
-| Generated local memory | Report known store locations without crawling them. Accept a separately supplied, reviewed Markdown excerpt. | Keep the excerpt as an inactive dotfiles note. Never write to a generated store or automatically promote it to an instruction. |
+| Generated local memory | Report known store locations without crawling them. Accept a separately supplied, reviewed Markdown excerpt. | Save it as an inactive private memory or a portable note. Never write to a generated store or automatically promote it to an instruction. |
 | Managed skills, sessions and settings | Consult effective discovery settings where needed. Exclude account data and chat evidence from the portable set. | Leave client configuration and managed files alone. |
 
 ## Instructions
@@ -67,7 +67,7 @@ Before marking the provider verified, compare these expectations with a fresh se
 
 Cairn tests local profiles with synthetic data. Personal discovery uses `CODEX_HOME` or `~/.codex`. Project discovery reads the profile's root markers, ordered fallback names and document budget. The reader falls through blank personal files, blocks ambiguous blank project candidates, reports shadowed candidates alongside a selected document and warns about over-budget documents without truncating them. Layered client settings and effective session behaviour still need client verification.
 
-Generated `memories` and `memories_v2` directories are checked by name only. Cairn does not support writing native memories. Prepare a separate, reviewed Markdown excerpt outside both trees. Supply a logical project to keep the note project-specific.
+Generated `memories` and `memories_v2` directories are checked by name only. Cairn does not support writing native memories. Prepare a separate, reviewed Markdown excerpt outside both trees. Use [private import](../usage.md#import-private-memories-from-a-script) to keep the note out of your dotfiles. Supply a logical project to keep the note project-specific.
 
 ```sh
 cairn scan --from codex --file reviewed.md --project demo

@@ -11,6 +11,14 @@ import (
 	"github.com/craigh33/cairn/internal/repository"
 )
 
+// Preview reads an existing PostgreSQL store without applying migrations.
+func Preview(ctx context.Context, dsn string) (*repository.Notes, error) {
+	if dsn == "" {
+		return nil, errors.New("PostgreSQL requires a connection string")
+	}
+	return repository.Preview(ctx, "pgx", dsn)
+}
+
 // Open connects using a user-supplied DSN.
 func Open(ctx context.Context, dsn string) (*repository.Notes, error) {
 	if dsn == "" {

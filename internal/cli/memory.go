@@ -50,7 +50,7 @@ func Execute(ctx context.Context, args []string, version string, out, errOut io.
 		return restoreCommand(ctx, args[0], args[1:], out, errOut)
 	}
 	if len(args) > 0 && (args[0] == cmdScan || args[0] == "import") {
-		return transferCommand(ctx, args[0], args[1:], out, errOut)
+		return transferCommand(ctx, args[0], args[1:], out, errOut, open)
 	}
 	if len(args) == 0 || (args[0] != cmdMemory && args[0] != cmdInit) {
 		return Run(args, version, out, errOut)

@@ -155,6 +155,10 @@ func (s Memories) compareImport(ctx context.Context, p PrivateImport) (noteCompa
 // ApplyImport rechecks the review and atomically inserts new notes only.
 // An intervening insert with a selected ID also fails the transaction.
 func (s Memories) ApplyImport(ctx context.Context, p PrivateImport) error {
+	return s.applySelection(ctx, p, true)
+}
+
+func (s Memories) applySelection(ctx context.Context, p PrivateImport, keep bool) error {
 	if len(p.candidates) == 0 {
 		return errors.New("prepare a private note review first")
 	}
@@ -168,9 +172,22 @@ func (s Memories) ApplyImport(ctx context.Context, p PrivateImport) error {
 	if len(current.newNotes) == 0 {
 		return nil
 	}
-	changes := make([]Change, len(current.newNotes))
-	for i, note := range current.newNotes {
-		changes[i] = Change{Memory: note}
+	changes := make([]Change, 0, len(current.newNotes))
+	for _, note := range current.newNotes {
+		if keep || !p.Duplicate(note.ID) {
+			changes = append(changes, Change{Memory: note})
+		}
+	}
+	if len(changes) == 0 {
+		return nil
 	}
 	return s.store.Save(ctx, changes)
+}
+
+// Duplicate reports whether the selected ID repeats content from the same scope.
+func (p PrivateImport) Duplicate(id string) bool { return p.review.duplicates[id] }
+
+// ApplyDistinct rechecks all reviewed candidates and omits possible duplicates.
+func (s Memories) ApplyDistinct(ctx context.Context, p PrivateImport) error {
+	return s.applySelection(ctx, p, false)
 }
