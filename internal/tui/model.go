@@ -469,7 +469,9 @@ func (m *Model) enter() tea.Cmd {
 		return m.stage()
 	case destinations:
 		m.toggleProvider()
-	case notes, library, scan, adopt, managed:
+	case notes:
+		return m.inspectNote()
+	case library, scan, adopt, managed:
 		m.inspectRow()
 	case choose:
 		if m.source == firstRun {

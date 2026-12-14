@@ -29,3 +29,67 @@ func (w Workspace) PreparePortable(ctx context.Context, db *repository.Notes, no
 	}
 	return Review{Destination: w.Root, plan: plan}, nil
 }
+
+// CopyStatus describes one memory's entry in the current portable library.
+type CopyStatus uint8
+
+const (
+	// CopyUnknown means that the manifest or note could not be verified.
+	CopyUnknown CopyStatus = iota
+	// CopyAbsent means there is no manifest entry for this ID.
+	CopyAbsent
+	// CopyCurrent means the complete record matches the private memory.
+	CopyCurrent
+	// CopyDifferent means the records differ, without implying which is newer.
+	CopyDifferent
+)
+
+// PortableCopies reads one manifest and only the requested note files.
+// A broken checkout must not prevent reading private memories.
+func (w Workspace) PortableCopies(ctx context.Context, notes []models.Memory) map[string]CopyStatus {
+	if ctx.Err() != nil || w.Root == "" || profile().CheckPath(w.Root) != nil {
+		return nil
+	}
+	plan := filesystem.NewPlan(w.Root)
+	manifest, raw, err := dotfiles.Load(plan)
+	if err != nil || raw == nil {
+		return nil
+	}
+	selected := make(map[string]models.Memory, len(notes))
+	status := make(map[string]CopyStatus, len(notes))
+	for _, n := range notes {
+		selected[n.ID] = n
+		status[n.ID] = CopyAbsent
+	}
+	for _, entry := range manifest.Entries {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if n, ok := selected[entry.ID]; ok {
+			status[n.ID] = compareCopy(plan, entry, n)
+		}
+	}
+	return status
+}
+
+func compareCopy(plan *filesystem.Plan, entry models.Entry, note models.Memory) CopyStatus {
+	if entry.Kind != models.Note {
+		return CopyUnknown
+	}
+	copyNote, err := dotfiles.ReadNote(plan, entry)
+	if err != nil {
+		return CopyUnknown
+	}
+	stored, err := service.Fingerprint(copyNote)
+	if err != nil {
+		return CopyUnknown
+	}
+	local, err := service.Fingerprint(note)
+	if err != nil {
+		return CopyUnknown
+	}
+	if stored != local {
+		return CopyDifferent
+	}
+	return CopyCurrent
+}

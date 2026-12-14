@@ -62,6 +62,17 @@ Identical text in the same scope appears together. Press **Enter** to see source
 
 ## Share a memory
 
+Press **Enter** on a memory to check what will come back if you restore only `.cairn`. Each source has its own status, even when two sources contain the same text.
+
+| Status | What it means |
+| --- | --- |
+| No copy in .cairn | The library has no entry for this memory ID. Use **s** to share it if you want it on another machine. |
+| Matches .cairn | The portable copy matches this revision, including its content and scope. |
+| Differs from .cairn | At least one version has changed. Compare both before sharing. |
+| Cannot verify .cairn copy | Check the manifest, file and read permissions. Your private note is still available. |
+
+This check reads the selected library on disk. It cannot tell whether Git or another tool has synced it.
+
 In **Memories**, choose one note, press **s** and pick a destination. Select **.cairn** for a portable, inactive copy. Choose a provider to turn a copy into **active guidance**. Confirm the repository directory if the project is unbound. Check the scope, path and diff, then press **y** to write or **Esc** to cancel.
 
 | Provider | Project file | Personal file under home |

@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -145,14 +146,43 @@ func (m *Model) singleNote() (models.Memory, bool) {
 	return m.memories[r.index], true
 }
 
-func (m *Model) noteDetails(note models.Memory) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n", scopeLabel(note.Scope))
-	for _, n := range m.memories {
-		if n.Scope != note.Scope || n.Content != note.Content || m.expanded && n.ID != note.ID {
-			continue
-		}
-		fmt.Fprintf(&b, "%s  %s  %s\n", n.Source.Tool, n.Extensions["native.path"], n.ID)
+func (m *Model) inspectNote() tea.Cmd {
+	rows := m.rows()
+	if len(rows) == 0 {
+		return nil
 	}
-	return b.String() + "\n" + note.Content
+	note := m.memories[rows[m.pos].index]
+	var sources []models.Memory
+	for _, n := range m.memories {
+		if n.Scope == note.Scope && n.Content == note.Content && (!m.expanded || n.ID == note.ID) {
+			sources = append(sources, n)
+		}
+	}
+	w := m.workspaceFor("")
+	return m.run("Checking portable copies", false, func(ctx context.Context) result {
+		status := w.PortableCopies(ctx, sources)
+		var b strings.Builder
+		fmt.Fprintln(&b, scopeLabel(note.Scope))
+		for _, n := range sources {
+			fmt.Fprintf(&b, "%s · revision %d · %s\n", n.Source.Tool, n.Revision, copyLabel(status[n.ID]))
+			fmt.Fprintf(&b, "%s  %s\n", n.ID, n.Extensions["native.path"])
+		}
+		return result{apply: func(ui *Model) {
+			ui.show("Memory details", b.String()+"\n"+note.Content)
+		}}
+	})
+}
+
+func copyLabel(status cli.CopyStatus) string {
+	switch status {
+	case cli.CopyAbsent:
+		return "No copy in .cairn"
+	case cli.CopyCurrent:
+		return "Matches .cairn"
+	case cli.CopyDifferent:
+		return "Differs from .cairn"
+	case cli.CopyUnknown:
+		return "Cannot verify .cairn copy"
+	}
+	return "Unknown copy status"
 }
