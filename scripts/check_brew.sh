@@ -44,9 +44,8 @@ brew tap "$tap" "file://$work/tap"
 tapped=1
 target="$(brew --repository "$tap")/Formula/$name.rb"
 chmod a+r "$target"
-if brew commands | grep -Fxq trust; then
-  brew trust --formula "$package"
-fi
+# Trust only this regenerated, verified formula on the disposable runner.
+brew trust --formula "$package"
 
 run_cairn() {
   env -i HOME="$work/home" "$prefix/bin/cairn" "$@"
