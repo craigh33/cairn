@@ -26,6 +26,7 @@ func fresh(t *testing.T) (session, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("PATH", "")
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	for _, key := range []string{"CAIRN_ROOT", "CAIRN_DRIVER", "CAIRN_DATABASE", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PROJECT_DIR_NAME"} {

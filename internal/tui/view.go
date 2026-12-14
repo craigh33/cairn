@@ -204,9 +204,9 @@ func (m *Model) listView(p palette) string {
 			"",
 			p.quiet.Render("LIBRARY"),
 			clean(m.prefs.Config.Root),
-			p.quiet.Render("PROVIDERS"),
-			strings.Join(m.prefs.Enabled(), " · "),
+			p.quiet.Render("MEMORY SOURCES"),
 		)
+		lines = append(lines, m.overview...)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -231,6 +231,9 @@ func (m *Model) footer() string {
 	case share:
 		return "Enter Preview   Esc Back"
 	case unavailable:
+		if m.cancel != nil {
+			return ""
+		}
 		return "Enter  Retry    Esc  Quit"
 	case entry:
 		return "Enter  Continue    Esc  Cancel"
@@ -267,6 +270,9 @@ func (m *Model) footer() string {
 }
 
 func (m *Model) title() string {
+	if m.page == unavailable && m.cancel != nil {
+		return "Opening Cairn"
+	}
 	switch m.page {
 	case confirm, inspect, entry, edit:
 		return m.prompt
@@ -360,7 +366,7 @@ func (m *Model) emptyList() string {
 		return "No matches. Press / to change the filter."
 	}
 	if m.page == notes {
-		return "No notes yet. Press a to add."
+		return "No notes yet. Press a to add or i to import.\n\n" + strings.Join(m.overview, "\n")
 	}
 	if m.page == library {
 		return "Library empty. Scan a provider."

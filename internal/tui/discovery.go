@@ -37,6 +37,11 @@ func (m *Model) detect() tea.Cmd {
 		return result{err: err, apply: func(ui *Model) {
 			ui.goTo(providers)
 			ui.discoveryState = discoveryState{sources: sources, results: map[string]inventoryResult{}}
+			first := slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Configured })
+			if first < 0 {
+				first = slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Installed })
+			}
+			ui.pos = max(0, first)
 		}}
 	})
 }
@@ -293,4 +298,36 @@ func artifactLabel(item models.Artifact) string {
 		return name
 	}
 	return item.Path
+}
+
+// Keep profile detection distinct from the number of usable memory inputs.
+func overviewLines(sources []discovery.Provider, report cli.SyncReport) []string {
+	var lines, manual []string
+	if report.Portable > 0 {
+		lines = append(lines, ".cairn  ·  "+countLabel(report.Portable, "portable note"))
+	}
+	for _, p := range sources {
+		if p.Tool == claudeName && report.ClaudeTopics > 0 {
+			lines = append(lines, "Claude  ·  "+countLabel(report.ClaudeTopics, "topic")+" across projects")
+			continue
+		}
+		if !p.Installed && !p.Configured {
+			continue
+		}
+		switch p.Tool {
+		case claudeName:
+			lines = append(lines, "Claude  ·  Automatic project scan")
+		case "codex":
+			lines = append(lines, "Codex  ·  Generated memory stays private")
+		default:
+			manual = append(manual, p.Tool)
+		}
+	}
+	if len(manual) > 0 {
+		lines = append(lines, strings.Join(manual, " · ")+"  ·  Markdown")
+	}
+	if len(lines) == 0 {
+		return []string{"Open Memories to add a note.", "Press i to check agent profiles."}
+	}
+	return append(lines, "i Providers  →  f Import reviewed Markdown")
 }

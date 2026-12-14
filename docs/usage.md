@@ -19,6 +19,16 @@ Cairn bundles its illustration for offline use. In a roomy terminal, Overview an
 
 Run `cairn --help` for scripts. Without an interactive input and output terminal, bare `cairn` prints help. Generate completion scripts with `cairn completion bash`, `zsh`, `fish` or `powershell`.
 
+## What happens when you open Cairn
+
+| Starting point | What to expect |
+| --- | --- |
+| New agents and no previous Cairn setup | Open **Memories** and press **a** to write your first note. No provider files are created on launch. |
+| Existing Cairn library | Cairn reuses your settings and private store. Restoring only `.cairn` on a different machine brings back the portable copies. Existing agent guidance stays in place. |
+| Existing agents and no previous Cairn setup | Overview shows detected memory sources. Supported Claude topics appear in **Memories** automatically. For Codex, press **i**, select Codex and press **f** to choose a reviewed Markdown excerpt. Use **s** in Providers to review existing instructions and skills separately. |
+
+Use `.cairn` to keep the configuration you want to carry between machines. A private note becomes portable when you share it to **.cairn**. Changes to provider files require a separate reviewed action. Cairn currently leaves the choice of destination to you each time.
+
 ## Automatic memory sync
 
 Open Cairn or press **r** on Overview to refresh. For the same operation in a script, run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. JSON includes conflicting IDs. Help, detection and ordinary subcommands do not run this refresh.

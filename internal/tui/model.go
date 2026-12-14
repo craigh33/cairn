@@ -75,6 +75,7 @@ type Model struct {
 	discoveryState
 	artwork
 
+	overview  []string
 	expanded  bool
 	shareNote models.Memory
 	sharePos  int
@@ -138,7 +139,7 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) resu
 	if err != nil {
 		return result{err: err}
 	}
-	return refreshed("Ready · " + report.Summary())
+	return refreshed(ctx, "Ready · "+report.Summary(), report)
 }
 
 type finished struct {
@@ -158,15 +159,20 @@ func (m *Model) run(write bool, job task) tea.Cmd {
 }
 
 func (m *Model) reload() tea.Cmd {
-	return m.run(false, func(_ context.Context) result { return refreshed("") })
+	return m.run(false, func(ctx context.Context) result { return refreshed(ctx, "", cli.SyncReport{}) })
 }
 
-func refreshed(message string) result {
+func refreshed(ctx context.Context, message string, report cli.SyncReport) result {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return result{err: err}
 	}
+	sources, err := (cli.Workspace{}).Detect(ctx, prefs.Enabled())
+	if err != nil {
+		return result{err: err}
+	}
 	return result{apply: func(ui *Model) {
+		ui.overview = overviewLines(sources, report)
 		ui.prefs = prefs
 		ui.loadArtwork()
 		ui.project, ui.repo = prefs.Machine.Project, prefs.Machine.Repository
@@ -385,7 +391,7 @@ func (m *Model) shortcut(key string) tea.Cmd {
 	if key == "r" && m.page == home {
 		return m.Init()
 	}
-	if key == "i" && m.page == home {
+	if key == "i" && (m.page == home || m.page == notes) {
 		return m.detect()
 	}
 	if key == "f" && m.page == scan {

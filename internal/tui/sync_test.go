@@ -115,3 +115,19 @@ func TestAutoRestoreDotfiles(t *testing.T) {
 	second.complete(second.press(tea.KeyEnter))
 	second.show("No notes")
 }
+
+func TestAutoExistingCodex(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".codex/memories/MEMORY.md", "Excluded evidence")
+	fixture(t, home, ".codex/AGENTS.md", "Existing guidance")
+	s.complete(s.model.Init())
+	s.show("Codex  ·  Generated memory stays private")
+	s.show("0 new")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("No notes")
+	s.show("Import reviewed Markdown")
+	s.complete(s.press('i'))
+	s.show("› [ ] codex")
+	s.press('f')
+	s.show("Reviewed .md file for codex")
+}

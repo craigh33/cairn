@@ -24,11 +24,13 @@ import (
 
 // SyncReport summarises a private refresh without disclosing note text or local paths.
 type SyncReport struct {
-	New       int      `json:"new"`
-	Updated   int      `json:"updated"`
-	Unchanged int      `json:"unchanged"`
-	Skipped   int      `json:"skipped"`
-	Conflicts []string `json:"conflicts,omitempty"`
+	Portable     int      `json:"portable"`
+	ClaudeTopics int      `json:"claude_topics"`
+	New          int      `json:"new"`
+	Updated      int      `json:"updated"`
+	Unchanged    int      `json:"unchanged"`
+	Skipped      int      `json:"skipped"`
+	Conflicts    []string `json:"conflicts,omitempty"`
 }
 
 // Summary is the compact status displayed after launch.
@@ -119,6 +121,7 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		if err = r.accept(ctx, root, note); err != nil {
 			return err
 		}
+		r.Portable++
 	}
 	return nil
 }
@@ -163,6 +166,7 @@ func (r *refresh) claude(ctx context.Context) error {
 			if err = r.accept(ctx, dir, note); err != nil {
 				return err
 			}
+			r.ClaudeTopics++
 		}
 	}
 	return ctx.Err()

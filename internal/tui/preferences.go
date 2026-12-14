@@ -163,7 +163,7 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 					ui.discoveryState = discoveryState{sources: sources, results: map[string]inventoryResult{}}
 				}}
 			}
-			return refreshed("Settings saved")
+			return refreshed(ctx, "Settings saved", cli.SyncReport{})
 		})
 	})
 }
