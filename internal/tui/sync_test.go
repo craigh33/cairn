@@ -131,3 +131,47 @@ func TestAutoExistingCodex(t *testing.T) {
 	s.press('f')
 	s.show("Reviewed .md file for codex")
 }
+
+func TestAutoPortableCopyDetails(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".claude/projects/alpha/memory/one.md", "Shared decision")
+	fixture(t, home, ".claude/projects/alpha/memory/two.md", "Shared decision")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.show("2 sources")
+	details := func(labels ...string) {
+		t.Helper()
+		s.complete(s.press(tea.KeyEnter))
+		for _, label := range labels {
+			s.show(label)
+		}
+		s.show("Shared decision")
+		s.press(tea.KeyEsc)
+	}
+	details("No copy in .cairn")
+	s.press('g')
+	s.press('s')
+	for range 5 {
+		s.press('j')
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	details("Matches .cairn")
+	s.press('g')
+	details("Matches .cairn", "No copy in .cairn")
+
+	paths, err := filepath.Glob(filepath.Join(home, ".cairn", "projects", "*", "notes", "*.md"))
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("expected one shared copy, got %v, %v", paths, err)
+	}
+	if err := os.WriteFile(paths[0], []byte("Changed elsewhere"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	details("Differs from .cairn", "No copy in .cairn")
+	if err := os.Remove(paths[0]); err != nil {
+		t.Fatal(err)
+	}
+	details("Cannot verify .cairn copy", "No copy in .cairn")
+	fixture(t, home, ".cairn/cairn.json", "broken")
+	details("Cannot verify .cairn copy")
+}
