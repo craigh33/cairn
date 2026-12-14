@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   build:
+    permissions:
+      contents: read
+      pull-requests: read
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci-build.yaml
 
