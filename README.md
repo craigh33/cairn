@@ -8,9 +8,7 @@
 
 # Cairn
 
-> … shared<br>
-> with those who went before<br>
-> and shall come after.
+> … shared<br>with those who went before<br>and shall come after.
 
 — Gael Turnbull, [*A Cairn*](https://www.scottishpoetrylibrary.org.uk/poem/cairn/), from *There Are Words* (Shearsman, 2006)
 
