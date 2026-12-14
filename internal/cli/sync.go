@@ -79,7 +79,7 @@ func SyncMemories(ctx context.Context, prefs config.Settings, open OpenStore) (S
 	if err = r.portable(ctx, prefs); err != nil {
 		return r.SyncReport, err
 	}
-	if slices.Contains(prefs.Enabled(), claudeTool) {
+	if slices.Contains(prefs.Portable.Providers, claudeTool) {
 		if err = r.claude(ctx); err != nil {
 			return r.SyncReport, err
 		}
@@ -224,11 +224,22 @@ func (r *refresh) accept(ctx context.Context, root string, note models.Memory) e
 
 func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	var jsonOut bool
-	cmd := &cobra.Command{Use: "sync", Short: "Refresh private memories across all projects", Args: cobra.NoArgs,
+	cmd := &cobra.Command{
+		Use:   "sync",
+		Short: "Refresh portable notes and selected providers across all projects",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			prefs, err := config.ReadSettings("")
 			if err != nil {
 				return exitError(report(diagnostics, err))
+			}
+			if prefs.Portable.Providers == nil {
+				if _, err = fmt.Fprintln(
+					diagnostics,
+					"Only portable notes will refresh. Run cairn to choose providers or use cairn settings set providers claude,codex.",
+				); err != nil {
+					return exitError(report(diagnostics, err))
+				}
 			}
 			result, err := SyncMemories(cmd.Context(), prefs, open)
 			if err != nil {
@@ -243,7 +254,8 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 				return exitError(report(diagnostics, err))
 			}
 			return nil
-		}}
+		},
+	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "show counts and conflicting IDs as JSON")
 	return cmd
 }

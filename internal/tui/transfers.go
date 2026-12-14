@@ -25,6 +25,8 @@ func (m *Model) openPage() tea.Cmd {
 		return m.inventory()
 	case providers:
 		return m.detect()
+	case adopt:
+		return m.discoverConfig()
 	case settings:
 		m.goTo(settings)
 	case "Project":

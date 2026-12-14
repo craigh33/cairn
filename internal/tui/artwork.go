@@ -23,6 +23,8 @@ const (
 
 func (m *Model) illustrated() bool {
 	switch m.page {
+	case choose:
+		return m.source == firstRun
 	case home:
 		return true
 	case inspect:

@@ -1,0 +1,193 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/discovery"
+)
+
+const (
+	firstRun = "Choose providers to sync"
+	adopt    = "Adopt configuration"
+)
+
+func firstChoice(ctx context.Context, prefs config.Settings) result {
+	providers, err := (cli.Workspace{}).Detect(ctx, config.Providers())
+	if err != nil {
+		return result{err: err}
+	}
+	w := cli.Workspace{Root: prefs.Config.Root, Project: prefs.Machine.Project, Repo: prefs.Machine.Repository}
+	var project []discovery.Provider
+	if scope, scopeErr := w.AdoptionScope(); scopeErr == nil && scope.Repo != "" {
+		project, err = scope.Detect(ctx, config.Providers())
+		if err != nil {
+			return result{err: err}
+		}
+	}
+	return result{apply: func(ui *Model) {
+		ui.prefs = prefs
+		ui.loadArtwork()
+		ui.providerPicker(firstRun)
+		ui.choices = nil
+		ui.sources = providers
+		for i, p := range providers {
+			if len(project) > i && project[i].Configured {
+				ui.sources[i].Status = "project config"
+				ui.sources[i].Configured = true
+			}
+			if p.Installed || ui.sources[i].Configured {
+				ui.choices = append(ui.choices, p.Tool)
+			}
+		}
+		ui.status = "Space to choose providers · Enter to save and sync"
+	}}
+}
+
+func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
+	open := m.open
+	return m.run(true, func(ctx context.Context) result {
+		if err := prefs.Save(config.ProvidersKey); err != nil {
+			return result{err: err}
+		}
+		out := synced(ctx, prefs, open)
+		if out.err != nil {
+			return out
+		}
+		w := cli.Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: prefs.Machine.Project}
+		a, err := w.Adoption(ctx, prefs.Enabled())
+		return result{apply: func(ui *Model) {
+			out.apply(ui)
+			if err != nil {
+				ui.status = "Could not inspect configuration · Press a to retry"
+				return
+			}
+			if len(a.Items) > 0 {
+				ui.openAdoption(a)
+			} else if len(a.Notices) > 0 {
+				ui.status = fmt.Sprintf("%d configuration notices · a Details · %s", len(a.Notices), ui.status)
+			}
+		}}
+	})
+}
+
+func (m *Model) discoverConfig() tea.Cmd {
+	w, enabled := m.workspaceFor(""), m.prefs.Enabled()
+	return m.run(false, func(ctx context.Context) result {
+		a, err := w.Adoption(ctx, enabled)
+		return result{err: err, apply: func(ui *Model) { ui.openAdoption(a) }}
+	})
+}
+
+func (m *Model) openAdoption(a cli.Adoption) {
+	summary := m.status
+	m.goTo(adopt)
+	m.adoption = a
+	m.items = a.Items
+	for _, item := range a.Items {
+		m.selected[item.ID] = true
+	}
+	lines := append([]string{}, m.overview...)
+	if a.Repo != "" {
+		lines = append(lines, "Project  ·  "+a.Project+"  "+a.Repo)
+	}
+	lines = append(lines, "", "Only approved copies enter .cairn. Your agent files stay untouched.")
+	m.diagnostics = strings.Join(append(lines, a.Notices...), "\n")
+	if len(a.Items) == 0 {
+		m.goTo(home)
+		m.show("No new configuration", strings.Join(append(lines, a.Notices...), "\n"))
+		return
+	}
+	m.status = fmt.Sprintf("%d selected · %d notices", len(a.Items), len(a.Notices))
+	if strings.HasPrefix(summary, "Ready") {
+		m.status += " · " + summary
+	}
+}
+
+func (m *Model) adoptionKey(key string) tea.Cmd {
+	switch key {
+	case keySpace, " ":
+		m.toggleItem()
+	case "n":
+		m.show("Discovery details", m.diagnostics)
+	case "r", keySave:
+		return m.reviewAdoption()
+	}
+	return nil
+}
+
+func (m *Model) reviewAdoption() tea.Cmd {
+	if len(m.selected) == 0 {
+		m.status = "Select with Space or press Esc to skip"
+		return nil
+	}
+	a, detail, prefs := m.adoption, m.diagnostics, m.prefs
+	bind := false
+	var ids []string
+	var info strings.Builder
+	fmt.Fprintf(&info, "Save %s to %s\n\n", countLabel(len(m.selected), "item"), m.prefs.Config.Root)
+	for _, item := range a.Items {
+		if m.selected[item.ID] {
+			ids = append(ids, item.ID)
+			bind = bind || item.Scope.Project != "" && prefs.Machine.Project == ""
+			fmt.Fprintf(&info, "%s · %s · %s\n", scopeLabel(item.Scope), item.Source.Tool, artifactLabel(item))
+			for _, warning := range item.Warnings {
+				fmt.Fprintln(&info, warning)
+			}
+		}
+	}
+	if bind {
+		fmt.Fprintf(&info, "\nRemember project %s on this machine in %s\n", a.Project, a.Repo)
+	}
+	return m.run(false, func(ctx context.Context) result {
+		plan, err := a.Prepare(ctx, ids)
+		if err != nil {
+			return result{err: err}
+		}
+		fmt.Fprintf(&info, "\n%s\n", detail)
+		for _, file := range plan.Files() {
+			appendChange(&info, plan, file)
+		}
+		return result{apply: func(ui *Model) {
+			ui.ask("Adopt into .cairn?", info.String(), func() tea.Cmd {
+				return ui.applyAdoption(plan, prefs, bind, len(ids))
+			})
+		}}
+	})
+}
+
+func (m *Model) adoptionRows() []row {
+	rows := make([]row, 0, len(m.items))
+	for i, item := range m.items {
+		label := mark(m.selected[item.ID]) + item.Source.Tool + "  " + artifactLabel(item)
+		hint := scopeLabel(item.Scope) + " · " + string(item.Kind)
+		rows = append(rows, row{label: label, hint: hint, index: i})
+	}
+	return rows
+}
+
+func (m *Model) applyAdoption(plan cli.Review, prefs config.Settings, bind bool, count int) tea.Cmd {
+	a := m.adoption
+	return m.run(true, func(ctx context.Context) result {
+		if bind {
+			if err := prefs.Change(config.ProjectKey, a.Project+"="+a.Repo); err != nil {
+				return result{err: err}
+			}
+		}
+		if err := plan.Apply(); err != nil {
+			return result{err: err}
+		}
+		status := fmt.Sprintf("%d adopted · agent files unchanged", count)
+		if bind {
+			if err := prefs.Save(config.ProjectKey); err != nil {
+				status += " · project binding failed, press p"
+			}
+		}
+		return refreshed(ctx, status, cli.SyncReport{})
+	})
+}

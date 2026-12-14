@@ -24,7 +24,15 @@ type session struct {
 
 func fresh(t *testing.T) (session, string) {
 	t.Helper()
+	s, home := firstSession(t)
+	fixture(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex','cursor','kiro','antigravity']\n")
+	return s, home
+}
+
+func firstSession(t *testing.T) (session, string) {
+	t.Helper()
 	home := t.TempDir()
+	t.Chdir(home)
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", "")
 	t.Setenv("USERPROFILE", home)
@@ -166,8 +174,13 @@ func TestCancelledReadAndResize(t *testing.T) {
 }
 
 func TestDefaultStart(t *testing.T) {
-	s, home := fresh(t)
+	s, home := firstSession(t)
 	s.complete(s.model.Init())
+	s.show("Choose providers to sync")
+	s.press(tea.KeyEnter)
+	s.show("Select at least one provider")
+	s.press(' ')
+	s.complete(s.press(tea.KeyEnter))
 	s.show("Ready")
 	if _, err := os.Stat(filepath.Join(home, ".cairn", "settings.toml")); err != nil {
 		t.Fatal(err)
