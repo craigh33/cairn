@@ -2,7 +2,21 @@
 
 Cairn ships binaries for macOS and Linux on arm64 and amd64. This repository also hosts the tap. The explicit URL tells Homebrew where to find it.
 
-## Install the release candidate
+## Install
+
+Choose one channel. Both provide the `cairn` command. Run `cairn` to open the app. Skip `cairn install`, which is only for manual downloads.
+
+### Stable release
+
+```sh
+brew tap craigh33/cairn https://github.com/craigh33/cairn.git
+brew install craigh33/cairn/cairn
+cairn --version
+```
+
+For subsequent releases, run `brew upgrade craigh33/cairn/cairn`.
+
+### Pre-release
 
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
@@ -10,34 +24,32 @@ brew install craigh33/cairn/cairn-rc
 cairn --version
 ```
 
-Run `cairn` to open the app. Skip `cairn install`, which is only for manual downloads.
+For subsequent release candidates, run `brew upgrade craigh33/cairn/cairn-rc`.
 
-If Homebrew asks for trust, review [the formula](../../Formula/cairn-rc.rb) and run `brew trust --formula craigh33/cairn/cairn-rc` before retrying. Homebrew checks the archive’s SHA-256 before installing.
+## Verify the installation
 
-If an older formula asks for GitHub CLI, run `brew update` to refresh the tap and retry. You can also [download a verified archive](README.md#choose-a-download).
+If Homebrew asks for trust, review the [formula](../../Formula) and run `brew trust --formula` with your chosen package name before retrying. Homebrew checks the archive’s SHA-256 before installing.
 
-To restore the same package with `brew bundle`, add these lines to your Brewfile.
+## Restore with a Brewfile
+
+For a stable installation, add these lines to your Brewfile. To follow pre-releases, change the formula name to `craigh33/cairn/cairn-rc`.
 
 ```ruby
 tap "craigh33/cairn", "https://github.com/craigh33/cairn.git"
-brew "craigh33/cairn/cairn-rc"
+brew "craigh33/cairn/cairn"
 ```
 
-## Update or switch channels
+## Switch channels
 
-[Back up your library](../architecture/storage.md#transfer-and-recovery) before upgrading. Each channel follows its latest reviewed formula, so a new GitHub release may appear before the tap updates.
+[Back up your library](../architecture/storage.md#transfer-and-recovery) before switching. Each channel follows its latest reviewed formula, so a new GitHub release may appear before the tap updates.
+
+To switch from a pre-release to stable, run the following commands. Reverse the package names to switch back.
 
 ```sh
 brew update
-brew upgrade craigh33/cairn/cairn-rc
-cairn --version
-```
-
-The stable package becomes available with the first stable formula. Candidates only update `cairn-rc`. Both install the same `cairn` command, so remove the current package before switching. For example, once stable is available, switch with these commands. Reverse the names to opt back into candidates.
-
-```sh
 brew uninstall craigh33/cairn/cairn-rc
 brew install craigh33/cairn/cairn
+cairn --version
 ```
 
 ## Roll back or remove

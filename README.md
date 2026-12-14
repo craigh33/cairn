@@ -18,15 +18,23 @@ Keep memories, instructions and skills for your coding agents in one local libra
 
 ## Get started
 
-### Homebrew on macOS or Linux
+On macOS or Linux, choose one [Homebrew](docs/releases/homebrew.md) channel. Homebrew manages upgrades. Skip `cairn install`.
+
+### Stable release
+
+```sh
+brew tap craigh33/cairn https://github.com/craigh33/cairn.git
+brew install craigh33/cairn/cairn
+cairn
+```
+
+### Pre-release
 
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
 brew install craigh33/cairn/cairn-rc
 cairn
 ```
-
-[Homebrew](docs/releases/homebrew.md) manages the executable and upgrades. Skip `cairn install`.
 
 ### Manual download
 
