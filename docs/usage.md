@@ -16,6 +16,7 @@ Cairn bundles its illustration for offline use. In a roomy terminal, Overview an
 | Adopt configuration (**a** on Overview) | Review personal files and the bound project or nearest Git repository. Press **Enter** to inspect a file, **n** for discovery details, **Space** to toggle items, **r** to review the combined diff and **y** to save. **Esc** skips adoption. |
 | Providers (**i**) | Check available sources, select a provider and review existing context. Press **r** on the provider list to refresh detection. |
 | Library | Browse imported skills, guidance, rules and notes. Select with **Space**, press **r** and choose a destination and separate staging directory. Review the diff, then press **Enter** and **y** to write. |
+| Managed files (**m**) | View personal and project files, edit guidance with **e**, choose destinations with **d** or review provider changes for the highlighted scope with **r**. |
 | Settings (**s**) | Inspect each setting and its source. Press **Enter** to edit or **r** to reset. In the provider picker, **Space** toggles a provider and **Ctrl+S** reviews the order. |
 
 **Esc** cancels a preview. Cairn checks for conflicting edits before writing. Library transfers to Cursor are preview-only. The terminal uses Kiro v3 and Antigravity CLI. Use the commands below for other client options, backups and explicit note exchange. Cairn stages agent files for review and leaves Git operations to you.
@@ -30,7 +31,21 @@ Run `cairn --help` for scripts. Without an interactive input and output terminal
 | Existing Cairn library | Cairn reuses your settings and private store. Restoring only `.cairn` on a different machine brings back the portable copies. Existing agent guidance stays in place. |
 | Existing agents and no previous Cairn setup | Confirm your providers. Claude topics appear in **Memories** if enabled. Cairn offers one review of eligible configuration. Approving project items remembers the repository locally. Shared project instructions appear once. For Codex, press **i**, select Codex and press **f** to choose a reviewed Markdown excerpt. Press **a** on Overview to resume a skipped review. |
 
-Use `.cairn` to keep the configuration you want to carry between machines. A private note becomes portable when you share it to **.cairn**. Changes to provider files require a separate reviewed action. Cairn currently leaves the choice of destination to you each time.
+Use `.cairn` to keep the configuration you want to carry between machines. A private note becomes portable when you share it to **.cairn**. Changes to provider files require a separate reviewed action. Adopted configuration remembers the source provider as its first destination.
+
+## Update providers from Cairn
+
+Open **Managed files** with **m**. Each row shows its project or personal scope, original source and destinations.
+
+1. Press **e** to edit plain guidance, then **Ctrl+S** to review and **y** to save in `.cairn`. For rules or complete skill bundles, **Enter** shows the portable source path. Preserve the activation policy and existing asset layout when editing those files.
+2. Press **d** to choose destinations for a file. Use **Space**, **Ctrl+S** and **y**. Clear them all to detach the file. This leaves existing agent files in place. A disabled provider stays paused until you enable it in Settings.
+3. Highlight a file in the scope you want to update. Press **r** to see the combined diff for that entire scope. Check shared paths, executable assets and skipped items. Press **y** to approve or **Esc** to cancel. The first approval on a new machine also records matching files locally.
+
+Cairn can translate compatible Claude and Codex guidance and skills. Kiro v3 and Antigravity CLI use their native formats. Cursor library transfers remain preview-only. A missing destination can be created after review. Cairn skips incompatible rules, external edits, previously managed files removed outside Cairn and existing files without a matching local baseline. Resolve differences before trying again. Changes to the reviewed plan invalidate the approval.
+
+### Restore on another machine
+
+Open Cairn with the trusted `~/.cairn` folder in place. Portable settings, guidance and skills are available immediately. Portable notes rebuild the private index. Machine paths, private-only notes, backups and approvals stay on the original computer. Use **m**, select a row and press **r**. Confirm the local repository when prompted, then review the actual files separately. Cairn remembers one active project directory at a time. Run the same review again to check for outstanding changes.
 
 ## Automatic memory sync
 

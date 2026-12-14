@@ -294,7 +294,7 @@ func selectedFile(file, tool string, scope models.Scope) ([]models.Artifact, err
 			"notes/"+name,
 		),
 		Scope:  scope,
-		Source: models.Origin{Tool: tool, Format: "markdown"},
+		Source: models.Origin{Tool: tool, Format: markdownFormat},
 		Kind:   models.Note,
 		Path:   scope.Prefix() + "/notes/" + name,
 	}, Files: []models.File{{Path: name, Data: data}}}

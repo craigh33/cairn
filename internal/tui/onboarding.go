@@ -155,7 +155,7 @@ func (m *Model) reviewAdoption() tea.Cmd {
 		}
 		return result{apply: func(ui *Model) {
 			ui.ask("Adopt into .cairn?", info.String(), func() tea.Cmd {
-				return ui.applyAdoption(plan, prefs, bind, len(ids))
+				return ui.applyAdoption(plan, prefs, bind, ids)
 			})
 		}}
 	})
@@ -171,7 +171,7 @@ func (m *Model) adoptionRows() []row {
 	return rows
 }
 
-func (m *Model) applyAdoption(plan cli.Review, prefs config.Settings, bind bool, count int) tea.Cmd {
+func (m *Model) applyAdoption(plan cli.Review, prefs config.Settings, bind bool, ids []string) tea.Cmd {
 	a := m.adoption
 	return m.run(true, func(ctx context.Context) result {
 		if bind {
@@ -182,7 +182,10 @@ func (m *Model) applyAdoption(plan cli.Review, prefs config.Settings, bind bool,
 		if err := plan.Apply(); err != nil {
 			return result{err: err}
 		}
-		status := fmt.Sprintf("%d adopted · agent files unchanged", count)
+		status := fmt.Sprintf("%d adopted · agent files unchanged", len(ids))
+		if err := a.RecordMatches(ctx, ids); err != nil {
+			status += " · review managed files to record baselines"
+		}
 		if bind {
 			if err := prefs.Save(config.ProjectKey); err != nil {
 				status += " · project binding failed, press p"

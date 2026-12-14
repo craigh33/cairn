@@ -25,6 +25,8 @@ func (m *Model) openPage() tea.Cmd {
 		return m.inventory()
 	case providers:
 		return m.detect()
+	case managed:
+		return m.managedFiles()
 	case adopt:
 		return m.discoverConfig()
 	case settings:
@@ -195,6 +197,9 @@ func (m *Model) inspectRow() {
 		artifactLabel(item),
 		strings.Join(item.Warnings, "\n"),
 	)
+	if m.page == managed {
+		fmt.Fprintf(&b, "\nPortable source · %s\n", item.Path)
+	}
 	if item.Kind == models.Note {
 		b.WriteString("Inactive note")
 	}

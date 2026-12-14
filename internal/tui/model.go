@@ -372,6 +372,15 @@ func (m *Model) shortcut(key string) tea.Cmd {
 	if m.page == providers {
 		return m.providerKey(key)
 	}
+	if m.page == managed {
+		return m.managedKey(key)
+	}
+	if m.page == destinations {
+		return m.pickKey(key)
+	}
+	if key == "m" && m.page == home {
+		return m.managedFiles()
+	}
 	if m.page == adopt {
 		return m.adoptionKey(key)
 	}
@@ -446,7 +455,9 @@ func (m *Model) enter() tea.Cmd {
 		return m.openSource()
 	case targets:
 		return m.stage()
-	case notes, library, scan, adopt:
+	case destinations:
+		m.toggleProvider()
+	case notes, library, scan, adopt, managed:
 		m.inspectRow()
 	case choose:
 		if m.source == firstRun {
@@ -487,6 +498,9 @@ func (m *Model) pickKey(key string) tea.Cmd {
 		m.toggleProvider()
 	}
 	if key == keySave {
+		if m.page == destinations {
+			return m.previewConfig(m.items[m.sharePos], m.choices, nil)
+		}
 		return m.saveProviders()
 	}
 	return nil
@@ -519,6 +533,8 @@ func (m *Model) escape() tea.Cmd {
 			return m.reload()
 		}
 		m.goTo(settings)
+	case destinations:
+		m.page, m.pos, m.status = managed, m.sharePos, ""
 	case share:
 		m.page, m.pos, m.status = notes, m.sharePos, ""
 	case inspect, review, targets:
