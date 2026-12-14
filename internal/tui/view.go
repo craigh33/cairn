@@ -20,7 +20,10 @@ Esc           Back or cancel
 /             Filter the current list
 Space         Select an item
 r             Review selected changes
-p             Switch project from Overview
+i             Import existing context from Overview
+p             Switch project from Overview or Providers
+Providers     Space select · s scan · m Claude topics
+              f reviewed Markdown · r refresh detection
 s             Settings from Overview
 Ctrl+S        Save an editor or provider selection
 Ctrl+C        Cancel a read or quit
@@ -39,7 +42,7 @@ func (m *Model) rows() []row {
 		return []row{
 			{label: notes, hint: "Search, add and edit private notes"},
 			{label: library, hint: "Browse skills and rules · stage for an agent"},
-			{label: providers, hint: "Scan a source and review imports"},
+			{label: providers, hint: "i  Import existing context"},
 			{label: "Project", hint: "Switch between personal and project scope"},
 			{label: settings, hint: "Preferences and local storage"},
 		}
@@ -51,7 +54,9 @@ func (m *Model) rows() []row {
 			}
 			rows = append(rows, row{f.Key + "   " + value, f.Scope + " · " + f.Source, i})
 		}
-	case providers, targets, choose:
+	case providers:
+		return m.sourceRows()
+	case targets, choose:
 		return m.providerRows()
 	case notes:
 		for i, n := range m.memories {
@@ -61,7 +66,7 @@ func (m *Model) rows() []row {
 		}
 	case library, scan:
 		for i, item := range m.items {
-			label := fmt.Sprintf("%s%s  %s", mark(m.selected[item.ID]), item.Kind, item.Path)
+			label := fmt.Sprintf("%s%s  %s", mark(m.selected[item.ID]), item.Kind, artifactLabel(item))
 			hint := item.Source.Tool + " " + item.Activation
 			if item.Kind == "note" {
 				label = "Inactive " + label
@@ -159,16 +164,7 @@ func (m *Model) body(p palette) string {
 func (m *Model) listView(p palette) string {
 	rows := m.rows()
 	if len(rows) == 0 {
-		if m.query != "" {
-			return "No matches. Press / to change the filter."
-		}
-		if m.page == notes {
-			return "No notes yet. Press a to add."
-		}
-		if m.page == library {
-			return "Library empty. Scan a provider."
-		}
-		return "No items found in this scope."
+		return m.emptyList()
 	}
 	width := m.contentWidth()
 	count := m.bodyHeight()
@@ -194,6 +190,9 @@ func (m *Model) listView(p palette) string {
 		}
 		lines = append(lines, label)
 	}
+	if m.page == providers {
+		lines = m.providerDetails(lines, count)
+	}
 	if m.page == home && count >= 10 {
 		lines = append(
 			lines,
@@ -208,23 +207,21 @@ func (m *Model) listView(p palette) string {
 }
 
 func (m *Model) footer() string {
-	if m.width < narrow {
-		switch m.page {
-		case setup:
-			return "Enter Start  c Customise  q Quit"
-		case notes:
-			return "a Add  e Edit  d Del  / Filter"
-		case home:
-			return "Enter Open  p Project  ? Help"
-		case library, scan:
-			return "Space Pick  r Review  / Filter"
-		case choose:
-			return "Space Toggle  Ctrl+S Review"
-		case settings:
-			return "Enter Edit  r Reset  Esc Back"
+	if m.page == providers {
+		if m.width < narrow {
+			return "Enter Open  s Scan  f File  ?"
 		}
+		return "Enter Open  s Scan  m Topics  f File  p Project  r Refresh  ? Help"
+	}
+	if m.page == scan && m.sourceNote.path != "" {
+		return "Space Pick  r Review  f File  / Filter  Enter View  Esc Back"
 	}
 
+	if m.width < narrow {
+		if short := m.smallFooter(); short != "" {
+			return short
+		}
+	}
 	switch m.page {
 	case unavailable:
 		return "Enter  Retry    Esc  Quit"
@@ -255,7 +252,7 @@ func (m *Model) footer() string {
 	case settings:
 		return "Enter  Edit    r  Reset    Esc  Back"
 	case home:
-		return "↑↓  Move    Enter  Open    p  Project    ?  Help    q  Quit"
+		return "Enter Open   i Import   p Project   s Settings   ? Help   q Quit"
 	default:
 		return "↑↓  Move    Enter  Select    Esc  Back"
 	}
@@ -266,7 +263,7 @@ func (m *Model) title() string {
 	case confirm, inspect, entry, edit:
 		return m.prompt
 	case scan:
-		return m.workspace.Tool + " · " + scan
+		return m.workspace.Tool + " · " + scan + fmt.Sprintf(" (%d)", len(m.items))
 	case library, notes:
 		if m.query != "" {
 			return m.page + " / " + m.query
@@ -288,6 +285,9 @@ func (m *Model) View() tea.View {
 	rule := p.quiet.Render(strings.Repeat("─", width))
 	header := p.accent.Render("◆ CAIRN") + "  " + p.quiet.Render(m.version) + "   /   " + clean(m.scopeName())
 	status := m.status
+	if status == "" && m.page == providers {
+		status = m.providerStatus()
+	}
 	if status == "" && m.page == settings {
 		status = "Portable → settings.toml    Local → profile.toml"
 	}
@@ -343,4 +343,35 @@ func (m *Model) welcome(p palette) string {
 	location := p.accent.Render("Library") + "  " + clean(m.prefs.Config.Root)
 	message := intro + "\n\n" + location + "\n\nYou can change providers in Settings. Cairn only scans when you ask."
 	return ansi.Wrap(message, m.contentWidth(), "")
+}
+
+func (m *Model) emptyList() string {
+	if m.query != "" {
+		return "No matches. Press / to change the filter."
+	}
+	if m.page == notes {
+		return "No notes yet. Press a to add."
+	}
+	if m.page == library {
+		return "Library empty. Scan a provider."
+	}
+	return "No items · f Choose a .md file"
+}
+
+func (m *Model) smallFooter() string {
+	switch m.page {
+	case setup:
+		return "Enter Start  c Customise  q Quit"
+	case notes:
+		return "a Add  e Edit  d Del  / Filter"
+	case home:
+		return "i Import  p Project  ? Help"
+	case library, scan:
+		return "Space Pick  r Review  / Filter"
+	case choose:
+		return "Space Toggle  Ctrl+S Review"
+	case settings:
+		return "Enter Edit  r Reset  Esc Back"
+	}
+	return ""
 }

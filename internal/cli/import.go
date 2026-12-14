@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -32,7 +33,7 @@ const codexTool = "codex"
 
 type transfer struct {
 	root, from, repo, project, file, directory, memory, client, agent string
-	preview, json, cursorCandidates                                   bool
+	preview, json, cursorCandidates, topics                           bool
 	antigravityUser                                                   string
 }
 
@@ -50,6 +51,7 @@ func registerTransferFlags(flags *flag.FlagSet, opts *transfer) {
 		"select a repository personal folder for Antigravity discovery",
 	)
 	flags.StringVar(&opts.directory, "directory", "", "working directory relative to repository")
+	flags.BoolVar(&opts.topics, "memory", false, "resolve Claude memory for the selected repository and project")
 	flags.StringVar(&opts.memory, "memory-dir", "", "selected Claude memory directory")
 	flags.StringVar(&opts.file, "file", "", "reviewed Markdown note")
 	flags.BoolVar(
@@ -177,27 +179,17 @@ func (o transfer) discover(ctx context.Context, diagnostics io.Writer) ([]models
 	if err := scope.Validate(); err != nil {
 		return nil, err
 	}
+	if o.topics || o.memory != "" {
+		return o.discoverTopics(ctx, diagnostics)
+	}
 	if o.cursorCandidates {
 		return o.candidates(ctx, scope)
 	}
 	if o.file != "" {
-		if o.repo != "" || o.memory != "" || o.directory != "" {
+		if o.repo != "" || o.directory != "" {
 			return nil, errors.New("select only one reviewed note")
 		}
 		return selectedFile(o.file, o.from, scope)
-	}
-	if o.memory != "" {
-		if o.from != claudeTool || o.repo != "" || o.directory != "" {
-			return nil, errors.New("use --memory-dir with --from claude and --project")
-		}
-		if err := profile().CheckPath(o.memory); err != nil {
-			return nil, err
-		}
-		items, warnings, err := claude.New(o.memory).Topics(ctx, o.project)
-		for _, w := range warnings {
-			_, _ = fmt.Fprintln(diagnostics, w)
-		}
-		return items, err
 	}
 	reader, err := o.reader(diagnostics)
 	if err != nil {
@@ -284,7 +276,7 @@ func selectedFile(file, tool string, scope models.Scope) ([]models.Artifact, err
 	if !slices.Contains([]string{"manual", codexTool, claudeTool, cursorTool, antigravityTool, kiroTool}, tool) {
 		return nil, errors.New("unknown note provider")
 	}
-	if err := profile().CheckPath(file); err != nil {
+	if err := checkNotePath(file); err != nil {
 		return nil, err
 	}
 	name := filepath.Base(file)
@@ -292,7 +284,7 @@ func selectedFile(file, tool string, scope models.Scope) ([]models.Artifact, err
 		return nil, errors.New("expected a Markdown file")
 	}
 	data, exists, err := filesystem.NewPlan(filepath.Dir(file)).Read(name)
-	if err != nil || !exists || len(data) == 0 {
+	if err != nil || !exists || !utf8.Valid(data) || len(bytes.TrimSpace(data)) == 0 || bytes.IndexByte(data, 0) >= 0 {
 		return nil, errors.New("cannot read selected Markdown file")
 	}
 	item := models.Artifact{Entry: models.Entry{
@@ -359,4 +351,15 @@ func (o transfer) candidates(ctx context.Context, scope models.Scope) ([]models.
 		return nil, err
 	}
 	return cursor.New(base).SkillCandidates(ctx, scope)
+}
+
+func (o transfer) discoverTopics(ctx context.Context, diagnostics io.Writer) ([]models.Artifact, error) {
+	if o.from != claudeTool || o.cursorCandidates || o.directory != "" || o.file != "" || o.agent != "" ||
+		o.client != "" {
+		return nil, errors.New("choose only Claude memory with --from claude and --project")
+	}
+	if o.topics && (o.memory != "" || o.repo == "") || o.memory != "" && o.repo != "" {
+		return nil, errors.New("use --memory with --repo or specify --memory-dir separately")
+	}
+	return (Workspace{Project: o.project, Repo: o.repo, Tool: o.from}).Topics(ctx, o.memory, diagnostics)
 }

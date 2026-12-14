@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/craigh33/cairn/internal/filesystem"
@@ -18,11 +19,11 @@ func (p Provider) Topics(ctx context.Context, project string) ([]models.Artifact
 	if !models.ValidName(project) {
 		return nil, nil, errors.New("memory directory requires a logical project")
 	}
-	info, err := os.Lstat(p.root)
-	if err != nil || !info.IsDir() {
+	root, err := filepath.Abs(p.root)
+	if p.root == "" || err != nil || !safeDirectory(root) {
 		return nil, nil, errors.New("select an explicit memory directory")
 	}
-	plan := filesystem.NewPlan(p.root)
+	plan := filesystem.NewPlan(root)
 	index, exists, err := plan.Read("MEMORY.md")
 	if err != nil {
 		return nil, nil, err
@@ -33,13 +34,13 @@ func (p Provider) Topics(ctx context.Context, project string) ([]models.Artifact
 		warnings = append(warnings, "No MEMORY.md index.")
 	}
 	if refs.Prose {
-		warnings = append(warnings, "Review standalone index text separately.")
+		warnings = append(warnings, "Select a reviewed Markdown excerpt for standalone index text.")
 	}
-	entries, err := os.ReadDir(p.root)
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, nil, errors.New("cannot list memory topics")
 	}
-	var items []models.Artifact
+	items := make([]models.Artifact, 0, len(entries))
 	for _, d := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err

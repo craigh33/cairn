@@ -3,12 +3,18 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/provider/claude"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -90,3 +96,111 @@ func (w Workspace) Prepare(
 
 // Baseline returns the original content captured during planning.
 func (r Review) Baseline(name string) ([]byte, bool) { return r.plan.Baseline(name) }
+
+// TopicRoot resolves a Claude topic directory without listing any topics.
+func (w Workspace) TopicRoot() (string, error) {
+	if w.Tool != claudeTool || !models.ValidName(w.Project) || w.Repo == "" {
+		return "", nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", errors.New("missing home")
+	}
+	config := os.Getenv("CLAUDE_CONFIG_DIR")
+	dir := config
+	if dir == "" {
+		dir = filepath.Join(home, ".claude")
+	}
+	for _, path := range []string{dir, w.Repo} {
+		if err = profile().CheckPath(path); err != nil {
+			return "", err
+		}
+	}
+	root, err := claude.New(w.Repo).WithConfigDir(config).TopicRoot(home, os.Getenv("CLAUDE_CODE_PROJECT_DIR_NAME"))
+	if err != nil || root == "" {
+		return "", err
+	}
+	if err = checkNotePath(root); err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
+// Topics reads Claude memory topics from a chosen or resolved project directory.
+func (w Workspace) Topics(ctx context.Context, dir string, diagnostics io.Writer) ([]models.Artifact, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if w.Tool != claudeTool || !models.ValidName(w.Project) {
+		return nil, errors.New("choose a project for Claude memory")
+	}
+	if dir == "" {
+		root, err := w.TopicRoot()
+		if err != nil {
+			return nil, err
+		}
+		if root == "" {
+			return nil, errors.New("choose a Claude memory directory with --memory-dir and --project")
+		}
+		dir = root
+	}
+	if err := checkNotePath(dir); err != nil {
+		return nil, err
+	}
+	items, warnings, err := claude.New(dir).Topics(ctx, w.Project)
+	if err != nil {
+		return nil, err
+	}
+	if diagnostics == nil {
+		return items, nil
+	}
+	for _, warning := range warnings {
+		if _, err = fmt.Fprintln(diagnostics, warning); err != nil {
+			return nil, errors.New("cannot write Claude diagnostics")
+		}
+	}
+	return items, nil
+}
+
+// ReviewedFile reads a single, explicitly selected Markdown note for preview.
+func (w Workspace) ReviewedFile(path string) ([]models.Artifact, error) {
+	scope := models.Scope{Project: w.Project}
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	items, err := selectedFile(path, w.Tool, scope)
+	if err != nil {
+		return nil, err
+	}
+	return service.Select(items, []string{items[0].ID})
+}
+
+// checkNotePath keeps explicit excerpts and topic scans out of generated stores.
+func checkNotePath(path string) error {
+	if err := profile().CheckPath(path); err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return errors.New("cannot resolve the selected path")
+	}
+	// System temporary directories on macOS are aliases of /private/tmp and /private/var.
+	if runtime.GOOS == "darwin" && (strings.HasPrefix(abs, "/tmp/") || strings.HasPrefix(abs, "/var/")) {
+		abs = "/private" + abs
+	}
+	for current := abs; current != filepath.Dir(current); current = filepath.Dir(current) {
+		info, err := os.Lstat(current)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("select a readable path without links")
+		}
+		if strings.EqualFold(filepath.Base(current), "memories") {
+			root := filepath.Dir(current)
+			if strings.EqualFold(filepath.Base(root), ".kiro") ||
+				strings.EqualFold(filepath.Base(filepath.Dir(root)), "identities") &&
+					strings.EqualFold(filepath.Base(filepath.Dir(filepath.Dir(root))), ".kiro") {
+				return errors.New("select a reviewed excerpt outside Kiro's private memory")
+			}
+		}
+	}
+	return nil
+}

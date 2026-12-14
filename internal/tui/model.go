@@ -73,6 +73,8 @@ type task func(context.Context) result
 
 // Model holds terminal navigation and selections for one session.
 type Model struct {
+	discoveryState
+
 	ctx                       context.Context
 	open                      cli.OpenStore
 	version                   string
@@ -161,6 +163,11 @@ func refreshed(message string) result {
 
 func (m *Model) goTo(page string) {
 	m.page = page
+	if page == home || page == setup || page == notes {
+		m.items = nil
+		m.diagnostics = ""
+		m.discoveryState = discoveryState{}
+	}
 	m.cancelPrompt = nil
 	m.accept = nil
 	m.submit = nil
@@ -310,7 +317,7 @@ func (m *Model) keys(key string) tea.Cmd {
 			m.offset = 0
 			m.status = ""
 		case scan:
-			m.goTo(providers)
+			m.returnToProviders()
 		default:
 			m.goTo(home)
 		}
@@ -359,6 +366,19 @@ func (m *Model) show(title, body string) {
 }
 
 func (m *Model) shortcut(key string) tea.Cmd {
+	if m.page == providers {
+		return m.providerKey(key)
+	}
+	if key == "i" && m.page == home {
+		return m.detect()
+	}
+	if key == "f" && m.page == scan {
+		return m.reviewedFile()
+	}
+	return m.actionKey(key)
+}
+
+func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
 	case notes:
 		if key != "/" {
@@ -411,7 +431,7 @@ func (m *Model) enter() tea.Cmd {
 	case settings:
 		return m.setting()
 	case providers:
-		return m.discover()
+		return m.openSource()
 	case targets:
 		return m.stage()
 	case notes, library, scan:
