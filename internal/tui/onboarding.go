@@ -45,7 +45,7 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 				ui.choices = append(ui.choices, p.Tool)
 			}
 		}
-		ui.status = "Space to choose providers · Enter to save and sync"
+		ui.status = "Change these later in Settings"
 	}}
 }
 

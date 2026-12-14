@@ -80,7 +80,7 @@ Cairn keeps the private original inactive and never writes to a generated memory
 
 1. Press **i** from Overview. Cairn checks installed commands and known paths without reading note contents. Use **p** to choose a project or return to personal scope.
 2. Highlight Claude and press **m** to find its project topics. Check or edit the proposed directory before pressing **Enter**. For any provider, **f** opens a reviewed Markdown file by absolute path or `~/` path. Cursor requires a project.
-3. Press **Enter** to inspect an item and **Esc** to return. Select notes with **Space**, then press **r** to review the text and duplicate warnings. Press **y** to save or **Esc** to cancel. Find saved notes in **Memories**. They stay private and inactive, outside the portable library.
+3. Narrow terminals show just the filename in memory scan results. Press **Enter** to inspect the path and contents and **Esc** to return. Select notes with **Space**, then press **r** to review the text and duplicate warnings. Press **y** to save or **Esc** to cancel. Find saved notes in **Memories**. They stay private and inactive, outside the portable library.
 
 For instructions, rules and skills, press **Enter** on a provider or select several with **Space** and press **s**. Confirm the scan with **y**, then open the results. Select items with **Space** and press **r** to review the portable import.
 
