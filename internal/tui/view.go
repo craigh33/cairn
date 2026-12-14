@@ -136,7 +136,7 @@ func (m *Model) detailLines() []string {
 	for i, line := range parts {
 		parts[i] = clean(line)
 	}
-	return strings.Split(ansi.Hardwrap(strings.Join(parts, "\n"), m.contentWidth(), true), "\n")
+	return strings.Split(ansi.Hardwrap(strings.Join(parts, "\n"), m.bodyWidth(), true), "\n")
 }
 
 func (m *Model) maxOffset() int { return max(0, len(m.detailLines())-m.bodyHeight()) }
@@ -166,7 +166,7 @@ func (m *Model) listView(p palette) string {
 	if len(rows) == 0 {
 		return m.emptyList()
 	}
-	width := m.contentWidth()
+	width := m.bodyWidth()
 	count := m.bodyHeight()
 	start := max(0, m.pos-count+1)
 	lines := make([]string, 0, count)
@@ -181,6 +181,9 @@ func (m *Model) listView(p palette) string {
 		}
 		if m.width >= narrow && r.hint != "" {
 			hint := clean(r.hint)
+			if m.hasRoom() {
+				hint = ansi.Truncate(hint, max(1, width-lipgloss.Width(label)-3), "…")
+			}
 			left := max(width-lipgloss.Width(hint)-3, 1)
 			label = lipgloss.NewStyle().Width(left).Render(ansi.Truncate(label, left, "…")) + "  " + hint
 		}
@@ -306,6 +309,7 @@ func (m *Model) View() tea.View {
 		}
 		lines = append(lines, line)
 	}
+	m.decorate(&screen, lines, p)
 	lines = append(lines, "", p.alert.Render(clean(status)), rule, m.footer())
 	for i, line := range lines {
 		lines[i] = "  " + ansi.Truncate(line, width, "…")
@@ -342,7 +346,7 @@ func (m *Model) welcome(p palette) string {
 	}
 	location := p.accent.Render("Library") + "  " + clean(m.prefs.Config.Root)
 	message := intro + "\n\n" + location + "\n\nYou can change providers in Settings. Cairn only scans when you ask."
-	return ansi.Wrap(message, m.contentWidth(), "")
+	return ansi.Wrap(message, m.bodyWidth(), "")
 }
 
 func (m *Model) emptyList() string {
