@@ -20,15 +20,13 @@ Keep memories, instructions and skills for your coding agents in one local libra
 
 ### Homebrew on macOS or Linux
 
-While the repository is private, [sign in with GitHub CLI and give Git access](docs/releases/homebrew.md).
-
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
 brew install craigh33/cairn/cairn-rc
 cairn
 ```
 
-Homebrew manages the executable and upgrades. Skip `cairn install`.
+[Homebrew](docs/releases/homebrew.md) manages the executable and upgrades. Skip `cairn install`.
 
 ### Manual download
 

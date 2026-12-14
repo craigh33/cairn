@@ -4,11 +4,7 @@ Cairn ships binaries for macOS and Linux on arm64 and amd64. This repository als
 
 ## Install the release candidate
 
-While the repository is private, install [GitHub CLI](https://cli.github.com/) and sign in with an account that can read Cairn. If Git already has HTTPS access, you can skip `gh auth setup-git`.
-
 ```sh
-gh auth login --hostname github.com
-gh auth setup-git --hostname github.com
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
 brew install craigh33/cairn/cairn-rc
 cairn --version
@@ -16,9 +12,11 @@ cairn --version
 
 Run `cairn` to open the app. Skip `cairn install`, which is only for manual downloads.
 
-If Homebrew asks for trust, review [the formula](../../Formula/cairn-rc.rb) and run `brew trust --formula craigh33/cairn/cairn-rc` before retrying. Homebrew checks the archive’s SHA-256 before installing. For access errors, run `gh release list --repo craigh33/cairn` to check release access separately from Git access. Keep credentials out of the tap URL and your dotfiles.
+If Homebrew asks for trust, review [the formula](../../Formula/cairn-rc.rb) and run `brew trust --formula craigh33/cairn/cairn-rc` before retrying. Homebrew checks the archive’s SHA-256 before installing.
 
-To restore the same package with `brew bundle`, add these lines to your Brewfile after setting up GitHub access.
+If an older formula asks for GitHub CLI, run `brew update` to refresh the tap and retry. You can also [download a verified archive](README.md#choose-a-download).
+
+To restore the same package with `brew bundle`, add these lines to your Brewfile.
 
 ```ruby
 tap "craigh33/cairn", "https://github.com/craigh33/cairn.git"
