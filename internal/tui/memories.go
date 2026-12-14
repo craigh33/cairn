@@ -14,7 +14,7 @@ import (
 
 func (m *Model) loadNotes() tea.Cmd {
 	cfg, open := m.prefs.Config, m.open
-	return m.run(false, func(ctx context.Context) result {
+	return m.run("Loading memories", false, func(ctx context.Context) result {
 		db, err := open(ctx, cfg)
 		if err != nil {
 			return result{err: err}
@@ -66,7 +66,7 @@ func (m *Model) removeNote() tea.Cmd {
 
 func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 	cfg, open := m.prefs.Config, m.open
-	return m.run(true, func(ctx context.Context) result {
+	return m.run("Saving memory changes", true, func(ctx context.Context) result {
 		db, err := open(ctx, cfg)
 		if err != nil {
 			return result{err: err}

@@ -24,7 +24,7 @@ const (
 
 func (m *Model) managedFiles() tea.Cmd {
 	w := m.workspaceFor("")
-	return m.run(false, func(ctx context.Context) result { return managedList(ctx, w, "") })
+	return m.run("Reading managed files", false, func(ctx context.Context) result { return managedList(ctx, w, "") })
 }
 
 func managedList(ctx context.Context, w cli.Workspace, status string) result {
@@ -99,7 +99,7 @@ func (m *Model) editGuidance(item models.Artifact) tea.Cmd {
 
 func (m *Model) previewConfig(item models.Artifact, tools []string, data []byte) tea.Cmd {
 	w := cli.Workspace{Root: m.prefs.Config.Root, Project: item.Scope.Project}
-	return m.run(false, func(ctx context.Context) result {
+	return m.run("Preparing the portable diff", false, func(ctx context.Context) result {
 		plan, err := w.ChangeConfiguration(ctx, item, tools, data)
 		if err != nil {
 			return result{err: err}
@@ -111,7 +111,7 @@ func (m *Model) previewConfig(item models.Artifact, tools []string, data []byte)
 		}
 		return result{apply: func(ui *Model) {
 			ui.ask("Save portable configuration?", b.String(), func() tea.Cmd {
-				return ui.run(true, func(ctx context.Context) result {
+				return ui.run("Saving configuration", true, func(ctx context.Context) result {
 					if err := plan.Apply(); err != nil {
 						return result{err: err}
 					}
@@ -151,7 +151,7 @@ func (m *Model) reviewScope(project string) tea.Cmd {
 			"Remember this project locally?",
 			project+"\n"+w.Repo+"\n\nThis replaces the current project selection. Provider writes need a separate review.",
 			func() tea.Cmd {
-				return m.run(true, func(ctx context.Context) result {
+				return m.run("Saving project and checking files", true, func(ctx context.Context) result {
 					return bindProject(ctx, w, prefs)
 				})
 			},
@@ -160,7 +160,7 @@ func (m *Model) reviewScope(project string) tea.Cmd {
 }
 
 func (m *Model) previewUpdates(w cli.Workspace) tea.Cmd {
-	return m.run(false, func(ctx context.Context) result { return updatesFor(ctx, w) })
+	return m.run("Comparing provider files", false, func(ctx context.Context) result { return updatesFor(ctx, w) })
 }
 
 func updatesFor(ctx context.Context, w cli.Workspace) result {
@@ -179,7 +179,7 @@ func updatesFor(ctx context.Context, w cli.Workspace) result {
 			title = "Apply " + countLabel(len(plan.Files()), "active file") + "?"
 		}
 		ui.ask(title, detail, func() tea.Cmd {
-			return ui.run(true, func(ctx context.Context) result {
+			return ui.run("Updating provider files", true, func(ctx context.Context) result {
 				if err := plan.Apply(); err != nil {
 					return result{err: err}
 				}

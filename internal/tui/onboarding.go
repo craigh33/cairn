@@ -51,7 +51,7 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 
 func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 	open := m.open
-	return m.run(true, func(ctx context.Context) result {
+	return m.run("Setting up and syncing memories", true, func(ctx context.Context) result {
 		if err := prefs.Save(config.ProvidersKey); err != nil {
 			return result{err: err}
 		}
@@ -78,7 +78,7 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 
 func (m *Model) discoverConfig() tea.Cmd {
 	w, enabled := m.workspaceFor(""), m.prefs.Enabled()
-	return m.run(false, func(ctx context.Context) result {
+	return m.run("Finding existing configuration", false, func(ctx context.Context) result {
 		a, err := w.Adoption(ctx, enabled)
 		return result{err: err, apply: func(ui *Model) { ui.openAdoption(a) }}
 	})
@@ -144,7 +144,7 @@ func (m *Model) reviewAdoption() tea.Cmd {
 	if bind {
 		fmt.Fprintf(&info, "\nRemember project %s on this machine in %s\n", a.Project, a.Repo)
 	}
-	return m.run(false, func(ctx context.Context) result {
+	return m.run("Preparing the import preview", false, func(ctx context.Context) result {
 		plan, err := a.Prepare(ctx, ids)
 		if err != nil {
 			return result{err: err}
@@ -173,7 +173,7 @@ func (m *Model) adoptionRows() []row {
 
 func (m *Model) applyAdoption(plan cli.Review, prefs config.Settings, bind bool, ids []string) tea.Cmd {
 	a := m.adoption
-	return m.run(true, func(ctx context.Context) result {
+	return m.run("Saving approved configuration", true, func(ctx context.Context) result {
 		if bind {
 			if err := prefs.Change(config.ProjectKey, a.Project+"="+a.Repo); err != nil {
 				return result{err: err}

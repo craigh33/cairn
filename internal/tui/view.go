@@ -159,7 +159,7 @@ func (m *Model) body(p palette) string {
 	switch m.page {
 	case unavailable:
 		if m.cancel != nil {
-			return "Preparing your library and refreshing memories…"
+			return ""
 		}
 		return ansi.Wrap("Check your local profile and settings.toml, then press Enter to retry.", m.contentWidth(), "")
 	case entry:
@@ -364,7 +364,13 @@ func (m *Model) View() tea.View {
 		lines = append(lines, line)
 	}
 	m.decorate(&screen, lines, p)
-	lines = append(lines, "", p.alert.Render(clean(status)), rule, m.footer())
+	footer := m.footer()
+	if m.cancel != nil && m.weather.visible {
+		status, footer = m.weatherLines(p)
+	} else {
+		status = p.alert.Render(clean(status))
+	}
+	lines = append(lines, "", status, rule, footer)
 	for i, line := range lines {
 		lines[i] = "  " + ansi.Truncate(line, width, "…")
 	}

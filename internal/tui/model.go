@@ -75,6 +75,7 @@ type Model struct {
 	discoveryState
 	artwork
 
+	weather   hillWeather
 	adoption  cli.Adoption
 	overview  []string
 	expanded  bool
@@ -126,7 +127,7 @@ func New(ctx context.Context, version string, open cli.OpenStore) *Model {
 // Init prepares defaults and refreshes private memories on every launch.
 func (m *Model) Init() tea.Cmd {
 	open := m.open
-	return m.run(true, func(ctx context.Context) result {
+	return m.run("Refreshing memories", true, func(ctx context.Context) result {
 		prefs, err := config.ReadSettings("")
 		if err != nil {
 			return result{err: err}
@@ -152,18 +153,23 @@ type finished struct {
 	id int
 }
 
-func (m *Model) run(write bool, job task) tea.Cmd {
+func (m *Model) run(label string, write bool, job task) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.cancel = cancel
 	m.writing = write
 	m.generation++
 	id := m.generation
-	m.status = "Working…"
-	return func() tea.Msg { defer cancel(); return finished{result: job(ctx), id: id} }
+	m.weather = hillWeather{action: label}
+	work := func() tea.Msg { defer cancel(); return finished{result: job(ctx), id: id} }
+	return tea.Batch(work, weatherTick(id, weatherDelay))
 }
 
 func (m *Model) reload() tea.Cmd {
-	return m.run(false, func(ctx context.Context) result { return refreshed(ctx, "", cli.SyncReport{}) })
+	return m.run(
+		"Reading settings",
+		false,
+		func(ctx context.Context) result { return refreshed(ctx, "", cli.SyncReport{}) },
+	)
 }
 
 func refreshed(ctx context.Context, message string, report cli.SyncReport) result {
@@ -228,6 +234,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = v.Width, v.Height
 		m.resize()
 		return m, nil
+	case weatherFrame:
+		return m, m.advanceWeather(v)
 	case finished:
 		m.finish(v)
 		return m, nil
@@ -256,6 +264,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.submit(m.area.Value())
 		}
 	}
+	if m.cancel != nil {
+		return m, nil
+	}
 	var cmd tea.Cmd
 	switch m.page {
 	case entry:
@@ -271,7 +282,8 @@ func (m *Model) busyKey(key string) tea.Cmd {
 		return nil
 	}
 	if m.writing {
-		m.status = "Finishing the write…"
+		m.weather.visible = true
+		m.weather.finishing = true
 		return nil
 	}
 	m.cancel()
