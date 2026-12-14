@@ -4,6 +4,8 @@
 
 Run `cairn` in a terminal. On first launch, press **Enter** to start with SQLite. To choose a different library and providers, press **c**, enter a directory, select providers with **Space**, then press **Ctrl+S** to review and **y** to save. Existing libraries open at Overview.
 
+Cairn bundles its illustration for offline use. In a roomy terminal, the welcome screen, Overview and **?** show it using the available terminal graphics or coloured blocks. The plain theme and `NO_COLOR` use a small text logo. Narrow screens and redirected help omit the artwork.
+
 | Screen | What to do |
 | --- | --- |
 | Overview | Move with the arrow keys or **j** and **k**. Press **Enter** to open, **?** for help, **Esc** to go back and **q** to quit. |

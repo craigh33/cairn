@@ -31,7 +31,7 @@ func Command(
 	root.SetErr(diagnostics)
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
 		if cmd == root {
-			Run(nil, version, out, diagnostics)
+			_, _ = fmt.Fprint(out, rootHelp(out))
 			return
 		}
 		_ = cmd.Usage()

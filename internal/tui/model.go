@@ -74,6 +74,7 @@ type task func(context.Context) result
 // Model holds terminal navigation and selections for one session.
 type Model struct {
 	discoveryState
+	artwork
 
 	ctx                       context.Context
 	open                      cli.OpenStore
@@ -152,6 +153,7 @@ func refreshed(message string) result {
 	}
 	return result{apply: func(ui *Model) {
 		ui.prefs = prefs
+		ui.loadArtwork()
 		ui.project, ui.repo = prefs.Machine.Project, prefs.Machine.Repository
 		ui.goTo(home)
 		if missing {
@@ -344,7 +346,7 @@ func (m *Model) keys(key string) tea.Cmd {
 	case "?":
 		if m.page == home || m.page == notes || m.page == library || m.page == scan || m.page == settings ||
 			m.page == providers {
-			m.show("Keyboard shortcuts", helpText)
+			m.show(shortcuts, helpText)
 		}
 	default:
 		return m.shortcut(key)
