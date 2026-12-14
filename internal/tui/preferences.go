@@ -25,7 +25,7 @@ func (m *Model) setupRoot() tea.Cmd {
 			m.status = "CAIRN_ROOT sets the library location. Unset it to switch."
 			return nil
 		}
-		return m.run(false, func(_ context.Context) result {
+		return m.run("Reading preferences", false, func(_ context.Context) result {
 			prefs, err := config.ReadSettings(path)
 			if err != nil {
 				return result{err: err}
@@ -91,7 +91,7 @@ func (m *Model) saveProviders() tea.Cmd {
 
 func (m *Model) startLibrary(prefs config.Settings) tea.Cmd {
 	open := m.open
-	return m.run(true, func(ctx context.Context) result {
+	return m.run("Preparing your library", true, func(ctx context.Context) result {
 		if err := prefs.Save(config.ProvidersKey); err != nil {
 			return result{err: err}
 		}
@@ -149,7 +149,7 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 	}
 	fromProviders := key == config.ProjectKey && m.back == providers
 	return m.ask("Save "+key+"?", newValue+"\n\n"+file, func() tea.Cmd {
-		return m.run(true, func(ctx context.Context) result {
+		return m.run("Saving settings", true, func(ctx context.Context) result {
 			if err := prefs.Save(key); err != nil {
 				return result{err: err}
 			}

@@ -6,6 +6,8 @@ Run `cairn` in a terminal. If your library has no saved provider list, Cairn che
 
 SQLite is built in. Homebrew users can run `cairn` directly. The optional `install` command copies a manual download. To choose a different library and providers, press **c**, enter a directory, select providers with **Space**, then press **Ctrl+S** to review and **y** to save.
 
+For longer actions, mist drifts across two hills beside the current task. Press **Esc** to cancel a read. Once a write starts, Cairn finishes it before accepting new input. Plain mode keeps the hills still.
+
 Cairn bundles its illustration for offline use. In a roomy terminal, Overview and **?** show it using the available terminal graphics or coloured blocks. The plain theme and `NO_COLOR` use a small text logo. Narrow screens and redirected help omit the artwork.
 
 | Screen | What to do |

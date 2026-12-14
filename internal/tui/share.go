@@ -50,7 +50,7 @@ func (m *Model) shareDestination() tea.Cmd {
 
 func (m *Model) previewShare(w cli.Workspace) tea.Cmd {
 	note, open, cfg := m.shareNote, m.open, m.prefs.Config
-	return m.run(false, func(ctx context.Context) result {
+	return m.run("Preparing a preview", false, func(ctx context.Context) result {
 		var plan cli.Review
 		var err error
 		var warning string
@@ -89,7 +89,7 @@ func (m *Model) confirmShare(w cli.Workspace, plan cli.Review, note models.Memor
 	}
 	m.ask(title, b.String(), func() tea.Cmd {
 		open, cfg := m.open, m.prefs.Config
-		return m.run(true, func(ctx context.Context) result {
+		return m.run("Sharing the reviewed copy", true, func(ctx context.Context) result {
 			db, err := open(ctx, cfg)
 			if err != nil {
 				return result{err: err}

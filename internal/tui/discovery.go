@@ -32,7 +32,7 @@ type inventoryResult struct {
 
 func (m *Model) detect() tea.Cmd {
 	w, enabled := m.workspaceFor(""), m.prefs.Enabled()
-	return m.run(false, func(ctx context.Context) result {
+	return m.run("Finding providers", false, func(ctx context.Context) result {
 		sources, err := w.Detect(ctx, enabled)
 		return result{err: err, apply: func(ui *Model) {
 			ui.goTo(providers)
@@ -245,7 +245,7 @@ func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
 		"\nRead instructions, rules, skills and relevant profile settings. Memory sync runs separately. No files will change.",
 	)
 	return m.ask("Scan selected sources?", detail.String(), func() tea.Cmd {
-		return m.run(false, func(ctx context.Context) result {
+		return m.run("Scanning provider files", false, func(ctx context.Context) result {
 			results := make(map[string]inventoryResult, len(work))
 			for _, w := range work {
 				if err := ctx.Err(); err != nil {

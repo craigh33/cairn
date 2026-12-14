@@ -50,7 +50,7 @@ func (m *Model) workspaceFor(tool string) cli.Workspace {
 
 func (m *Model) inventory() tea.Cmd {
 	w := m.workspaceFor("")
-	return m.run(false, func(ctx context.Context) result {
+	return m.run("Reading your library", false, func(ctx context.Context) result {
 		items, err := w.Inventory(ctx)
 		scoped := make([]models.Artifact, 0, len(items))
 		for _, item := range items {
@@ -123,7 +123,7 @@ func (m *Model) prepare(w cli.Workspace, output, from string) tea.Cmd {
 			fmt.Fprintf(&diagnostics, "%s  %s\n", item.Path, strings.Join(item.Warnings, "\n"))
 		}
 	}
-	return m.run(false, func(ctx context.Context) result {
+	return m.run("Preparing changes", false, func(ctx context.Context) result {
 		var warnings strings.Builder
 		plan, err := w.Prepare(ctx, items, ids, output, &warnings)
 		if err != nil {
@@ -156,7 +156,7 @@ func (m *Model) applyReview() tea.Cmd {
 		"Write the reviewed files?",
 		fmt.Sprintf("%d files → %s", m.fileCount, plan.Destination),
 		func() tea.Cmd {
-			return m.run(true, func(_ context.Context) result {
+			return m.run("Writing reviewed files", true, func(_ context.Context) result {
 				return result{err: plan.Apply(), apply: func(ui *Model) {
 					ui.goTo(home)
 					ui.status = "Saved to " + plan.Destination

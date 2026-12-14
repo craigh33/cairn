@@ -70,7 +70,12 @@ func (s session) complete(cmd tea.Cmd) {
 	if cmd == nil {
 		s.t.Fatal("expected a pending operation")
 	}
-	s.model.Update(cmd())
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		// Complete the work immediately. Weather timing has its own tests.
+		msg = batch[0]()
+	}
+	s.model.Update(msg)
 }
 
 func (s session) setup() {

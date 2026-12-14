@@ -33,7 +33,7 @@ func (m *Model) findTopics() tea.Cmd {
 		m.status = "Press p to choose a project for Claude topics"
 		return nil
 	}
-	return m.run(false, func(_ context.Context) result {
+	return m.run("Locating Claude memories", false, func(_ context.Context) result {
 		path, err := w.TopicRoot()
 		return result{apply: func(ui *Model) {
 			label := "Confirm Claude memory directory for " + w.Project
@@ -76,7 +76,7 @@ func (m *Model) chooseNote(w cli.Workspace, label, path string, topics bool) tea
 			return nil
 		}
 		src := noteSource{path: filepath.Clean(value), topics: topics}
-		return m.run(false, func(ctx context.Context) result {
+		return m.run("Reading memory sources", false, func(ctx context.Context) result {
 			r := src.read(ctx, w)
 			if r.err != nil {
 				return result{err: r.err}
@@ -110,7 +110,7 @@ func (m *Model) previewNotes() tea.Cmd {
 			ids = append(ids, item.ID)
 		}
 	}
-	return m.run(false, func(ctx context.Context) result {
+	return m.run("Checking for duplicates", false, func(ctx context.Context) result {
 		db, err := open(ctx, cfg)
 		if err != nil {
 			return result{err: err}
@@ -161,7 +161,7 @@ func (m *Model) reviewNotes(
 	}
 	cfg, open := m.prefs.Config, m.open
 	m.ask("Save private memories?", detail.String(), func() tea.Cmd {
-		return m.run(true, func(ctx context.Context) result {
+		return m.run("Importing private memories", true, func(ctx context.Context) result {
 			if err := src.recheck(ctx, w, items, ids); err != nil {
 				return result{err: err}
 			}
