@@ -20,12 +20,13 @@ Esc           Back or cancel
 /             Filter the current list
 Space         Select an item
 r             Review selected changes
-i             Import existing context from Overview
-p             Switch project from Overview or Providers
-Providers     Space select · s scan · m Claude topics
-              f reviewed Markdown · r refresh detection
+i             Import existing context
+p             Choose a project
+Providers     Space select · s scan
+              m Claude project topics
+              f Markdown · r refresh
 s             Settings from Overview
-Ctrl+S        Save an editor or provider selection
+Ctrl+S        Save edits or providers
 Ctrl+C        Cancel a read or quit
 
 Memories are private, inactive notes. The library holds portable rules, guidance, skills and selected notes. Use Providers to scan a source. Select items with Space and press r to review the destination before writing.`
@@ -40,11 +41,11 @@ func (m *Model) rows() []row {
 	switch m.page {
 	case home:
 		return []row{
-			{label: notes, hint: "Search, add and edit private notes"},
-			{label: library, hint: "Browse skills and rules · stage for an agent"},
+			{label: notes, hint: "Search and edit private notes"},
+			{label: library, hint: "Browse and stage context"},
 			{label: providers, hint: "i  Import existing context"},
-			{label: "Project", hint: "Switch between personal and project scope"},
-			{label: settings, hint: "Preferences and local storage"},
+			{label: "Project", hint: "Personal or project scope"},
+			{label: settings, hint: "Preferences and storage"},
 		}
 	case settings:
 		for i, f := range m.prefs.Fields() {
@@ -136,7 +137,11 @@ func (m *Model) detailLines() []string {
 	for i, line := range parts {
 		parts[i] = clean(line)
 	}
-	return strings.Split(ansi.Hardwrap(strings.Join(parts, "\n"), m.bodyWidth(), true), "\n")
+	body := strings.Join(parts, "\n")
+	if m.illustrated() {
+		body = ansi.Wrap(body, m.bodyWidth(), "")
+	}
+	return strings.Split(ansi.Hardwrap(body, m.bodyWidth(), true), "\n")
 }
 
 func (m *Model) maxOffset() int { return max(0, len(m.detailLines())-m.bodyHeight()) }
@@ -203,7 +208,7 @@ func (m *Model) listView(p palette) string {
 			p.quiet.Render("LIBRARY"),
 			clean(m.prefs.Config.Root),
 			p.quiet.Render("PROVIDERS"),
-			strings.Join(m.prefs.Enabled(), "  ·  "),
+			strings.Join(m.prefs.Enabled(), " · "),
 		)
 	}
 	return strings.Join(lines, "\n")
@@ -345,7 +350,7 @@ func (m *Model) welcome(p palette) string {
 		return ansi.Wrap(intro+"\n"+clean(m.prefs.Config.Root), m.contentWidth(), "")
 	}
 	location := p.accent.Render("Library") + "  " + clean(m.prefs.Config.Root)
-	message := intro + "\n\n" + location + "\n\nYou can change providers in Settings. Cairn only scans when you ask."
+	message := intro + "\n\n" + location + "\n\nChoose providers in Settings.\nCairn only scans when you ask."
 	return ansi.Wrap(message, m.bodyWidth(), "")
 }
 
