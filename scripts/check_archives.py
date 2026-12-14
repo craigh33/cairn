@@ -11,6 +11,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from check_memories import check_memories
+
 DIST = Path("dist")
 
 
@@ -51,6 +53,7 @@ def check_cli(binary, tag):
         run("install")
         results = run("memory", "search", "--project", "demo", "seed")
         require("Seed the database" in results, "Quick start search failed")
+        check_memories(executable)
 
 
 def check_contents(archive, system, arch, tag):

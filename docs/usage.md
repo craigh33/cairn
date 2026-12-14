@@ -89,6 +89,18 @@ Cairn keeps the private original inactive and never writes to a generated memory
 
 ## Bring in existing memories
 
+On first launch, choose your providers and press **Enter**. If Cairn offers to adopt configuration, **Esc** skips that review. From Overview, press **Enter** to open **Memories**. Press **/** and search for a phrase from a Claude topic. The list covers personal and project notes.
+
+| Provider | First import | If a note is missing |
+| --- | --- | --- |
+| Claude Code | Enable Claude for automatic project topics, including topics missing from the index. | Check **Settings → Providers**, then press **r** on Overview. For a custom directory, use **m** on the Claude row in Providers. |
+| Codex | Use **f** on the Codex row to import a reviewed Markdown excerpt. | Save the excerpt outside the generated memory directories. Detecting Codex does not import its summary or chat history. |
+| Cursor | Choose a project with **p** before opening a reviewed Markdown file. | Check the project name. Personal Cursor notes are unsupported. |
+| Kiro | Select a reviewed Markdown file with **f**. | Internal memory and JSONL exports are unsupported. |
+| Antigravity | Select a reviewed Markdown file with **f**. | Look for approved rules and skills from `/learn` under configuration, separate from private notes. |
+
+### Review a file or select specific topics
+
 1. Press **i** from Overview. Cairn checks installed commands and known paths without reading note contents. Use **p** to choose a project or return to personal scope.
 2. Highlight Claude and press **m** to find its project topics. Check or edit the proposed directory before pressing **Enter**. For any provider, **f** opens a reviewed Markdown file by absolute path or `~/` path. Cursor requires a project.
 3. Narrow terminals show just the filename in memory scan results. Press **Enter** to inspect the path and contents and **Esc** to return. Select notes with **Space**, then press **r** to review the text and duplicate warnings. Press **y** to save or **Esc** to cancel. Find saved notes in **Memories**. They stay private and inactive, outside the portable library.
@@ -102,7 +114,9 @@ cairn detect --repo . --project demo
 cairn scan --from claude --memory --repo . --project demo
 ```
 
-Use the terminal app for private imports. The scripted `import` command writes to the portable library. Cairn skips generated Codex and Kiro memory stores and conversations. Use a Markdown excerpt you have reviewed.
+If a file cannot be read, check its location and read permissions, then reopen it with **f**. If Cairn reports a conflict, compare the existing note with the source before retrying. A repeated import of the same note saves nothing.
+
+For scripts, use [`import --private`](#import-private-memories-from-a-script) to save to Memories. Plain `import` targets the portable library.
 
 ## Try it offline
 
