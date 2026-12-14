@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       channel: ${{ steps.plan.outputs.channel }}
+      refresh: ${{ steps.formula.outputs.refresh }}
       tag: ${{ steps.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +26,15 @@ jobs:
           fetch-depth: 0
       - id: plan
         run: python3 scripts/candidate.py >> "$GITHUB_OUTPUT"
+
+      # Formula-only pushes still get a candidate. Never recursively bump the tap.
+      - id: formula
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if ! git diff --quiet "${BEFORE:-HEAD^}" HEAD -- . ':(exclude)Formula/'; then
+            echo 'refresh=true' >> "$GITHUB_OUTPUT"
+          fi
 
   # Only a stable manifest change can publish the reviewed Release Please PR.
   release-please:
@@ -128,3 +138,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" dist/*.tar.gz dist/*.zip dist/checksums.txt --clobber
+
+  homebrew:
+    needs: [plan, package]
+    if: >-
+      !cancelled() && needs.package.result == 'success' &&
+      needs.plan.outputs.refresh == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/homebrew.yaml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+      commit: ${{ github.sha }}

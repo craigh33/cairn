@@ -12,6 +12,13 @@ Keep memories, instructions and skills for your coding agents in one local libra
 
 ## Get started
 
+On macOS or Linux, [install the release candidate with Homebrew](docs/releases/homebrew.md). While the repository is private, sign in with GitHub CLI and ensure Git has access.
+
+```sh
+brew tap craigh33/cairn https://github.com/craigh33/cairn.git
+brew install craigh33/cairn/cairn-rc
+```
+
 [Download Cairn](https://github.com/craigh33/cairn/releases) for macOS, Linux or Windows. Extract the archive and open a terminal in that folder. SQLite is built in.
 
 | Platform | Run now | Install for your user |
@@ -21,6 +28,6 @@ Keep memories, instructions and skills for your coding agents in one local libra
 
 Press **Enter** on first launch. Open **Memories**, press **a** to write a note, then **Ctrl+S** and **y** to save it. Notes stay private until you choose to export them.
 
-To bring in existing skills, open **Providers**, choose an agent and press **Enter** to scan. Select items with **Space** and press **r** to review.
+Press **i** to find existing agent context. Choose a provider, then press **m** for Claude project memories, **f** for reviewed Markdown or **Enter** to scan instructions, rules and skills.
 
 [Install and upgrade](docs/releases/README.md) · [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
