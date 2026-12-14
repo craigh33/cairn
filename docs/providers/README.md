@@ -1,16 +1,16 @@
 # Provider evidence
 
-Cairn imports selected content into a portable checkout. Output below refers to staging in a directory chosen by the user. Direct writes to generated agent memory stores are unsupported.
+Cairn refreshes portable notes and enabled Claude topics on launch. [Share a memory](../usage.md#share-a-memory) writes an explicitly approved copy as active guidance. The five project destinations and four supported personal destinations have been checked with local fixtures and Cairn’s own readers. Verify activation with your client. Output below refers to staging in a directory chosen by the user. Direct writes to generated agent memory stores are unsupported.
 
 | Client | Instructions and rules | Inactive notes | Skills | Verification |
 | --- | --- | --- | --- | --- |
-| [Claude Code](claude.md) | Read and stage guidance and native path rules | Selected topics and excerpts | Authored bundles and explicit-only translation | Fixtures and initial request inspection on Claude Code 2.1.346 |
+| [Claude Code](claude.md) | Read and stage guidance and native path rules | Local topics and reviewed excerpts | Authored bundles and explicit-only translation | Fixtures and initial request inspection on Claude Code 2.1.346 |
 | [Codex](codex.md) | Read the effective chain and stage compatible guidance | Reviewed excerpts only | Shared bundles and explicit-only translation | Fixtures and initial request inspection on CLI 0.172.0-alpha.2 |
 | [Cursor](cursor.md) | Read project MDC files and preview only | Project excerpts | Project discovery and preview | Fixtures. CLI requires sign-in |
 | [Kiro](kiro.md) | Read steering and stage native v3 modes | Reviewed Markdown. JSONL pending a versioned sample | Native staging and opt-in shared discovery | Fixtures. CLI requires sign-in |
 | [Antigravity](antigravity.md) | Read App or CLI rules and stage compatible defaults | Reviewed excerpts | Default roots with workflow collision checks | Fixtures. CLI requires sign-in |
 
-Cross-provider output is limited to compatible Claude and Codex content. Private database notes only enter the checkout via an explicit push or backup. No CLI action turns notes into instructions.
+Cross-provider output is limited to compatible Claude and Codex content. Private notes enter the checkout through an explicit portable share, push or backup. Library staging never turns notes into instructions.
 
 ## Editing conditional rules
 

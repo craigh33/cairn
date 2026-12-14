@@ -23,7 +23,6 @@ func TestArtworkResizesAndLeavesContentScreens(t *testing.T) {
 	if art.Image.Bounds().Dx() != art.Image.Bounds().Dy() {
 		t.Fatal("expected square logo")
 	}
-	s.complete(s.press(tea.KeyEnter))
 	s.show("Overview")
 	s.press('?')
 	s.show("Keyboard shortcuts")

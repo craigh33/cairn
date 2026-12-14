@@ -1,5 +1,7 @@
 # Codex
 
+[Sharing a memory](../usage.md#share-a-memory) creates a reviewed copy as authored guidance. The original stays inactive. Cairn leaves generated memory stores untouched.
+
 **Research status (12 December 2026).** The local binary reported `codex-cli 0.172.0-alpha.2` via `codex --version`. The rules below come from OpenAI's rolling documentation. See the isolated client checks below for the tested subset.
 
 ## Proposed support

@@ -14,6 +14,8 @@ brew install craigh33/cairn/cairn-rc
 cairn --version
 ```
 
+Run `cairn` to open the app. Skip `cairn install`, which is only for manual downloads.
+
 If Homebrew asks for trust, review [the formula](../../Formula/cairn-rc.rb) and run `brew trust --formula craigh33/cairn/cairn-rc` before retrying. Homebrew checks the archive’s SHA-256 before installing. For access errors, run `gh release list --repo craigh33/cairn` to check release access separately from Git access. Keep credentials out of the tap URL and your dotfiles.
 
 To restore the same package with `brew bundle`, add these lines to your Brewfile after setting up GitHub access.

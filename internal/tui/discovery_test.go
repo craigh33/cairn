@@ -11,7 +11,6 @@ import (
 func (s session) startDiscovery() {
 	s.t.Helper()
 	s.complete(s.model.Init())
-	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('i'))
 	s.show("Providers")
 }
@@ -46,4 +45,14 @@ func TestDiscoveryScanConsent(t *testing.T) {
 	s.press(tea.KeyEsc)
 	s.complete(s.press('r'))
 	s.show("Not scanned")
+}
+
+func TestAutoIgnoreNonSkillFolders(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".claude/skills/archive/.DS_Store", "ignored")
+	fixture(t, home, ".claude/CLAUDE.md", "Keep the working copy clean")
+	s.startDiscovery()
+	s.press('s')
+	s.complete(s.press('y'))
+	s.show("CLAUDE.md")
 }

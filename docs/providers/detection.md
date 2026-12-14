@@ -25,7 +25,7 @@ Cairn reads its own settings, checks command names on PATH and inspects file met
 | `unavailable` | A root is missing, a marker is linked or its type is unexpected. |
 | `access denied` | Cairn lacked permission to check a marker. |
 
-The `memory`, `instructions`, `rules` and `skills` fields describe reader capabilities. Only an explicit scan can establish item counts. Claude project topics need a verified mapping or selected directory. All providers accept user-reviewed Markdown excerpts. Cursor needs project scope. Generated Codex stores, Kiro internal memory, client databases and conversations remain excluded.
+The `memory`, `instructions`, `rules` and `skills` fields describe reader capabilities. Use `cairn sync` or launch the app to refresh supported memories and count changes. A manual project scan needs a verified mapping or selected directory. All providers accept user-reviewed Markdown excerpts. Cursor needs project scope. Generated Codex stores, Kiro internal memory, client databases and conversations remain excluded.
 
 ## Known markers
 

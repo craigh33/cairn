@@ -18,22 +18,31 @@ Keep memories, instructions and skills for your coding agents in one local libra
 
 ## Get started
 
-On macOS or Linux, [install the release candidate with Homebrew](docs/releases/homebrew.md). While the repository is private, sign in with GitHub CLI and ensure Git has access.
+### Homebrew on macOS or Linux
+
+While the repository is private, [sign in with GitHub CLI and give Git access](docs/releases/homebrew.md).
 
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
 brew install craigh33/cairn/cairn-rc
+cairn
 ```
 
-[Download Cairn](https://github.com/craigh33/cairn/releases) for macOS, Linux or Windows. Extract the archive and open a terminal in that folder. SQLite is built in.
+Homebrew manages the executable and upgrades. Skip `cairn install`.
 
-| Platform | Run now | Install for your user |
+### Manual download
+
+[Download a release](https://github.com/craigh33/cairn/releases), [verify the archive](docs/releases/README.md#choose-a-download) and extract it. Run Cairn directly from that folder. Only use `install` if you want a separate copy in your user bin directory.
+
+| Platform | Run directly | Optional manual install |
 | --- | --- | --- |
 | macOS or Linux | `./cairn` | `./cairn install` |
 | Windows PowerShell | `.\cairn.exe` | `.\cairn.exe install` |
 
-Press **Enter** on first launch. Open **Memories**, press **a** to write a note, then **Ctrl+S** and **y** to save it. Notes stay private until you choose to export them.
+### First launch
 
-Press **i** to find existing agent context. Choose a provider, then press **m** for Claude project memories, **f** for reviewed Markdown or **Enter** to scan instructions, rules and skills.
+Cairn sets up `~/.cairn` and a private SQLite database automatically. Every launch refreshes portable notes and Claude Code memory topics across projects. Open **Memories** to search with **/** or add a note with **a**.
+
+Press **s** on a memory to preview a portable copy or share it as [active guidance](docs/usage.md#share-a-memory) with a provider. Press **i** from Overview to import reviewed Markdown, instructions, rules or skills.
 
 [Install and upgrade](docs/releases/README.md) · [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

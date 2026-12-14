@@ -45,6 +45,7 @@ func (w Workspace) Discover(ctx context.Context, diagnostics io.Writer) ([]model
 // Review holds the exact changes the user was shown.
 type Review struct {
 	plan        *filesystem.Plan
+	check       func() error
 	Destination string
 	PreviewOnly bool
 }
@@ -56,6 +57,11 @@ func (r Review) Files() []models.File { return r.plan.Preview() }
 func (r Review) Apply() error {
 	if r.PreviewOnly {
 		return errors.New("preview only")
+	}
+	if r.check != nil {
+		if err := r.check(); err != nil {
+			return err
+		}
 	}
 	return applyPlan(r.plan)
 }

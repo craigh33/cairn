@@ -82,31 +82,20 @@ func (m *Model) saveProviders() tea.Cmd {
 		filepath.Join(prefs.PrivateDir, "profile.toml"),
 	)
 	return m.ask("Finish setup?", summary, func() tea.Cmd {
-		return m.startLibrary(prefs, true)
+		return m.startLibrary(prefs)
 	})
 }
 
-// Starting with defaults leaves the user's profile and preferences untouched.
-func (m *Model) startLibrary(prefs config.Settings, customise bool) tea.Cmd {
+func (m *Model) startLibrary(prefs config.Settings) tea.Cmd {
 	open := m.open
 	return m.run(true, func(ctx context.Context) result {
-		db, err := open(ctx, prefs.Config)
-		if err != nil {
+		if err := prefs.Save(config.ProvidersKey); err != nil {
 			return result{err: err}
 		}
-		defer db.DB.Close()
-		if err = (cli.Workspace{Root: prefs.Config.Root}).Init(ctx, db); err != nil {
+		if err := prefs.Save(config.RootKey); err != nil {
 			return result{err: err}
 		}
-		if customise {
-			if err = prefs.Save(config.ProvidersKey); err != nil {
-				return result{err: err}
-			}
-			if err = prefs.Save(config.RootKey); err != nil {
-				return result{err: err}
-			}
-		}
-		return refreshed("Ready  ·  Press i to import existing context or Enter for Memories")
+		return synced(ctx, prefs, open)
 	})
 }
 

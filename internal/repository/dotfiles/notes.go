@@ -74,7 +74,7 @@ func Restore(ctx context.Context, path string, store service.Store) error {
 		if entry.Kind != models.Note {
 			return errors.New("memory restore accepts notes only")
 		}
-		note, err := readNote(plan, entry)
+		note, err := ReadNote(plan, entry)
 		if err != nil {
 			return err
 		}

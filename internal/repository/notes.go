@@ -44,12 +44,21 @@ func decode(body string) (models.Memory, error) {
 
 // List orders an exact scope by stable ID.
 func (s *Notes) List(ctx context.Context, scope models.Scope) ([]models.Memory, error) {
-	rows, err := s.DB.QueryContext(
+	return s.list(
 		ctx,
 		"SELECT payload FROM cairn_notes WHERE project=$1 AND directory=$2 ORDER BY id",
 		scope.Project,
 		scope.Directory,
 	)
+}
+
+// ListAll returns every private scope in stable order for the memory browser.
+func (s *Notes) ListAll(ctx context.Context) ([]models.Memory, error) {
+	return s.list(ctx, "SELECT payload FROM cairn_notes ORDER BY project,directory,id")
+}
+
+func (s *Notes) list(ctx context.Context, query string, args ...any) ([]models.Memory, error) {
+	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, failure(ctx)
 	}

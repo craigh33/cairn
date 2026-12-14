@@ -67,6 +67,7 @@ func Command(
 	root.AddCommand(
 		settingsCommand(out, diagnostics),
 		installCommand(out, diagnostics),
+		syncCommand(out, diagnostics, open),
 		detectCommand(out, diagnostics),
 	)
 	return root

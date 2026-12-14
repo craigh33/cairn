@@ -11,7 +11,7 @@ for the local terminal client. The initial review used published documentation. 
 | Personal and project instructions | Keep Markdown, origin, directory and scope | Preview a scoped file and any change to existing instruction discovery |
 | Conditional rules | Keep the selector and its base directory | Only when matching behaviour survives the transfer |
 | Private local instructions | Report their presence, skip content by default | Excluded |
-| Auto memory | Offer selected topics as inactive project notes | Excluded, including the index |
+| Auto memory | Refresh safe Markdown topics as inactive project notes | Excluded, including the index |
 | Authored skills | Read a whole bundle and record invocation controls | Only when destination scope and controls are compatible |
 | Managed policy, plugins, synced caches and session logs | Excluded from import | Excluded |
 
@@ -47,6 +47,10 @@ the session's primary working directory. Invalid YAML may cause Claude to
 load the rule unconditionally. Skip rendering ambiguous rules and explain why.
 
 ## Learned memory
+
+On launch and during `cairn sync`, Cairn enumerates immediate `projects/<key>/memory` directories under the enabled Claude profile and a safe personal `autoMemoryDirectory`. It reads top-level Markdown topics up to 1 MiB each. An index with standalone prose is kept as a note. An index containing only headings and links is used for link metadata. Cairn never follows index links. Unreadable, linked, malformed or potentially sensitive inputs are skipped independently. Repository settings cannot redirect this scan. A custom location or a project with an encoded key gets a stable scope without guessing an absolute repository path.
+
+The separate project scan below remains available for explicit selection and nonstandard locations. To share a memory as an authored Claude rule, [review the provider diff](../usage.md#share-a-memory). No action writes to Claude auto memory.
 
 [Auto memory](https://code.claude.com/docs/en/memory#how-it-works) normally
 lives under `~/.claude/projects/<project>/memory/`. Worktrees of the same
@@ -122,7 +126,7 @@ cairn scan --from claude --memory --repo . --project demo
 
 Cairn checks the user configuration under `CLAUDE_CONFIG_DIR` or `~/.claude`. An absolute or home-relative `autoMemoryDirectory` in the user's `settings.json` takes precedence. A simple `CLAUDE_CODE_PROJECT_DIR_NAME` beside an explicit `CLAUDE_CONFIG_DIR` selects a shared store. Check the project association carefully when several repositories use the same location.
 
-Otherwise Cairn checks one existing `projects/<key>/memory` directory. The key replaces each non-alphanumeric character in the canonical Git root with a hyphen. Linked worktrees require an absolute Git pointer and matching main repository records. Cairn never enumerates sibling stores. Different paths can generate the same key. Choose the exact directory if ownership is unclear.
+Otherwise Cairn checks one existing `projects/<key>/memory` directory. The key replaces each non-alphanumeric character in the canonical Git root with a hyphen. Linked worktrees require an absolute Git pointer and matching main repository records. This single-project command never enumerates sibling stores. Different paths can generate the same key. Choose the exact directory if ownership is unclear.
 
 Use `--memory-dir` instead for a project override, a non-Git workspace, an unverified mapping or an explicit client setting. Repository settings cannot authorise another directory. Long paths with hashed keys, non-ASCII paths and nonstandard worktree layouts require the explicit fallback. Linked topic files and linked parent directories are refused. The following import commands save selected topics to the portable Library.
 

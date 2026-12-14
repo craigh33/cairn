@@ -60,18 +60,18 @@ func (m *Model) sourceRows() []row {
 			if m.width < narrow {
 				label = mark(m.selected[p.Tool]) + p.Tool + "  " + fmt.Sprintf("%d found", len(r.items))
 				if r.err != nil {
-					label = mark(m.selected[p.Tool]) + p.Tool + "  Scan failed"
+					label = mark(m.selected[p.Tool]) + p.Tool + "  Context error"
 				}
 			}
 		}
-		rows = append(rows, row{label, hint, i})
+		rows = append(rows, row{label: label, hint: hint, index: i})
 	}
 	return rows
 }
 
 func (r inventoryResult) summary() string {
 	if r.err != nil {
-		return "Scan failed"
+		return "Context error"
 	}
 	counts := map[models.Kind]int{}
 	for _, item := range r.items {
@@ -112,7 +112,7 @@ func (m *Model) providerDetails(lines []string, count int) []string {
 	p := m.sources[m.pos]
 	memory := "Memories  ·  f Choose reviewed Markdown"
 	if p.Tool == claudeName && m.project == "" {
-		memory = "Memories  ·  p Choose a project for Claude topics or f Choose Markdown"
+		memory = "Memories  ·  Sync checks all projects. Press f for reviewed Markdown."
 	}
 	if p.Tool == claudeName && m.project != "" {
 		memory = "Memories  ·  m Find Claude topics or f Choose Markdown"
@@ -175,7 +175,14 @@ func (m *Model) providerKey(key string) tea.Cmd {
 
 func (m *Model) openSource() tea.Cmd {
 	p := m.sources[m.pos]
-	if r, ok := m.results[p.Tool]; ok && r.err == nil {
+	if r, ok := m.results[p.Tool]; ok {
+		if r.err != nil {
+			m.show(
+				"Context scan · "+p.Tool,
+				r.err.Error()+"\n\nMemory sync runs separately. Press s to retry the context scan.",
+			)
+			return nil
+		}
 		m.openInventory(m.workspaceFor(p.Tool), r, noteSource{})
 		return nil
 	}
@@ -230,7 +237,7 @@ func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
 		fmt.Fprintf(&detail, "%s  ·  %s\n", p.Tool, scanRoot(w))
 	}
 	detail.WriteString(
-		"\nRead instructions, rules, skills and relevant profile settings. Memories require a separate selection. No files will change.",
+		"\nRead instructions, rules, skills and relevant profile settings. Memory sync runs separately. No files will change.",
 	)
 	return m.ask("Scan selected sources?", detail.String(), func() tea.Cmd {
 		return m.run(false, func(ctx context.Context) result {
@@ -263,6 +270,8 @@ func (m *Model) finishScan(work []cli.Workspace, results map[string]inventoryRes
 		m.pos = slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == w.Tool })
 		if r := results[w.Tool]; r.err == nil {
 			m.openInventory(w, r, noteSource{})
+		} else {
+			m.status = r.err.Error() + " · Enter for details"
 		}
 		return
 	}

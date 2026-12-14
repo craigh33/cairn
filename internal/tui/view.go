@@ -21,6 +21,9 @@ Esc           Back or cancel
 Space         Select an item
 r             Review selected changes
 i             Import existing context
+c             Customise library and providers
+r             Refresh memories from Overview
+Memories      s Share · g Group or expand identical notes
 p             Choose a project
 Providers     Space select · s scan
               m Claude project topics
@@ -29,11 +32,11 @@ s             Settings from Overview
 Ctrl+S        Save edits or providers
 Ctrl+C        Cancel a read or quit
 
-Memories are private, inactive notes. The library holds portable rules, guidance, skills and selected notes. Use Providers to scan a source. Select items with Space and press r to review the destination before writing.`
+Memories refresh on launch. Use s on a memory to review a portable copy or active provider guidance. The library holds portable rules, guidance, skills and selected notes. Use Providers to scan a source. Select items with Space and press r to review the destination before writing.`
 
 type row struct {
-	label, hint string
-	index       int
+	label, hint   string
+	index, copies int
 }
 
 func (m *Model) rows() []row {
@@ -53,18 +56,14 @@ func (m *Model) rows() []row {
 			if value == "" {
 				value = "Default"
 			}
-			rows = append(rows, row{f.Key + "   " + value, f.Scope + " · " + f.Source, i})
+			rows = append(rows, row{label: f.Key + "   " + value, hint: f.Scope + " · " + f.Source, index: i})
 		}
 	case providers:
 		return m.sourceRows()
-	case targets, choose:
+	case share, targets, choose:
 		return m.providerRows()
 	case notes:
-		for i, n := range m.memories {
-			if m.matches(n.Content) {
-				rows = append(rows, row{clean(n.Content), fmt.Sprintf("revision %d", n.Revision), i})
-			}
-		}
+		return m.noteRows()
 	case library, scan:
 		for i, item := range m.items {
 			label := fmt.Sprintf("%s%s  %s", mark(m.selected[item.ID]), item.Kind, artifactLabel(item))
@@ -73,7 +72,7 @@ func (m *Model) rows() []row {
 				label = "Inactive " + label
 			}
 			if m.matches(label + " " + hint + " " + item.Scope.Project + " " + item.Scope.Directory) {
-				rows = append(rows, row{label, hint, i})
+				rows = append(rows, row{label: label, hint: hint, index: i})
 			}
 		}
 	}
@@ -151,9 +150,10 @@ func (m *Model) bodyHeight() int { return max(1, m.height-chromeHeight) }
 func (m *Model) body(p palette) string {
 	switch m.page {
 	case unavailable:
+		if m.cancel != nil {
+			return "Preparing your library and refreshing memories…"
+		}
 		return ansi.Wrap("Check your local profile and settings.toml, then press Enter to retry.", m.contentWidth(), "")
-	case setup:
-		return m.welcome(p)
 	case entry:
 		return m.field.View()
 	case edit:
@@ -185,10 +185,7 @@ func (m *Model) listView(p palette) string {
 			label = strings.Split(r.hint, " · ")[0] + " " + label
 		}
 		if m.width >= narrow && r.hint != "" {
-			hint := clean(r.hint)
-			if m.hasRoom() {
-				hint = ansi.Truncate(hint, max(1, width-lipgloss.Width(label)-3), "…")
-			}
+			hint := m.rowHint(r.hint, label, width)
 			left := max(width-lipgloss.Width(hint)-3, 1)
 			label = lipgloss.NewStyle().Width(left).Render(ansi.Truncate(label, left, "…")) + "  " + hint
 		}
@@ -231,10 +228,10 @@ func (m *Model) footer() string {
 		}
 	}
 	switch m.page {
+	case share:
+		return "Enter Preview   Esc Back"
 	case unavailable:
 		return "Enter  Retry    Esc  Quit"
-	case setup:
-		return "Enter Start  c Customise  Esc Quit"
 	case entry:
 		return "Enter  Continue    Esc  Cancel"
 	case edit:
@@ -254,13 +251,16 @@ func (m *Model) footer() string {
 	case inspect:
 		return "↑↓  Scroll    Esc  Back"
 	case notes:
-		return "a Add   e Edit   d Delete   / Filter   Enter View   Esc Back"
+		if m.expanded {
+			return "a Add  e Edit  d Delete  s Share  g Group  / Filter  Enter View  Esc Back"
+		}
+		return "a Add  e Edit  d Delete  s Share  g Expand  / Filter  Enter View  Esc Back"
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
 		return "Enter  Edit    r  Reset    Esc  Back"
 	case home:
-		return "Enter Open   i Import   p Project   s Settings   ? Help   q Quit"
+		return "Enter Open  r Sync  i Import  p Project  s Settings  ? Help  q Quit"
 	default:
 		return "↑↓  Move    Enter  Select    Esc  Back"
 	}
@@ -273,6 +273,9 @@ func (m *Model) title() string {
 	case scan:
 		return m.workspace.Tool + " · " + scan + fmt.Sprintf(" (%d)", len(m.items))
 	case library, notes:
+		if m.page == notes && m.query == "" {
+			return "Memories · All projects and personal"
+		}
 		if m.query != "" {
 			return m.page + " / " + m.query
 		}
@@ -326,6 +329,9 @@ func (m *Model) View() tea.View {
 func (m *Model) providerRows() []row {
 	var rows []row
 	list := m.prefs.Enabled()
+	if m.page == share {
+		list = append(list, portable)
+	}
 	if m.page == choose {
 		list = config.Providers()
 	}
@@ -335,23 +341,18 @@ func (m *Model) providerRows() []row {
 			label = mark(slices.Contains(m.choices, name)) + name
 		}
 		hint := map[string]string{"kiro": "v3", "antigravity": "CLI", "cursor": "Project · preview only"}[name]
-		rows = append(rows, row{label, hint, i})
+		if m.page == share {
+			hint = "Active guidance"
+			if name == "cursor" {
+				hint = "Project guidance only"
+			}
+			if name == portable {
+				hint = "Inactive portable note"
+			}
+		}
+		rows = append(rows, row{label: label, hint: hint, index: i})
 	}
 	return rows
-}
-
-func (m *Model) welcome(p palette) string {
-	intro := "Start a local library with SQLite."
-	if m.prefs.Config.Driver != config.SQLite {
-		intro = "Start with your configured database (" + clean(m.prefs.Config.Driver) + ")."
-	}
-	const welcomeRows = 8
-	if m.bodyHeight() < welcomeRows {
-		return ansi.Wrap(intro+"\n"+clean(m.prefs.Config.Root), m.contentWidth(), "")
-	}
-	location := p.accent.Render("Library") + "  " + clean(m.prefs.Config.Root)
-	message := intro + "\n\n" + location + "\n\nChoose providers in Settings.\nCairn only scans when you ask."
-	return ansi.Wrap(message, m.bodyWidth(), "")
 }
 
 func (m *Model) emptyList() string {
@@ -369,12 +370,10 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
-	case setup:
-		return "Enter Start  c Customise  q Quit"
 	case notes:
-		return "a Add  e Edit  d Del  / Filter"
+		return "a Add  e Edit  d Del  s Share  /"
 	case home:
-		return "i Import  p Project  ? Help"
+		return "r Sync  i Import  p Project  ?"
 	case library, scan:
 		return "Space Pick  r Review  / Filter"
 	case choose:
@@ -383,4 +382,15 @@ func (m *Model) smallFooter() string {
 		return "Enter Edit  r Reset  Esc Back"
 	}
 	return ""
+}
+
+func (m *Model) rowHint(value, label string, width int) string {
+	hint := clean(value)
+	if m.page == notes {
+		return ansi.Truncate(hint, width/2, "…")
+	}
+	if m.hasRoom() {
+		return ansi.Truncate(hint, max(1, width-lipgloss.Width(label)-3), "…")
+	}
+	return hint
 }

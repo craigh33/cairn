@@ -54,9 +54,6 @@ func TestClaudeProjectTopicsPrivateImport(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "topic.md"), []byte("A private project note"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		t.Fatal(err)
@@ -68,6 +65,9 @@ func TestClaudeProjectTopicsPrivateImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.startDiscovery()
+	if err := os.WriteFile(filepath.Join(dir, "topic.md"), []byte("A private project note"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	manifest := filepath.Join(prefs.Config.Root, "cairn.json")
 	before, err := os.ReadFile(manifest)
 	if err != nil {

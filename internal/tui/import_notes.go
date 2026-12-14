@@ -173,7 +173,7 @@ func (m *Model) reviewNotes(
 			if err = plan.Apply(ctx, db); err != nil {
 				return result{err: err}
 			}
-			list, err := service.NewMemories(db).Search(ctx, models.Scope{Project: w.Project}, "")
+			list, err := db.ListAll(ctx)
 			if err != nil {
 				return result{err: errors.New("notes saved, reopen Memories to refresh")}
 			}

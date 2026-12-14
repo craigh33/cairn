@@ -179,7 +179,7 @@ func (m *Model) inspectRow() {
 	i := rows[m.pos].index
 	if m.page == notes {
 		note := m.memories[i]
-		m.show(fmt.Sprintf("Private memory · revision %d", note.Revision), note.Content)
+		m.show(fmt.Sprintf("Private memory · revision %d", note.Revision), m.noteDetails(note))
 		return
 	}
 	item := m.items[i]

@@ -337,3 +337,11 @@ func (s *Settings) validatePaths(key string) error {
 	}
 	return prefs.validate()
 }
+
+// EnsurePreferences seeds a new checkout without rewriting existing preferences.
+func (s *Settings) EnsurePreferences() error {
+	if s.portableData != nil {
+		return nil
+	}
+	return s.Save(ProvidersKey)
+}
