@@ -60,20 +60,24 @@ func (r vaultRecall) search(ctx context.Context, n models.Memory, query string) 
 
 func visibleText(body string) string {
 	var b strings.Builder
-	for {
-		before, tail, found := strings.Cut(body, "%%")
-		for line := range strings.SplitSeq(before, "\n") {
-			if !strings.Contains(line, "::") {
-				b.WriteString(line)
-				b.WriteByte('\n')
+	inComment := false
+	for line := range strings.SplitSeq(body, "\n") {
+		// Track comment delimiters even on discarded property lines. A
+		// comment may span lines or split a field name from its value.
+		var visible strings.Builder
+		for rest := line; ; {
+			part, tail, found := strings.Cut(rest, "%%")
+			if !inComment {
+				visible.WriteString(part)
 			}
+			if !found {
+				break
+			}
+			rest, inComment = tail, !inComment
 		}
-		if !found {
-			break
-		}
-		_, body, found = strings.Cut(tail, "%%")
-		if !found {
-			break
+		if !strings.Contains(line, "::") && !strings.Contains(visible.String(), "::") {
+			b.WriteString(visible.String())
+			b.WriteByte('\n')
 		}
 	}
 	return strings.TrimSpace(b.String())

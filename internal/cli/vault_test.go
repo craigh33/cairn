@@ -197,3 +197,26 @@ func TestVaultRequiresBothGrants(t *testing.T) {
 	}
 	runProject(t, 0, "vault", "connect", "~/Vault", "--apply")
 }
+
+func TestVaultInlinePropertiesStayPrivate(t *testing.T) {
+	home, _ := switchHome(t)
+	body := strings.Join([]string{
+		"owner:: %% private comment %% HiddenOwner",
+		"HiddenKey %% detail %%:: value",
+		"owner:%% split %%: HiddenValue",
+		"owner:: %% comment starts",
+		"HiddenComment",
+		"%% Public decision",
+		"Visible %% HiddenMiddle %% note",
+		"%% HiddenUnclosed",
+	}, "\n")
+	write(t, home, "Vault/Plan.md", body)
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--with-memory", "--apply")
+	runProject(t, 0, "vault", "connect", "~/Vault", "--here", "--agents", "--apply")
+	result := runProject(t, 0, "agent", "search", "Public")
+	if !strings.Contains(result, "Public decision") || !strings.Contains(result, "Visible") ||
+		strings.Contains(result, "Hidden") {
+		t.Fatal("inline properties outside comments reached the agent")
+	}
+}
