@@ -116,7 +116,7 @@ func (r privateResult) write(out io.Writer, json bool) error {
 	if json {
 		return writeJSON(out, r)
 	}
-	verb, count := "saved", r.Saved
+	verb, count := statusSaved, r.Saved
 	if r.DryRun {
 		verb, count = "to save", r.New
 	}

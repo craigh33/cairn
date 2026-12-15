@@ -53,8 +53,13 @@ func TestSwitchReview(t *testing.T) {
 	s.show("$cairn Remember")
 	s.press(tea.KeyEsc)
 	s.press('j')
+	s.press('s')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.show("Ready for Claude Code")
 	s.show("/cairn Remember")
+	s.show("/cairn wrap-up")
+	if _, err := os.Stat(filepath.Join(repo, ".claude/settings.local.json")); err != nil {
+		t.Fatal("startup hook missing", err)
+	}
 }

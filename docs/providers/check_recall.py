@@ -63,11 +63,11 @@ class Fixture(BaseHTTPRequestHandler):
         pass
 
 
-def client(tool, home, url, env, save):
+def client(tool, home, url, env, save, verb=None):
     if tool == "claude":
         env.update(ANTHROPIC_API_KEY="synthetic-fixture", ANTHROPIC_BASE_URL=url,
                    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
-        verb = "remember" if save else "search"
+        verb = verb or ("remember" if save else "search")
         return ["-p", "--no-session-persistence", "--tools", "Skill,Bash",
                 "--allowedTools", f"Bash(cairn agent {verb}:*)", "--"]
     profile = home / ".codex"
@@ -103,12 +103,12 @@ def tool_result(tool, request):
     raise RuntimeError(f"{tool} did not return a Cairn result. Check shell access and sandbox support.")
 
 
-def requests(binary, tool, env, repo, prompt, command=None, save=False, flags=()):
+def requests(binary, tool, env, repo, prompt, command=None, save=False, flags=(), verb=None):
     with HTTPServer(("127.0.0.1", 0), Fixture) as server:
         server.requests = []
         server.command = command
         env = env.copy()
-        args = client(tool, repo.parent, f"http://127.0.0.1:{server.server_port}", env, save)
+        args = client(tool, repo.parent, f"http://127.0.0.1:{server.server_port}", env, save, verb)
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -199,6 +199,30 @@ def native_topic(options, base):
     print("Codex recalled an existing Claude auto-memory topic in isolation", flush=True)
 
 
+def handoff(options, source, target, base):
+    repo, env, run = setup(options, base, "handoff")
+    run("settings", "set", "providers", "claude,codex")
+    run("sync")
+    for tool in (source, target):
+        run("switch", tool, "--with-memory", "--apply")
+    text = "Next migration " + secrets.token_hex(6)
+    skill = {"claude": "/cairn", "codex": "$cairn"}
+    save = f"cairn agent wrap-up -- 0 '{text}'"
+    calls = requests(getattr(options, source), source, env, repo, skill[source] + " wrap-up",
+                     save, save=True, verb="wrap-up")
+    if len(calls) < 2 or tool_result(source, calls[1])["status"] != "saved":
+        raise RuntimeError(f"{source} did not save the handoff")
+    calls = requests(getattr(options, target), target, env, repo, skill[target] + " resume",
+                     "cairn agent handoff", verb="handoff")
+    if (len(calls) < 2 or text in json.dumps(calls[0])
+            or tool_result(target, calls[1]).get("text") != text):
+        raise RuntimeError(f"{target} did not retrieve just the saved handoff on request")
+    run("agent", "clear-handoff", "1")
+    if "text" in json.loads(run("agent", "handoff")):
+        raise RuntimeError("Cleared handoff still visible")
+    print(source, "handed off to", target, "and cleared the private summary", flush=True)
+
+
 def exercise(options, source, target, base):
     decision = "Migrations use " + secrets.token_hex(6)
 
@@ -241,3 +265,5 @@ if __name__ == "__main__":
         for source, target in [("claude", "codex"), ("codex", "claude")]:
             with tempfile.TemporaryDirectory() as tmp:
                 exercise(options, source, target, Path(tmp).resolve())
+            with tempfile.TemporaryDirectory() as tmp:
+                handoff(options, source, target, Path(tmp).resolve())

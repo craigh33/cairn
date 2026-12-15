@@ -22,6 +22,7 @@ type SwitchOptions struct {
 	Tool    string
 	Project string
 	Recall  bool
+	OnStart bool
 }
 
 // SwitchPlan keeps the portable and destination previews together under one approval.
@@ -33,6 +34,7 @@ type SwitchPlan struct {
 	Tool     string
 	Skills   []string
 	Recall   bool
+	OnStart  bool
 	Bind     bool
 	Memories int
 	apply    func() error
@@ -47,11 +49,11 @@ func (s SwitchPlan) Apply() error { return s.apply() }
 type switchSnapshot struct {
 	pendingFiles
 
-	library      *filesystem.Plan
-	bind, recall bool
-	skills       []string
-	memories     int
-	sources      []models.Artifact
+	library               *filesystem.Plan
+	bind, recall, onStart bool
+	skills                []string
+	memories              int
+	sources               []models.Artifact
 }
 
 // PrepareSwitch builds a deterministic preview for the current repository only.
@@ -68,6 +70,7 @@ func PrepareSwitch(ctx context.Context, opts SwitchOptions, open OpenStore) (Swi
 		Tool:     opts.Tool,
 		Skills:   snapshot.skills,
 		Recall:   snapshot.recall,
+		OnStart:  snapshot.onStart,
 		Bind:     snapshot.bind,
 		Memories: snapshot.memories,
 		apply: func() error {
@@ -130,12 +133,25 @@ func (o SwitchOptions) preview(ctx context.Context, stamp time.Time, open OpenSt
 	if err = s.collect(ctx, stamp); err != nil {
 		return s, err
 	}
+	return o.withAccess(ctx, s, open)
+}
+
+func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open OpenStore) (switchSnapshot, error) {
+	w, prefs := s.workspace, s.prefs
 	prior, _, err := s.receipts.Read(w.accessFile())
 	if err != nil {
 		return s, err
 	}
-	if o.Recall {
+	if o.Recall || o.OnStart {
 		if err = s.enableRecall(ctx, open, prior); err != nil {
+			return s, err
+		}
+	}
+	if o.OnStart {
+		if !s.recall {
+			return s, errors.New("review the Cairn skill before enabling startup")
+		}
+		if err = s.enableStartup(); err != nil {
 			return s, err
 		}
 	}

@@ -24,9 +24,10 @@ import (
 var agentSkill string
 
 const (
-	agentName = "cairn"
-	remember  = "remember"
-	correct   = "correct"
+	agentName   = "cairn"
+	statusSaved = "saved"
+	remember    = "remember"
+	correct     = "correct"
 )
 
 // The skill contains no paths or credentials. Only a local approval can enable recall.
@@ -72,11 +73,21 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 
 func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	group := &cobra.Command{Use: "agent", Short: "Work only with memories of the approved repository"}
-	for _, use := range []string{"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect"} {
+	for _, use := range []string{
+		"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect",
+		handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER",
+	} {
 		words := strings.Fields(use)
 		sub := &cobra.Command{Use: use, Args: cobra.ExactArgs(len(words) - 1)}
 		sub.RunE = func(cmd *cobra.Command, args []string) error {
-			if err := runAgent(cmd.Context(), words[0], args, out, open); err != nil {
+			ctx := cmd.Context()
+			if words[0] == sessionStart {
+				const timeout = 2 * time.Second
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, timeout)
+				defer cancel()
+			}
+			if err := runAgent(ctx, words[0], args, out, open); err != nil {
 				return exitError(report(diagnostics, err))
 			}
 			return nil
@@ -102,9 +113,15 @@ func runAgent(ctx context.Context, action string, args []string, out io.Writer, 
 	raw, found, err := grants.Read(w.accessFile())
 	if err != nil || !found || string(raw) != string(w.accessData()) || prefs.Machine.Repository != w.Repo ||
 		prefs.Machine.Project != w.Project {
+		if action == sessionStart {
+			return nil
+		}
 		return errors.New("project memory access is off here, review Switch agent in Cairn")
 	}
 	if action == "disconnect" {
+		if err = w.disableStartup(grants); err != nil {
+			return err
+		}
 		if err = grants.Add(models.File{Path: w.accessFile(), Data: []byte("off")}, raw); err != nil {
 			return err
 		}
@@ -116,13 +133,21 @@ func runAgent(ctx context.Context, action string, args []string, out io.Writer, 
 	if open == nil {
 		return errors.New("private storage unavailable")
 	}
-	prefs.Config.ReadOnly = action == cmdSearch
+	if action == sessionStart {
+		return w.startSession(ctx, prefs, grants, args[0], open, out)
+	}
+	prefs.Config.ReadOnly = action == cmdSearch || action == handoff
 	db, err := open(ctx, prefs.Config)
 	if err != nil {
 		return err
 	}
 	defer db.DB.Close()
-	return projectMemory(ctx, db, w.Project, action, args, out)
+	switch action {
+	case handoff, wrapUp, clearHandoff:
+		return w.projectHandoff(ctx, db, action, args, out)
+	default:
+		return projectMemory(ctx, db, w.Project, action, args, out)
+	}
 }
 
 type agentNote struct {
@@ -205,7 +230,7 @@ func finishAgent(
 		if saveErr != nil {
 			return saveErr
 		}
-		result.Status = "saved"
+		result.Status = statusSaved
 		result.Notes = append(result.Notes, agentNote{ID: note.ID, Revision: note.Revision, Source: note.Source.Tool})
 	}
 	return writeJSON(out, result)

@@ -6,6 +6,10 @@
 
 **Research status (12 December 2026).** The local binary reported `codex-cli 0.172.0-alpha.2` via `codex --version`. The rules below come from OpenAI's rolling documentation. See the isolated client checks below for the tested subset.
 
+## Optional project startup
+
+Use [Switch agent](../usage.md#wrap-up-and-resume) to preview the local grant and the `.codex/hooks.json` SessionStart hook. Review the command in `/hooks`. The [client checks](switching.md#handing-work-to-the-next-session) describe what the agent receives and how to retrieve a handoff.
+
 ## Proposed support
 
 | Content | Read into Cairn | Write from Cairn |
