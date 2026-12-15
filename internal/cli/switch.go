@@ -195,8 +195,9 @@ func (s *switchSnapshot) enableRecall(ctx context.Context, open OpenStore, old [
 	if err != nil {
 		return err
 	}
+	vault := approvedVault(s.prefs, w, cmdSearch)
 	for _, n := range notes {
-		if eligibleMemory(n, models.Scope{Project: w.Project}) {
+		if _, ok := vault.candidate(ctx, n, models.Scope{Project: w.Project}, ""); ok {
 			s.memories++
 		}
 	}

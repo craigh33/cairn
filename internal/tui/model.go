@@ -83,6 +83,7 @@ type Model struct {
 	overview   []string
 	reviewHint string
 	expanded   bool
+	shareVault cli.VaultPlan
 	shareNote  models.Memory
 	sharePos   int
 
@@ -92,6 +93,7 @@ type Model struct {
 	width, height             int
 	page, back, status, query string
 	pos, offset               int
+	vault                     vaultState
 	prefs                     config.Settings
 	project, repo             string
 	memories                  []models.Memory
@@ -175,7 +177,7 @@ func refreshStatus(report cli.SyncReport) string {
 	if len(parts) == 0 {
 		return "Ready · 0 new · Enter for notes"
 	}
-	return "Memories · " + strings.Join(parts, " · ")
+	return report.VaultStatus() + "Memories · " + strings.Join(parts, " · ")
 }
 
 type finished struct {
@@ -226,6 +228,7 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 func (m *Model) goTo(page string) {
 	m.page = page
 	if page == home || page == notes {
+		m.vault = vaultState{}
 		m.switcher = switchState{}
 		m.conflicts = nil
 		m.rules = cli.PreferenceReview{}
@@ -465,7 +468,12 @@ func (m *Model) actionKey(key string) tea.Cmd {
 		}
 	case choose:
 		return m.pickKey(key)
+	case vaultPage:
+		return m.vaultKey(key)
 	case settings:
+		if key == "o" {
+			return m.openVault()
+		}
 		if key == "r" {
 			return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
 		}
@@ -526,6 +534,8 @@ func (m *Model) enter() tea.Cmd {
 		return m.shareDestination()
 	case home:
 		return m.openPage()
+	case vaultPage:
+		return m.vaultEnter()
 	case settings:
 		return m.setting()
 	case providers:
@@ -625,6 +635,9 @@ func (m *Model) escape() tea.Cmd {
 		m.page = m.back
 		m.offset = 0
 		m.status = ""
+	case vaultPage:
+		m.vault = vaultState{}
+		m.goTo(settings)
 	case scan:
 		m.returnToProviders()
 	default:

@@ -129,7 +129,7 @@ Open Cairn with the trusted `~/.cairn` folder in place. Portable settings, guida
 
 ## Automatic memory sync
 
-Open Cairn or press **r** on Overview to refresh. For scripts, set your providers once with e.g. `cairn settings set providers claude,codex`. Use `cairn settings set providers none` for a library without connected providers. This saves `providers = []`, which Cairn 0.1.0 rejects. To downgrade, choose at least one provider first. An absent key prompts for selection on interactive launch. Both cases refresh only portable notes in scripts. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. JSON includes conflicting IDs. Help, detection and ordinary subcommands do not run this refresh.
+Open Cairn or press **r** on Overview to refresh. For scripts, set your providers once with e.g. `cairn settings set providers claude,codex`. Use `cairn settings set providers none` for a library without connected providers. This saves `providers = []`, which Cairn 0.1.0 rejects. To downgrade, choose at least one provider first. An absent key prompts for selection on interactive launch. In both cases scripts refresh portable notes and any explicitly connected Obsidian selection. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. JSON includes conflicting IDs. Help, detection and ordinary subcommands do not run this refresh.
 
 - Cairn reads inactive notes from the trusted `.cairn/cairn.json` manifest across all projects and providers. Restoring that folder on another machine brings those notes and preferences back on launch.
 - When Claude is enabled, Cairn reads [local Claude topics](providers/claude.md#learned-memory) across projects. It gives each store a stable project label with a short digest. The selected project sets the scope for new notes and manual scans. Memories shows all scopes.
@@ -167,6 +167,12 @@ For a reviewed Markdown excerpt, select the file again in **Providers** or run `
 
 An unchanged source stays quiet after a private edit or deletion. An unavailable source or changed scope prevents replacement. Check the original path, permissions and scope. Cairn never guesses a new path or deletes a private memory because a source disappeared. Older databases may have only a comparison hash. In that case the original text is unavailable until a new agreement is saved.
 
+## Connect an optional Obsidian folder
+
+In Settings, press **o**, enter a folder such as `~/Notes/Work/Decisions` and select notes with **Space**. Press **r** to review and **y** to confirm. The default keeps personal notes private. To let approved agents search selected decisions, press **p**, enter `.` for the current repository and press **g** before review.
+
+Use `cairn vault connect "$HOME/Notes/Work/Decisions"` for a read-only preview. Repeat with `--apply` to import the current selection. After `cairn sync`, use **Settings → Obsidian → Review changes** or `cairn vault review` to compare edits, keep both versions or relink a moved note. [Obsidian setup and recovery](providers/obsidian.md) covers scope, agent access, refresh and disconnect.
+
 ## Share a memory
 
 Press **Enter** on a memory to check what will come back if you restore only `.cairn`. Each source has its own status, even when two sources contain the same text.
@@ -180,7 +186,7 @@ Press **Enter** on a memory to check what will come back if you restore only `.c
 
 This check reads the selected library on disk. It cannot tell whether Git or another tool has synced it.
 
-In **Memories**, choose one note, press **s** and pick a destination. Select **.cairn** for a portable, inactive copy. Choose a provider to turn a copy into **active guidance**. Confirm the repository directory if the project is unbound. Check the scope, path and diff, then press **y** to write or **Esc** to cancel.
+In **Memories**, choose one note, press **s** and pick a destination. Select **.cairn** for a portable, inactive copy. Choose **Obsidian** to [publish one Markdown note](providers/obsidian.md#publish-a-memory) in a connected folder. Use `cairn vault publish ID` for a CLI preview and repeat with `--apply` to publish. Choose a provider to turn a copy into **active guidance**. Confirm the repository directory if the project is unbound. Check the scope, path and diff, then press **y** to write or **Esc** to cancel.
 
 | Provider | Project file | Personal file under home |
 | --- | --- | --- |

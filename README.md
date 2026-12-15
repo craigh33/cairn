@@ -58,4 +58,6 @@ To [pick up tomorrow](docs/usage.md#wrap-up-and-resume), use `/cairn wrap-up` in
 
 With the memory skill enabled, try `$cairn What did we decide about migrations?` in a fresh Codex session or `/cairn` in Claude Code. The skill searches Cairn locally. A hosted agent may receive the results.
 
+Optional [Obsidian notes](docs/providers/obsidian.md) are available from **Settings → o**.
+
 [Install and upgrade](docs/releases/README.md) · [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

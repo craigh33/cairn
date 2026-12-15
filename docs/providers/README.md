@@ -14,6 +14,8 @@ Cairn refreshes portable notes and enabled Claude topics on launch. [Share a mem
 
 Cairn translates compatible Claude and Codex content. Antigravity can also receive their unrestricted project skills. Private notes enter the checkout through an explicit portable share, push or backup. Library staging never turns notes into instructions.
 
+[Obsidian](obsidian.md) is an optional source and destination for inactive notes. Review imports, agent search and individual publications separately.
+
 ## Moving between agents
 
 A compatible skill can move as a bundle. A learned memory needs a way for the destination to retrieve it. On a clean machine, approved portable notes are searchable in Cairn even when the source agent is absent. See the [Claude to Codex memory experiment](codex.md#claude-code-memory-import) for the limits of native import.

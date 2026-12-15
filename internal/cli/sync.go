@@ -24,13 +24,17 @@ import (
 
 // SyncReport summarises a private refresh without disclosing note text or local paths.
 type SyncReport struct {
-	Portable     int      `json:"portable"`
-	ClaudeTopics int      `json:"claude_topics"`
-	New          int      `json:"new"`
-	Updated      int      `json:"updated"`
-	Unchanged    int      `json:"unchanged"`
-	Skipped      int      `json:"skipped"`
-	Conflicts    []string `json:"conflicts,omitempty"`
+	VaultPending     int      `json:"vault_pending,omitempty"`
+	VaultNotes       int      `json:"vault_notes,omitempty"`
+	VaultUnavailable bool     `json:"vault_unavailable,omitempty"`
+	VaultMissing     int      `json:"vault_missing,omitempty"`
+	Portable         int      `json:"portable"`
+	ClaudeTopics     int      `json:"claude_topics"`
+	New              int      `json:"new"`
+	Updated          int      `json:"updated"`
+	Unchanged        int      `json:"unchanged"`
+	Skipped          int      `json:"skipped"`
+	Conflicts        []string `json:"conflicts,omitempty"`
 }
 
 // Summary is the compact status displayed after launch.
@@ -39,7 +43,7 @@ func (r SyncReport) Summary() string {
 	if len(r.Conflicts) > 0 {
 		hint = " · cairn conflicts"
 	}
-	return fmt.Sprintf(
+	return r.VaultStatus() + fmt.Sprintf(
 		"%d new · %d updated · %d unchanged · %d skipped · %d conflicts",
 		r.New,
 		r.Updated,
@@ -85,14 +89,8 @@ func refreshNotes(
 	current []models.Memory,
 	w Workspace,
 ) (SyncReport, error) {
-	r := refresh{db: db, workspace: w}
+	r := newRefresh(db, current, w)
 	var err error
-	r.byID = make(map[string]models.Memory, len(current))
-	r.paths = make(map[string]string, len(current))
-	for _, n := range current {
-		r.byID[n.ID] = n
-		r.paths[n.Path] = n.ID
-	}
 	if err = r.compareSources(ctx, prefs, false); err != nil {
 		return r.SyncReport, err
 	}
@@ -115,8 +113,37 @@ func (r *refresh) compareSources(ctx context.Context, prefs config.Settings, pre
 	}
 	if r.workspace.Project == "" {
 		r.reportMissing(prefs)
+		if !preview {
+			return r.vault(ctx, prefs)
+		}
 	}
 	return ctx.Err()
+}
+
+// VaultStatus explains why selected vault files could not refresh.
+func (r SyncReport) VaultStatus() string {
+	if r.VaultUnavailable {
+		return "Obsidian unavailable · "
+	}
+	if r.VaultMissing > 0 {
+		return fmt.Sprintf("Obsidian · %d missing or moved · cairn vault review · ", r.VaultMissing)
+	}
+	if r.VaultPending > 0 {
+		return "Obsidian · cairn vault review · "
+	}
+	return ""
+}
+
+func newRefresh(db *repository.Notes, current []models.Memory, w Workspace) refresh {
+	r := refresh{db: db, workspace: w}
+
+	r.byID = make(map[string]models.Memory, len(current))
+	r.paths = make(map[string]string, len(current))
+	for _, n := range current {
+		r.byID[n.ID] = n
+		r.paths[n.Path] = n.ID
+	}
+	return r
 }
 
 func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
@@ -247,6 +274,44 @@ func topicProject(configDir, dir string) string {
 	return label + "-" + models.StableID(claudeTool, models.Scope{}, key)[:8]
 }
 
+func (r *refresh) accept(ctx context.Context, root string, note models.Memory) error {
+	if id := r.paths[note.Path]; id != "" && id != note.ID {
+		r.Conflicts = append(r.Conflicts, note.ID)
+		return nil
+	}
+	baseline, err := r.db.Baseline(ctx, root, note.ID)
+	if err != nil {
+		return err
+	}
+	old := r.byID[note.ID]
+	if unchangedVaultExport(note, old, baseline) {
+		r.Unchanged++
+		return nil
+	}
+	change, err := service.Reconcile(note, old, baseline)
+	switch {
+	case errors.Is(err, service.ErrSyncConflict):
+		r.Conflicts = append(r.Conflicts, note.ID)
+	case err != nil:
+		r.Skipped++
+	case change == nil:
+		r.Unchanged++
+		return r.confirmRefresh(ctx, root, note, old, baseline)
+	default:
+		if err = r.saveRefresh(ctx, root, note, *change); err != nil {
+			return err
+		}
+		r.byID[note.ID] = change.Memory
+		r.paths[note.Path] = note.ID
+		if change.Expected == 0 {
+			r.New++
+		} else {
+			r.Updated++
+		}
+	}
+	return nil
+}
+
 func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	var jsonOut bool
 	cmd := &cobra.Command{
@@ -261,7 +326,7 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 			if prefs.Portable.Providers == nil {
 				if _, err = fmt.Fprintln(
 					diagnostics,
-					"Only portable notes will refresh. Run cairn to choose providers or use cairn settings set providers claude,codex.",
+					"No agent providers selected. Run cairn to choose providers or use cairn settings set providers claude,codex.",
 				); err != nil {
 					return exitError(report(diagnostics, err))
 				}

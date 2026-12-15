@@ -143,7 +143,7 @@ func runAgent(ctx context.Context, action string, args []string, input io.Reader
 	case handoff, wrapUp, clearHandoff:
 		return w.projectHandoff(ctx, db, action, args, out)
 	default:
-		return projectMemory(ctx, db, w.Project, action, args, out)
+		return projectMemory(ctx, db, prefs, w, action, args, out)
 	}
 }
 
@@ -179,7 +179,9 @@ func eligibleMemory(n models.Memory, scope models.Scope) bool {
 func projectMemory(
 	ctx context.Context,
 	db *repository.Notes,
-	project, action string,
+	prefs config.Settings,
+	w Workspace,
+	action string,
 	args []string,
 	out io.Writer,
 ) error {
@@ -187,6 +189,7 @@ func projectMemory(
 	if text == "" || service.Sensitive(models.File{Data: []byte(text)}) {
 		return errors.New("use nonempty text without sensitive information")
 	}
+	project := w.Project
 	scope := models.Scope{Project: project}
 	svc := service.NewMemories(db)
 	current, err := db.List(ctx, scope)
@@ -194,10 +197,13 @@ func projectMemory(
 		return err
 	}
 	result := agentResult{Project: project, Status: "matches", Notes: []agentNote{}}
+	vault := approvedVault(prefs, w, action)
 	for _, n := range current {
-		if !eligibleMemory(n, scope) {
+		candidate, ok := vault.candidate(ctx, n, scope, text)
+		if !ok {
 			continue
 		}
+		n = candidate
 		hit := agentNote{ID: n.ID, Revision: n.Revision, Source: n.Source.Tool}
 		switch action {
 		case cmdSearch:
