@@ -22,12 +22,20 @@ func (m *Model) chooseDestination() tea.Cmd {
 		return nil
 	}
 	m.shareNote, m.sharePos = note, m.pos
+	connection, err := cli.OpenVault()
+	if err != nil {
+		connection = cli.VaultPlan{}
+	}
+	m.shareVault = connection
 	m.page, m.pos, m.status = share, 0, scopeLabel(note.Scope)+" · Choose a destination to preview"
 	return nil
 }
 
 func (m *Model) shareDestination() tea.Cmd {
 	tool := m.rows()[m.pos].label
+	if tool == vaultPage {
+		return m.previewVaultPublication()
+	}
 	w := m.workspaceFor(tool)
 	project := m.shareNote.Scope.Project
 	if project == "" {
@@ -103,7 +111,7 @@ func (m *Model) confirmShare(w cli.Workspace, plan cli.Review, note models.Memor
 				return result{err: err}
 			}
 			if w.Tool == portable {
-				if err = db.RecordBaseline(ctx, w.Root, note); err != nil {
+				if err = db.ConfirmPortable(ctx, w.Root, note); err != nil {
 					return result{err: err}
 				}
 			}
@@ -113,4 +121,59 @@ func (m *Model) confirmShare(w cli.Workspace, plan cli.Review, note models.Memor
 			}}
 		})
 	})
+}
+
+func (m *Model) previewVaultPublication() tea.Cmd {
+	connection, note, open := m.shareVault, m.shareNote, m.open
+	return m.run("Preparing Obsidian preview", false, func(ctx context.Context) result {
+		pub, err := connection.PreparePublication(ctx, open, note.ID, &note)
+		if err != nil {
+			return result{err: err}
+		}
+		return result{apply: func(ui *Model) {
+			if !pub.Changed() {
+				ui.status = "Already up to date"
+				return
+			}
+			ui.ask("Publish to Obsidian?", pub.Details(), func() tea.Cmd {
+				return ui.publishVault(pub)
+			})
+		}}
+	})
+}
+
+func (m *Model) publishVault(pub cli.VaultPublication) tea.Cmd {
+	open := m.open
+	return m.run("Publishing to Obsidian", true, func(ctx context.Context) result {
+		if err := pub.Apply(ctx, open); err != nil {
+			return result{err: err}
+		}
+		saved, err := pub.SavedNote(ctx, open)
+		if err != nil {
+			return result{err: err}
+		}
+		return result{apply: func(next *Model) {
+			for i := range next.memories {
+				if next.memories[i].ID == saved.ID {
+					next.memories[i] = saved
+					break
+				}
+			}
+			next.goTo(notes)
+			next.status = "Published to Obsidian"
+		}}
+	})
+}
+
+func shareHint(name string) string {
+	switch name {
+	case vaultPage:
+		return "Markdown note"
+	case portable:
+		return "Portable memory"
+	case "cursor":
+		return "Project guidance only"
+	default:
+		return "Active guidance"
+	}
 }

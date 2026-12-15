@@ -9,12 +9,14 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 // SwitchOptions selects the destination and optional project memory access.
@@ -23,6 +25,7 @@ type SwitchOptions struct {
 	Project string
 	Recall  bool
 	OnStart bool
+	Capture bool
 }
 
 // SwitchPlan keeps the portable and destination previews together under one approval.
@@ -35,6 +38,7 @@ type SwitchPlan struct {
 	Skills   []string
 	Recall   bool
 	OnStart  bool
+	Capture  bool
 	Bind     bool
 	Memories int
 	apply    func() error
@@ -49,11 +53,11 @@ func (s SwitchPlan) Apply() error { return s.apply() }
 type switchSnapshot struct {
 	pendingFiles
 
-	library               *filesystem.Plan
-	bind, recall, onStart bool
-	skills                []string
-	memories              int
-	sources               []models.Artifact
+	library                        *filesystem.Plan
+	bind, recall, onStart, capture bool
+	skills                         []string
+	memories                       int
+	sources                        []models.Artifact
 }
 
 // PrepareSwitch builds a deterministic preview for the current repository only.
@@ -71,6 +75,7 @@ func PrepareSwitch(ctx context.Context, opts SwitchOptions, open OpenStore) (Swi
 		Skills:   snapshot.skills,
 		Recall:   snapshot.recall,
 		OnStart:  snapshot.onStart,
+		Capture:  snapshot.capture,
 		Bind:     snapshot.bind,
 		Memories: snapshot.memories,
 		apply: func() error {
@@ -110,8 +115,8 @@ func (o SwitchOptions) preview(ctx context.Context, stamp time.Time, open OpenSt
 	if err != nil {
 		return s, err
 	}
-	if (o.Tool != claudeTool && o.Tool != codexTool) || !slices.Contains(prefs.Portable.Providers, o.Tool) {
-		return s, errors.New("enable the target in Settings and choose claude or codex")
+	if !slices.Contains(service.ProjectAgents(), o.Tool) || !slices.Contains(prefs.Portable.Providers, o.Tool) {
+		return s, errors.New("enable the target in Settings and choose claude, codex or antigravity")
 	}
 	w, err := currentProject(prefs, o.Project)
 	if err != nil {
@@ -142,6 +147,7 @@ func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open Op
 	if err != nil {
 		return s, err
 	}
+	o.OnStart = o.OnStart || o.Capture
 	if o.Recall || o.OnStart {
 		if err = s.enableRecall(ctx, open, prior); err != nil {
 			return s, err
@@ -149,9 +155,9 @@ func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open Op
 	}
 	if o.OnStart {
 		if !s.recall {
-			return s, errors.New("review the Cairn skill before enabling startup")
+			return s, fmt.Errorf("review the Cairn skill before enabling startup: %s", strings.Join(s.Notices, " · "))
 		}
-		if err = s.enableStartup(); err != nil {
+		if err = s.enableStartup(o.Capture); err != nil {
 			return s, err
 		}
 	}
@@ -189,8 +195,9 @@ func (s *switchSnapshot) enableRecall(ctx context.Context, open OpenStore, old [
 	if err != nil {
 		return err
 	}
+	vault := approvedVault(s.prefs, w, cmdSearch)
 	for _, n := range notes {
-		if eligibleMemory(n, models.Scope{Project: w.Project}) {
+		if _, ok := vault.candidate(ctx, n, models.Scope{Project: w.Project}, ""); ok {
 			s.memories++
 		}
 	}

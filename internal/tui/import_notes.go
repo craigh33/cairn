@@ -116,7 +116,14 @@ func (m *Model) previewNotes() tea.Cmd {
 			return result{err: err}
 		}
 		defer db.DB.Close()
-		plan, err := w.PrepareNotes(ctx, db, items, ids)
+		plan, err := w.PrepareSelection(ctx, db, items, ids, src.file())
+		if err != nil && !src.topics && src.path != "" && len(ids) == 1 {
+			file := cli.ReviewedInput{Path: src.path, Tool: w.Tool, Project: w.Project}
+			list, e := cli.Conflicts(ctx, open, file)
+			if e == nil && len(list) > 0 {
+				return result{apply: func(ui *Model) { ui.showConflicts(list) }}
+			}
+		}
 		if err != nil {
 			return result{err: err}
 		}
@@ -170,7 +177,8 @@ func (m *Model) reviewNotes(
 				return result{err: err}
 			}
 			defer db.DB.Close()
-			if err = plan.Apply(ctx, db); err != nil {
+			err = plan.SaveSelection(ctx, db, src.file(), true)
+			if err != nil {
 				return result{err: err}
 			}
 			list, err := db.ListAll(ctx)
@@ -200,4 +208,11 @@ func (src noteSource) recheck(ctx context.Context, w cli.Workspace, items []mode
 		return errors.New("source changed, cancel and scan again")
 	}
 	return nil
+}
+
+func (src noteSource) file() string {
+	if src.topics {
+		return ""
+	}
+	return src.path
 }

@@ -24,29 +24,40 @@ import (
 
 // SyncReport summarises a private refresh without disclosing note text or local paths.
 type SyncReport struct {
-	Portable     int      `json:"portable"`
-	ClaudeTopics int      `json:"claude_topics"`
-	New          int      `json:"new"`
-	Updated      int      `json:"updated"`
-	Unchanged    int      `json:"unchanged"`
-	Skipped      int      `json:"skipped"`
-	Conflicts    []string `json:"conflicts,omitempty"`
+	VaultConflicts   int      `json:"vault_conflicts,omitempty"`
+	VaultPending     int      `json:"vault_pending,omitempty"`
+	VaultNotes       int      `json:"vault_notes,omitempty"`
+	VaultUnavailable bool     `json:"vault_unavailable,omitempty"`
+	VaultMissing     int      `json:"vault_missing,omitempty"`
+	Portable         int      `json:"portable"`
+	ClaudeTopics     int      `json:"claude_topics"`
+	New              int      `json:"new"`
+	Updated          int      `json:"updated"`
+	Unchanged        int      `json:"unchanged"`
+	Skipped          int      `json:"skipped"`
+	Conflicts        []string `json:"conflicts,omitempty"`
 }
 
 // Summary is the compact status displayed after launch.
 func (r SyncReport) Summary() string {
-	return fmt.Sprintf(
+	hint := ""
+	if len(r.Conflicts) > r.VaultConflicts {
+		hint = " · cairn conflicts"
+	}
+	return r.VaultStatus() + fmt.Sprintf(
 		"%d new · %d updated · %d unchanged · %d skipped · %d conflicts",
 		r.New,
 		r.Updated,
 		r.Unchanged,
 		r.Skipped,
 		len(r.Conflicts),
-	)
+	) + hint
 }
 
 type refresh struct {
 	SyncReport
+
+	comparisons *comparisonSet
 
 	workspace Workspace
 	db        *repository.Notes
@@ -79,23 +90,61 @@ func refreshNotes(
 	current []models.Memory,
 	w Workspace,
 ) (SyncReport, error) {
-	r := refresh{db: db, workspace: w}
+	r := newRefresh(db, current, w)
 	var err error
+	if err = r.compareSources(ctx, prefs, false); err != nil {
+		return r.SyncReport, err
+	}
+	return r.SyncReport, ctx.Err()
+}
+
+func (r *refresh) compareSources(ctx context.Context, prefs config.Settings, preview bool) error {
+	history, err := r.db.RefreshHistories(ctx, r.workspace.Project)
+	if err != nil {
+		return err
+	}
+	r.comparisons = newComparisons(history, preview, prefs)
+	if err = r.portable(ctx, prefs); err != nil {
+		return err
+	}
+	if slices.Contains(prefs.Portable.Providers, claudeTool) {
+		if err = r.claude(ctx); err != nil {
+			return err
+		}
+	}
+	if r.workspace.Project == "" {
+		r.reportMissing(prefs)
+		if !preview {
+			return r.vault(ctx, prefs)
+		}
+	}
+	return ctx.Err()
+}
+
+// VaultStatus explains why selected vault files could not refresh.
+func (r SyncReport) VaultStatus() string {
+	if r.VaultUnavailable {
+		return "Obsidian unavailable · "
+	}
+	if r.VaultMissing > 0 {
+		return fmt.Sprintf("Obsidian · %d missing or moved · cairn vault review · ", r.VaultMissing)
+	}
+	if r.VaultPending > 0 {
+		return "Obsidian · cairn vault review · "
+	}
+	return ""
+}
+
+func newRefresh(db *repository.Notes, current []models.Memory, w Workspace) refresh {
+	r := refresh{db: db, workspace: w}
+
 	r.byID = make(map[string]models.Memory, len(current))
 	r.paths = make(map[string]string, len(current))
 	for _, n := range current {
 		r.byID[n.ID] = n
 		r.paths[n.Path] = n.ID
 	}
-	if err = r.portable(ctx, prefs); err != nil {
-		return r.SyncReport, err
-	}
-	if slices.Contains(prefs.Portable.Providers, claudeTool) {
-		if err = r.claude(ctx); err != nil {
-			return r.SyncReport, err
-		}
-	}
-	return r.SyncReport, ctx.Err()
+	return r
 }
 
 func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
@@ -122,7 +171,7 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 			r.Skipped++
 			continue
 		}
-		if err = r.accept(ctx, root, note); err != nil {
+		if err = r.observe(ctx, repository.PortableSource, root, note); err != nil {
 			return err
 		}
 		r.Portable++
@@ -131,7 +180,7 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 }
 
 func (r *refresh) initialise(plan *filesystem.Plan, prefs config.Settings) error {
-	if r.workspace.Project != "" {
+	if r.workspace.Project != "" || r.comparisons.preview {
 		return nil
 	}
 	if err := dotfiles.Import(plan, nil); err != nil {
@@ -204,7 +253,7 @@ func (r *refresh) topics(ctx context.Context, dir, project string) error {
 			continue
 		}
 		note := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
-		if err = r.accept(ctx, dir, note); err != nil {
+		if err = r.observe(ctx, claudeTool, dir, note); err != nil {
 			return err
 		}
 		r.ClaudeTopics++
@@ -226,7 +275,7 @@ func topicProject(configDir, dir string) string {
 	return label + "-" + models.StableID(claudeTool, models.Scope{}, key)[:8]
 }
 
-func (r *refresh) accept(ctx context.Context, root string, note models.Memory) error {
+func (r *refresh) acceptVault(ctx context.Context, root string, note models.Memory) error {
 	if id := r.paths[note.Path]; id != "" && id != note.ID {
 		r.Conflicts = append(r.Conflicts, note.ID)
 		return nil
@@ -244,11 +293,9 @@ func (r *refresh) accept(ctx context.Context, root string, note models.Memory) e
 		r.Skipped++
 	case change == nil:
 		r.Unchanged++
-		if baseline == "" {
-			return r.db.RecordBaseline(ctx, root, old)
-		}
+		return r.confirmVault(ctx, root, old, baseline)
 	default:
-		if err = r.db.SaveSynced(ctx, root, *change); err != nil {
+		if err = r.db.SaveVaultAgreement(ctx, root, *change, nil); err != nil {
 			return err
 		}
 		r.byID[note.ID] = change.Memory
@@ -276,7 +323,7 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 			if prefs.Portable.Providers == nil {
 				if _, err = fmt.Fprintln(
 					diagnostics,
-					"Only portable notes will refresh. Run cairn to choose providers or use cairn settings set providers claude,codex.",
+					"No agent providers selected. Run cairn to choose providers or use cairn settings set providers claude,codex.",
 				); err != nil {
 					return exitError(report(diagnostics, err))
 				}

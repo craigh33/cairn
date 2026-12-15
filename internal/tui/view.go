@@ -24,6 +24,8 @@ Space         Select an item
 r             Review selected changes
 a             Adopt existing agent configuration
 w             Switch agent for this repository
+v             Review project preferences
+x             Compare conflicting memories
 m             Review managed files by scope
 i             Import existing context
 c             Customise library and providers
@@ -34,6 +36,7 @@ Providers     Space select · s scan
               m Claude project topics
               f Markdown · r refresh
 s             Settings from Overview
+              o Optional Obsidian folder
 Ctrl+S        Save edits or providers
 Ctrl+C        Cancel a read or quit
 
@@ -58,7 +61,10 @@ func (m *Model) rows() []row {
 			{label: adopt, hint: review},
 			{label: managed, hint: "m  Update agent files"},
 			{label: switchAgent, hint: "w  Project skills and memories"},
+			{label: preferences, hint: "v  Review captured rules"},
 		}
+	case vaultPage:
+		return m.vaultRows()
 	case settings:
 		for i, f := range m.prefs.Fields() {
 			value := f.Value
@@ -69,6 +75,12 @@ func (m *Model) rows() []row {
 		}
 	case providers:
 		return m.sourceRows()
+	case recipients:
+		return m.recipientRows()
+	case conflictPage:
+		return m.conflictRows()
+	case preferences:
+		return m.preferenceRows()
 	case switchAgent:
 		return m.switchRows()
 	case managed:
@@ -249,7 +261,16 @@ func (m *Model) listView(p palette) string {
 func (m *Model) contextFooter() string {
 	switch m.page {
 	case switchAgent:
-		return "m Memory  s Startup  Enter Preview  Esc"
+		return "c Capture  s Startup  m Memory  Enter Preview  Esc"
+	case recipients:
+		return "Space Toggle  Enter Review  Esc Back"
+	case conflictPage:
+		if m.pos == len(m.conflicts) {
+			return "Enter Review Obsidian changes  Esc Back"
+		}
+		return "Enter Compare  m Mine  i Incoming  e Merge  Esc Defer"
+	case preferences:
+		return "r Choose agents  Enter View  e Edit  d Remove  Esc"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
@@ -320,9 +341,20 @@ func (m *Model) footer() string {
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
-		return "Enter  Edit    r  Reset    Esc  Back"
+		return "Enter Edit   o Obsidian   r Reset   Esc Back"
+	case vaultPage:
+		if m.vault.changes != nil {
+			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
+		}
+		if m.vault.reviewed && len(m.vault.plan.Files) == 0 {
+			return "p Scope  r Review  Esc Back"
+		}
+		if len(m.vault.plan.Files) == 0 {
+			return "Enter Open    Esc Back"
+		}
+		return "Space Pick  a All  p Project  g Agents  r Review  Enter View  Esc Back"
 	case home:
-		return "Enter Open  w Switch  / Search  i Import  r Sync  ? Help  q Quit"
+		return "Enter Open  w Switch  / Search  i Import  r Sync  x Review  ? Help  q Quit"
 	default:
 		return "↑↓  Move    Enter  Select    Esc  Back"
 	}
@@ -334,6 +366,9 @@ func (m *Model) title() string {
 	}
 	switch m.page {
 	case share:
+		if m.shareVault.CanPublish(m.shareNote) {
+			return "Share memory"
+		}
 		if len(m.prefs.Enabled()) == 0 {
 			return "Save a portable memory"
 		}
@@ -372,6 +407,9 @@ func (m *Model) View() tea.View {
 	status := m.status
 	if status == "" && m.page == providers {
 		status = m.providerStatus()
+	}
+	if status == "" && m.page == vaultPage {
+		status = m.vaultStatus()
 	}
 	if status == "" && m.page == settings {
 		status = "Portable → settings.toml    Local → profile.toml"
@@ -417,6 +455,9 @@ func (m *Model) providerRows() []row {
 	var rows []row
 	list := m.prefs.Enabled()
 	if m.page == share {
+		if m.shareVault.CanPublish(m.shareNote) {
+			list = append([]string{vaultPage}, list...)
+		}
 		list = append([]string{portable}, list...)
 	}
 	if m.page == choose || m.page == destinations {
@@ -432,13 +473,7 @@ func (m *Model) providerRows() []row {
 			hint = m.sources[i].Status
 		}
 		if m.page == share {
-			hint = "Active guidance"
-			if name == "cursor" {
-				hint = "Project guidance only"
-			}
-			if name == portable {
-				hint = "Portable memory"
-			}
+			hint = shareHint(name)
 		}
 		rows = append(rows, row{label: label, hint: hint, index: i})
 	}
@@ -448,6 +483,9 @@ func (m *Model) providerRows() []row {
 func (m *Model) emptyList() string {
 	if m.query != "" {
 		return "No matches. Press / to change the filter."
+	}
+	if m.page == preferences {
+		return "No preferences yet. Use w then c for capture."
 	}
 	if m.page == notes {
 		return "No notes yet. Press a to add or i to import.\n\n" + strings.Join(m.overview, "\n")
@@ -460,6 +498,13 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
+	case conflictPage:
+		if m.pos == len(m.conflicts) {
+			return "Enter Review  Esc Back"
+		}
+		return "m Mine i In e Merge Esc Defer"
+	case preferences:
+		return "r Agents  Enter View  e Edit  d Del"
 	case notes:
 		return "a Add  e Edit  d Del  s Share  /"
 	case home:
@@ -482,7 +527,15 @@ func (m *Model) smallFooter() string {
 		}
 		return "Space Toggle  Ctrl+S Review"
 	case settings:
-		return "Enter Edit  r Reset  Esc Back"
+		return "o Obsidian  Enter Edit  r Reset"
+	case vaultPage:
+		if m.vault.changes != nil {
+			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
+		}
+		if m.vault.reviewed {
+			return "Space Pick  p Scope  g Agents  r Review"
+		}
+		return "Enter Open  Esc Back"
 	}
 	return ""
 }

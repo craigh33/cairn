@@ -16,11 +16,23 @@ Usage: cairn [--help | --version]
        cairn settings list|get KEY|set KEY VALUE|reset KEY [--json] [--root PATH]
        cairn completion bash|zsh|fish|powershell
        cairn detect [--personal | --repo PATH --project NAME] [--root PATH] [--json]
+       cairn vault connect FOLDER [--note RELATIVE.md | --publish-only] [--here | --project NAME] [--agents] [--apply]
+       cairn vault publish ID [--apply]
+       cairn vault review [ID]
+       cairn vault review ID (--keep local|vault|both|unselect|defer | --moved-to RELATIVE.md) [--approve CODE]
+       cairn vault status | disconnect [--apply]
        cairn sync [--json]
-       cairn switch claude|codex [--project NAME] [--with-memory] [--on-start] [--apply]
+       cairn conflicts [KEY] [--from PROVIDER --file FILE --project NAME] [--json]
+       cairn conflicts KEY --keep mine|incoming|defer [--approve CODE]
+       cairn conflicts KEY --merge FILE [--approve CODE]
+       cairn switch claude|codex|antigravity [--project NAME] [--with-memory] [--on-start | --capture] [--apply]
+       cairn preferences list
+       cairn preferences approve ID REVISION AGENTS (comma-separated)
+       cairn preferences edit ID REVISION TEXT | remove ID REVISION
        cairn agent search QUERY | remember TEXT | correct ID REVISION TEXT | disconnect
        cairn agent handoff | wrap-up REVISION TEXT | clear-handoff REVISION
-       cairn agent session-start claude|codex
+       cairn agent session-start claude|codex|antigravity
+       cairn agent capture claude|codex|antigravity
        cairn init [--root PATH] [--json]
        cairn memory add [--project NAME] TEXT
        cairn memory list [--project NAME]

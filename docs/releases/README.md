@@ -25,9 +25,15 @@ The installer prints the full path. Run `cairn` if the directory is on your PATH
 
 Choose providers with **Space** and save with **Enter**. Cairn remembers your choices and refreshes supported memories automatically. Leave all providers unchecked to start with just your library. From Overview in a repository, press **w** to [switch agents](https://github.com/craigh33/cairn/blob/main/docs/usage.md#switch-from-claude-code-to-codex), **/** to search memories or **a** to review existing skills and configuration.
 
-In Switch agent, press **m** to include project memory access. After you review and approve, adapt the sample prompt in a fresh session with `$cairn` in Codex or `/cairn` in Claude Code.
+In Switch agent, press **m** to include project memory access. After you review and approve, adapt the sample prompt in a fresh session with `$cairn` in Codex or `/cairn` in Claude Code or Antigravity. For Antigravity, open the repository root and check `/skills` and `/hooks` after review.
+
+For optional [project preferences](https://github.com/craigh33/cairn/blob/main/docs/usage.md#project-preferences), use **c** in Switch agent to capture suggestions, then **v** on Overview to review recipients. Back up your database before upgrading if you may need to return to schema 5.
 
 Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
+
+If sync flags conflicting memories, press **x** on Overview to [compare versions](https://github.com/craigh33/cairn/blob/main/docs/usage.md#review-a-memory-conflict). Use `cairn conflicts` for agent and portable sources. Resolving these conflicts changes your private memory only.
+
+For optional [Obsidian notes](https://github.com/craigh33/cairn/blob/main/docs/providers/obsidian.md), press **s** then **o** from Overview or preview a folder with `cairn vault connect FOLDER`. To publish one memory, use **Memories → s → Obsidian** or preview with `cairn vault publish ID`. After `cairn sync`, use `cairn vault review` to resolve conflicting edits or review a move.
 
 ## Update or remove a manual installation
 

@@ -57,7 +57,7 @@ func (o transfer) privateCommand(
 	}
 	defer db.DB.Close()
 	w := Workspace{Project: o.project}
-	plan, err := w.PrepareNotes(ctx, db, items, ids)
+	plan, err := w.PrepareSelection(ctx, db, items, ids, o.file)
 	if err != nil {
 		return report(diagnostics, err)
 	}
@@ -66,11 +66,7 @@ func (o transfer) privateCommand(
 		if err = o.checkPrivateSource(ctx, selected, ids); err != nil {
 			return report(diagnostics, err)
 		}
-		if keep {
-			err = plan.Apply(ctx, db)
-		} else {
-			err = service.NewMemories(db).ApplyDistinct(ctx, plan.plan)
-		}
+		err = plan.SaveSelection(ctx, db, o.file, keep)
 		if err != nil {
 			return report(diagnostics, err)
 		}

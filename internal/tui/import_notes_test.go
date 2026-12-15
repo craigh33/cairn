@@ -95,3 +95,43 @@ func TestClaudeProjectTopicsPrivateImport(t *testing.T) {
 		t.Fatalf("unexpected portable manifest change %v", err)
 	}
 }
+
+func TestReviewedFileRestore(t *testing.T) {
+	s, home := fresh(t)
+	path := filepath.Join(home, "excerpt.md")
+	fixture(t, home, "excerpt.md", "Reviewed excerpt")
+	s.startDiscovery()
+	s.reviewFile(path)
+	s.complete(s.press('y'))
+	s.show("1 imported")
+	s.press('d')
+	s.complete(s.press('y'))
+	s.show("Memory deleted")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	s.reviewFile(path)
+	s.show("deleted locally")
+	s.press('i')
+	s.show("Resolve private memory?")
+	s.complete(s.press('y'))
+	s.show("Memory reviewed")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Reviewed excerpt")
+}
+
+func TestReviewedFilePrivateEdit(t *testing.T) {
+	s, home := fresh(t)
+	path := filepath.Join(home, "excerpt.md")
+	fixture(t, home, "excerpt.md", "Reviewed excerpt")
+	s.startDiscovery()
+	s.reviewFile(path)
+	s.complete(s.press('y'))
+	s.press('e')
+	s.model.Update(tea.PasteMsg{Content: " private edit"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	s.reviewFile(path)
+	s.show("source unchanged, kept your private edit")
+}

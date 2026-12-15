@@ -12,6 +12,8 @@ import (
 	"github.com/craigh33/cairn/internal/agentskills"
 	"github.com/craigh33/cairn/internal/filesystem"
 	mapper "github.com/craigh33/cairn/internal/mappers/antigravity"
+	claudepolicy "github.com/craigh33/cairn/internal/mappers/claude"
+	codexpolicy "github.com/craigh33/cairn/internal/mappers/codex"
 	"github.com/craigh33/cairn/internal/mappers/markdown"
 	"github.com/craigh33/cairn/pkg/models"
 )
@@ -65,10 +67,13 @@ func (p Provider) RenderRule(ctx context.Context, item models.Artifact) ([]model
 	return p.RenderInstruction(ctx, item)
 }
 
-// RenderSkill proposes an explicit skill name in the original default root.
+// RenderSkill accepts native bundles and unrestricted project skills in the default root.
 func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]models.File, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if item.Source.Tool == "claude" || item.Source.Tool == "codex" {
+		return p.portableSkill(item)
 	}
 	dir := path.Join(locations(item.Scope)[0], "skills")
 	name := path.Base(item.Path)
@@ -141,4 +146,30 @@ func (p Provider) checkCompetition(plan *filesystem.Plan, scope models.Scope, in
 		}
 	}
 	return nil
+}
+
+// Both clients can discover the same directory. Recheck the original files
+// because a portable manifest cannot override an invocation restriction.
+func (p Provider) portableSkill(item models.Artifact) ([]models.File, error) {
+	const dir = ".agents/skills"
+	source := dir
+	if item.Source.Tool == "claude" {
+		source = ".claude/skills"
+	}
+	name := path.Base(item.Path)
+	if item.Scope.Project == "" || item.Source.Format != "agent-skills" ||
+		item.Extensions["native.path"] != path.Join(item.Scope.Directory, source, name) ||
+		item.Extensions["antigravity.personal"] != "" || len(item.Targets) != 0 || item.Activation != "" {
+		return nil, errors.New("choose an unrestricted project skill in a standard location for Antigravity")
+	}
+	check := models.Artifact{Files: item.Files}
+	if claudepolicy.ApplyPolicy(&check) != nil || codexpolicy.ApplyPolicy(&check) != nil ||
+		check.Activation != "" || len(check.Warnings) > 0 {
+		return nil, errors.New("cannot preserve this invocation or tool policy in Antigravity")
+	}
+	item.Extensions = map[string]string{"native.path": path.Join(item.Scope.Directory, dir, name)}
+	if err := p.checkTarget(item); err != nil {
+		return nil, err
+	}
+	return agentskills.Render(item, dir)
 }

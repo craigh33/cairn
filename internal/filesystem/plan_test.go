@@ -70,3 +70,29 @@ func TestRejectEscapingLink(t *testing.T) {
 		t.Fatal("accepted escaping link")
 	}
 }
+
+func TestApplyExistingRequiresOriginalRoot(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	before, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	p := filesystem.NewPlan(other)
+	if err = p.Add(models.File{Path: "note.md", Data: []byte("reviewed")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if p.ApplyExisting(t.TempDir(), before) == nil {
+		t.Fatal("accepted another folder")
+	}
+	if err = os.Remove(other); err != nil {
+		t.Fatal(err)
+	}
+	if p.ApplyExisting(t.TempDir(), before) == nil {
+		t.Fatal("accepted missing folder")
+	}
+	if _, err = os.Stat(other); !os.IsNotExist(err) {
+		t.Fatal("recreated missing folder")
+	}
+}

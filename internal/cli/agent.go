@@ -36,11 +36,15 @@ func (w Workspace) recallSkill() models.Artifact {
 	if w.Tool == claudeTool {
 		dir = ".claude/skills/cairn"
 	}
+	ext := map[string]string{"native.path": dir}
+	if w.Tool == antigravityTool {
+		ext["antigravity.client"] = "cli"
+	}
 	scope := models.Scope{Project: w.Project}
 	return models.Artifact{Entry: models.Entry{
 		ID: models.StableID(w.Tool, scope, dir), Scope: scope, Kind: models.Bundle,
 		Path: scope.Prefix() + "/skills/cairn", Source: models.Origin{Tool: w.Tool, Format: "agent-skills"},
-		Extensions: map[string]string{"native.path": dir}, Revision: 1, Updated: time.Unix(0, 0).UTC(),
+		Extensions: ext, Revision: 1, Updated: time.Unix(0, 0).UTC(),
 	}, Files: []models.File{{Path: "SKILL.md", Data: []byte(agentSkill)}}}
 }
 
@@ -75,19 +79,19 @@ func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	group := &cobra.Command{Use: "agent", Short: "Work only with memories of the approved repository"}
 	for _, use := range []string{
 		"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect",
-		handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER",
+		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER",
 	} {
 		words := strings.Fields(use)
 		sub := &cobra.Command{Use: use, Args: cobra.ExactArgs(len(words) - 1)}
 		sub.RunE = func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if words[0] == sessionStart {
+			if words[0] == sessionStart || words[0] == capture {
 				const timeout = 2 * time.Second
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithTimeout(ctx, timeout)
 				defer cancel()
 			}
-			if err := runAgent(ctx, words[0], args, out, open); err != nil {
+			if err := runAgent(ctx, words[0], args, cmd.InOrStdin(), out, open); err != nil {
 				return exitError(report(diagnostics, err))
 			}
 			return nil
@@ -97,44 +101,37 @@ func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	return group
 }
 
-func runAgent(ctx context.Context, action string, args []string, out io.Writer, open OpenStore) error {
-	prefs, err := config.ReadSettings("")
+func runAgent(ctx context.Context, action string, args []string, input io.Reader, out io.Writer, open OpenStore) error {
+	if (action == sessionStart || action == capture) && args[0] == antigravityTool {
+		return antigravityHook(ctx, action, input, out, open)
+	}
+	prefs, w, err := reviewProject()
 	if err != nil {
-		return err
-	}
-	w, err := currentProject(prefs, "")
-	if err != nil {
-		return err
-	}
-	if err = checkPrivateState(prefs.PrivateDir); err != nil {
-		return err
-	}
-	grants := filesystem.NewPlan(prefs.PrivateDir)
-	raw, found, err := grants.Read(w.accessFile())
-	if err != nil || !found || string(raw) != string(w.accessData()) || prefs.Machine.Repository != w.Repo ||
-		prefs.Machine.Project != w.Project {
-		if action == sessionStart {
+		if action == sessionStart || action == capture {
 			return nil
 		}
-		return errors.New("project memory access is off here, review Switch agent in Cairn")
+		return err
 	}
 	if action == "disconnect" {
-		if err = w.disableStartup(grants); err != nil {
-			return err
-		}
-		if err = grants.Add(models.File{Path: w.accessFile(), Data: []byte("off")}, raw); err != nil {
-			return err
-		}
-		return applyPlan(grants)
+		return w.disconnect(prefs)
 	}
-	if !slices.Contains(prefs.Portable.Providers, claudeTool) && !slices.Contains(prefs.Portable.Providers, codexTool) {
-		return errors.New("connect Claude or Codex first")
+	if action == capture {
+		return w.capturePrompt(ctx, prefs, args[0], input, out, open)
 	}
 	if open == nil {
 		return errors.New("private storage unavailable")
 	}
 	if action == sessionStart {
-		return w.startSession(ctx, prefs, grants, args[0], open, out)
+		if !w.hasStartup(prefs, args[0], false) {
+			return nil
+		}
+		return w.startSession(ctx, prefs, args[0], open, out)
+	}
+	if !slices.ContainsFunc(
+		service.ProjectAgents(),
+		func(tool string) bool { return slices.Contains(prefs.Portable.Providers, tool) },
+	) {
+		return errors.New("connect Claude, Codex or Antigravity first")
 	}
 	prefs.Config.ReadOnly = action == cmdSearch || action == handoff
 	db, err := open(ctx, prefs.Config)
@@ -146,8 +143,19 @@ func runAgent(ctx context.Context, action string, args []string, out io.Writer, 
 	case handoff, wrapUp, clearHandoff:
 		return w.projectHandoff(ctx, db, action, args, out)
 	default:
-		return projectMemory(ctx, db, w.Project, action, args, out)
+		return projectMemory(ctx, db, prefs, w, action, args, out)
 	}
+}
+
+func (w Workspace) disconnect(prefs config.Settings) error {
+	grants := filesystem.NewPlan(prefs.PrivateDir)
+	if err := w.disableStartup(grants); err != nil {
+		return err
+	}
+	if err := grants.Add(models.File{Path: w.accessFile(), Data: []byte("off")}, w.accessData()); err != nil {
+		return err
+	}
+	return applyPlan(grants)
 }
 
 type agentNote struct {
@@ -171,7 +179,9 @@ func eligibleMemory(n models.Memory, scope models.Scope) bool {
 func projectMemory(
 	ctx context.Context,
 	db *repository.Notes,
-	project, action string,
+	prefs config.Settings,
+	w Workspace,
+	action string,
 	args []string,
 	out io.Writer,
 ) error {
@@ -179,6 +189,7 @@ func projectMemory(
 	if text == "" || service.Sensitive(models.File{Data: []byte(text)}) {
 		return errors.New("use nonempty text without sensitive information")
 	}
+	project := w.Project
 	scope := models.Scope{Project: project}
 	svc := service.NewMemories(db)
 	current, err := db.List(ctx, scope)
@@ -186,10 +197,13 @@ func projectMemory(
 		return err
 	}
 	result := agentResult{Project: project, Status: "matches", Notes: []agentNote{}}
+	vault := approvedVault(prefs, w, action)
 	for _, n := range current {
-		if !eligibleMemory(n, scope) {
+		candidate, ok := vault.candidate(ctx, n, scope, text)
+		if !ok {
 			continue
 		}
+		n = candidate
 		hit := agentNote{ID: n.ID, Revision: n.Revision, Source: n.Source.Tool}
 		switch action {
 		case cmdSearch:

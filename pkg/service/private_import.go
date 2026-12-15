@@ -138,7 +138,9 @@ func (s Memories) compareImport(ctx context.Context, p PrivateImport) (noteCompa
 			}
 			candidate, err := Fingerprint(note)
 			if err != nil || candidate != baseline {
-				return noteComparison{}, errors.New("private note conflict, review both versions")
+				return noteComparison{}, errors.New(
+					"private note conflict, compare reviewed Markdown with cairn conflicts --from PROVIDER --file FILE",
+				)
 			}
 			result.unchanged[note.ID] = baseline
 			continue

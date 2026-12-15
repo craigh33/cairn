@@ -32,7 +32,7 @@ func (o *options) exchange(ctx context.Context, command string, db *repository.N
 		if err := service.NewMemories(db).Pull(ctx, note, baseline); err != nil {
 			return err
 		}
-		if err := db.RecordBaseline(ctx, o.cfg.Root, note); err != nil {
+		if err := db.ConfirmPortable(ctx, o.cfg.Root, note); err != nil {
 			return err
 		}
 		return o.message(out, "pulled")
@@ -60,5 +60,5 @@ func (o *options) exchange(ctx context.Context, command string, db *repository.N
 	if err := plan.Apply(filepath.Join(home, ".local", "state", "cairn", "backups")); err != nil {
 		return err
 	}
-	return db.RecordBaseline(ctx, o.cfg.Root, note)
+	return db.ConfirmPortable(ctx, o.cfg.Root, note)
 }

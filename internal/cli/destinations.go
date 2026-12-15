@@ -42,7 +42,7 @@ type pendingFiles struct {
 	workspace Workspace
 	prefs     config.Settings
 	items     []models.Artifact
-	owners    map[string]string
+	owners    map[string]fileOwner
 }
 
 // Pending compares the portable records to the last approved local output.
@@ -92,7 +92,7 @@ func (w Workspace) startUpdates() (pendingFiles, error) {
 	p.workspace, p.prefs = w, prefs
 	p.Review = Review{plan: filesystem.NewPlan(root), Destination: root}
 	p.receipts = filesystem.NewPlan(prefs.PrivateDir)
-	p.owners = map[string]string{}
+	p.owners = map[string]fileOwner{}
 	return p, nil
 }
 
@@ -152,20 +152,13 @@ func (p *pendingFiles) queueWithReceipt(ctx context.Context, item models.Artifac
 		p.Notices = append(p.Notices, label+err.Error())
 		return ctx.Err()
 	}
-	for _, f := range files {
-		name := strings.ToLower(f.Path)
-		if other := p.owners[name]; other != "" {
-			return fmt.Errorf("both %s and %s target %s, detach one first", other, item.Path, f.Path)
-		}
-		p.owners[name] = item.Path
-	}
 	group, err := p.compare(id, tool, files)
 	if err != nil {
 		p.Notices = append(p.Notices, label+err.Error())
 		return ctx.Err()
 	}
 	for _, entry := range group {
-		if err = p.plan.Add(entry.file, entry.old); err != nil {
+		if err = p.stageManagedFile(id, item.Path, entry); err != nil {
 			return err
 		}
 		if err = p.receipts.Add(entry.stamp, entry.prior); err != nil {
@@ -174,6 +167,25 @@ func (p *pendingFiles) queueWithReceipt(ctx context.Context, item models.Artifac
 		p.Matches = append(p.Matches, tool+" · "+entry.file.Path)
 	}
 	return nil
+}
+
+type fileOwner struct {
+	id, path string
+	file     models.File
+}
+
+// Codex and Antigravity can render the same project bundle. Keep one write
+// and a separate reviewed receipt per client. Different owners still conflict.
+func (p *pendingFiles) stageManagedFile(id, source string, entry comparison) error {
+	name := strings.ToLower(entry.file.Path)
+	if owner, ok := p.owners[name]; ok {
+		if owner.id == id && strings.HasPrefix(name, ".agents/skills/") && reflect.DeepEqual(owner.file, entry.file) {
+			return nil
+		}
+		return fmt.Errorf("both %s and %s target %s, detach one first", owner.path, source, entry.file.Path)
+	}
+	p.owners[name] = fileOwner{id, source, entry.file}
+	return p.plan.Add(entry.file, entry.old)
 }
 
 type comparison struct {

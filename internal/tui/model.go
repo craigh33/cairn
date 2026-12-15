@@ -75,12 +75,15 @@ type Model struct {
 	discoveryState
 	artwork
 
+	conflicts  []cli.MemoryConflict
+	rules      cli.PreferenceReview
 	switcher   switchState
 	weather    hillWeather
 	adoption   cli.Adoption
 	overview   []string
 	reviewHint string
 	expanded   bool
+	shareVault cli.VaultPlan
 	shareNote  models.Memory
 	sharePos   int
 
@@ -90,6 +93,7 @@ type Model struct {
 	width, height             int
 	page, back, status, query string
 	pos, offset               int
+	vault                     vaultState
 	prefs                     config.Settings
 	project, repo             string
 	memories                  []models.Memory
@@ -155,8 +159,17 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) resu
 
 func refreshStatus(report cli.SyncReport) string {
 	var parts []string
-	if n := len(report.Conflicts); n > 0 {
+	if report.VaultUnavailable {
+		parts = append(parts, "Obsidian unavailable")
+	}
+	if n := len(report.Conflicts) - report.VaultConflicts; n > 0 {
 		parts = append(parts, countLabel(n, "conflict"))
+	}
+	if n := report.VaultMissing + report.VaultPending; n > 0 {
+		parts = append(parts, "Obsidian · "+countLabel(n, "change"))
+	}
+	if len(report.Conflicts) > 0 || report.VaultMissing+report.VaultPending > 0 {
+		parts = append(parts, "x Review")
 	}
 	if report.Skipped > 0 {
 		parts = append(parts, fmt.Sprintf("%d skipped", report.Skipped))
@@ -224,7 +237,10 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 func (m *Model) goTo(page string) {
 	m.page = page
 	if page == home || page == notes {
+		m.vault = vaultState{}
 		m.switcher = switchState{}
+		m.conflicts = nil
+		m.rules = cli.PreferenceReview{}
 		m.adoption = cli.Adoption{}
 		m.items = nil
 		m.diagnostics = ""
@@ -360,10 +376,6 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 
 func (m *Model) keys(key string) tea.Cmd {
 	switch key {
-	case "c":
-		if m.page == home {
-			return m.setupRoot()
-		}
 	case "q":
 		return tea.Quit
 	case keyEsc, "left":
@@ -444,6 +456,12 @@ func (m *Model) shortcut(key string) tea.Cmd {
 
 func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
+	case conflictPage:
+		return m.conflictKey(key)
+	case recipients:
+		return m.recipientKey(key)
+	case preferences:
+		return m.preferenceKey(key)
 	case switchAgent:
 		return m.switchKey(key)
 	case notes:
@@ -459,7 +477,12 @@ func (m *Model) actionKey(key string) tea.Cmd {
 		}
 	case choose:
 		return m.pickKey(key)
+	case vaultPage:
+		return m.vaultKey(key)
 	case settings:
+		if key == "o" {
+			return m.openVault()
+		}
 		if key == "r" {
 			return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
 		}
@@ -483,6 +506,12 @@ func (m *Model) actionKey(key string) tea.Cmd {
 
 func (m *Model) homeKey(key string) tea.Cmd {
 	switch key {
+	case "c":
+		return m.setupRoot()
+	case "x":
+		return m.openConflicts()
+	case "v":
+		return m.openPreferences()
 	case "w":
 		return m.chooseAgent()
 	case "/":
@@ -500,6 +529,12 @@ func (m *Model) homeKey(key string) tea.Cmd {
 
 func (m *Model) enter() tea.Cmd {
 	switch m.page {
+	case conflictPage:
+		return m.conflictKey(keyEnter)
+	case recipients:
+		return m.recipientKey(keyEnter)
+	case preferences:
+		return m.preferenceKey(keyEnter)
 	case switchAgent:
 		return m.previewSwitch()
 	case unavailable:
@@ -508,6 +543,8 @@ func (m *Model) enter() tea.Cmd {
 		return m.shareDestination()
 	case home:
 		return m.openPage()
+	case vaultPage:
+		return m.vaultEnter()
 	case settings:
 		return m.setting()
 	case providers:
@@ -594,6 +631,8 @@ func (m *Model) escape() tea.Cmd {
 			return m.reload()
 		}
 		m.goTo(settings)
+	case recipients:
+		m.page, m.pos, m.status = preferences, m.sharePos, ""
 	case destinations:
 		m.page, m.pos, m.status = managed, m.sharePos, ""
 	case share:
@@ -605,6 +644,8 @@ func (m *Model) escape() tea.Cmd {
 		m.page = m.back
 		m.offset = 0
 		m.status = ""
+	case vaultPage:
+		m.leaveVault()
 	case scan:
 		m.returnToProviders()
 	default:

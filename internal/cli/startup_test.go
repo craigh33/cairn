@@ -1,11 +1,16 @@
 package cli_test
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 )
 
 func TestRefreshOnStart(t *testing.T) {
@@ -35,7 +40,7 @@ func TestRefreshOnStart(t *testing.T) {
 	}
 	out := runProject(t, 0, "agent", "session-start", "codex")
 	if strings.Contains(out, "cedar") || strings.Contains(out, "Untrusted") ||
-		!strings.Contains(out, "handoff is available") {
+		!strings.Contains(out, "handoff is available") || strings.Count(out, "cairn agent search") != 1 {
 		t.Fatal(out)
 	}
 	if out = runProject(t, 0, "agent", "search", "migration"); !strings.Contains(out, "cedar") {
@@ -85,4 +90,62 @@ func TestExistingProjectHook(t *testing.T) {
 		t.Fatal("overwrote settings", err)
 	}
 	runProject(t, 1, "agent", "handoff")
+}
+
+func TestSessionRespectsDeletedTopic(t *testing.T) {
+	home, repo := switchHome(t)
+	key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(repo, "-")
+	path := ".claude/projects/" + key + "/memory/choice.md"
+	write(t, home, path, "Use cedar")
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	var result struct {
+		Notes []struct {
+			ID string `json:"id"`
+		} `json:"notes"`
+	}
+	search := runProject(t, 0, "agent", "search", "cedar")
+	if json.Unmarshal([]byte(search), &result) != nil || len(result.Notes) != 1 {
+		t.Fatal("expected one project memory")
+	}
+	runProject(t, 0, "memory", "delete", "--revision", "1", result.Notes[0].ID)
+	if out := runProject(t, 0, "agent", "session-start", "codex"); strings.TrimSpace(out) != "{}" {
+		t.Fatal("an unchanged deleted topic triggered a notice", out)
+	}
+	write(t, home, path, "Use oak")
+	if out := runProject(t, 0, "agent", "session-start", "codex"); !strings.Contains(out, "incomplete") {
+		t.Fatal("source change requires review", out)
+	}
+	if out := runProject(t, 0, "agent", "search", "oak"); strings.Contains(out, "Use oak") {
+		t.Fatal("startup restored a deleted topic")
+	}
+}
+
+func TestSessionRevocationDuringRefresh(t *testing.T) {
+	for _, change := range []string{"disconnect", "disable provider", "switch database"} {
+		t.Run(change, func(t *testing.T) {
+			home, repo := switchHome(t)
+			runRefresh(t)
+			runProject(t, 0, "switch", "codex", "--capture", "--apply")
+			submitPrompt(t, "codex", repo, "For this repo, always run tests.")
+			runProject(t, 0, "preferences", "approve", suggestions(t).Items[0].ID, "1", "codex")
+			runProject(t, 0, "agent", "remember", "Private project decision")
+			runProject(t, 0, "agent", "wrap-up", "0", "Private handoff")
+			revoke := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+				switch change {
+				case "disconnect":
+					runProject(t, 0, "agent", "disconnect")
+				case "disable provider":
+					runProject(t, 0, "settings", "set", "providers", "claude")
+				case "switch database":
+					t.Setenv("CAIRN_DATABASE", filepath.Join(home, "other.sqlite"))
+				}
+				return switchStore(ctx, cfg)
+			}
+			out := execute(t, revoke, 0, "agent", "session-start", "codex")
+			if strings.TrimSpace(out) != "{}" {
+				t.Fatal("sent context after revocation", out)
+			}
+		})
+	}
 }

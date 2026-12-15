@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const switchAgent = "Switch agent"
@@ -18,18 +19,19 @@ type switchState struct {
 	index    int
 	recall   bool
 	onStart  bool
+	capture  bool
 	tools    []string
 }
 
 func (m *Model) chooseAgent() tea.Cmd {
 	var tools []string
-	for _, tool := range []string{codexName, claudeName} {
+	for _, tool := range service.ProjectAgents() {
 		if slices.Contains(m.prefs.Portable.Providers, tool) {
 			tools = append(tools, tool)
 		}
 	}
 	if len(tools) == 0 {
-		m.status = "Enable Claude or Codex in Settings"
+		m.status = "Enable Claude, Codex or Antigravity in Settings"
 		return nil
 	}
 	return m.run("Finding project memories and skills", false, func(_ context.Context) result {
@@ -42,6 +44,9 @@ func (m *Model) chooseAgent() tea.Cmd {
 }
 
 func switchLabel(tool string) string {
+	if tool == antigravityName {
+		return "Antigravity"
+	}
 	if tool == codexName {
 		return "Codex"
 	}
@@ -60,6 +65,7 @@ func (m *Model) switchDetails(lines []string) []string {
 	s := m.switcher
 	lines = append(lines, "Project · "+s.projects[s.index], mark(s.recall)+"Cairn memory skill")
 	lines = append(lines, mark(s.onStart)+"Refresh at session start")
+	lines = append(lines, mark(s.capture)+"Suggest project preferences")
 	if len(s.projects) > 1 {
 		lines = append(lines, fmt.Sprintf("p  Change project (%d of %d)", s.index+1, len(s.projects)))
 	}
@@ -76,8 +82,17 @@ func (m *Model) switchKey(key string) tea.Cmd {
 	switch key {
 	case "p":
 		m.switcher.index = (m.switcher.index + 1) % len(m.switcher.projects)
+	case "c":
+		m.switcher.capture = !m.switcher.capture
+		if m.switcher.capture {
+			m.switcher.recall = true
+			m.switcher.onStart = true
+		}
 	case "s":
 		m.switcher.onStart = !m.switcher.onStart
+		if !m.switcher.onStart {
+			m.switcher.capture = false
+		}
 		if m.switcher.onStart {
 			m.switcher.recall = true
 		}
@@ -85,6 +100,7 @@ func (m *Model) switchKey(key string) tea.Cmd {
 		m.switcher.recall = !m.switcher.recall
 		if !m.switcher.recall {
 			m.switcher.onStart = false
+			m.switcher.capture = false
 		}
 	}
 	return nil
@@ -92,7 +108,13 @@ func (m *Model) switchKey(key string) tea.Cmd {
 
 func (m *Model) previewSwitch() tea.Cmd {
 	s, open := m.switcher, m.open
-	opts := cli.SwitchOptions{Tool: s.tools[m.pos], Project: s.projects[s.index], Recall: s.recall, OnStart: s.onStart}
+	opts := cli.SwitchOptions{
+		Tool:    s.tools[m.pos],
+		Project: s.projects[s.index],
+		Recall:  s.recall,
+		OnStart: s.onStart,
+		Capture: s.capture,
+	}
 	return m.run("Comparing project skills", false, func(ctx context.Context) result {
 		plan, err := cli.PrepareSwitch(ctx, opts, open)
 		if err != nil {

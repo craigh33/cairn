@@ -129,6 +129,9 @@ def verify(executable, home):
     run("memory", "update", "--revision", str(note["revision"]), key, "Local change")
     (home / "codex.md").write_bytes(b"Reviewed external change")
     run("import", "--private", "--from", "codex", "--file", "codex.md", reject="conflict")
-    require(run("sync")["conflicts"] == [key], "Conflicting edit was not flagged")
+    require(not run("sync").get("conflicts"), "Unchanged portable copy triggered a conflict")
+    pending, = run("conflicts", "--from", "codex", "--file", "codex.md")
+    require(pending["id"] == key and pending["reason"] == "both changed",
+            "Conflicting reviewed edit was not flagged")
     require(run("memory", "show", key)["content"] == "Local change", "Local edit lost")
     require(files(home / ".cairn") == portable, "Conflict changed the portable copy")

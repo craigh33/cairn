@@ -155,9 +155,28 @@ func checkWrite(result sql.Result) error {
 
 // Delete removes only the expected version of a note.
 func (s *Notes) Delete(ctx context.Context, id string, revision int64) error {
-	result, err := s.DB.ExecContext(ctx, "DELETE FROM cairn_notes WHERE id=$1 AND revision=$2", id, revision)
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return failure(ctx)
 	}
-	return checkWrite(result)
+	defer func() { _ = tx.Rollback() }()
+	if _, err = tx.ExecContext(
+		ctx,
+		`UPDATE cairn_memory_history SET version=version+1,deleted=$1,payload='{}' WHERE id=$2`,
+		revision,
+		id,
+	); err != nil {
+		return failure(ctx)
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM cairn_notes WHERE id=$1 AND revision=$2", id, revision)
+	if err != nil {
+		return failure(ctx)
+	}
+	if err = checkWrite(result); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return failure(ctx)
+	}
+	return nil
 }

@@ -12,6 +12,23 @@ Reviewed Google’s live documentation on 12 December 2026. The sources describe
 | Learned knowledge | Read approved rules and skills created by `/learn` through the same paths. A separately supplied note stays inactive. | No verified interface for a private memory store. Never restore a note as an active rule implicitly. |
 | Workflows and managed content | Report naming collisions with legacy workflows. Exclude plugin content, generated scripts, session history and proposal artefacts from automatic import. | No workflow migration, execution, plugin or cloud writes. |
 
+## Project memory and hooks
+
+[Switch agent](../usage.md#use-antigravity) installs the project skill at `.agents/skills/cairn/SKILL.md`. Codex can read the same file. Ordinary project decisions and the handoff remain in Cairn. Keep a trusted `cairn` on PATH. Review any competing personal skill through `/skills`. CLI-only global skills can shadow the workspace. Custom hooks, competing local skill paths and excluded or conflicting destinations require review.
+
+[Google’s hooks reference](https://antigravity.google/docs/hooks/) documents a shared workspace file, `.agents/hooks.json`. Cairn uses a named group with direct command handlers. The CLI, App and other clients reading this file share the Antigravity grant when they supply the required fields. Only opt in for a trusted workspace. A copied file alone cannot grant access.
+
+| Event | Cairn behaviour |
+| --- | --- |
+| `SessionStart` | Refresh eligible project notes. Return one `injectSteps` user message with approved preferences, search and handoff hints as applicable. Raw notes and handoff text stay private until requested. |
+| `PreInvocation` | With capture enabled, check `lastUserInput` locally only when `invocationNum` is zero. Skip later invocations and duplicate wording. Return an empty object so capture adds no conversation steps. Review suggestions in Cairn with **v**. |
+
+Both events require matching nonempty `conversationId` and `rootConversationId`, one workspace path and a client working directory equal to the approved repository root. Google documents the root ID from CLI 1.5.22 and App 2.38.0. The hook process can start elsewhere. Cairn ignores missing identity, multiple workspaces, subagents and events over 64 KiB. It never opens transcript or artifact paths from the payload. The client may retain an injected message in conversation history. Withdrawals apply to new sessions.
+
+For compatible project skills, Cairn can render plain Claude Code or Codex bundles to the default shared root. It skips manual-only, disabled, target-restricted and tool-dependent bundles. When the exact same portable skill targets Codex and Antigravity, Cairn writes identical files once and records both approvals. Existing shared files may already be visible in other clients. Check those clients separately. Antigravity-specific bundles retain their original destination restrictions.
+
+On 15 December 2026, synthetic hook events tested context delivery, rejection of unrelated workspaces and subagents, opt-in capture, repeated invocations and revocation. Linux CLI 1.5.30 required authentication before listing hooks or skills in a disposable checkout. Signed-in hook execution, invocation numbering over multiple turns, model adherence and the App remain unverified. To check, follow the [setup steps](../usage.md#use-antigravity), approve a synthetic preference for Antigravity only, open a fresh session and compare with another client. Withdraw it and repeat in a new session.
+
 ## Discovery and precedence
 
 Google’s [customisation discovery guide](https://antigravity.google/docs/customization-discovery/) describes the App workspace as each folder added to a project. The CLI starts with its launch directory and any explicitly added folders. Walk each folder upwards through the repository root. Outside a repository, check only the workspace folder. A workspace opened at the root does not pick up instructions below it.
