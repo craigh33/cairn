@@ -47,11 +47,7 @@ func SwitchProjects() ([]string, error) {
 
 // memoryPrompt gives the first question to try in a fresh session after approval.
 // Use a synthetic example so a successful switch never prints private note text.
-func (s SwitchPlan) memoryPrompt() string {
-	prefix := "$cairn "
-	if s.Tool == claudeTool {
-		prefix = "/cairn "
-	}
+func (s SwitchPlan) memoryPrompt(prefix string) string {
 	if s.Memories == 0 {
 		return prefix + "Remember that we use SQLite for offline storage."
 	}
@@ -63,9 +59,18 @@ func (s SwitchPlan) MemoryHelp() string {
 	if !s.Recall {
 		return ""
 	}
+	prefix := "$cairn"
+	if s.Tool == claudeTool {
+		prefix = "/cairn"
+	}
 	lines := []string{
 		"Adapt this example to your project",
-		s.memoryPrompt(),
+		s.memoryPrompt(prefix + " "),
+		prefix + " wrap-up",
+		prefix + " resume",
+	}
+	if s.OnStart {
+		lines = append(lines, "Review the SessionStart hook in your client with /hooks.")
 	}
 	if s.Tool == codexTool {
 		lines = append(lines, "", "Optional · Show Codex all enabled skill descriptions for one session",
@@ -82,19 +87,28 @@ func (s SwitchPlan) MemoryHelp() string {
 func (s SwitchPlan) Summary() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Project · %s\n%s\n", s.Project, s.Destination)
+	if s.OnStart {
+		fmt.Fprintf(
+			&b,
+			"Enable automatic project refresh on startup.\nReview the project hook · %s\nCommand · cairn agent session-start %s\n",
+			hookPath(s.Tool),
+			s.Tool,
+		)
+		b.WriteString("The client receives a handoff availability notice. Review trust in /hooks.\n")
+	}
 	if s.Bind {
 		b.WriteString("Remember this project on this machine.\n")
 	}
 	if s.Recall {
 		fmt.Fprintf(&b, "Cairn skill · Searchable project memories · %d\n", s.Memories)
 		b.WriteString(
-			"Allow any local process here to search, save and correct project notes.\nIncludes future notes.\nHosted agents may send results off this machine.\n",
+			"Allow any local process here to search, save and correct project notes and replace or clear the handoff.\nIncludes future notes.\nHosted agents may send results off this machine.\n",
 		)
 	} else {
 		b.WriteString("No new memory access.\n")
 	}
 	b.WriteString(
-		"Native memory, instructions and profile settings stay untouched.\nOther agents may read shared skill paths.\n",
+		"Native memory, instructions and global settings stay untouched.\nOther agents may read shared skill paths.\n",
 	)
 	if len(s.Library.Files()) > 0 {
 		fmt.Fprintf(&b, "Save skills and destinations in %s\n", s.Library.Destination)
@@ -134,6 +148,8 @@ func switchCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 	}
 	cmd.Flags().BoolVar(&opts.Recall, "with-memory", false, "install the Cairn skill and allow project memory access")
+	cmd.Flags().
+		BoolVar(&opts.OnStart, "on-start", false, "include memory access and refresh this project at session start")
 	cmd.Flags().BoolVar(&apply, "apply", false, "approve the current plan and write its changes")
 	cmd.Flags().StringVar(&opts.Project, "project", "", "bind this repository to a restored project")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

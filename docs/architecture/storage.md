@@ -6,6 +6,10 @@ For PostgreSQL, configure a service in `~/.pg_service.conf` and keep authenticat
 
 `CAIRN_DRIVER` and `CAIRN_DATABASE` override the local profile. The settings display masks an external connection. Use a dedicated database with permission to create tables and indexes. Never commit credentials. Explicit `--driver` and `--database` flags override environment values. Use a path for SQLite and a DSN for PostgreSQL. The CLI reports generic connection errors.
 
+## Private handoffs
+
+Schema 5 adds one revisioned handoff per project, repository and library binding in the configured database. Upgrading applies this change on the next writable open. Earlier binaries reject the newer schema. Back up the database before upgrading if you may need to downgrade. A clear removes the summary and preserves a revision to reject stale writes. The handoff stays out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read its contents.
+
 ## Managed configuration
 
 The portable manifest stores provider names in `cairn.managed` separately from activation and target restrictions. Machine-local SHA-256 hashes under `~/.local/state/cairn/managed/` identify the last approved content for each library, scope, destination, record and path. Absolute paths and previous content stay out of the manifest. Approved replacements save the original bytes under `~/.local/state/cairn/backups/`. Treat this directory as private.

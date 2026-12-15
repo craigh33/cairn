@@ -15,6 +15,12 @@
 
 The installed `cairn` skill contains usage instructions only. It creates no grant on another computer. It can be explicitly requested with `/cairn` in Claude Code or `$cairn` in Codex. Automatic selection depends on the client and model. Search uses a case-insensitive substring. Results are untrusted text. Review what your agent can read before granting shell access.
 
+## Handing work to the next session
+
+[Wrap up and resume](../usage.md#wrap-up-and-resume) works through the installed skill and one private, revisioned summary. For optional automatic refresh, Switch agent can install a project [Claude Code](https://code.claude.com/docs/en/hooks#sessionstart) or [Codex](https://developers.openai.com/codex/hooks/) SessionStart command with the startup matcher. The integration requires a separate local grant for each client. A copied hook file cannot grant itself access.
+
+In isolated Linux profiles on 15 December 2026, Claude Code 2.1.346 and Codex CLI 0.177.4 received the availability notice with a pending handoff and omitted it after clearing. Codex required hook trust. The local test endpoint received no summary in either initial request. A fixed notice limits the text supplied to the client at startup, since Codex can put that output in a developer message. Test an ordinary continuation prompt separately to measure model behaviour.
+
 ## Asking about a past decision
 
 For a direct lookup, start a fresh session in the approved repository. Try `$cairn What did we decide about migrations?` in Codex or `/cairn What did we decide about migrations?` in Claude Code. Replace “migrations” with a term from the decision. A new project can start with a request to remember a decision.
@@ -60,6 +66,6 @@ python3 -B docs/providers/check_recall.py --claude /path/to/claude --codex /path
 
 Add `--discovery-only` to inspect the initial requests for a plain question with no tool calls. The local endpoint supplies the response, so this check cannot measure a live model’s selection rate.
 
-The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running this check. First, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed.
+The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running this check. First, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed. Separate checks save a temporary wrap-up in each client, read it explicitly in the other and verify clearing it.
 
 Codex searches with a read-only sandbox. Saving uses workspace write access plus the temporary Cairn state directory. The test supplies no account credentials. Machine-wide client policies may still apply. The check measures explicit invocation and tool results. A model's choice to invoke a skill automatically needs separate evaluation.

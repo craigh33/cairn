@@ -6,6 +6,10 @@ Reviewed the [memory and instruction guide](https://code.claude.com/docs/en/memo
 and [skills guide](https://code.claude.com/docs/en/skills) on 12 December 2026
 for the local terminal client. The initial review used published documentation. The subsequent isolated client checks below cover a single build and session configuration.
 
+## Optional project startup
+
+Use [Switch agent](../usage.md#wrap-up-and-resume) to preview the local grant and the `.claude/settings.local.json` SessionStart hook. Review the command in `/hooks`. The [client checks](switching.md#handing-work-to-the-next-session) describe what the agent receives and how to retrieve a handoff.
+
 ## Planned transfer support
 
 | Source | Read into Cairn | Write to Claude Code |

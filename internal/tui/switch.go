@@ -17,6 +17,7 @@ type switchState struct {
 	projects []string
 	index    int
 	recall   bool
+	onStart  bool
 	tools    []string
 }
 
@@ -58,6 +59,7 @@ func (m *Model) switchRows() []row {
 func (m *Model) switchDetails(lines []string) []string {
 	s := m.switcher
 	lines = append(lines, "Project · "+s.projects[s.index], mark(s.recall)+"Cairn memory skill")
+	lines = append(lines, mark(s.onStart)+"Refresh at session start")
 	if len(s.projects) > 1 {
 		lines = append(lines, fmt.Sprintf("p  Change project (%d of %d)", s.index+1, len(s.projects)))
 	}
@@ -74,15 +76,23 @@ func (m *Model) switchKey(key string) tea.Cmd {
 	switch key {
 	case "p":
 		m.switcher.index = (m.switcher.index + 1) % len(m.switcher.projects)
+	case "s":
+		m.switcher.onStart = !m.switcher.onStart
+		if m.switcher.onStart {
+			m.switcher.recall = true
+		}
 	case "m", keySpace, " ":
 		m.switcher.recall = !m.switcher.recall
+		if !m.switcher.recall {
+			m.switcher.onStart = false
+		}
 	}
 	return nil
 }
 
 func (m *Model) previewSwitch() tea.Cmd {
 	s, open := m.switcher, m.open
-	opts := cli.SwitchOptions{Tool: s.tools[m.pos], Project: s.projects[s.index], Recall: s.recall}
+	opts := cli.SwitchOptions{Tool: s.tools[m.pos], Project: s.projects[s.index], Recall: s.recall, OnStart: s.onStart}
 	return m.run("Comparing project skills", false, func(ctx context.Context) result {
 		plan, err := cli.PrepareSwitch(ctx, opts, open)
 		if err != nil {

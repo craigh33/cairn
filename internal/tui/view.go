@@ -249,7 +249,7 @@ func (m *Model) listView(p palette) string {
 func (m *Model) contextFooter() string {
 	switch m.page {
 	case switchAgent:
-		return "m Memory  Enter Preview  Esc"
+		return "m Memory  s Startup  Enter Preview  Esc"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:

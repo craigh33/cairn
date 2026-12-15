@@ -48,28 +48,39 @@ func (r SyncReport) Summary() string {
 type refresh struct {
 	SyncReport
 
-	db    *repository.Notes
-	byID  map[string]models.Memory
-	paths map[string]string
+	workspace Workspace
+	db        *repository.Notes
+	byID      map[string]models.Memory
+	paths     map[string]string
 }
 
 // SyncMemories prepares a fresh library and refreshes all supported sources.
 // Only absent defaults and private state can be written here.
 func SyncMemories(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, error) {
-	var r refresh
 	if err := ctx.Err(); err != nil {
-		return r.SyncReport, err
+		return SyncReport{}, err
 	}
 	db, err := open(ctx, prefs.Config)
 	if err != nil {
-		return r.SyncReport, err
+		return SyncReport{}, err
 	}
 	defer db.DB.Close()
 	current, err := db.ListAll(ctx)
 	if err != nil {
-		return r.SyncReport, err
+		return SyncReport{}, err
 	}
-	r.db = db
+	return refreshNotes(ctx, prefs, db, current, Workspace{})
+}
+
+func refreshNotes(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	current []models.Memory,
+	w Workspace,
+) (SyncReport, error) {
+	r := refresh{db: db, workspace: w}
+	var err error
 	r.byID = make(map[string]models.Memory, len(current))
 	r.paths = make(map[string]string, len(current))
 	for _, n := range current {
@@ -96,21 +107,14 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		return ctx.Err()
 	}
 	if raw == nil {
-		if err = dotfiles.Import(plan, nil); err != nil {
-			return err
-		}
-		if err = plan.Apply(""); err != nil {
-			return err
-		}
-		if err = prefs.EnsurePreferences(); err != nil {
-			return err
-		}
+		return r.initialise(plan, prefs)
 	}
 	for _, entry := range manifest.Entries {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		if entry.Kind != models.Note {
+		if entry.Kind != models.Note ||
+			(r.workspace.Project != "" && entry.Scope != (models.Scope{Project: r.workspace.Project})) {
 			continue
 		}
 		note, err := dotfiles.ReadNote(plan, entry)
@@ -126,6 +130,19 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 	return nil
 }
 
+func (r *refresh) initialise(plan *filesystem.Plan, prefs config.Settings) error {
+	if r.workspace.Project != "" {
+		return nil
+	}
+	if err := dotfiles.Import(plan, nil); err != nil {
+		return err
+	}
+	if err := plan.Apply(""); err != nil {
+		return err
+	}
+	return prefs.EnsurePreferences()
+}
+
 func (r *refresh) claude(ctx context.Context) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -135,6 +152,23 @@ func (r *refresh) claude(ctx context.Context) error {
 	if profile().CheckPath(configDir) != nil {
 		r.Skipped++
 		return ctx.Err()
+	}
+	if r.workspace.Project != "" {
+		w := r.workspace
+		w.Tool = claudeTool
+		dir, readErr := w.TopicRoot()
+		if readErr != nil {
+			r.Skipped++
+			return ctx.Err()
+		}
+		if dir == "" {
+			return ctx.Err()
+		}
+		if topicProject(configDir, dir) != r.workspace.Project {
+			r.Skipped++
+			return ctx.Err()
+		}
+		return r.topics(ctx, dir, r.workspace.Project)
 	}
 	roots, skipped, err := claude.New("").WithConfigDir(configDir).MemoryRoots(ctx, home)
 	r.Skipped += skipped
@@ -150,24 +184,30 @@ func (r *refresh) claude(ctx context.Context) error {
 			r.Skipped++
 			continue
 		}
-		project := topicProject(configDir, dir)
-		items, bad, err := claude.New(dir).SyncTopics(ctx, project)
-		r.Skipped += bad
-		if err != nil {
+		if err = r.topics(ctx, dir, topicProject(configDir, dir)); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func (r *refresh) topics(ctx context.Context, dir, project string) error {
+	items, bad, err := claude.New(dir).SyncTopics(ctx, project)
+	r.Skipped += bad
+	if err != nil {
+		r.Skipped++
+		return ctx.Err()
+	}
+	for _, item := range items {
+		if service.Sensitive(item.Files[0]) {
 			r.Skipped++
 			continue
 		}
-		for _, item := range items {
-			if service.Sensitive(item.Files[0]) {
-				r.Skipped++
-				continue
-			}
-			note := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
-			if err = r.accept(ctx, dir, note); err != nil {
-				return err
-			}
-			r.ClaudeTopics++
+		note := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
+		if err = r.accept(ctx, dir, note); err != nil {
+			return err
 		}
+		r.ClaudeTopics++
 	}
 	return ctx.Err()
 }

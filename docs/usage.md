@@ -46,9 +46,23 @@ Use `.cairn` to keep the configuration you want to carry between machines. A pri
 
 Cairn saves compatible skills, companion files and destination choices in `.cairn`. It remembers the active repository on this machine. To carry a decision to another machine, select it in **Memories**, press **s** and review a portable copy in **.cairn**. Private notes and access approvals stay local. A restored project requires fresh approval on the new machine.
 
+### Wrap up and resume
+
+In the same Git checkout, open **w** and select Claude Code. Press **m** for the memory skill, **Enter** to preview and **y** to apply. Repeat for Codex. For automatic refresh, press **s** in Switch agent instead of **m** for each receiving client. This includes the skill. Review the hook in the client’s `/hooks` screen and approve it only in a trusted project.
+
+1. Finish a Claude Code session with `/cairn wrap-up`. The skill asks the agent to summarise progress, an agreed decision and the next step. Check the summary before approving the command. Cairn stores a single private line of up to 2,048 bytes. It never reads the transcript.
+2. Open a fresh Codex session in that checkout. With startup enabled, ask to continue where you left off. The hook tells the agent a handoff exists. The agent can read it when asked. Use `$cairn resume` for explicit recall. In reverse, use `$cairn wrap-up` and `/cairn resume`.
+3. Replace the summary at the next wrap-up or explicitly ask the skill to clear it. A checkout has one handoff across branches. Check the current branch and files before continuing. Save lasting decisions separately with a remember request.
+
+For a scripted setup, preview `cairn switch codex --on-start` and repeat with `--apply`. Use `claude` for the other direction. The command also previews compatible skills. Keep a trusted `cairn` executable on PATH. The hook runs an external command with the client’s hook permissions. Review `.codex/hooks.json` or `.claude/settings.local.json` before sharing any checkout changes. Cairn refuses to replace differing settings. In that case choose **m** only or use `--with-memory` and run `cairn sync` manually.
+
+Startup refresh checks the active project’s portable notes and enabled Claude topics whose scope matches the checkout. The command uses a two-second deadline and the client hook has a three-second timeout. For a warning, a custom scope or a missing topic, open Cairn or run `cairn sync` for the full refresh. This does not require a background process. The hook supplies a fixed notice without sending note text or the summary. Model behaviour and permission prompts depend on the client.
+
+Inspect the current handoff with `cairn agent handoff`. Use its revision in `cairn agent wrap-up -- 0 'Migration drafted. Next run integration tests.'` (zero for the first save) or `cairn agent clear-handoff 1`. If another session changed it, review the latest version first. Keep sensitive information out of shell arguments, which can appear in history and process listings.
+
 ### Project memory access
 
-Keep `cairn` on the agent's PATH. Your agent needs permission to run it. The skill uses the CLI on demand. **Any process able to run these commands in the active, approved checkout can search, add and correct eligible project memories, including future ones.** Personal notes, directory-specific notes, target restrictions and detected secrets are excluded. Secret detection is best effort. A hosted model may receive queries and returned text. Review project content and agent permissions first. These checks scope the `agent` commands. They provide no isolation from other commands available to a local shell.
+Keep `cairn` on the agent's PATH. Your agent needs permission to run it. The skill uses the CLI on demand. **Any process able to run these commands in the active, approved checkout can search, add and correct eligible project memories, including future ones. It can also read, replace or clear the current handoff.** Personal notes, directory-specific notes, target restrictions and detected secrets are excluded. Secret detection is best effort. A hosted model may receive queries and returned text. Review project content and agent permissions first. These checks scope the `agent` commands. They provide no isolation from other commands available to a local shell.
 
 Cairn leaves generated memory stores and instruction files alone. It can read supported Claude topics, but Codex's [experimental memory importer](providers/codex.md#claude-code-memory-import) is separate. Codex decisions saved through the skill can be recalled in Claude. Codex's own generated memories remain outside this workflow. See [settings and skill compatibility](providers/switching.md).
 
@@ -68,7 +82,7 @@ Omit `--with-memory` for skills alone. This leaves existing memory approvals in 
 
 Search returns up to five matching notes as JSON. Refine a broad query. Use `cairn agent remember -- 'Use additive migrations'` for a private decision or `cairn agent correct ID REVISION 'replacement'` with the ID and revision from search. Repeated text is a no-op. A stale revision requires a fresh review.
 
-Repeat the switch with memory enabled after upgrading Cairn to review skill updates. To revoke the active project's approval, run `cairn agent disconnect` in that checkout. To remove the launcher too, first check for personal edits, then remove the installed `.agents/skills/cairn/SKILL.md` or `.claude/skills/cairn/SKILL.md`. A shared skills directory may be visible to other agents. Deleting a skill alone leaves the CLI approval intact.
+Repeat the switch with memory enabled after upgrading Cairn to review skill updates. Run `cairn agent disconnect` in that checkout to revoke access and both startup approvals. This leaves the handoff stored privately. Remove the Cairn hook entry in the client to stop launching the command. To keep manual access, reapprove the skill with **m**. To remove the launcher too, first check for personal edits, then remove the installed `.agents/skills/cairn/SKILL.md` or `.claude/skills/cairn/SKILL.md`. A shared skills directory may be visible to other agents. Deleting a skill alone leaves the CLI approval intact.
 
 ## Update providers from Cairn
 
