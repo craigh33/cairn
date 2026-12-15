@@ -100,7 +100,7 @@ Open Cairn with the trusted `~/.cairn` folder in place. Portable settings, guida
 
 ## Automatic memory sync
 
-Open Cairn or press **r** on Overview to refresh. For scripts, set your providers once with e.g. `cairn settings set providers claude,codex`. Use `cairn settings set providers none` for a library without connected providers. This saves `providers = []`, which Cairn 0.1.0 rejects. To downgrade, choose at least one provider first. An absent key prompts for selection on interactive launch. Both cases refresh only portable notes in scripts. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. JSON includes conflicting IDs. Help, detection and ordinary subcommands do not run this refresh.
+Open Cairn or press **r** on Overview to refresh. For scripts, set your providers once with e.g. `cairn settings set providers claude,codex`. Use `cairn settings set providers none` for a library without connected providers. This saves `providers = []`, which Cairn 0.1.0 rejects. To downgrade, choose at least one provider first. An absent key prompts for selection on interactive launch. In both cases scripts refresh portable notes and any explicitly connected Obsidian selection. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. JSON includes conflicting IDs. Help, detection and ordinary subcommands do not run this refresh.
 
 - Cairn reads inactive notes from the trusted `.cairn/cairn.json` manifest across all projects and providers. Restoring that folder on another machine brings those notes and preferences back on launch.
 - When Claude is enabled, Cairn reads [local Claude topics](providers/claude.md#learned-memory) across projects. It gives each store a stable project label with a short digest. The selected project sets the scope for new notes and manual scans. Memories shows all scopes.
@@ -108,6 +108,12 @@ Open Cairn or press **r** on Overview to refresh. For scripts, set your provider
 - Only the configured private database receives newly discovered content. The default SQLite file stays outside `.cairn`. If you selected PostgreSQL, that server receives the memories. No files are sent to agents or Git on launch.
 
 Identical text in the same scope appears together. Press **Enter** to see sources or **g** to work on one record. Changes to a known source refresh a clean local copy. Portable updates require a newer revision. Missing files never delete notes, and a changed or deleted local note stays protected. Compare conflicting IDs with `cairn memory show ID` and the source before deciding what to keep.
+
+## Connect an optional Obsidian folder
+
+In Settings, press **o**, enter a folder such as `~/Notes/Work/Decisions` and select notes with **Space**. Press **r** to review and **y** to confirm. The default keeps personal notes private. To let approved agents search selected decisions, press **p**, enter `.` for the current repository and press **g** before review.
+
+Use `cairn vault connect "$HOME/Notes/Work/Decisions"` for a read-only preview. Repeat with `--apply` to import the current selection. [Obsidian setup and recovery](providers/obsidian.md) covers scope, agent access, refresh and disconnect.
 
 ## Share a memory
 

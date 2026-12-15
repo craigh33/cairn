@@ -29,6 +29,8 @@ In Switch agent, press **m** to include project memory access. After you review 
 
 Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
 
+For optional [Obsidian notes](https://github.com/craigh33/cairn/blob/main/docs/providers/obsidian.md), press **s** then **o** from Overview or preview a folder with `cairn vault connect FOLDER`.
+
 ## Update or remove a manual installation
 
 Close the app. From a newly verified download, run the install command again with `--replace` and the same optional `--dir`. Check the installed copy with `cairn --version`. To uninstall, remove only the installed executable. Your library, preferences and private notes stay in your user account.

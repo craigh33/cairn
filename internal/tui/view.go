@@ -34,6 +34,7 @@ Providers     Space select · s scan
               m Claude project topics
               f Markdown · r refresh
 s             Settings from Overview
+              o Optional Obsidian folder
 Ctrl+S        Save edits or providers
 Ctrl+C        Cancel a read or quit
 
@@ -59,6 +60,8 @@ func (m *Model) rows() []row {
 			{label: managed, hint: "m  Update agent files"},
 			{label: switchAgent, hint: "w  Project skills and memories"},
 		}
+	case vaultPage:
+		return m.vaultRows()
 	case settings:
 		for i, f := range m.prefs.Fields() {
 			value := f.Value
@@ -320,7 +323,12 @@ func (m *Model) footer() string {
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
-		return "Enter  Edit    r  Reset    Esc  Back"
+		return "Enter Edit   o Obsidian   r Reset   Esc Back"
+	case vaultPage:
+		if len(m.vault.plan.Files) == 0 {
+			return "Enter Open    Esc Back"
+		}
+		return "Space Pick  a All  p Project  g Agents  r Review  Enter View  Esc Back"
 	case home:
 		return "Enter Open  w Switch  / Search  i Import  r Sync  ? Help  q Quit"
 	default:
@@ -372,6 +380,9 @@ func (m *Model) View() tea.View {
 	status := m.status
 	if status == "" && m.page == providers {
 		status = m.providerStatus()
+	}
+	if status == "" && m.page == vaultPage {
+		status = m.vaultStatus()
 	}
 	if status == "" && m.page == settings {
 		status = "Portable → settings.toml    Local → profile.toml"
@@ -482,7 +493,12 @@ func (m *Model) smallFooter() string {
 		}
 		return "Space Toggle  Ctrl+S Review"
 	case settings:
-		return "Enter Edit  r Reset  Esc Back"
+		return "o Obsidian  Enter Edit  r Reset"
+	case vaultPage:
+		if len(m.vault.plan.Files) > 0 {
+			return "Space Pick  p Scope  g Agents  r Review"
+		}
+		return "Enter Open  Esc Back"
 	}
 	return ""
 }

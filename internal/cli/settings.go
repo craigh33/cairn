@@ -68,6 +68,7 @@ func Command(
 		settingsCommand(out, diagnostics),
 		installCommand(out, diagnostics),
 		syncCommand(out, diagnostics, open),
+		vaultCommand(out, diagnostics, open),
 		agentCommand(out, diagnostics, open),
 		switchCommand(out, diagnostics, open),
 		detectCommand(out, diagnostics),

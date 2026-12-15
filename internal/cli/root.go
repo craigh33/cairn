@@ -16,6 +16,8 @@ Usage: cairn [--help | --version]
        cairn settings list|get KEY|set KEY VALUE|reset KEY [--json] [--root PATH]
        cairn completion bash|zsh|fish|powershell
        cairn detect [--personal | --repo PATH --project NAME] [--root PATH] [--json]
+       cairn vault connect FOLDER [--note RELATIVE.md] [--here | --project NAME] [--agents] [--apply]
+       cairn vault status | disconnect [--apply]
        cairn sync [--json]
        cairn switch claude|codex [--project NAME] [--with-memory] [--on-start] [--apply]
        cairn agent search QUERY | remember TEXT | correct ID REVISION TEXT | disconnect

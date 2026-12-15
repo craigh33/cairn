@@ -24,18 +24,21 @@ import (
 
 // SyncReport summarises a private refresh without disclosing note text or local paths.
 type SyncReport struct {
-	Portable     int      `json:"portable"`
-	ClaudeTopics int      `json:"claude_topics"`
-	New          int      `json:"new"`
-	Updated      int      `json:"updated"`
-	Unchanged    int      `json:"unchanged"`
-	Skipped      int      `json:"skipped"`
-	Conflicts    []string `json:"conflicts,omitempty"`
+	VaultNotes       int      `json:"vault_notes,omitempty"`
+	VaultUnavailable bool     `json:"vault_unavailable,omitempty"`
+	VaultMissing     int      `json:"vault_missing,omitempty"`
+	Portable         int      `json:"portable"`
+	ClaudeTopics     int      `json:"claude_topics"`
+	New              int      `json:"new"`
+	Updated          int      `json:"updated"`
+	Unchanged        int      `json:"unchanged"`
+	Skipped          int      `json:"skipped"`
+	Conflicts        []string `json:"conflicts,omitempty"`
 }
 
 // Summary is the compact status displayed after launch.
 func (r SyncReport) Summary() string {
-	return fmt.Sprintf(
+	return r.VaultStatus() + fmt.Sprintf(
 		"%d new · %d updated · %d unchanged · %d skipped · %d conflicts",
 		r.New,
 		r.Updated,
@@ -79,14 +82,8 @@ func refreshNotes(
 	current []models.Memory,
 	w Workspace,
 ) (SyncReport, error) {
-	r := refresh{db: db, workspace: w}
+	r := newRefresh(db, current, w)
 	var err error
-	r.byID = make(map[string]models.Memory, len(current))
-	r.paths = make(map[string]string, len(current))
-	for _, n := range current {
-		r.byID[n.ID] = n
-		r.paths[n.Path] = n.ID
-	}
 	if err = r.portable(ctx, prefs); err != nil {
 		return r.SyncReport, err
 	}
@@ -95,7 +92,34 @@ func refreshNotes(
 			return r.SyncReport, err
 		}
 	}
+	if w.Project == "" {
+		err = r.vault(ctx, prefs)
+		return r.SyncReport, err
+	}
 	return r.SyncReport, ctx.Err()
+}
+
+// VaultStatus explains why selected vault files could not refresh.
+func (r SyncReport) VaultStatus() string {
+	if r.VaultUnavailable {
+		return "Obsidian unavailable · "
+	}
+	if r.VaultMissing > 0 {
+		return fmt.Sprintf("Obsidian · %d missing or moved · ", r.VaultMissing)
+	}
+	return ""
+}
+
+func newRefresh(db *repository.Notes, current []models.Memory, w Workspace) refresh {
+	r := refresh{db: db, workspace: w}
+
+	r.byID = make(map[string]models.Memory, len(current))
+	r.paths = make(map[string]string, len(current))
+	for _, n := range current {
+		r.byID[n.ID] = n
+		r.paths[n.Path] = n.ID
+	}
+	return r
 }
 
 func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
@@ -276,7 +300,7 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 			if prefs.Portable.Providers == nil {
 				if _, err = fmt.Fprintln(
 					diagnostics,
-					"Only portable notes will refresh. Run cairn to choose providers or use cairn settings set providers claude,codex.",
+					"No agent providers selected. Run cairn to choose providers or use cairn settings set providers claude,codex.",
 				); err != nil {
 					return exitError(report(diagnostics, err))
 				}

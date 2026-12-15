@@ -14,6 +14,8 @@ Cairn refreshes portable notes and enabled Claude topics on launch. [Share a mem
 
 Cross-provider output is limited to compatible Claude and Codex content. Private notes enter the checkout through an explicit portable share, push or backup. Library staging never turns notes into instructions.
 
+[Obsidian](obsidian.md) is an optional read-only source for inactive notes. Connect a folder from Settings and approve agent search separately.
+
 ## Moving between agents
 
 A compatible skill can move as a bundle. A learned memory needs a way for the destination to retrieve it. On a clean machine, approved portable notes are searchable in Cairn even when the source agent is absent. See the [Claude to Codex memory experiment](codex.md#claude-code-memory-import) for the limits of native import.
