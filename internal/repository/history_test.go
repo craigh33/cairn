@@ -3,6 +3,8 @@ package repository_test
 import (
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -64,15 +66,77 @@ func checkAgreementTransaction(t *testing.T, db *repository.Notes) {
 
 func sourceHistory(t *testing.T, db *repository.Notes, id string) repository.History {
 	t.Helper()
-	list, err := db.Histories(t.Context())
+	list, err := db.SourceHistories(t.Context(), repository.PortableSource, id)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(list) != 1 || list[0].ID != id {
+		t.Fatal("expected one portable comparison")
+	}
+	return list[0]
+}
+
+func TestRefreshHistories(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			checkRefreshHistories(t, open(t, driver))
+		})
+	}
+}
+
+func checkRefreshHistories(t *testing.T, db *repository.Notes) {
+	t.Helper()
+	ctx, root := t.Context(), t.TempDir()
+	svc := service.NewMemories(db)
+	add := func(scope models.Scope) string {
+		t.Helper()
+		n, err := svc.Add(ctx, scope, "project decision")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = db.ConfirmPortable(ctx, root, n); err != nil {
+			t.Fatal(err)
+		}
+		return n.ID
+	}
+	scope := models.Scope{Project: uuid.NewString()}
+	active, deleted := add(scope), add(scope)
+	other := add(models.Scope{Project: uuid.NewString()})
+	nested := add(models.Scope{Project: scope.Project, Directory: "tools"})
+	if err := db.Delete(ctx, deleted, 1); err != nil {
+		t.Fatal(err)
+	}
+	// A reviewed source may share the note's ID with a portable export.
+	if _, err := db.DB.ExecContext(ctx, `INSERT INTO cairn_memory_history
+ (channel,checkout,id,version,deleted,accepted,payload)
+ VALUES($1,$2,$3,1,0,'','invalid')`, repository.ReviewedFilePrefix+"codex", root, active); err != nil {
+		t.Fatal(err)
+	}
+	list, err := db.RefreshHistories(ctx, scope.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]service.Agreement{}
 	for _, h := range list {
-		if h.ID == id {
-			return h
+		if h.Root == root {
+			found[h.ID] = h.Agreement
 		}
 	}
-	t.Fatal("missing history")
-	return repository.History{}
+	if len(found) != 2 || found[active].Base.ID != active || found[deleted].Deleted != 1 {
+		t.Fatal("project refresh needs its exact scope and deletion fingerprints")
+	}
+	all, err := db.RefreshHistories(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range all {
+		if h.Root == root {
+			found[h.ID] = h.Agreement
+		}
+	}
+	if found[other].Base.ID != other || found[nested].Base.ID != nested {
+		t.Fatal("full refresh missed other scopes")
+	}
 }

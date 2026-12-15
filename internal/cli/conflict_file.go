@@ -18,7 +18,7 @@ func reviewedHistory(file string, n models.Memory) (repository.History, error) {
 		return repository.History{}, errors.New("invalid reviewed path")
 	}
 	key := models.StableID(n.Source.Tool, n.Scope, name)
-	return repository.History{Channel: "file-" + n.Source.Tool, Root: key, ID: n.ID}, nil
+	return repository.History{Channel: repository.ReviewedFilePrefix + n.Source.Tool, Root: key, ID: n.ID}, nil
 }
 
 // A reviewed file's portable ID is derived from its basename. Once a

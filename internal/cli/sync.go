@@ -99,7 +99,7 @@ func refreshNotes(
 }
 
 func (r *refresh) compareSources(ctx context.Context, prefs config.Settings, preview bool) error {
-	history, err := r.db.Histories(ctx)
+	history, err := r.db.RefreshHistories(ctx, r.workspace.Project)
 	if err != nil {
 		return err
 	}

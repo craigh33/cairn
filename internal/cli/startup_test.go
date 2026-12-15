@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -85,4 +86,33 @@ func TestExistingProjectHook(t *testing.T) {
 		t.Fatal("overwrote settings", err)
 	}
 	runProject(t, 1, "agent", "handoff")
+}
+
+func TestSessionRespectsDeletedTopic(t *testing.T) {
+	home, repo := switchHome(t)
+	key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(repo, "-")
+	path := ".claude/projects/" + key + "/memory/choice.md"
+	write(t, home, path, "Use cedar")
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	var result struct {
+		Notes []struct {
+			ID string `json:"id"`
+		} `json:"notes"`
+	}
+	search := runProject(t, 0, "agent", "search", "cedar")
+	if json.Unmarshal([]byte(search), &result) != nil || len(result.Notes) != 1 {
+		t.Fatal("expected one project memory")
+	}
+	runProject(t, 0, "memory", "delete", "--revision", "1", result.Notes[0].ID)
+	if out := runProject(t, 0, "agent", "session-start", "codex"); strings.TrimSpace(out) != "{}" {
+		t.Fatal("an unchanged deleted topic triggered a notice", out)
+	}
+	write(t, home, path, "Use oak")
+	if out := runProject(t, 0, "agent", "session-start", "codex"); !strings.Contains(out, "incomplete") {
+		t.Fatal("source change requires review", out)
+	}
+	if out := runProject(t, 0, "agent", "search", "oak"); strings.Contains(out, "Use oak") {
+		t.Fatal("startup restored a deleted topic")
+	}
 }

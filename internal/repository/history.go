@@ -19,10 +19,20 @@ type History struct {
 	Agreement         service.Agreement
 }
 
-// Histories returns known comparisons in stable order for missing-source detection.
-func (s *Notes) Histories(ctx context.Context) ([]History, error) {
+// ReviewedFilePrefix marks sources that require an explicit file selection.
+const ReviewedFilePrefix = "file-"
+
+// RefreshHistories returns automatic source comparisons for one project, or
+// all scopes for a full refresh. Reviewed files have a separate import path.
+func (s *Notes) RefreshHistories(ctx context.Context, project string) ([]History, error) {
+	// Deleting a note removes its scope and text. Keep the remaining revision
+	// and fingerprint so an unchanged source cannot recreate it on startup.
 	return s.readHistories(ctx, `SELECT channel,checkout,id,version,deleted,accepted,payload
- FROM cairn_memory_history ORDER BY channel,checkout,id`)
+ FROM cairn_memory_history
+ WHERE channel NOT LIKE $1 AND ($2='' OR deleted>0 OR id IN (
+    SELECT id FROM cairn_notes WHERE project=$2 AND directory=''
+ ))
+ ORDER BY channel,checkout,id`, ReviewedFilePrefix+"%", project)
 }
 
 // SourceHistories returns only the recorded locations for one source and memory.
