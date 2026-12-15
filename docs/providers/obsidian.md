@@ -52,7 +52,9 @@ Cairn makes a private backup of a replaced file under `~/.local/state/cairn/back
 
 Press **r** on Overview or run `cairn sync`. Cairn checks the last agreed private revision and vault bytes. A clean private copy takes eligible changes from its selected path. Local edits, a deleted private copy or simultaneous changes need your decision. Sync never writes to the vault.
 
-Open **Settings → Obsidian → Review changes**. Choose a path and press **Enter** to compare the copies. Pick an action, check the preview and press **y** to confirm. **Esc** cancels.
+Press **x** on Overview. Cairn opens the vault changes directly if only Obsidian needs review. If other memories need attention too, highlight **Obsidian** and press **Enter**. You can also open **Settings → Obsidian → Review changes**.
+
+Choose a path and press **Enter** to compare the copies. Pick an action, check the preview and press **y** to confirm. **Esc** cancels.
 
 | Key | CLI choice | Result |
 | --- | --- | --- |
@@ -73,7 +75,7 @@ cairn vault review ID --keep both
 cairn vault review ID --keep both --approve CODE
 ```
 
-The list shows pending IDs, paths and status. A single-note diff can reveal private text in terminal history. Approval covers just the reviewed choice, selection and revisions. If either copy changes, preview again. An offline drive, a temporary file or a permission failure never authorises deletion. For a rename, wait for the drive to finish syncing and confirm the old path is gone before relinking. Cairn leaves the files where they are.
+The list shows pending IDs, paths and status. A single-note diff can reveal private text in terminal history. Approval covers just the reviewed choice, selection and revisions. If either copy changes, preview again. An offline drive, a temporary file or a permission failure never authorises deletion. For a rename, wait for the drive to finish syncing and confirm the old path is gone before relinking. Cairn leaves the files where they are. An unchanged portable copy in `.cairn` stays quiet after a move. If another machine edits the copy under the old path, Cairn flags the mismatch and protects the relinked note.
 
 ## Reconnect on a second machine
 

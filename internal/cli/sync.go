@@ -24,6 +24,7 @@ import (
 
 // SyncReport summarises a private refresh without disclosing note text or local paths.
 type SyncReport struct {
+	VaultConflicts   int      `json:"vault_conflicts,omitempty"`
 	VaultPending     int      `json:"vault_pending,omitempty"`
 	VaultNotes       int      `json:"vault_notes,omitempty"`
 	VaultUnavailable bool     `json:"vault_unavailable,omitempty"`
@@ -40,7 +41,7 @@ type SyncReport struct {
 // Summary is the compact status displayed after launch.
 func (r SyncReport) Summary() string {
 	hint := ""
-	if len(r.Conflicts) > 0 {
+	if len(r.Conflicts) > r.VaultConflicts {
 		hint = " · cairn conflicts"
 	}
 	return r.VaultStatus() + fmt.Sprintf(
@@ -274,7 +275,7 @@ func topicProject(configDir, dir string) string {
 	return label + "-" + models.StableID(claudeTool, models.Scope{}, key)[:8]
 }
 
-func (r *refresh) accept(ctx context.Context, root string, note models.Memory) error {
+func (r *refresh) acceptVault(ctx context.Context, root string, note models.Memory) error {
 	if id := r.paths[note.Path]; id != "" && id != note.ID {
 		r.Conflicts = append(r.Conflicts, note.ID)
 		return nil
@@ -284,10 +285,6 @@ func (r *refresh) accept(ctx context.Context, root string, note models.Memory) e
 		return err
 	}
 	old := r.byID[note.ID]
-	if unchangedVaultExport(note, old, baseline) {
-		r.Unchanged++
-		return nil
-	}
 	change, err := service.Reconcile(note, old, baseline)
 	switch {
 	case errors.Is(err, service.ErrSyncConflict):
@@ -296,9 +293,9 @@ func (r *refresh) accept(ctx context.Context, root string, note models.Memory) e
 		r.Skipped++
 	case change == nil:
 		r.Unchanged++
-		return r.confirmRefresh(ctx, root, note, old, baseline)
+		return r.confirmVault(ctx, root, old, baseline)
 	default:
-		if err = r.saveRefresh(ctx, root, note, *change); err != nil {
+		if err = r.db.SaveVaultAgreement(ctx, root, *change, nil); err != nil {
 			return err
 		}
 		r.byID[note.ID] = change.Memory

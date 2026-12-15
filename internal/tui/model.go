@@ -159,8 +159,17 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) resu
 
 func refreshStatus(report cli.SyncReport) string {
 	var parts []string
-	if n := len(report.Conflicts); n > 0 {
-		parts = append(parts, countLabel(n, "conflict")+" · x Review")
+	if report.VaultUnavailable {
+		parts = append(parts, "Obsidian unavailable")
+	}
+	if n := len(report.Conflicts) - report.VaultConflicts; n > 0 {
+		parts = append(parts, countLabel(n, "conflict"))
+	}
+	if n := report.VaultMissing + report.VaultPending; n > 0 {
+		parts = append(parts, "Obsidian · "+countLabel(n, "change"))
+	}
+	if len(report.Conflicts) > 0 || report.VaultMissing+report.VaultPending > 0 {
+		parts = append(parts, "x Review")
 	}
 	if report.Skipped > 0 {
 		parts = append(parts, fmt.Sprintf("%d skipped", report.Skipped))
@@ -177,7 +186,7 @@ func refreshStatus(report cli.SyncReport) string {
 	if len(parts) == 0 {
 		return "Ready · 0 new · Enter for notes"
 	}
-	return report.VaultStatus() + "Memories · " + strings.Join(parts, " · ")
+	return "Memories · " + strings.Join(parts, " · ")
 }
 
 type finished struct {
@@ -500,7 +509,7 @@ func (m *Model) homeKey(key string) tea.Cmd {
 	case "c":
 		return m.setupRoot()
 	case "x":
-		return m.openConflicts(cli.ReviewedInput{})
+		return m.openConflicts()
 	case "v":
 		return m.openPreferences()
 	case "w":
@@ -636,8 +645,7 @@ func (m *Model) escape() tea.Cmd {
 		m.offset = 0
 		m.status = ""
 	case vaultPage:
-		m.vault = vaultState{}
-		m.goTo(settings)
+		m.leaveVault()
 	case scan:
 		m.returnToProviders()
 	default:

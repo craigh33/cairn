@@ -29,7 +29,7 @@ Cairn bundles its illustration for offline use. In a roomy terminal, Overview an
 | Overview | Move with the arrow keys or **j** and **k**. Press **Enter** to open, **?** for help, **Esc** to go back and **q** to quit. |
 | Project (**p**) | Pick a name and repository, or clear the name for personal scope. Cairn remembers this choice on this machine. Scripted scans and imports require explicit project flags. |
 | Memories | Press **a**, **e** or **d** to add, edit or delete a private note. **Ctrl+S** reviews an edit. Use **/** to filter by content, project, provider or ID. Press **g** to expand identical notes and **s** to share one. |
-| Switch agent (**w**) | Choose Claude Code or Codex. Use **p** to cycle restored projects, **m** to include memory access and **Enter** to preview. |
+| Switch agent (**w**) | Choose Claude Code, Codex or [Antigravity](#use-antigravity). Use **p** to cycle restored projects, **m** to include memory access and **Enter** to preview. |
 | Adopt configuration (**a** on Overview) | Review personal files and the bound project or nearest Git repository. Press **Enter** to inspect a file, **n** for discovery details, **s** to select skills only, **Space** to toggle items, **r** to review the combined diff and **y** to save. **Esc** skips adoption. |
 | Providers (**i**) | Check available sources, select a provider and review existing context. Press **r** on the provider list to refresh detection. |
 | Library | Browse imported skills, guidance, rules and notes. Select with **Space**, press **r** and choose a destination and separate staging directory. Review the diff, then press **Enter** and **y** to write. |
@@ -48,6 +48,9 @@ Run `cairn --help` for scripts. Without an interactive input and output terminal
 | Keep a memory on another machine | Open **Memories**, highlight a note and press **s** to [review a portable copy](#share-a-memory) in **.cairn**. |
 | Use the same project memories in another agent | Press **w** in a Git checkout and [enable the memory skill](#switch-from-claude-code-to-codex). A hosted agent can receive matching excerpts. |
 | Pick up tomorrow where I left off | [Enable the skill in both agents](#wrap-up-and-resume), then finish with `/cairn wrap-up` in Claude Code and continue with `$cairn resume` in Codex. |
+| Share a project preference with another agent | Press **v** to [review suggestions and choose recipients](#project-preferences). |
+| Check changes at the end of the day | Press **r** to sync, then **x** to [compare versions](#review-a-memory-conflict). |
+| Include notes from Obsidian | Press **s** then **o** to [choose a folder and select notes](#connect-an-optional-obsidian-folder). |
 | Bring over skills or rules | Press **a** to review individual files, then **m** on Overview to [manage destinations](#update-providers-from-cairn). |
 
 ## What happens when you open Cairn
@@ -153,7 +156,7 @@ Open Cairn with the trusted `~/.cairn` folder in place. Portable settings, guida
 
 ## Automatic memory sync
 
-Open Cairn or press **r** on Overview to refresh. For scripts, set your providers once with e.g. `cairn settings set providers claude,codex`. Use `cairn settings set providers none` for a library without connected providers. This saves `providers = []`, which Cairn 0.1.0 rejects. To downgrade, choose at least one provider first. An absent key prompts for selection on interactive launch. In both cases scripts refresh portable notes and any explicitly connected Obsidian selection. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. JSON includes conflicting IDs. Help, detection and ordinary subcommands do not run this refresh.
+Open Cairn or press **r** on Overview to refresh. For scripts, set your providers once with e.g. `cairn settings set providers claude,codex`. Use `cairn settings set providers none` for a library without connected providers. This saves `providers = []`, which Cairn 0.1.0 rejects. To downgrade, choose at least one provider first. An absent key prompts for selection on interactive launch. In both cases scripts refresh portable notes and any explicitly connected Obsidian selection. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. In JSON, `conflicts` lists all conflicting IDs. When Obsidian contributes conflicts, `vault_conflicts` counts those entries. Help, detection and ordinary subcommands do not run this refresh.
 
 - Cairn reads inactive notes from the trusted `.cairn/cairn.json` manifest across all projects and providers. Restoring that folder on another machine brings those notes and preferences back on launch.
 - When Claude is enabled, Cairn reads [local Claude topics](providers/claude.md#learned-memory) across projects. It gives each store a stable project label with a short digest. The selected project sets the scope for new notes and manual scans. Memories shows all scopes.
@@ -175,7 +178,11 @@ Suppose you edited a migration decision in Cairn and Claude Code changed the sam
 
 Press **y** to confirm a preview. A decision changes only the private database. Sharing to an agent or `.cairn` remains a separate action. If anything changes during review, open the comparison again. A new source edit can prompt again after keeping a private edit.
 
+If you connected Obsidian, **x** also checks your selected notes. Choose **Obsidian** in the list, or go straight to the vault changes when those are the only ones pending. [Review vault changes](providers/obsidian.md#review-changes-at-the-end-of-the-day) separately. Choosing **Local** there can write to the vault after confirmation.
+
 ### Review from the command line
+
+Run `cairn conflicts` for Claude Code topics and portable copies. Use `cairn vault review` for selected Obsidian files. If sync lists both commands, check both lists.
 
 ```sh
 cairn sync
@@ -195,7 +202,7 @@ An unchanged source stays quiet after a private edit or deletion. An unavailable
 
 In Settings, press **o**, enter a folder such as `~/Notes/Work/Decisions` and select notes with **Space**. Press **r** to review and **y** to confirm. The default keeps personal notes private. To let approved agents search selected decisions, press **p**, enter `.` for the current repository and press **g** before review.
 
-Use `cairn vault connect "$HOME/Notes/Work/Decisions"` for a read-only preview. Repeat with `--apply` to import the current selection. After `cairn sync`, use **Settings → Obsidian → Review changes** or `cairn vault review` to compare edits, keep both versions or relink a moved note. [Obsidian setup and recovery](providers/obsidian.md) covers scope, agent access, refresh and disconnect.
+Use `cairn vault connect "$HOME/Notes/Work/Decisions"` for a read-only preview. Repeat with `--apply` to import the current selection. After `cairn sync`, press **x** on Overview or run `cairn vault review` to compare edits, keep both versions or relink a moved note. [Obsidian setup and recovery](providers/obsidian.md) covers scope, agent access, refresh and disconnect.
 
 ## Share a memory
 

@@ -17,6 +17,7 @@ type vaultState struct {
 	plan                   cli.VaultPlan
 	project                string
 	here, agents, reviewed bool
+	fromOverview           bool
 }
 
 func (m *Model) openVault() tea.Cmd {
@@ -212,17 +213,34 @@ func (m *Model) reviewVault() tea.Cmd {
 	})
 }
 
+func reviewVaultSelection(ctx context.Context, open cli.OpenStore) (vaultState, error) {
+	p, err := cli.OpenVault()
+	if err != nil || !p.HasSelection() {
+		return vaultState{}, err
+	}
+	pending, err := pendingVaultChanges(ctx, p, open)
+	return vaultState{plan: p, changes: pending, fromOverview: true}, err
+}
+
+func pendingVaultChanges(ctx context.Context, p cli.VaultPlan, open cli.OpenStore) ([]cli.VaultChange, error) {
+	changes, err := p.Changes(ctx, open)
+	if err != nil {
+		return nil, err
+	}
+	var pending []cli.VaultChange
+	for _, c := range changes {
+		if c.Pending() {
+			pending = append(pending, c)
+		}
+	}
+	return pending, nil
+}
+
 func (m *Model) vaultChanges() tea.Cmd {
 	p, open := m.vault.plan, m.open
 	return m.run("Comparing Obsidian notes", false, func(ctx context.Context) result {
-		changes, err := p.Changes(ctx, open)
+		pending, err := pendingVaultChanges(ctx, p, open)
 		return result{err: err, apply: func(ui *Model) {
-			var pending []cli.VaultChange
-			for _, c := range changes {
-				if c.Pending() {
-					pending = append(pending, c)
-				}
-			}
 			if len(pending) == 0 {
 				ui.status = "No pending Obsidian changes"
 				return
@@ -264,9 +282,22 @@ func (m *Model) previewChoice(choice, name string) tea.Cmd {
 					if err := r.Apply(ctx, open); err != nil {
 						return result{err: err}
 					}
-					return refreshed(ctx, "Obsidian change reviewed", cli.SyncReport{})
+					return refreshed(ctx, "Obsidian change reviewed · x Check remaining changes", cli.SyncReport{})
 				})
 			})
 		}}
 	})
+}
+
+func (m *Model) leaveVault() {
+	switch {
+	case !m.vault.fromOverview:
+		m.vault = vaultState{}
+		m.goTo(settings)
+	case len(m.conflicts) > 0:
+		m.goTo(conflictPage)
+		m.pos = len(m.conflicts)
+	default:
+		m.goTo(home)
+	}
 }

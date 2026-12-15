@@ -43,6 +43,9 @@ func OpenVault() (VaultPlan, error) {
 // Connected reports whether there is a saved folder.
 func (p VaultPlan) Connected() bool { return p.prior.Folder != "" }
 
+// HasSelection reports whether the user chose notes for import or review.
+func (p VaultPlan) HasSelection() bool { return p.Connected() && len(p.prior.Notes) > 0 }
+
 // Folder returns the current local path for the private folder picker.
 func (p VaultPlan) Folder() string { return p.prior.Folder }
 
@@ -318,11 +321,12 @@ func (r *refresh) importVault(ctx context.Context, v config.Vault, preview obsid
 	}
 	for _, file := range preview.Files {
 		n := vaultMemory(v, file)
-		if err := r.accept(ctx, root, n); err != nil {
+		if err := r.acceptVault(ctx, root, n); err != nil {
 			return err
 		}
 		r.VaultNotes++
 	}
-	r.VaultPending = len(r.Conflicts) - before + len(v.Notes) - len(preview.Files) - preview.Missing
+	r.VaultConflicts = len(r.Conflicts) - before
+	r.VaultPending = r.VaultConflicts + len(v.Notes) - len(preview.Files) - preview.Missing
 	return ctx.Err()
 }

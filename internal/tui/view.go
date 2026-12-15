@@ -265,6 +265,9 @@ func (m *Model) contextFooter() string {
 	case recipients:
 		return "Space Toggle  Enter Review  Esc Back"
 	case conflictPage:
+		if m.pos == len(m.conflicts) {
+			return "Enter Review Obsidian changes  Esc Back"
+		}
 		return "Enter Compare  m Mine  i Incoming  e Merge  Esc Defer"
 	case preferences:
 		return "r Choose agents  Enter View  e Edit  d Remove  Esc"
@@ -496,6 +499,9 @@ func (m *Model) emptyList() string {
 func (m *Model) smallFooter() string {
 	switch m.page {
 	case conflictPage:
+		if m.pos == len(m.conflicts) {
+			return "Enter Review  Esc Back"
+		}
 		return "m Mine i In e Merge Esc Defer"
 	case preferences:
 		return "r Agents  Enter View  e Edit  d Del"

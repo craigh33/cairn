@@ -11,11 +11,25 @@ import (
 
 const conflictPage = "Needs review"
 
-func (m *Model) openConflicts(file cli.ReviewedInput) tea.Cmd {
+func (m *Model) openConflicts() tea.Cmd {
 	open := m.open
 	return m.run("Comparing memory versions", false, func(ctx context.Context) result {
-		list, err := cli.Conflicts(ctx, open, file)
-		return result{err: err, apply: func(ui *Model) { ui.showConflicts(list) }}
+		list, err := cli.Conflicts(ctx, open, cli.ReviewedInput{})
+		if err != nil {
+			return result{err: err}
+		}
+		v, vaultErr := reviewVaultSelection(ctx, open)
+		return result{apply: func(ui *Model) {
+			if len(list) == 0 && len(v.changes) > 0 {
+				ui.goTo(vaultPage)
+			} else {
+				ui.showConflicts(list)
+			}
+			ui.vault = v
+			if vaultErr != nil {
+				ui.status = "Obsidian unavailable · check Settings"
+			}
+		}}
 	})
 }
 
@@ -33,11 +47,17 @@ func (m *Model) conflictRows() []row {
 	for _, c := range m.conflicts {
 		rows = append(rows, row{label: c.Source + " · " + c.Reason, hint: c.ID})
 	}
+	if n := len(m.vault.changes); n > 0 {
+		rows = append(rows, row{label: "Obsidian · " + countLabel(n, "change"), hint: "Enter Review"})
+	}
 	return rows
 }
 
 func (m *Model) conflictKey(key string) tea.Cmd {
 	if m.pos >= len(m.conflicts) {
+		if key == keyEnter && len(m.vault.changes) > 0 {
+			m.goTo(vaultPage)
+		}
 		return nil
 	}
 	c := m.conflicts[m.pos]

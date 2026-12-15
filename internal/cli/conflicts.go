@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,6 +56,13 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 		if err != nil {
 			return err
 		}
+	}
+	// An approved vault move can change the private native path while
+	// the exact, previously accepted portable export stays at the old path.
+	if channel == repository.PortableSource &&
+		unchangedVaultExport(n, r.byID[n.ID], cmp.Or(h.Agreement.Accepted, legacy)) {
+		r.Unchanged++
+		return nil
 	}
 	c, err := service.CompareMemory(n, r.byID[n.ID], h.Agreement, legacy)
 	if err != nil {
@@ -180,11 +188,7 @@ func Conflicts(ctx context.Context, open OpenStore, file ReviewedInput) ([]Memor
 	if err != nil {
 		return nil, err
 	}
-	r := refresh{db: db, byID: map[string]models.Memory{}, paths: map[string]string{}}
-	for _, n := range notes {
-		r.byID[n.ID] = n
-		r.paths[n.Path] = n.ID
-	}
+	r := newRefresh(db, notes, Workspace{})
 	if file.Path != "" {
 		err = r.compareFile(ctx, prefs, file)
 	} else {

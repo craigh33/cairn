@@ -120,14 +120,8 @@ func unchangedVaultExport(n, old models.Memory, baseline string) bool {
 	return err == nil && fingerprint == baseline
 }
 
-func (r *refresh) confirmRefresh(ctx context.Context, root string, n, old models.Memory, baseline string) error {
-	if n.Source.Tool != obsidian.Tool || n.Revision != 0 {
-		if baseline == "" {
-			return r.db.RecordBaseline(ctx, root, old)
-		}
-		return nil
-	}
-	raw, err := r.db.SourceDigest(ctx, root, n.ID)
+func (r *refresh) confirmVault(ctx context.Context, root string, old models.Memory, baseline string) error {
+	raw, err := r.db.SourceDigest(ctx, root, old.ID)
 	if err != nil {
 		return err
 	}
@@ -139,11 +133,4 @@ func (r *refresh) confirmRefresh(ctx context.Context, root string, n, old models
 		return nil
 	}
 	return r.db.ConfirmVaultAgreement(ctx, root, old)
-}
-
-func (r *refresh) saveRefresh(ctx context.Context, root string, n models.Memory, change service.Change) error {
-	if n.Source.Tool == obsidian.Tool && n.Revision == 0 {
-		return r.db.SaveVaultAgreement(ctx, root, change, nil)
-	}
-	return r.db.SaveSynced(ctx, root, change)
 }

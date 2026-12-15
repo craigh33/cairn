@@ -35,6 +35,36 @@ func vaultRecords(t *testing.T, opts ...string) []models.Memory {
 	return notes
 }
 
+func TestSyncReviewCommands(t *testing.T) {
+	home, dir, n := publicationHome(t, "first")
+	runProject(t, 0, "memory", "update", "--revision", "1", n.ID, "private edit")
+	write(t, dir, reviewPath, "vault edit")
+	const topic = ".claude/projects/hill/memory/topic.md"
+	write(t, home, topic, "remember this")
+	if out := runProject(
+		t,
+		0,
+		"sync",
+	); !strings.Contains(out, "cairn vault review") ||
+		strings.Contains(out, "cairn conflicts") {
+		t.Fatal(out)
+	}
+	if err := os.Remove(filepath.Join(home, topic)); err != nil {
+		t.Fatal(err)
+	}
+	if out := runProject(
+		t,
+		0,
+		"sync",
+	); !strings.Contains(out, "cairn vault review") ||
+		!strings.Contains(out, "cairn conflicts") {
+		t.Fatal(out)
+	}
+	if r := runRefresh(t); len(r.Conflicts) != 2 || r.VaultPending != 1 {
+		t.Fatal(r)
+	}
+}
+
 func TestConcurrentVaultReview(t *testing.T) {
 	home, dir, n := publicationHome(t, "first")
 	runProject(t, 0, "memory", "update", "--revision", "1", n.ID, "private edit")
@@ -182,7 +212,8 @@ func TestVaultReconnectPortable(t *testing.T) {
 }
 
 func TestVaultMove(t *testing.T) {
-	_, dir, n := publicationHome(t, "first")
+	home, dir, n := publicationHome(t, "first")
+	runProject(t, 0, "memory", "push", n.ID)
 	if err := os.Rename(filepath.Join(dir, reviewPath), filepath.Join(dir, "Moved.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +232,7 @@ func TestVaultMove(t *testing.T) {
 	write(t, dir, "Moved.md", "changed")
 	runProject(t, 1, stale...)
 	runProject(t, 0, approve()...)
-	if r := runRefresh(t); r.VaultMissing != 0 || r.Unchanged != 1 || r.New != 0 || len(r.Conflicts) > 0 {
+	if r := runRefresh(t); r.VaultMissing != 0 || r.Unchanged != 2 || r.New != 0 || len(r.Conflicts) > 0 {
 		t.Fatal(r)
 	}
 	got := vaultRecords(t)
@@ -217,6 +248,19 @@ func TestVaultMove(t *testing.T) {
 	runProject(t, 0, "vault", "connect", dir, "--note", "Moved.md", "--apply")
 	if len(vaultRecords(t)) != 2 {
 		t.Fatal("duplicate after reconnecting moved note")
+	}
+
+	// An edit from a second machine still needs review at the old path.
+	root := filepath.Join(home, ".cairn")
+	other := machine(t)
+	other(0, "pull", "--root", root, n.ID)
+	other(0, "update", "--revision", "1", n.ID, "edited elsewhere")
+	other(0, "push", "--root", root, n.ID)
+	if r := runRefresh(t); len(r.Conflicts) != 1 || r.VaultPending != 0 {
+		t.Fatal(r)
+	}
+	if m := pendingMemory(t); m.ID != n.ID || !m.Blocked || privateVersion(t, n.ID).Content != "changed" {
+		t.Fatal("conflicting export replaced moved note")
 	}
 }
 
