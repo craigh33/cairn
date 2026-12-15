@@ -63,9 +63,9 @@ jobs:
           cache: false
       - name: Check native SQLite paths
         run: go test ./internal/repository/sqlite
-      - name: Check first launch, discovery and sharing on macOS
+      - name: Check first launch, project switching and sharing on macOS
         if: runner.os == 'macOS'
-        run: go test ./internal/tui ./internal/cli ./pkg/provider/claude -run 'Test(Auto|Adoption|Managed|InstallFromKeg|Share|MemoryRoots|SyncTopics|DefaultStart)'
+        run: go test ./internal/tui ./internal/cli ./pkg/provider/claude -run 'Test(Auto|Adoption|Managed|InstallFromKeg|Share|MemoryRoots|SyncTopics|DefaultStart|Switch|ProjectMemoryAccess)'
       - name: Build native executable
         run: go build -o cairn-native.exe ./cmd
       - name: Install, remove the original and use SQLite

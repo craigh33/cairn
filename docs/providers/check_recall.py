@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -128,22 +129,46 @@ def invoke(binary, tool, env, repo, decision, save):
         return tool_result(tool, server.requests[1])
 
 
+def setup(options, base, name):
+    home = base / name
+    repo = home / "project"
+    repo.mkdir(parents=True)
+    env = dict(HOME=str(home), SHELL="/bin/bash", PATH=f"{options.cairn.parent}:{os.defpath}",
+               NO_PROXY="127.0.0.1", TERM="dumb")
+    subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
+
+    def run(*args):
+        return subprocess.check_output([options.cairn, *args], cwd=repo, env=env, text=True)
+    return repo, env, run
+
+
+def native_topic(options, base):
+    repo, env, run = setup(options, base, "existing")
+    key = re.sub("[^A-Za-z0-9]", "-", str(repo))
+    topics = repo.parent / ".claude/projects" / key / "memory"
+    topics.mkdir(parents=True)
+    decision = "Migrations use " + secrets.token_hex(6)
+    (topics / "MEMORY.md").write_text("[Migration plan](plan.md)")
+    (topics / "plan.md").write_text(decision)
+    run("settings", "set", "providers", "claude,codex")
+    if json.loads(run("sync", "--json"))["claude_topics"] != 1:
+        raise RuntimeError("Expected one Claude auto-memory topic")
+    run("memory", "add", "Migrations for personal use")
+    run("memory", "add", "--project", "other", "Migrations for another project")
+    run("switch", "codex", "--with-memory", "--apply")
+    found = invoke(options.codex, "codex", env, repo, decision, False)
+    if (len(found["notes"]) != 1 or found["notes"][0]["source"] != "claude"
+            or found["notes"][0]["text"] != decision):
+        raise RuntimeError("Expected only the matching Claude project topic")
+    if (repo / "AGENTS.md").exists() or (topics / "plan.md").read_text() != decision:
+        raise RuntimeError("Unexpected provider file change")
+    print("Codex recalled an existing Claude auto-memory topic in isolation", flush=True)
+
+
 def exercise(options, source, target, base):
     decision = "Migrations use " + secrets.token_hex(6)
 
-    def setup(name):
-        home = base / name
-        repo = home / "project"
-        repo.mkdir(parents=True)
-        env = dict(HOME=str(home), SHELL="/bin/bash", PATH=f"{options.cairn.parent}:{os.defpath}",
-                   NO_PROXY="127.0.0.1", TERM="dumb")
-        subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
-
-        def run(*args):
-            return subprocess.check_output([options.cairn, *args], cwd=repo, env=env, text=True)
-        return repo, env, run
-
-    repo, env, run = setup("first")
+    repo, env, run = setup(options, base, "first")
     run("settings", "set", "providers", "claude,codex")
     run("sync")
     run("switch", source, "--with-memory", "--apply")
@@ -153,7 +178,7 @@ def exercise(options, source, target, base):
     print(source, "saved a private project decision", flush=True)
     note_id = saved["notes"][0]["id"]
     run("memory", "push", note_id)
-    repo, env, run = setup("second")
+    repo, env, run = setup(options, base, "second")
     shutil.copytree(base / "first/.cairn", repo.parent / ".cairn")
     shutil.rmtree(base / "first")
     run("sync")
@@ -173,6 +198,8 @@ if __name__ == "__main__":
     options = parser.parse_args()
     for name in ("cairn", "claude", "codex"):
         setattr(options, name, getattr(options, name).resolve(strict=True))
+    with tempfile.TemporaryDirectory() as tmp:
+        native_topic(options, Path(tmp).resolve())
     for source, target in [("claude", "codex"), ("codex", "claude")]:
         with tempfile.TemporaryDirectory() as tmp:
             exercise(options, source, target, Path(tmp).resolve())
