@@ -149,3 +149,36 @@ func TestSessionRevocationDuringRefresh(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionRefreshInterrupted(t *testing.T) {
+	_, repo := switchHome(t)
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--capture", "--apply")
+	submitPrompt(t, "codex", repo, "For this repo, always run tests.")
+	runProject(t, 0, "preferences", "approve", suggestions(t).Items[0].ID, "1", "codex")
+	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	// Interrupt comparison after the library read without relying on wall-clock timing.
+	interrupt := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		db, err := switchStore(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = db.DB.ExecContext(ctx, `INSERT INTO cairn_memory_history
+ (channel,checkout,id,version,deleted,accepted,payload)
+ VALUES('claude','fixture','broken',1,1,'','invalid') ON CONFLICT DO NOTHING`); err != nil {
+			t.Fatal(err)
+		}
+		return db, nil
+	}
+	empty := execute(t, interrupt, 0, "agent", "session-start", "codex")
+	if !strings.Contains(empty, "incomplete") || strings.Contains(empty, "cairn agent search") {
+		t.Fatal(empty)
+	}
+	runProject(t, 0, "agent", "remember", "Private project decision")
+	out := execute(t, interrupt, 0, "agent", "session-start", "codex")
+	for _, want := range []string{"incomplete", "cairn agent search", "handoff is available", "always run tests"} {
+		if !strings.Contains(out, want) || strings.Contains(out, "Private") {
+			t.Fatal(out)
+		}
+	}
+}

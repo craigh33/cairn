@@ -161,9 +161,6 @@ func (w Workspace) refreshSession(
 	scan, cancel := context.WithTimeout(ctx, scanBudget)
 	report, notes, refreshErr := w.sessionNotes(scan, prefs, db)
 	cancel()
-	if refreshErr != nil {
-		report.Skipped++
-	}
 	h, err := db.Handoff(ctx, w.accessFile())
 	if err != nil {
 		return report, "", err
@@ -171,6 +168,18 @@ func (w Workspace) refreshSession(
 	rules, err := db.Preferences(ctx, w.accessFile())
 	if err != nil {
 		return report, "", err
+	}
+	if refreshErr != nil {
+		report.Skipped++
+		// A partial scan can commit useful work before timing out. Only
+		// advertise searchable notes confirmed by a fresh, bounded read.
+		const lookupBudget = 100 * time.Millisecond
+		lookup, stop := context.WithTimeout(ctx, lookupBudget)
+		defer stop()
+		notes, err = db.List(lookup, models.Scope{Project: w.Project})
+		if err != nil {
+			notes = nil
+		}
 	}
 	return report, sessionContext(rules.Context(tool), notes, w.Project, h.Text != ""), nil
 }

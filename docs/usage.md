@@ -99,7 +99,7 @@ For a scripted setup, preview `cairn switch codex --on-start` and repeat with `-
 
 Startup checks the active project’s portable notes and enabled Claude topics. The agent receives approved preferences, a handoff notice if one is available, and a search hint when it can look up project memories. Note text and the handoff summary stay private until requested. Model behaviour and permission prompts depend on the client.
 
-**If you see “Cairn refresh incomplete”**, run `cairn sync` for a full refresh across projects, then open `cairn` to review any conflicts. This can happen on a large first import. The scan stops after 1.5 seconds to leave time for approved preferences and the handoff notice within the two-second command deadline. The client hook has a three-second timeout. Use the same full refresh for a custom scope or a missing topic.
+**If you see “Cairn refresh incomplete”**, run `cairn sync` for a full refresh across projects, then open `cairn` to review any conflicts. On a large first import, you can still search the memories Cairn has saved so far. The scan stops after 1.5 seconds to leave time for approved preferences and the handoff notice within the two-second command deadline. The client hook has a three-second timeout. Use the same full refresh for a custom scope or a missing topic.
 
 Inspect the current handoff with `cairn agent handoff`. Use its revision in `cairn agent wrap-up -- 0 'Migration drafted. Next run integration tests.'` (zero for the first save) or `cairn agent clear-handoff 1`. If another session changed it, review the latest version first. Keep sensitive information out of shell arguments, which can appear in history and process listings.
 
