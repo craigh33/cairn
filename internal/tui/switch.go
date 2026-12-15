@@ -88,33 +88,56 @@ func (m *Model) previewSwitch() tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		var b strings.Builder
-		b.WriteString(plan.Summary())
-		for _, file := range plan.Files() {
-			appendChange(&b, plan.Review, file)
-		}
-		for _, file := range plan.Library.Files() {
-			if file.Path != "cairn.json" {
-				appendChange(&b, plan.Library, file)
-			}
-		}
+		detail := switchDetail(plan)
 		return result{apply: func(ui *Model) {
 			if !plan.Changed() {
-				ui.show("Project status", b.String())
+				ui.show("Project status", detail)
 				return
 			}
-			ui.ask("Use with "+switchLabel(opts.Tool)+"?", b.String(), func() tea.Cmd {
+			ui.ask("Use with "+switchLabel(plan.Tool)+"?", detail, func() tea.Cmd {
 				return ui.run("Setting up project skills", true, func(ctx context.Context) result {
 					if err := plan.Apply(); err != nil {
 						return result{err: err}
 					}
-					return refreshed(
-						ctx,
-						"Ready for "+switchLabel(opts.Tool)+" · Start a new session",
-						cli.SyncReport{},
-					)
+					return switchComplete(ctx, plan)
 				})
 			})
 		}}
 	})
+}
+
+func switchComplete(ctx context.Context, plan cli.SwitchPlan) result {
+	title := "Ready for " + switchLabel(plan.Tool)
+	next := refreshed(ctx, title+" · Start a new session", cli.SyncReport{})
+	if next.err != nil || !plan.Recall {
+		return next
+	}
+	return result{apply: func(ui *Model) {
+		next.apply(ui)
+		ui.status = ""
+		ui.show(title, memoryHelp(plan))
+	}}
+}
+
+func memoryHelp(plan cli.SwitchPlan) string {
+	return fmt.Sprintf("Start a new %s session in this repository.\nSearchable project memories · %d\n\n%s",
+		switchLabel(plan.Tool), plan.Memories, plan.MemoryHelp())
+}
+
+func switchDetail(plan cli.SwitchPlan) string {
+	var b strings.Builder
+	if plan.Recall && !plan.Changed() {
+		b.WriteString(memoryHelp(plan) + "\n\n")
+	}
+	b.WriteString(plan.Summary())
+	for _, file := range plan.Files() {
+		appendChange(&b, plan.Review, file)
+	}
+	for _, file := range plan.Library.Files() {
+		if file.Path != "cairn.json" {
+			appendChange(&b, plan.Library, file)
+		}
+	}
+
+	return b.String()
 }

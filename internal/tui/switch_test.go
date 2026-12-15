@@ -37,6 +37,10 @@ func TestSwitchReview(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.show("Ready for Codex")
+	s.show("$cairn Remember")
+	s.show("codex --disable omit_skill_descriptions")
+	s.press(tea.KeyEsc)
+	s.show("Overview")
 	for _, name := range []string{"check", "cairn"} {
 		if _, err := os.Stat(filepath.Join(repo, ".agents/skills", name, "SKILL.md")); err != nil {
 			t.Fatal(err)
@@ -46,4 +50,11 @@ func TestSwitchReview(t *testing.T) {
 	s.press('m')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Project status")
+	s.show("$cairn Remember")
+	s.press(tea.KeyEsc)
+	s.press('j')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.show("Ready for Claude Code")
+	s.show("/cairn Remember")
 }

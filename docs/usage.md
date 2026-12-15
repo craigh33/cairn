@@ -41,7 +41,8 @@ Use `.cairn` to keep the configuration you want to carry between machines. A pri
 1. Run `cairn` inside the Git repository. Enable Claude and Codex. Cairn refreshes supported Claude Code topics into private storage. Press **/** to check a decision and its project.
 2. From Overview, press **w** and choose **Use with Codex**. Check the project name. If you restored `.cairn` on a new machine, press **p** to choose the old project. Confirm that it belongs to this checkout.
 3. Press **m** to include the optional Cairn memory skill. Press **Enter** to review the access, skill files, activation and skipped items. Press **y** to apply or **Esc** to cancel. For individual bundle selection, use **Adopt configuration** and **Managed files** instead.
-4. Start a new Codex session and try `$cairn What did we decide about migrations?`. Use `$skill-name` for a transferred skill. To go back, repeat with Claude and use `/cairn`. A decision saved through either skill is available in Cairn immediately.
+4. With memory enabled, Cairn shows the number of searchable notes and a sample prompt. Start a fresh Codex session in the same repository. Adapt `$cairn What did we decide about migrations?` to your project. If there are no notes, ask it to remember your first decision. To switch back, repeat with Claude and use `/cairn`. Both skills use the same private store.
+5. Use `$skill-name` for a transferred Codex skill. For plain-language questions, see [how the clients discover Cairn](providers/switching.md#asking-about-a-past-decision).
 
 Cairn saves compatible skills, companion files and destination choices in `.cairn`. It remembers the active repository on this machine. To carry a decision to another machine, select it in **Memories**, press **s** and review a portable copy in **.cairn**. Private notes and access approvals stay local. A restored project requires fresh approval on the new machine.
 

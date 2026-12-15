@@ -1,4 +1,4 @@
-"""Check explicit Cairn skill calls with real CLI clients and scripted loopback responses."""
+"""Check skill discovery and explicit Cairn calls using isolated profiles and loopback responses."""
 
 import argparse
 import json
@@ -103,30 +103,64 @@ def tool_result(tool, request):
     raise RuntimeError(f"{tool} did not return a Cairn result. Check shell access and sandbox support.")
 
 
-def invoke(binary, tool, env, repo, decision, save):
-    prefix = "/cairn " if tool == "claude" else "$cairn "
-    question = "Remember this migration decision." if save else "What did we decide about migrations?"
+def requests(binary, tool, env, repo, prompt, command=None, save=False, flags=()):
     with HTTPServer(("127.0.0.1", 0), Fixture) as server:
         server.requests = []
-        # Only locally generated fixture text ever enters a shell command.
-        server.command = (f"cairn agent remember -- '{decision}'" if save
-                          else "cairn agent search -- 'migrations'")
+        server.command = command
         env = env.copy()
         args = client(tool, repo.parent, f"http://127.0.0.1:{server.server_port}", env, save)
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            subprocess.run([binary, *args, prefix + question], env=env, cwd=repo,
+            subprocess.run([binary, *flags, *args, prompt], env=env, cwd=repo,
                            capture_output=True, timeout=60, check=True)
         finally:
             server.shutdown()
             worker.join()
-        if len(server.requests) < 2:
-            raise RuntimeError(f"{tool} did not complete the tool call")
-        initial = json.dumps(server.requests[0])
-        if "cairn agent remember" not in initial or decision in initial:
-            raise RuntimeError(f"{tool} did not start with just the skill and the question")
-        return tool_result(tool, server.requests[1])
+        if not server.requests:
+            raise RuntimeError(f"{tool} made no request to the fixture")
+        return server.requests
+
+
+def invoke(binary, tool, env, repo, decision, save):
+    prefix = "/cairn " if tool == "claude" else "$cairn "
+    question = "Remember this migration decision." if save else "What did we decide about migrations?"
+    # Only locally generated fixture text ever enters a shell command.
+    command = (f"cairn agent remember -- '{decision}'" if save
+               else "cairn agent search -- 'migrations'")
+    calls = requests(binary, tool, env, repo, prefix + question, command, save)
+    if len(calls) < 2:
+        raise RuntimeError(f"{tool} did not complete the tool call")
+    initial = json.dumps(calls[0])
+    if "cairn agent remember" not in initial or decision in initial:
+        raise RuntimeError(f"{tool} did not start with just the skill and the question")
+    return tool_result(tool, calls[1])
+
+
+def discovery(options, base):
+    repo, env, run = setup(options, base, "discovery")
+    run("settings", "set", "providers", "claude,codex")
+    run("sync")
+    run("switch", "claude", "--with-memory", "--apply")
+    run("switch", "codex", "--with-memory", "--apply")
+    decision = "Migrations use " + secrets.token_hex(6)
+    run("agent", "remember", decision)
+    prompt = "What did we decide about migrations?"
+    # The endpoint returns a final answer immediately, without requesting a tool.
+    for tool, flags, described in [
+        ("claude", (), True),
+        ("codex", (), False),
+        ("codex", ("--disable", "omit_skill_descriptions"), True),
+    ]:
+        calls = requests(getattr(options, tool), tool, env, repo, prompt, flags=flags)
+        initial = json.dumps(calls[0])
+        if prompt not in initial or "- cairn:" not in initial:
+            raise RuntimeError(f"{tool} did not advertise the skill")
+        if ("Recall or save project decisions in Cairn" in initial) != described:
+            raise RuntimeError(f"Unexpected skill description visibility in {tool} {flags}")
+        if decision in initial or "cairn agent remember" in initial:
+            raise RuntimeError(f"{tool} included note content or expanded the skill before selection")
+        print(tool, *flags, "advertised the skill", "with" if described else "without", "its description")
 
 
 def setup(options, base, name):
@@ -195,11 +229,15 @@ if __name__ == "__main__":
     parser.add_argument("--cairn", type=Path, default=Path("bin/cairn"))
     parser.add_argument("--claude", type=Path, required=True)
     parser.add_argument("--codex", type=Path, required=True)
+    parser.add_argument("--discovery-only", action="store_true", help="Inspect initial requests without tool calls")
     options = parser.parse_args()
     for name in ("cairn", "claude", "codex"):
         setattr(options, name, getattr(options, name).resolve(strict=True))
     with tempfile.TemporaryDirectory() as tmp:
-        native_topic(options, Path(tmp).resolve())
-    for source, target in [("claude", "codex"), ("codex", "claude")]:
+        discovery(options, Path(tmp).resolve())
+    if not options.discovery_only:
         with tempfile.TemporaryDirectory() as tmp:
-            exercise(options, source, target, Path(tmp).resolve())
+            native_topic(options, Path(tmp).resolve())
+        for source, target in [("claude", "codex"), ("codex", "claude")]:
+            with tempfile.TemporaryDirectory() as tmp:
+                exercise(options, source, target, Path(tmp).resolve())

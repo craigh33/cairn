@@ -30,6 +30,7 @@ type SwitchPlan struct {
 
 	Library  Review
 	Project  string
+	Tool     string
 	Skills   []string
 	Recall   bool
 	Bind     bool
@@ -64,6 +65,7 @@ func PrepareSwitch(ctx context.Context, opts SwitchOptions, open OpenStore) (Swi
 		Updates:  snapshot.Updates,
 		Library:  Review{plan: snapshot.library, Destination: snapshot.workspace.Root},
 		Project:  snapshot.workspace.Project,
+		Tool:     opts.Tool,
 		Skills:   snapshot.skills,
 		Recall:   snapshot.recall,
 		Bind:     snapshot.bind,

@@ -23,7 +23,11 @@ The installer prints the full path. Run `cairn` if the directory is on your PATH
 
 ## First launch
 
-Choose providers with **Space** and save with **Enter**. Cairn remembers your choices and refreshes supported memories automatically. Leave all providers unchecked to start with just your library. From Overview in a repository, press **w** to [switch agents](../usage.md#switch-from-claude-code-to-codex), **/** to search memories or **a** to review existing skills and configuration. Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
+Choose providers with **Space** and save with **Enter**. Cairn remembers your choices and refreshes supported memories automatically. Leave all providers unchecked to start with just your library. From Overview in a repository, press **w** to [switch agents](https://github.com/craigh33/cairn/blob/main/docs/usage.md#switch-from-claude-code-to-codex), **/** to search memories or **a** to review existing skills and configuration.
+
+In Switch agent, press **m** to include project memory access. After you review and approve, adapt the sample prompt in a fresh session with `$cairn` in Codex or `/cairn` in Claude Code.
+
+Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
 
 ## Update or remove a manual installation
 

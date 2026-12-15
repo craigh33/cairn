@@ -28,6 +28,8 @@ Keep the original file and relative directory for each entry. Combining a nested
 
 ## Skills
 
+Codex CLI 0.177.4 lists Cairn by name and path on a plain question. To include skill descriptions for one session, see [asking about a past decision](switching.md#asking-about-a-past-decision). Use `$cairn` for explicit recall with default settings.
+
 The [skills guide](https://developers.openai.com/codex/skills/) places personal bundles under `$HOME/.agents/skills/`, independently of `CODEX_HOME`. It also describes `.agents/skills/` in each directory from the working directory up to the repository root. Exclude managed locations such as `/etc/codex/skills/` and bundled system skills from install targets.
 
 * Codex follows linked skill directories. For Cairn, reject links outside approved roots and cycles. Track each physical bundle once while retaining all discovery paths and readers. Distinct bundles with the same name can coexist in Codex. Report a collision before replacing either.
