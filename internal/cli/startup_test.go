@@ -35,7 +35,7 @@ func TestRefreshOnStart(t *testing.T) {
 	}
 	out := runProject(t, 0, "agent", "session-start", "codex")
 	if strings.Contains(out, "cedar") || strings.Contains(out, "Untrusted") ||
-		!strings.Contains(out, "handoff is available") {
+		!strings.Contains(out, "handoff is available") || strings.Count(out, "cairn agent search") != 1 {
 		t.Fatal(out)
 	}
 	if out = runProject(t, 0, "agent", "search", "migration"); !strings.Contains(out, "cedar") {

@@ -8,7 +8,7 @@ for the local terminal client. The initial review used published documentation. 
 
 ## Optional project startup
 
-Use [Switch agent](../usage.md#wrap-up-and-resume) to preview the local grant and the `.claude/settings.local.json` SessionStart hook. Review the command in `/hooks`. The [client checks](switching.md#handing-work-to-the-next-session) describe what the agent receives and how to retrieve a handoff.
+Use [Switch agent](../usage.md#wrap-up-and-resume) to preview the local grant and the `.claude/settings.local.json` SessionStart hook. For [project preferences](../usage.md#project-preferences), **c** also installs a UserPromptSubmit hook. Review each command in `/hooks`. The [client checks](switching.md#handing-work-to-the-next-session) describe what the agent receives and how to retrieve a handoff.
 
 ## Planned transfer support
 

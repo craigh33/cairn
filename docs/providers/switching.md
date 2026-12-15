@@ -19,7 +19,13 @@ The installed `cairn` skill contains usage instructions only. It creates no gran
 
 [Wrap up and resume](../usage.md#wrap-up-and-resume) works through the installed skill and one private, revisioned summary. For optional automatic refresh, Switch agent can install a project [Claude Code](https://code.claude.com/docs/en/hooks#sessionstart) or [Codex](https://developers.openai.com/codex/hooks/) SessionStart command with the startup matcher. The integration requires a separate local grant for each client. A copied hook file cannot grant itself access.
 
-In isolated Linux profiles on 15 December 2026, Claude Code 2.1.346 and Codex CLI 0.177.4 received the availability notice with a pending handoff and omitted it after clearing. Codex required hook trust. The local test endpoint received no summary in either initial request. A fixed notice limits the text supplied to the client at startup, since Codex can put that output in a developer message. Test an ordinary continuation prompt separately to measure model behaviour.
+In isolated Linux profiles on 15 December 2026, Claude Code 2.1.346 and Codex CLI 0.177.4 received the availability notice with a pending handoff and omitted it after clearing. Codex required hook trust. The local test endpoint received no summary in either initial request. Startup includes a search hint for eligible memories and up to 2 KiB of approved preferences per receiving agent. Codex can put that output in a developer message. Test an ordinary continuation prompt separately to measure model behaviour.
+
+## Project preferences
+
+The optional UserPromptSubmit command checks a single prompt against explicit project wording. [Review and choose recipients](../usage.md#project-preferences) before any suggestion becomes active. The hook accepts events up to 64 KiB for the current directory. Neither client needs access to the other client's generated memory store.
+
+In isolated Linux profiles on 15 December 2026 the same clients sent synthetic project rules to the local capture command. A local endpoint saw no pending Claude rule in a fresh Codex request. After approval, Codex included it in a developer message. A Codex rule approved for Claude appeared in the next Claude request and disappeared after removal. These checks measure delivery. They leave adherence by a live model untested.
 
 ## Asking about a past decision
 

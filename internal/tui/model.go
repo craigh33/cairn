@@ -75,6 +75,7 @@ type Model struct {
 	discoveryState
 	artwork
 
+	rules      cli.PreferenceReview
 	switcher   switchState
 	weather    hillWeather
 	adoption   cli.Adoption
@@ -225,6 +226,7 @@ func (m *Model) goTo(page string) {
 	m.page = page
 	if page == home || page == notes {
 		m.switcher = switchState{}
+		m.rules = cli.PreferenceReview{}
 		m.adoption = cli.Adoption{}
 		m.items = nil
 		m.diagnostics = ""
@@ -360,10 +362,6 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 
 func (m *Model) keys(key string) tea.Cmd {
 	switch key {
-	case "c":
-		if m.page == home {
-			return m.setupRoot()
-		}
 	case "q":
 		return tea.Quit
 	case keyEsc, "left":
@@ -444,6 +442,8 @@ func (m *Model) shortcut(key string) tea.Cmd {
 
 func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
+	case preferences:
+		return m.preferenceKey(key)
 	case switchAgent:
 		return m.switchKey(key)
 	case notes:
@@ -483,6 +483,10 @@ func (m *Model) actionKey(key string) tea.Cmd {
 
 func (m *Model) homeKey(key string) tea.Cmd {
 	switch key {
+	case "c":
+		return m.setupRoot()
+	case "v":
+		return m.openPreferences()
 	case "w":
 		return m.chooseAgent()
 	case "/":
@@ -500,6 +504,8 @@ func (m *Model) homeKey(key string) tea.Cmd {
 
 func (m *Model) enter() tea.Cmd {
 	switch m.page {
+	case preferences:
+		return m.preferenceKey(keyEnter)
 	case switchAgent:
 		return m.previewSwitch()
 	case unavailable:

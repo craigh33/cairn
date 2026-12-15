@@ -27,6 +27,8 @@ Choose providers with **Space** and save with **Enter**. Cairn remembers your ch
 
 In Switch agent, press **m** to include project memory access. After you review and approve, adapt the sample prompt in a fresh session with `$cairn` in Codex or `/cairn` in Claude Code.
 
+For optional [project preferences](https://github.com/craigh33/cairn/blob/main/docs/usage.md#project-preferences), use **c** in Switch agent to capture suggestions, then **v** on Overview to review recipients. Back up your database before upgrading if you may need to return to schema 5.
+
 Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
 
 ## Update or remove a manual installation

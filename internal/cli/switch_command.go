@@ -70,7 +70,14 @@ func (s SwitchPlan) MemoryHelp() string {
 		prefix + " resume",
 	}
 	if s.OnStart {
-		lines = append(lines, "Review the SessionStart hook in your client with /hooks.")
+		lines = append(lines, "Review Cairn hooks in your client with /hooks.")
+	}
+	if s.Capture {
+		lines = append(
+			lines,
+			"Try “For this repo, always include test results in PRs.”",
+			"Review suggestions in Cairn with v.",
+		)
 	}
 	if s.Tool == codexTool {
 		lines = append(lines, "", "Optional · Show Codex all enabled skill descriptions for one session",
@@ -94,7 +101,14 @@ func (s SwitchPlan) Summary() string {
 			hookPath(s.Tool),
 			s.Tool,
 		)
-		b.WriteString("The client receives a handoff availability notice. Review trust in /hooks.\n")
+		b.WriteString("Send approved rules and memory availability at startup. Review trust in /hooks.\n")
+	}
+	if s.OnStart && !s.Capture {
+		b.WriteString("Startup only. This replaces any Cairn prompt capture hook for this agent.\n")
+	}
+	if s.Capture {
+		fmt.Fprintf(&b, "Command · cairn agent capture %s\n", s.Tool)
+		b.WriteString("Check each prompt locally. Save matching rules in the configured database for review.\n")
 	}
 	if s.Bind {
 		b.WriteString("Remember this project on this machine.\n")
@@ -102,7 +116,7 @@ func (s SwitchPlan) Summary() string {
 	if s.Recall {
 		fmt.Fprintf(&b, "Cairn skill · Searchable project memories · %d\n", s.Memories)
 		b.WriteString(
-			"Allow any local process here to search, save and correct project notes and replace or clear the handoff.\nIncludes future notes.\nHosted agents may send results off this machine.\n",
+			"Allow any local process here to search, save and correct project notes, review preferences and replace or clear the handoff.\nIncludes future notes.\nHosted agents may send results off this machine.\n",
 		)
 	} else {
 		b.WriteString("No new memory access.\n")
@@ -150,6 +164,8 @@ func switchCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Recall, "with-memory", false, "install the Cairn skill and allow project memory access")
 	cmd.Flags().
 		BoolVar(&opts.OnStart, "on-start", false, "include memory access and refresh this project at session start")
+	cmd.Flags().
+		BoolVar(&opts.Capture, "capture", false, "include startup and check prompts locally for project preferences")
 	cmd.Flags().BoolVar(&apply, "apply", false, "approve the current plan and write its changes")
 	cmd.Flags().StringVar(&opts.Project, "project", "", "bind this repository to a restored project")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

@@ -51,6 +51,7 @@ Press **Space** to change the detected providers and **Enter** to start. You can
 
 - **/** searches private memories. To keep one across machines, press **s** and review a copy in **.cairn**.
 - **w** in a Git repository opens [Switch agent](docs/usage.md#switch-from-claude-code-to-codex). Choose Codex or Claude Code. Press **m** to include the optional project memory skill, **Enter** to preview and **y** to approve.
+- **c** in Switch agent lets Cairn suggest [project preferences](docs/usage.md#project-preferences) from prompts. Press **v** on Overview to choose which agents receive them.
 - **a** reviews individual skills and rules. **m** on Overview opens [Managed files](docs/usage.md#update-providers-from-cairn).
 
 To [pick up tomorrow](docs/usage.md#wrap-up-and-resume), use `/cairn wrap-up` in Claude Code and `$cairn resume` in Codex after enabling the skill in both. Press **s** in Switch agent to opt into startup refresh.

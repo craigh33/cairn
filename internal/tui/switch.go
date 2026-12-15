@@ -18,6 +18,7 @@ type switchState struct {
 	index    int
 	recall   bool
 	onStart  bool
+	capture  bool
 	tools    []string
 }
 
@@ -60,6 +61,7 @@ func (m *Model) switchDetails(lines []string) []string {
 	s := m.switcher
 	lines = append(lines, "Project · "+s.projects[s.index], mark(s.recall)+"Cairn memory skill")
 	lines = append(lines, mark(s.onStart)+"Refresh at session start")
+	lines = append(lines, mark(s.capture)+"Suggest project preferences")
 	if len(s.projects) > 1 {
 		lines = append(lines, fmt.Sprintf("p  Change project (%d of %d)", s.index+1, len(s.projects)))
 	}
@@ -76,8 +78,17 @@ func (m *Model) switchKey(key string) tea.Cmd {
 	switch key {
 	case "p":
 		m.switcher.index = (m.switcher.index + 1) % len(m.switcher.projects)
+	case "c":
+		m.switcher.capture = !m.switcher.capture
+		if m.switcher.capture {
+			m.switcher.recall = true
+			m.switcher.onStart = true
+		}
 	case "s":
 		m.switcher.onStart = !m.switcher.onStart
+		if !m.switcher.onStart {
+			m.switcher.capture = false
+		}
 		if m.switcher.onStart {
 			m.switcher.recall = true
 		}
@@ -85,6 +96,7 @@ func (m *Model) switchKey(key string) tea.Cmd {
 		m.switcher.recall = !m.switcher.recall
 		if !m.switcher.recall {
 			m.switcher.onStart = false
+			m.switcher.capture = false
 		}
 	}
 	return nil
@@ -92,7 +104,13 @@ func (m *Model) switchKey(key string) tea.Cmd {
 
 func (m *Model) previewSwitch() tea.Cmd {
 	s, open := m.switcher, m.open
-	opts := cli.SwitchOptions{Tool: s.tools[m.pos], Project: s.projects[s.index], Recall: s.recall, OnStart: s.onStart}
+	opts := cli.SwitchOptions{
+		Tool:    s.tools[m.pos],
+		Project: s.projects[s.index],
+		Recall:  s.recall,
+		OnStart: s.onStart,
+		Capture: s.capture,
+	}
 	return m.run("Comparing project skills", false, func(ctx context.Context) result {
 		plan, err := cli.PrepareSwitch(ctx, opts, open)
 		if err != nil {

@@ -69,6 +69,7 @@ func Command(
 		installCommand(out, diagnostics),
 		syncCommand(out, diagnostics, open),
 		agentCommand(out, diagnostics, open),
+		preferenceCommand(out, diagnostics, open),
 		switchCommand(out, diagnostics, open),
 		detectCommand(out, diagnostics),
 	)

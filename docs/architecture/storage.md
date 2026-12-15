@@ -6,6 +6,12 @@ For PostgreSQL, configure a service in `~/.pg_service.conf` and keep authenticat
 
 `CAIRN_DRIVER` and `CAIRN_DATABASE` override the local profile. The settings display masks an external connection. Use a dedicated database with permission to create tables and indexes. Never commit credentials. Explicit `--driver` and `--database` flags override environment values. Use a path for SQLite and a DSN for PostgreSQL. The CLI reports generic connection errors.
 
+## Project preferences
+
+Schema 6 adds a revisioned list per checkout, project and library binding in SQLite and PostgreSQL. The first writable open upgrades the database, including a normal launch with refresh. **Back up the database before upgrading** if you may need to return to an earlier binary. Older binaries reject the new schema. Read-only previews of schema 5 report an empty list.
+
+A single conditional write checks the previous revision. An edit clears recipients. Removing the last item keeps the revision to reject stale approvals. The configured database is trusted and contains the rule text, source agent and approved recipients. Protect write access because approved rules can reach a model with developer priority. Local grants control startup and capture per provider. Neither the portable library nor a memory backup contains these preferences.
+
 ## Private handoffs
 
 Schema 5 adds one revisioned handoff per project, repository and library binding in the configured database. Upgrading applies this change on the next writable open. Earlier binaries reject the newer schema. Back up the database before upgrading if you may need to downgrade. A clear removes the summary and preserves a revision to reject stale writes. The handoff stays out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read its contents.

@@ -50,7 +50,7 @@ func TestConcurrentPostgresMigration(t *testing.T) {
 			var count int
 			if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM cairn_schema").
 				Scan(&count); err != nil ||
-				count != 5 {
+				count != 6 {
 				t.Errorf("incomplete schema %d, %v", count, err)
 			}
 		})

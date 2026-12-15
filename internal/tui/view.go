@@ -24,6 +24,7 @@ Space         Select an item
 r             Review selected changes
 a             Adopt existing agent configuration
 w             Switch agent for this repository
+v             Review project preferences
 m             Review managed files by scope
 i             Import existing context
 c             Customise library and providers
@@ -58,6 +59,7 @@ func (m *Model) rows() []row {
 			{label: adopt, hint: review},
 			{label: managed, hint: "m  Update agent files"},
 			{label: switchAgent, hint: "w  Project skills and memories"},
+			{label: preferences, hint: "v  Review captured rules"},
 		}
 	case settings:
 		for i, f := range m.prefs.Fields() {
@@ -69,6 +71,8 @@ func (m *Model) rows() []row {
 		}
 	case providers:
 		return m.sourceRows()
+	case preferences:
+		return m.preferenceRows()
 	case switchAgent:
 		return m.switchRows()
 	case managed:
@@ -249,7 +253,9 @@ func (m *Model) listView(p palette) string {
 func (m *Model) contextFooter() string {
 	switch m.page {
 	case switchAgent:
-		return "m Memory  s Startup  Enter Preview  Esc"
+		return "c Capture  s Startup  m Memory  Enter Preview  Esc"
+	case preferences:
+		return "Enter View  1 Claude  2 Codex  3 Both  e Edit  d Remove  Esc"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
@@ -448,6 +454,9 @@ func (m *Model) providerRows() []row {
 func (m *Model) emptyList() string {
 	if m.query != "" {
 		return "No matches. Press / to change the filter."
+	}
+	if m.page == preferences {
+		return "No preferences yet. Use w then c for capture."
 	}
 	if m.page == notes {
 		return "No notes yet. Press a to add or i to import.\n\n" + strings.Join(m.overview, "\n")

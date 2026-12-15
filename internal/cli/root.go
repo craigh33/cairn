@@ -17,10 +17,14 @@ Usage: cairn [--help | --version]
        cairn completion bash|zsh|fish|powershell
        cairn detect [--personal | --repo PATH --project NAME] [--root PATH] [--json]
        cairn sync [--json]
-       cairn switch claude|codex [--project NAME] [--with-memory] [--on-start] [--apply]
+       cairn switch claude|codex [--project NAME] [--with-memory] [--on-start | --capture] [--apply]
+       cairn preferences list
+       cairn preferences approve ID REVISION claude|codex|claude,codex
+       cairn preferences edit ID REVISION TEXT | remove ID REVISION
        cairn agent search QUERY | remember TEXT | correct ID REVISION TEXT | disconnect
        cairn agent handoff | wrap-up REVISION TEXT | clear-handoff REVISION
        cairn agent session-start claude|codex
+       cairn agent capture claude|codex
        cairn init [--root PATH] [--json]
        cairn memory add [--project NAME] TEXT
        cairn memory list [--project NAME]
