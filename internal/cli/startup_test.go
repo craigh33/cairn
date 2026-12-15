@@ -1,12 +1,16 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 )
 
 func TestRefreshOnStart(t *testing.T) {
@@ -114,5 +118,34 @@ func TestSessionRespectsDeletedTopic(t *testing.T) {
 	}
 	if out := runProject(t, 0, "agent", "search", "oak"); strings.Contains(out, "Use oak") {
 		t.Fatal("startup restored a deleted topic")
+	}
+}
+
+func TestSessionRevocationDuringRefresh(t *testing.T) {
+	for _, change := range []string{"disconnect", "disable provider", "switch database"} {
+		t.Run(change, func(t *testing.T) {
+			home, repo := switchHome(t)
+			runRefresh(t)
+			runProject(t, 0, "switch", "codex", "--capture", "--apply")
+			submitPrompt(t, "codex", repo, "For this repo, always run tests.")
+			runProject(t, 0, "preferences", "approve", suggestions(t).Items[0].ID, "1", "codex")
+			runProject(t, 0, "agent", "remember", "Private project decision")
+			runProject(t, 0, "agent", "wrap-up", "0", "Private handoff")
+			revoke := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+				switch change {
+				case "disconnect":
+					runProject(t, 0, "agent", "disconnect")
+				case "disable provider":
+					runProject(t, 0, "settings", "set", "providers", "claude")
+				case "switch database":
+					t.Setenv("CAIRN_DATABASE", filepath.Join(home, "other.sqlite"))
+				}
+				return switchStore(ctx, cfg)
+			}
+			out := execute(t, revoke, 0, "agent", "session-start", "codex")
+			if strings.TrimSpace(out) != "{}" {
+				t.Fatal("sent context after revocation", out)
+			}
+		})
 	}
 }

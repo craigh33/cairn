@@ -120,6 +120,13 @@ func (w Workspace) startSession(
 	out io.Writer,
 ) error {
 	report, message, err := w.refreshSession(ctx, prefs, open, tool)
+	// A disconnect or settings change can race a long refresh. Recheck the
+	// current checkout, storage and receiving agent before returning context.
+	current, readErr := config.ReadSettings("")
+	if ctx.Err() != nil || readErr != nil || current.StorageID() != prefs.StorageID() ||
+		w.checkGrant(current) != nil || !w.hasStartup(current, tool, false) {
+		return writeJSON(out, struct{}{})
+	}
 	incomplete := err != nil || report.Skipped > 0 || len(report.Conflicts) > 0
 	if tool == antigravityTool {
 		return writeJSON(out, google.Startup(message, incomplete))
