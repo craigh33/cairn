@@ -9,12 +9,14 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 // SwitchOptions selects the destination and optional project memory access.
@@ -113,8 +115,8 @@ func (o SwitchOptions) preview(ctx context.Context, stamp time.Time, open OpenSt
 	if err != nil {
 		return s, err
 	}
-	if (o.Tool != claudeTool && o.Tool != codexTool) || !slices.Contains(prefs.Portable.Providers, o.Tool) {
-		return s, errors.New("enable the target in Settings and choose claude or codex")
+	if !slices.Contains(service.ProjectAgents(), o.Tool) || !slices.Contains(prefs.Portable.Providers, o.Tool) {
+		return s, errors.New("enable the target in Settings and choose claude, codex or antigravity")
 	}
 	w, err := currentProject(prefs, o.Project)
 	if err != nil {
@@ -153,7 +155,7 @@ func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open Op
 	}
 	if o.OnStart {
 		if !s.recall {
-			return s, errors.New("review the Cairn skill before enabling startup")
+			return s, fmt.Errorf("review the Cairn skill before enabling startup: %s", strings.Join(s.Notices, " · "))
 		}
 		if err = s.enableStartup(o.Capture); err != nil {
 			return s, err

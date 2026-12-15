@@ -43,7 +43,10 @@ func (m *Model) providerPicker(source string) {
 }
 
 func (m *Model) toggleProvider() {
-	name := config.Providers()[m.pos]
+	m.toggleChoice(config.Providers()[m.pos])
+}
+
+func (m *Model) toggleChoice(name string) {
 	i := slices.Index(m.choices, name)
 	if i < 0 {
 		m.choices = append(m.choices, name)

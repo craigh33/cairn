@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,7 +21,7 @@ import (
 const capture = "capture"
 
 func (w Workspace) hasStartup(prefs config.Settings, tool string, requireCapture bool) bool {
-	if (tool != claudeTool && tool != codexTool) || !slices.Contains(prefs.Portable.Providers, tool) {
+	if !slices.Contains(service.ProjectAgents(), tool) || !slices.Contains(prefs.Portable.Providers, tool) {
 		return false
 	}
 	raw, ok, err := filesystem.NewPlan(prefs.PrivateDir).Read(w.startupFile(tool))
@@ -31,24 +29,19 @@ func (w Workspace) hasStartup(prefs config.Settings, tool string, requireCapture
 		(bytes.Equal(raw, w.captureData()) || (!requireCapture && bytes.Equal(raw, w.accessData())))
 }
 
-func submittedPreference(input io.Reader) string {
+func readHook(input io.Reader, event any) bool {
 	const maxEvent = 64 * 1024
+	data, err := io.ReadAll(io.LimitReader(input, maxEvent+1))
+	return err == nil && len(data) <= maxEvent && utf8.Valid(data) && json.Unmarshal(data, event) == nil
+}
+
+func submittedPreference(input io.Reader) string {
 	var event struct {
 		Event  string `json:"hook_event_name"`
 		CWD    string `json:"cwd"`
 		Prompt string `json:"prompt"`
 	}
-	data, err := io.ReadAll(io.LimitReader(input, maxEvent+1))
-	if err != nil || len(data) > maxEvent || !utf8.Valid(data) || json.Unmarshal(data, &event) != nil ||
-		event.Event != "UserPromptSubmit" || !filepath.IsAbs(event.CWD) {
-		return ""
-	}
-	here, err := os.Stat(".")
-	if err != nil {
-		return ""
-	}
-	submitted, err := os.Stat(event.CWD)
-	if err != nil || !os.SameFile(here, submitted) {
+	if !readHook(input, &event) || event.Event != "UserPromptSubmit" || !sameDirectory(".", event.CWD) {
 		return ""
 	}
 	return service.SuggestedPreference(event.Prompt)
@@ -69,21 +62,8 @@ func (w Workspace) capturePrompt(
 	if text == "" {
 		return nil
 	}
-	db, err := open(ctx, prefs.Config)
-	if err != nil {
-		return errors.New("cannot open private preference storage")
-	}
-	defer db.DB.Close()
-	key := w.accessFile()
-	rules, err := db.Preferences(ctx, key)
-	if err != nil {
-		return err
-	}
-	changed, err := rules.Suggest(tool, text)
+	changed, err := w.saveSuggestion(ctx, prefs, tool, text, open)
 	if err != nil || !changed {
-		return err
-	}
-	if err = db.SavePreferences(ctx, key, rules); err != nil {
 		return err
 	}
 	return writeJSON(
@@ -92,11 +72,35 @@ func (w Workspace) capturePrompt(
 	)
 }
 
+func (w Workspace) saveSuggestion(
+	ctx context.Context,
+	prefs config.Settings,
+	tool, text string,
+	open OpenStore,
+) (bool, error) {
+	db, err := open(ctx, prefs.Config)
+	if err != nil {
+		return false, errors.New("cannot open private preference storage")
+	}
+	defer db.DB.Close()
+	key := w.accessFile()
+	rules, err := db.Preferences(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	changed, err := rules.Suggest(tool, text)
+	if err != nil || !changed {
+		return false, err
+	}
+	return true, db.SavePreferences(ctx, key, rules)
+}
+
 // PreferenceReview identifies the exact project and revision displayed for review.
 type PreferenceReview struct {
 	service.Preferences
 
-	Project string `json:"project"`
+	Project   string   `json:"project"`
+	Available []string `json:"available"`
 
 	binding string
 }
@@ -110,15 +114,19 @@ func reviewProject() (config.Settings, Workspace, error) {
 	if err != nil {
 		return prefs, w, err
 	}
-	if err = checkPrivateState(prefs.PrivateDir); err != nil {
-		return prefs, w, err
+	return prefs, w, w.checkGrant(prefs)
+}
+
+func (w Workspace) checkGrant(prefs config.Settings) error {
+	if err := checkPrivateState(prefs.PrivateDir); err != nil {
+		return err
 	}
 	raw, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(w.accessFile())
 	if err != nil || !found || !bytes.Equal(raw, w.accessData()) || prefs.Machine.Repository != w.Repo ||
 		prefs.Machine.Project != w.Project {
-		return prefs, w, errors.New("enable project access in Switch agent first")
+		return errors.New("enable project access in Switch agent first")
 	}
-	return prefs, w, nil
+	return nil
 }
 
 // ProjectPreferences returns the current checkout's suggestions and active rules.
@@ -137,7 +145,13 @@ func ProjectPreferences(ctx context.Context, open OpenStore) (PreferenceReview, 
 	}
 	defer db.DB.Close()
 	p, err := db.Preferences(ctx, w.accessFile())
-	return PreferenceReview{Project: w.Project, Preferences: p, binding: w.accessFile()}, err
+	r := PreferenceReview{Project: w.Project, Preferences: p, binding: w.accessFile(), Available: []string{}}
+	for _, tool := range service.ProjectAgents() {
+		if w.hasStartup(prefs, tool, false) {
+			r.Available = append(r.Available, tool)
+		}
+	}
+	return r, err
 }
 
 // Decide rechecks the binding and revision before applying one user decision.

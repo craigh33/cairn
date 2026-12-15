@@ -125,8 +125,10 @@ func (w Workspace) managedDestination(root string, item models.Artifact) (servic
 		o.client = cmp.Or(w.Client, "v3")
 	case antigravityTool:
 		o.client = cmp.Or(w.Client, "cli")
-		if err := verifyRuleManifest(root, w.Project); err != nil {
-			return service.Renderers{}, err
+		if item.Kind != models.Bundle {
+			if err := verifyRuleManifest(root, w.Project); err != nil {
+				return service.Renderers{}, err
+			}
 		}
 	}
 	dest, err := o.destination(io.Discard)

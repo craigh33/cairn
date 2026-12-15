@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,7 +11,11 @@ import (
 	"github.com/craigh33/cairn/internal/cli"
 )
 
-const preferences = "Project preferences"
+const (
+	preferences     = "Project preferences"
+	recipients      = "Choose receiving agents"
+	antigravityName = "antigravity"
+)
 
 func (m *Model) openPreferences() tea.Cmd {
 	open := m.open
@@ -40,11 +45,18 @@ func (m *Model) preferenceRows() []row {
 }
 
 func (m *Model) preferenceKey(key string) tea.Cmd {
-	if m.pos >= len(m.rules.Items) {
+	if key == keySave && m.page != recipients {
+		return nil
+	}
+	index := m.pos
+	if m.page == recipients {
+		index = m.sharePos
+	}
+	if index >= len(m.rules.Items) {
 		return nil
 	}
 	rules, open := m.rules, m.open
-	item := rules.Items[m.pos]
+	item := rules.Items[index]
 	detail := fmt.Sprintf(
 		"Project · %s\nFrom · %s\nRevision · %d\n\n%s",
 		rules.Project,
@@ -66,18 +78,30 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 		})
 	}
 	switch key {
+	case "r":
+		m.chooseRecipients(item.Targets)
 	case keyEnter:
 		m.show(
 			"Project preference",
-			detail+"\n\n1 Claude · 2 Codex · 3 Both · e Edit · d Remove\nPress Esc before choosing an action.",
+			detail+"\n\nr Choose agents · e Edit · d Remove\n1 Claude · 2 Codex · 3 Claude and Codex · 4 Antigravity\nPress Esc before choosing an action.",
 		)
-	case "1", "2", "3":
-		target := map[string]string{"1": claudeName, "2": codexName, "3": "claude,codex"}[key]
+	case "1", "2", "3", "4", keySave:
+		target := map[string]string{"1": claudeName, "2": codexName, "3": "claude,codex", "4": antigravityName}[key]
+		if key == keySave {
+			target = strings.Join(m.choices, ",")
+		}
+		warning := "This replaces the recipient list. Hosted agents may receive the rule."
+		if strings.Contains(target, codexName) {
+			warning += " Codex treats it as a developer instruction."
+		}
+		if strings.Contains(target, antigravityName) {
+			warning += " Antigravity workspace hooks can run in the CLI and App."
+		}
 		return decide(
 			"approve",
 			target,
 			"Send to "+target+" on startup?",
-			detail+"\n\nThis replaces the recipient list. Hosted agents may receive the rule. Codex treats it as a developer instruction.",
+			detail+"\n\n"+warning,
 		)
 	case "d":
 		return decide("remove", "", "Remove preference?", detail+"\n\nThis stops delivery in new sessions.")
@@ -93,4 +117,43 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 		})
 	}
 	return nil
+}
+
+func (m *Model) recipientRows() []row {
+	var rows []row
+	for _, name := range m.rules.Available {
+		rows = append(
+			rows,
+			row{label: mark(slices.Contains(m.choices, name)) + switchLabel(name), hint: "Startup enabled"},
+		)
+	}
+	return rows
+}
+
+func (m *Model) recipientKey(key string) tea.Cmd {
+	switch key {
+	case keySpace, " ":
+		m.toggleChoice(m.rules.Available[m.pos])
+	case keyEnter, keySave:
+		if len(m.choices) == 0 {
+			m.status = "Select at least one agent"
+			return nil
+		}
+		return m.preferenceKey(keySave)
+	}
+	return nil
+}
+
+func (m *Model) chooseRecipients(targets []string) {
+	if len(m.rules.Available) == 0 {
+		m.status = "Enable startup in Switch agent first"
+		return
+	}
+	m.sharePos, m.pos, m.page = m.pos, 0, recipients
+	m.choices = nil
+	for _, tool := range m.rules.Available {
+		if slices.Contains(targets, tool) {
+			m.choices = append(m.choices, tool)
+		}
+	}
 }

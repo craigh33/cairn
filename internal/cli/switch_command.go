@@ -60,7 +60,7 @@ func (s SwitchPlan) MemoryHelp() string {
 		return ""
 	}
 	prefix := "$cairn"
-	if s.Tool == claudeTool {
+	if s.Tool != codexTool {
 		prefix = "/cairn"
 	}
 	lines := []string{
@@ -68,6 +68,9 @@ func (s SwitchPlan) MemoryHelp() string {
 		s.memoryPrompt(prefix + " "),
 		prefix + " wrap-up",
 		prefix + " resume",
+	}
+	if s.Tool == antigravityTool {
+		lines = append(lines, "In Antigravity CLI, check /skills from the repository root.")
 	}
 	if s.OnStart {
 		lines = append(lines, "Review Cairn hooks in your client with /hooks.")
@@ -94,22 +97,7 @@ func (s SwitchPlan) MemoryHelp() string {
 func (s SwitchPlan) Summary() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Project · %s\n%s\n", s.Project, s.Destination)
-	if s.OnStart {
-		fmt.Fprintf(
-			&b,
-			"Enable automatic project refresh on startup.\nReview the project hook · %s\nCommand · cairn agent session-start %s\n",
-			hookPath(s.Tool),
-			s.Tool,
-		)
-		b.WriteString("Send approved rules and memory availability at startup. Review trust in /hooks.\n")
-	}
-	if s.OnStart && !s.Capture {
-		b.WriteString("Startup only. This replaces any Cairn prompt capture hook for this agent.\n")
-	}
-	if s.Capture {
-		fmt.Fprintf(&b, "Command · cairn agent capture %s\n", s.Tool)
-		b.WriteString("Check each prompt locally. Save matching rules in the configured database for review.\n")
-	}
+	s.describeHooks(&b)
 	if s.Bind {
 		b.WriteString("Remember this project on this machine.\n")
 	}
@@ -157,7 +145,7 @@ func switchCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	var opts SwitchOptions
 	var apply bool
 	cmd := &cobra.Command{
-		Use:   "switch claude|codex",
+		Use:   "switch claude|codex|antigravity",
 		Short: "Preview project skills and optional Cairn memory access",
 		Args:  cobra.ExactArgs(1),
 	}
@@ -215,4 +203,34 @@ func showMemoryPrompt(out io.Writer, plan SwitchPlan) error {
 		return err
 	}
 	return nil
+}
+
+func (s SwitchPlan) describeHooks(b *strings.Builder) {
+	if s.Tool == antigravityTool {
+		b.WriteString("Antigravity shares .agents/skills with Codex. Check /skills for overrides.\n")
+		if s.OnStart {
+			b.WriteString("The CLI and App share hooks. Open only this repository root.\n")
+			if s.Capture {
+				b.WriteString(
+					"Check the latest message on the first model call. Review suggestions with v.\n",
+				)
+			}
+		}
+	}
+	if s.OnStart {
+		fmt.Fprintf(
+			b,
+			"Enable automatic project refresh on startup.\nReview the project hook · %s\nCommand · cairn agent session-start %s\n",
+			hookPath(s.Tool),
+			s.Tool,
+		)
+		b.WriteString("Send approved rules and memory availability at startup. Review trust in /hooks.\n")
+	}
+	if s.OnStart && !s.Capture {
+		b.WriteString("Startup only. This replaces any Cairn prompt capture hook for this agent.\n")
+	}
+	if s.Capture {
+		fmt.Fprintf(b, "Command · cairn agent capture %s\n", s.Tool)
+		b.WriteString("Check prompts locally. Save matching rules in the configured database for review.\n")
+	}
 }

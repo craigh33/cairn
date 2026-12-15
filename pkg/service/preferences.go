@@ -31,8 +31,6 @@ type Preferences struct {
 }
 
 const (
-	preferenceClaude   = "claude"
-	preferenceCodex    = "codex"
 	maxRules           = 64
 	maxPreferenceBytes = 320
 	contextBudget      = 2048
@@ -79,9 +77,18 @@ func validPreference(text string) bool {
 	return !private.MatchString(text) && !Sensitive(models.File{Data: []byte(text)})
 }
 
+// ProjectAgents lists clients supporting the shared skill and project preferences.
+func ProjectAgents() []string {
+	return []string{codexAgent, claudeAgent, antigravityAgent}
+}
+
 func validTargets(targets []string) bool {
-	return slices.Equal(targets, []string{preferenceClaude}) || slices.Equal(targets, []string{preferenceCodex}) ||
-		slices.Equal(targets, []string{preferenceClaude, preferenceCodex})
+	for i, tool := range targets {
+		if !slices.Contains(ProjectAgents(), tool) || slices.Contains(targets[:i], tool) {
+			return false
+		}
+	}
+	return len(targets) > 0
 }
 
 // Check validates the entire set before use, including records read from SQL.
@@ -92,12 +99,12 @@ func (p *Preferences) Check() error {
 	seen := map[string]bool{}
 	for _, item := range p.Items {
 		if !models.ValidName(item.ID) || seen[item.ID] || !validPreference(item.Text) ||
-			(item.Source != preferenceClaude && item.Source != preferenceCodex) || (len(item.Targets) > 0 && !validTargets(item.Targets)) {
+			!slices.Contains(ProjectAgents(), item.Source) || (len(item.Targets) > 0 && !validTargets(item.Targets)) {
 			return errors.New("invalid project preference")
 		}
 		seen[item.ID] = true
 	}
-	for _, tool := range []string{preferenceClaude, preferenceCodex} {
+	for _, tool := range ProjectAgents() {
 		if len(p.Context(tool)) > contextBudget {
 			return errors.New("preference limit reached, shorten or remove a rule first")
 		}
@@ -148,7 +155,7 @@ func (p *Preferences) Review(id, action, value string) error {
 	case "approve":
 		targets := strings.Split(value, ",")
 		if !validTargets(targets) {
-			return errors.New("choose claude, codex or claude,codex")
+			return errors.New("choose distinct project agents separated by commas")
 		}
 		items[i].Targets = targets
 	case "edit":

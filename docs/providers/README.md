@@ -1,6 +1,6 @@
 # Provider evidence
 
-[Switch a project](../usage.md#switch-from-claude-code-to-codex) between Claude Code and Codex with compatible skills and optional access to Cairn memories. See [what carries across](switching.md).
+[Switch a project](../usage.md#switch-from-claude-code-to-codex) between Claude Code, Codex and Antigravity with compatible skills and optional access to Cairn memories. See [what carries across](switching.md).
 
 Cairn refreshes portable notes and enabled Claude topics on launch. [Share a memory](../usage.md#share-a-memory) writes an explicitly approved copy as active guidance. The five project destinations and four supported personal destinations have been checked with local fixtures and Cairn’s own readers. Verify activation with your client. Output below refers to staging in a directory chosen by the user. Direct writes to generated agent memory stores are unsupported.
 
@@ -12,7 +12,7 @@ Cairn refreshes portable notes and enabled Claude topics on launch. [Share a mem
 | [Kiro](kiro.md) | Read steering and stage native v3 modes | Reviewed Markdown. JSONL pending a versioned sample | Native staging and opt-in shared discovery | Fixtures. CLI requires sign-in |
 | [Antigravity](antigravity.md) | Read App or CLI rules and stage compatible defaults | Reviewed excerpts | Default roots with workflow collision checks | Fixtures. CLI requires sign-in |
 
-Cross-provider output is limited to compatible Claude and Codex content. Private notes enter the checkout through an explicit portable share, push or backup. Library staging never turns notes into instructions.
+Cairn translates compatible Claude and Codex content. Antigravity can also receive their unrestricted project skills. Private notes enter the checkout through an explicit portable share, push or backup. Library staging never turns notes into instructions.
 
 ## Moving between agents
 

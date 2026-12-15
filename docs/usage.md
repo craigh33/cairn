@@ -46,6 +46,20 @@ Use `.cairn` to keep the configuration you want to carry between machines. A pri
 
 Cairn saves compatible skills, companion files and destination choices in `.cairn`. It remembers the active repository on this machine. To carry a decision to another machine, select it in **Memories**, press **s** and review a portable copy in **.cairn**. Private notes and access approvals stay local. A restored project requires fresh approval on the new machine.
 
+### Use Antigravity
+
+Enable Antigravity in Settings. Open Cairn in the repository, press **w** and choose **Use with Antigravity**. Pick one option, press **Enter** to preview, then **y** to apply.
+
+| Key | CLI preview | What it enables |
+| --- | --- | --- |
+| **m** | `cairn switch antigravity --with-memory` | The shared project skill for search, saving decisions and handoffs |
+| **s** | `cairn switch antigravity --on-start` | The skill and automatic refresh of approved context at session start |
+| **c** | `cairn switch antigravity --capture` | Both features plus local checks for explicit project preferences |
+
+For a scripted install, repeat the preview with `--apply`. Check compatible skills in the preview. Antigravity and Codex share `.agents/skills/`. The Antigravity CLI and App can both run `.agents/hooks.json`. Keep this file local unless you intend to share its commands. Existing custom hooks stay untouched. Choose **m** alone if they conflict.
+
+Start Antigravity CLI in the repository root as the only workspace. Review `/skills` and `/hooks`. Try `/cairn resume` after a Claude Code or Codex wrap-up. Use `/cairn wrap-up` to hand work back. Approved preferences travel separately. With capture enabled, check **v** in Cairn for suggestions. Antigravity capture is silent and checks only the first model invocation with the required session fields. See [client requirements and test coverage](providers/antigravity.md#project-memory-and-hooks).
+
 ### Wrap up and resume
 
 In the same Git checkout, open **w** and select Claude Code. Press **m** for the memory skill, **Enter** to preview and **y** to apply. Repeat for Codex. For automatic refresh, press **s** in Switch agent instead of **m** for each receiving client. This includes the skill. Review the hook in the client’s `/hooks` screen and approve it only in a trusted project.
@@ -66,12 +80,12 @@ Tell Claude Code once how you want PRs written and use that preference in Codex.
 
 1. In the project, open Cairn and press **w**. Choose Claude Code, press **c** for prompt capture, then **Enter** to review and **y** to apply. This includes the skill and startup refresh. Choose Codex the same way, using **s** for startup alone or **c** to capture in both directions. Review the commands in each client's `/hooks` screen. Codex requires explicit hook trust.
 2. In a fresh Claude session, say “For this repo, always include test results in PR descriptions.” Cairn checks submitted prompts locally and saves the suggested wording and source agent in the configured database. It reads no transcript. A remote PostgreSQL database will receive matching suggestions.
-3. From Overview, press **v**. Inspect the exact wording with **Enter**, then **Esc** to return. Choose **1** for Claude, **2** for Codex or **3** for both. Confirm with **y**. This replaces the recipient list. **e** edits and pauses delivery until you approve again. **d** removes a rule.
+3. From Overview, press **v**. Inspect the exact wording with **Enter**, then **Esc** to return. Press **r** to choose agents with startup enabled. Toggle each with **Space** and review with **Enter**. Shortcuts are **1** for Claude, **2** for Codex, **3** for Claude and Codex together and **4** for Antigravity. Confirm with **y**. This replaces the recipient list. **e** edits and pauses delivery until you approve again. **d** removes a rule.
 4. Start a new Codex session in this checkout. Ask “Draft the PR description.” The approved preference reaches the client automatically. A hosted model can receive it and Codex can treat it as a developer instruction. Review the result. Existing sessions keep earlier context.
 
 Capture recognises short, single-line English requests with an explicit project scope and wording such as “always”, “never” or “prefer”. It skips questions, common one-off requests, exact duplicates and likely secrets. Detection is best effort. Keep private details out of preferences. Cairn keeps up to 64 entries per checkout, each up to 320 bytes, with a 2 KiB budget for each agent's approved preference block. Older decisions stay searchable on demand.
 
-For scripts, preview `cairn switch claude --capture` and `cairn switch codex --on-start`, then repeat each with `--apply` after review. Use the ID and current revision from `cairn preferences list` with `cairn preferences approve ID REVISION codex`, `cairn preferences edit ID REVISION 'new wording'` or `cairn preferences remove ID REVISION`. A stale review requires a fresh list. Any process with the same local access can use these commands. Protect the configured database and agent shell permissions.
+For scripts, preview `cairn switch claude --capture` and `cairn switch codex --on-start`, then repeat each with `--apply` after review. Use the ID and current revision from `cairn preferences list` with `cairn preferences approve ID REVISION codex`, `cairn preferences edit ID REVISION 'new wording'` or `cairn preferences remove ID REVISION`. For multiple recipients use comma-separated names, for example `cairn preferences approve ID REVISION codex,antigravity`. A stale review requires a fresh list. Any process with the same local access can use these commands. Protect the configured database and agent shell permissions.
 
 To stop capture and keep startup, apply **s** alone or `--on-start` for that agent. Cairn can replace its own exact hook templates and leaves customised files alone. To stop all access, use `cairn agent disconnect`. It leaves preferences in the database. Remove unwanted rules before re-enabling startup, which resumes approved delivery. These rules stay out of the portable library and note backups.
 
@@ -107,7 +121,7 @@ Open **Managed files** with **m**. Each row shows its project or personal scope,
 2. Press **d** to choose destinations for a file. Use **Space**, **Ctrl+S** and **y**. Clear them all to detach the file. This leaves existing agent files in place. A disabled provider stays paused until you enable it in Settings.
 3. Highlight a file in the scope you want to update. Press **r** to see the combined diff for that entire scope. Check shared paths, executable assets and skipped items. Press **y** to approve or **Esc** to cancel. The first approval on a new machine also records matching files locally.
 
-Cairn can translate compatible Claude and Codex guidance and skills. Kiro v3 and Antigravity CLI use their native formats. Cursor library transfers remain preview-only. A missing destination can be created after review. Cairn skips incompatible rules, external edits, previously managed files removed outside Cairn and existing files without a matching local baseline. Resolve differences before trying again. Changes to the reviewed plan invalidate the approval.
+Cairn can translate compatible Claude and Codex guidance and skills. Antigravity also accepts unrestricted Claude and Codex project skills. Kiro v3 and Antigravity use their native rule formats. Cursor library transfers remain preview-only. A missing destination can be created after review. Cairn skips incompatible rules, external edits, previously managed files removed outside Cairn and existing files without a matching local baseline. Resolve differences before trying again. Changes to the reviewed plan invalidate the approval.
 
 ### Restore on another machine
 

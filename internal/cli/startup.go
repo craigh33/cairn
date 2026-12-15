@@ -10,11 +10,16 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	google "github.com/craigh33/cairn/internal/mappers/antigravity"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func hookPath(tool string) string {
+	if tool == antigravityTool {
+		return google.HookPath
+	}
 	if tool == claudeTool {
 		return ".claude/settings.local.json"
 	}
@@ -22,6 +27,9 @@ func hookPath(tool string) string {
 }
 
 func hookFile(tool string, capture bool) models.File {
+	if tool == antigravityTool {
+		return google.HookFile(capture)
+	}
 	extra := ""
 	if capture {
 		extra = fmt.Sprintf(`,
@@ -88,7 +96,7 @@ func (s *switchSnapshot) enableStartup(capture bool) error {
 }
 
 func (w Workspace) disableStartup(grants *filesystem.Plan) error {
-	for _, tool := range []string{claudeTool, codexTool} {
+	for _, tool := range service.ProjectAgents() {
 		name := w.startupFile(tool)
 		prior, found, err := grants.Read(name)
 		if err != nil {
@@ -111,12 +119,13 @@ func (w Workspace) startSession(
 	open OpenStore,
 	out io.Writer,
 ) error {
-	if !w.hasStartup(prefs, tool, false) {
-		return nil
-	}
 	report, message, err := w.refreshSession(ctx, prefs, open, tool)
+	incomplete := err != nil || report.Skipped > 0 || len(report.Conflicts) > 0
+	if tool == antigravityTool {
+		return writeJSON(out, google.Startup(message, incomplete))
+	}
 	output := map[string]any{}
-	if err != nil || report.Skipped > 0 || len(report.Conflicts) > 0 {
+	if incomplete {
 		output["systemMessage"] = "Cairn refresh incomplete. Open Cairn to review project memories."
 	}
 	if message == "" || err != nil {

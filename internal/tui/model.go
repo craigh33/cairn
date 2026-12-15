@@ -442,6 +442,8 @@ func (m *Model) shortcut(key string) tea.Cmd {
 
 func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
+	case recipients:
+		return m.recipientKey(key)
 	case preferences:
 		return m.preferenceKey(key)
 	case switchAgent:
@@ -504,6 +506,8 @@ func (m *Model) homeKey(key string) tea.Cmd {
 
 func (m *Model) enter() tea.Cmd {
 	switch m.page {
+	case recipients:
+		return m.recipientKey(keyEnter)
 	case preferences:
 		return m.preferenceKey(keyEnter)
 	case switchAgent:
@@ -600,6 +604,8 @@ func (m *Model) escape() tea.Cmd {
 			return m.reload()
 		}
 		m.goTo(settings)
+	case recipients:
+		m.page, m.pos, m.status = preferences, m.sharePos, ""
 	case destinations:
 		m.page, m.pos, m.status = managed, m.sharePos, ""
 	case share:

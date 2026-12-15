@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const switchAgent = "Switch agent"
@@ -24,13 +25,13 @@ type switchState struct {
 
 func (m *Model) chooseAgent() tea.Cmd {
 	var tools []string
-	for _, tool := range []string{codexName, claudeName} {
+	for _, tool := range service.ProjectAgents() {
 		if slices.Contains(m.prefs.Portable.Providers, tool) {
 			tools = append(tools, tool)
 		}
 	}
 	if len(tools) == 0 {
-		m.status = "Enable Claude or Codex in Settings"
+		m.status = "Enable Claude, Codex or Antigravity in Settings"
 		return nil
 	}
 	return m.run("Finding project memories and skills", false, func(_ context.Context) result {
@@ -43,6 +44,9 @@ func (m *Model) chooseAgent() tea.Cmd {
 }
 
 func switchLabel(tool string) string {
+	if tool == antigravityName {
+		return "Antigravity"
+	}
 	if tool == codexName {
 		return "Codex"
 	}

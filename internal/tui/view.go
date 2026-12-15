@@ -71,6 +71,8 @@ func (m *Model) rows() []row {
 		}
 	case providers:
 		return m.sourceRows()
+	case recipients:
+		return m.recipientRows()
 	case preferences:
 		return m.preferenceRows()
 	case switchAgent:
@@ -254,8 +256,10 @@ func (m *Model) contextFooter() string {
 	switch m.page {
 	case switchAgent:
 		return "c Capture  s Startup  m Memory  Enter Preview  Esc"
+	case recipients:
+		return "Space Toggle  Enter Review  Esc Back"
 	case preferences:
-		return "Enter View  1 Claude  2 Codex  3 Both  e Edit  d Remove  Esc"
+		return "r Choose agents  Enter View  e Edit  d Remove  Esc"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
@@ -469,6 +473,8 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
+	case preferences:
+		return "r Agents  Enter View  e Edit  d Del"
 	case notes:
 		return "a Add  e Edit  d Del  s Share  /"
 	case home:

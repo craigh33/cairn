@@ -50,7 +50,7 @@ cairn
 Press **Space** to change the detected providers and **Enter** to start. You can leave them all unchecked. Cairn refreshes portable notes and selected Claude Code memories on every launch.
 
 - **/** searches private memories. To keep one across machines, press **s** and review a copy in **.cairn**.
-- **w** in a Git repository opens [Switch agent](docs/usage.md#switch-from-claude-code-to-codex). Choose Codex or Claude Code. Press **m** to include the optional project memory skill, **Enter** to preview and **y** to approve.
+- **w** in a Git repository opens [Switch agent](docs/usage.md#switch-from-claude-code-to-codex). Choose Codex, Claude Code or [Antigravity](docs/usage.md#use-antigravity). Press **m** to include the optional project memory skill, **Enter** to preview and **y** to approve.
 - **c** in Switch agent lets Cairn suggest [project preferences](docs/usage.md#project-preferences) from prompts. Press **v** on Overview to choose which agents receive them.
 - **a** reviews individual skills and rules. **m** on Overview opens [Managed files](docs/usage.md#update-providers-from-cairn).
 

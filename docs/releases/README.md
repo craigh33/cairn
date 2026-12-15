@@ -25,7 +25,7 @@ The installer prints the full path. Run `cairn` if the directory is on your PATH
 
 Choose providers with **Space** and save with **Enter**. Cairn remembers your choices and refreshes supported memories automatically. Leave all providers unchecked to start with just your library. From Overview in a repository, press **w** to [switch agents](https://github.com/craigh33/cairn/blob/main/docs/usage.md#switch-from-claude-code-to-codex), **/** to search memories or **a** to review existing skills and configuration.
 
-In Switch agent, press **m** to include project memory access. After you review and approve, adapt the sample prompt in a fresh session with `$cairn` in Codex or `/cairn` in Claude Code.
+In Switch agent, press **m** to include project memory access. After you review and approve, adapt the sample prompt in a fresh session with `$cairn` in Codex or `/cairn` in Claude Code or Antigravity. For Antigravity, open the repository root and check `/skills` and `/hooks` after review.
 
 For optional [project preferences](https://github.com/craigh33/cairn/blob/main/docs/usage.md#project-preferences), use **c** in Switch agent to capture suggestions, then **v** on Overview to review recipients. Back up your database before upgrading if you may need to return to schema 5.
 
