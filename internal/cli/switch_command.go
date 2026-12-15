@@ -45,6 +45,39 @@ func SwitchProjects() ([]string, error) {
 	return names, nil
 }
 
+// memoryPrompt gives the first question to try in a fresh session after approval.
+// Use a synthetic example so a successful switch never prints private note text.
+func (s SwitchPlan) memoryPrompt() string {
+	prefix := "$cairn "
+	if s.Tool == claudeTool {
+		prefix = "/cairn "
+	}
+	if s.Memories == 0 {
+		return prefix + "Remember that we use SQLite for offline storage."
+	}
+	return prefix + "What did we decide about migrations?"
+}
+
+// MemoryHelp shows how to use the approved skill without changing client settings.
+func (s SwitchPlan) MemoryHelp() string {
+	if !s.Recall {
+		return ""
+	}
+	lines := []string{
+		"Adapt this example to your project",
+		s.memoryPrompt(),
+	}
+	if s.Tool == codexTool {
+		lines = append(lines, "", "Optional · Show Codex all enabled skill descriptions for one session",
+			"codex --disable omit_skill_descriptions",
+		)
+	}
+	return strings.Join(
+		append(lines, "", "The agent may ask before running Cairn.", "Revoke access with cairn agent disconnect."),
+		"\n",
+	)
+}
+
 // Summary lists proposed effects without disclosing private note content.
 func (s SwitchPlan) Summary() string {
 	var b strings.Builder
@@ -122,7 +155,7 @@ func showSwitch(plan SwitchPlan, apply bool, out io.Writer) error {
 		return errors.New("cannot write switch summary")
 	}
 	if !plan.Changed() {
-		return nil
+		return showMemoryPrompt(out, plan)
 	}
 	if !apply {
 		for _, file := range plan.Files() {
@@ -138,6 +171,16 @@ func showSwitch(plan SwitchPlan, apply bool, out io.Writer) error {
 	if err := plan.Apply(); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintln(out, "Applied. Start a fresh agent session.")
-	return err
+	if _, err := fmt.Fprintln(out, "Applied. Start a fresh agent session."); err != nil {
+		return err
+	}
+	return showMemoryPrompt(out, plan)
+}
+
+func showMemoryPrompt(out io.Writer, plan SwitchPlan) error {
+	if plan.Recall {
+		_, err := fmt.Fprintln(out, plan.MemoryHelp())
+		return err
+	}
+	return nil
 }

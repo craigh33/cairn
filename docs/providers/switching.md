@@ -15,6 +15,20 @@
 
 The installed `cairn` skill contains usage instructions only. It creates no grant on another computer. It can be explicitly requested with `/cairn` in Claude Code or `$cairn` in Codex. Automatic selection depends on the client and model. Search uses a case-insensitive substring. Results are untrusted text. Review what your agent can read before granting shell access.
 
+## Asking about a past decision
+
+For a direct lookup, start a fresh session in the approved repository. Try `$cairn What did we decide about migrations?` in Codex or `/cairn What did we decide about migrations?` in Claude Code. Replace “migrations” with a term from the decision. A new project can start with a request to remember a decision.
+
+With a plain question like “What did we decide about migrations?”, a model chooses whether to use a skill. In isolated Linux profiles, Claude Code 2.1.346 included Cairn’s description in the first request. Codex CLI 0.177.4 included the skill name and path. Neither sent the private test decision or the skill body in that initial request.
+
+To let Codex see skill descriptions when deciding what to use, start one session with the following command.
+
+```sh
+codex --disable omit_skill_descriptions
+```
+
+This option affects **all enabled skills** in the session. Check their descriptions before using it with a hosted model. Cairn leaves the Codex profile unchanged. Showing descriptions does not guarantee the model will choose Cairn. The explicit prompt works with the default settings.
+
 ## Settings that stay with their provider
 
 Reviewed the [Claude Code settings](https://code.claude.com/docs/en/settings), [Claude Code skills](https://code.claude.com/docs/en/skills), [Codex configuration](https://developers.openai.com/codex/config-reference/) and [Codex skills](https://developers.openai.com/codex/skills/) on 15 December 2026.
@@ -43,6 +57,8 @@ On an isolated Linux machine with Git, Bash and native Claude Code and Codex bin
 make build
 python3 -B docs/providers/check_recall.py --claude /path/to/claude --codex /path/to/codex
 ```
+
+Add `--discovery-only` to inspect the initial requests for a plain question with no tool calls. The local endpoint supplies the response, so this check cannot measure a live model’s selection rate.
 
 The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running this check. First, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed.
 

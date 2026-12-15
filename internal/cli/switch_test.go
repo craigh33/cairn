@@ -248,12 +248,44 @@ func TestSwitchReservedSkill(t *testing.T) {
 	write(t, repo, ".agents/skills/cairn/SKILL.md", "My custom skill")
 	runRefresh(t)
 	preview := runProject(t, 0, "switch", "codex", "--with-memory", "--apply")
-	if !strings.Contains(preview, "baseline") {
+	if !strings.Contains(preview, "baseline") || strings.Contains(preview, "Adapt this example") {
 		t.Fatal(preview)
 	}
 	runProject(t, 1, "agent", "search", "example")
 	data, err := os.ReadFile(filepath.Join(repo, ".agents/skills/cairn/SKILL.md"))
 	if err != nil || string(data) != "My custom skill" {
 		t.Fatal("replaced existing skill", err)
+	}
+}
+
+func TestSwitchPrompt(t *testing.T) {
+	switchHome(t)
+	runRefresh(t)
+	runProject(t, 0, "memory", "add", "Personal example")
+	for _, tool := range []string{"claude", "codex"} {
+		prefix := "$cairn"
+		if tool == "claude" {
+			prefix = "/cairn"
+		}
+		args := []string{"switch", tool, "--with-memory"}
+		if out := runProject(t, 0, args...); strings.Contains(out, "Adapt this example") {
+			t.Fatal("preview claimed success")
+		}
+		if out := runProject(t, 0, append(args, "--apply")...); !strings.Contains(out, prefix+" Remember") {
+			t.Fatal(out)
+		}
+		out := runProject(t, 0, args...)
+		if !strings.Contains(out, prefix+" Remember") ||
+			strings.Contains(out, "omit_skill_descriptions") != (tool == "codex") {
+			t.Fatal(out)
+		}
+		if out := runProject(t, 0, "switch", tool); strings.Contains(out, "Adapt this example") {
+			t.Fatal("skills only offered recall")
+		}
+	}
+	runProject(t, 0, "agent", "remember", "Unique decision")
+	out := runProject(t, 0, "switch", "codex", "--with-memory")
+	if !strings.Contains(out, "$cairn What did we decide") || strings.Contains(out, "Unique decision") {
+		t.Fatal(out)
 	}
 }
