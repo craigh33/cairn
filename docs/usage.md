@@ -113,7 +113,7 @@ Identical text in the same scope appears together. Press **Enter** to see source
 
 In Settings, press **o**, enter a folder such as `~/Notes/Work/Decisions` and select notes with **Space**. Press **r** to review and **y** to confirm. The default keeps personal notes private. To let approved agents search selected decisions, press **p**, enter `.` for the current repository and press **g** before review.
 
-Use `cairn vault connect "$HOME/Notes/Work/Decisions"` for a read-only preview. Repeat with `--apply` to import the current selection. [Obsidian setup and recovery](providers/obsidian.md) covers scope, agent access, refresh and disconnect.
+Use `cairn vault connect "$HOME/Notes/Work/Decisions"` for a read-only preview. Repeat with `--apply` to import the current selection. After `cairn sync`, use **Settings → Obsidian → Review changes** or `cairn vault review` to compare edits, keep both versions or relink a moved note. [Obsidian setup and recovery](providers/obsidian.md) covers scope, agent access, refresh and disconnect.
 
 ## Share a memory
 

@@ -13,6 +13,7 @@ import (
 const vaultPage = "Obsidian"
 
 type vaultState struct {
+	changes                []cli.VaultChange
 	plan                   cli.VaultPlan
 	project                string
 	here, agents, reviewed bool
@@ -50,13 +51,25 @@ func (m *Model) pickFolder() tea.Cmd {
 }
 
 func (m *Model) vaultRows() []row {
+	if m.vault.changes != nil {
+		var rows []row
+		for _, c := range m.vault.changes {
+			rows = append(rows, row{label: c.Path + " · " + c.State})
+		}
+		return rows
+	}
 	p := m.vault.plan
 	if len(p.Files) == 0 && m.vault.reviewed {
 		return []row{{label: "Use for publishing only"}}
 	}
 	if len(p.Files) == 0 {
 		if p.Connected() {
-			return []row{{label: "Check saved selection"}, {label: "Replace folder or scope"}, {label: "Disconnect"}}
+			return []row{
+				{label: "Check saved selection"},
+				{label: "Replace folder or scope"},
+				{label: "Disconnect"},
+				{label: "Review changes"},
+			}
 		}
 		return []row{{label: "Choose folder"}}
 	}
@@ -70,6 +83,9 @@ func (m *Model) vaultRows() []row {
 func (m *Model) vaultEnter() tea.Cmd {
 	p := m.vault.plan
 	switch {
+	case m.vault.changes != nil:
+		c := m.vault.changes[m.pos]
+		m.show(c.Path, c.Diff())
 	case len(p.Files) > 0:
 		f := p.Files[m.pos]
 		m.show(f.Path, string(f.Data))
@@ -77,6 +93,8 @@ func (m *Model) vaultEnter() tea.Cmd {
 		return m.reviewVault()
 	case !p.Connected() || m.pos == 1:
 		return m.pickFolder()
+	case m.pos == 3:
+		return m.vaultChanges()
 	case m.pos == 0:
 		return m.run("Checking Obsidian selection", false, func(ctx context.Context) result {
 			status := p.Status(ctx)
@@ -97,6 +115,9 @@ func (m *Model) vaultEnter() tea.Cmd {
 
 func (m *Model) vaultKey(key string) tea.Cmd {
 	v := &m.vault
+	if v.changes != nil {
+		return m.resolveVault(key)
+	}
 	files := v.plan.Files
 	if !v.reviewed || len(files) == 0 && key != "p" && key != "r" {
 		return nil
@@ -140,6 +161,9 @@ func (m *Model) vaultKey(key string) tea.Cmd {
 
 func (m *Model) vaultStatus() string {
 	v := m.vault
+	if v.changes != nil {
+		return "Enter Compare · Esc Defer"
+	}
 	if !v.reviewed {
 		return "Optional · local Markdown only"
 	}
@@ -185,5 +209,64 @@ func (m *Model) reviewVault() tea.Cmd {
 			}
 			return refreshed(ctx, refreshStatus(report), report)
 		})
+	})
+}
+
+func (m *Model) vaultChanges() tea.Cmd {
+	p, open := m.vault.plan, m.open
+	return m.run("Comparing Obsidian notes", false, func(ctx context.Context) result {
+		changes, err := p.Changes(ctx, open)
+		return result{err: err, apply: func(ui *Model) {
+			var pending []cli.VaultChange
+			for _, c := range changes {
+				if c.Pending() {
+					pending = append(pending, c)
+				}
+			}
+			if len(pending) == 0 {
+				ui.status = "No pending Obsidian changes"
+				return
+			}
+			ui.pos = 0
+			ui.vault.changes = pending
+			ui.status = ""
+		}}
+	})
+}
+
+func (m *Model) resolveVault(key string) tea.Cmd {
+	if key == "m" {
+		return m.input("New relative Markdown path", "", func(name string) tea.Cmd {
+			m.page = vaultPage
+			return m.previewChoice("", name)
+		})
+	}
+	choice := map[string]string{"l": cli.KeepLocal, "v": cli.KeepVault, "b": cli.KeepBoth, "u": cli.StopTracking}[key]
+	if choice == "" {
+		return nil
+	}
+	return m.previewChoice(choice, "")
+}
+
+func (m *Model) previewChoice(choice, name string) tea.Cmd {
+	c, open := m.vault.changes[m.pos], m.open
+	return m.run("Preparing Obsidian review", false, func(ctx context.Context) result {
+		var r cli.VaultResolution
+		var err error
+		if name != "" {
+			r, err = c.Relink(ctx, name)
+		} else {
+			r, err = c.Resolve(ctx, open, choice)
+		}
+		return result{err: err, apply: func(ui *Model) {
+			ui.ask("Apply Obsidian choice?", r.Details(), func() tea.Cmd {
+				return ui.run("Resolving Obsidian change", true, func(ctx context.Context) result {
+					if err := r.Apply(ctx, open); err != nil {
+						return result{err: err}
+					}
+					return refreshed(ctx, "Obsidian change reviewed", cli.SyncReport{})
+				})
+			})
+		}}
 	})
 }

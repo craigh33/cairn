@@ -24,6 +24,7 @@ import (
 
 // SyncReport summarises a private refresh without disclosing note text or local paths.
 type SyncReport struct {
+	VaultPending     int      `json:"vault_pending,omitempty"`
 	VaultNotes       int      `json:"vault_notes,omitempty"`
 	VaultUnavailable bool     `json:"vault_unavailable,omitempty"`
 	VaultMissing     int      `json:"vault_missing,omitempty"`
@@ -105,7 +106,10 @@ func (r SyncReport) VaultStatus() string {
 		return "Obsidian unavailable · "
 	}
 	if r.VaultMissing > 0 {
-		return fmt.Sprintf("Obsidian · %d missing or moved · ", r.VaultMissing)
+		return fmt.Sprintf("Obsidian · %d missing or moved · cairn vault review · ", r.VaultMissing)
+	}
+	if r.VaultPending > 0 {
+		return "Obsidian · cairn vault review · "
 	}
 	return ""
 }
@@ -260,6 +264,10 @@ func (r *refresh) accept(ctx context.Context, root string, note models.Memory) e
 		return err
 	}
 	old := r.byID[note.ID]
+	if unchangedVaultExport(note, old, baseline) {
+		r.Unchanged++
+		return nil
+	}
 	change, err := service.Reconcile(note, old, baseline)
 	switch {
 	case errors.Is(err, service.ErrSyncConflict):
@@ -268,11 +276,9 @@ func (r *refresh) accept(ctx context.Context, root string, note models.Memory) e
 		r.Skipped++
 	case change == nil:
 		r.Unchanged++
-		if baseline == "" {
-			return r.db.RecordBaseline(ctx, root, old)
-		}
+		return r.confirmRefresh(ctx, root, note, old, baseline)
 	default:
-		if err = r.db.SaveSynced(ctx, root, *change); err != nil {
+		if err = r.saveRefresh(ctx, root, note, *change); err != nil {
 			return err
 		}
 		r.byID[note.ID] = change.Memory

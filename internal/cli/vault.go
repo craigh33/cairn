@@ -74,6 +74,7 @@ func (p VaultPlan) Destination(dir string) (VaultPlan, error) {
 	p.next.Project, p.next.Repository = "", ""
 	p.next.Storage = p.prefs.StorageID()
 	p.next.Notes = nil
+	p.next.Bindings = nil
 	p.Preview = obsidian.Preview{}
 	if err = obsidian.CheckFolder(folder); err != nil {
 		return VaultPlan{}, err
@@ -220,6 +221,7 @@ func (p VaultPlan) Disconnect() error {
 	v := p.prior
 	v.Folder, v.Project, v.Repository, v.Storage = "", "", "", ""
 	v.Notes = nil
+	v.Bindings = nil
 	return p.prefs.SaveVault(v)
 }
 
@@ -248,6 +250,9 @@ func (p VaultPlan) Apply(ctx context.Context, open OpenStore) (SyncReport, error
 	defer db.DB.Close()
 	current, err := db.List(ctx, models.Scope{Project: p.next.Project})
 	if err != nil {
+		return SyncReport{}, err
+	}
+	if err = bindRestored(ctx, &p, db, current, preview.Files); err != nil {
 		return SyncReport{}, err
 	}
 	r := newRefresh(db, current, Workspace{})
@@ -305,23 +310,19 @@ func vaultRoot(v config.Vault) string {
 }
 
 func (r *refresh) importVault(ctx context.Context, v config.Vault, preview obsidian.Preview) error {
-	source := vaultSource(v)
+	before := len(r.Conflicts)
 	root := vaultRoot(v)
 	r.VaultMissing = preview.Missing
 	for _, n := range preview.Skipped {
 		r.Skipped += n
 	}
 	for _, file := range preview.Files {
-		n := obsidian.Memory(source, models.Scope{Project: v.Project}, file)
+		n := vaultMemory(v, file)
 		if err := r.accept(ctx, root, n); err != nil {
 			return err
 		}
-		if r.byID[n.ID].Content == n.Content {
-			if err := recordSource(ctx, r.db, root, n.ID, file.Data); err != nil {
-				return err
-			}
-		}
 		r.VaultNotes++
 	}
+	r.VaultPending = len(r.Conflicts) - before + len(v.Notes) - len(preview.Files) - preview.Missing
 	return ctx.Err()
 }

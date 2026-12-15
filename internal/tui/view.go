@@ -325,6 +325,9 @@ func (m *Model) footer() string {
 	case settings:
 		return "Enter Edit   o Obsidian   r Reset   Esc Back"
 	case vaultPage:
+		if m.vault.changes != nil {
+			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
+		}
 		if m.vault.reviewed && len(m.vault.plan.Files) == 0 {
 			return "p Scope  r Review  Esc Back"
 		}
@@ -498,6 +501,9 @@ func (m *Model) smallFooter() string {
 	case settings:
 		return "o Obsidian  Enter Edit  r Reset"
 	case vaultPage:
+		if m.vault.changes != nil {
+			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
+		}
 		if m.vault.reviewed {
 			return "Space Pick  p Scope  g Agents  r Review"
 		}

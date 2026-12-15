@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aymanbagabas/go-udiff"
 
@@ -28,14 +29,7 @@ type VaultPublication struct {
 	before        []byte
 	plan, receipt *filesystem.Plan
 	folder        os.FileInfo
-}
-
-func recordSource(ctx context.Context, db *repository.Notes, root, id string, data []byte) error {
-	old, err := db.SourceDigest(ctx, root, id)
-	if err != nil || old == string(digest(data)) {
-		return err
-	}
-	return db.RecordSource(ctx, root, id, data)
+	resolving     bool
 }
 
 // CanPublish reports whether a connection covers a memory's scope.
@@ -63,6 +57,16 @@ func (p VaultPlan) PreparePublication(
 	open OpenStore,
 	id string,
 	expected *models.Memory,
+) (VaultPublication, error) {
+	return p.publication(ctx, open, id, expected, false)
+}
+
+func (p VaultPlan) publication(
+	ctx context.Context,
+	open OpenStore,
+	id string,
+	expected *models.Memory,
+	resolving bool,
 ) (VaultPublication, error) {
 	if open == nil {
 		return VaultPublication{}, errors.New("private storage unavailable")
@@ -96,6 +100,7 @@ func (p VaultPlan) PreparePublication(
 	}
 	pub := VaultPublication{
 		connection: p,
+		resolving:  resolving,
 		note:       n,
 		folder:     folder,
 		plan:       filesystem.NewPlan(p.Folder()),
@@ -118,7 +123,7 @@ func (p VaultPlan) PreparePublication(
 func (p *VaultPublication) imported(ctx context.Context, db *repository.Notes) error {
 	v := p.connection.prior
 	name := p.note.Extensions["native.path"]
-	expected := obsidian.Memory(vaultSource(v), p.note.Scope, models.File{Path: name})
+	expected := vaultMemory(v, models.File{Path: name})
 	if !slices.Contains(v.Notes, name) || expected.ID != p.note.ID || expected.Path != p.note.Path {
 		return errors.New("the original note is outside the current selection")
 	}
@@ -131,7 +136,7 @@ func (p *VaultPublication) imported(ctx context.Context, db *repository.Notes) e
 	if err != nil {
 		return err
 	}
-	if agreed != string(digest(p.before)) {
+	if !p.resolving && agreed != string(digest(p.before)) {
 		return errors.New("vault changed or has no baseline, sync and compare both copies")
 	}
 	p.file, err = obsidian.Publication(p.note, p.before)
@@ -212,7 +217,7 @@ func (p *VaultPublication) Apply(ctx context.Context, open OpenStore) error {
 	if !p.Changed() {
 		return nil
 	}
-	review, err := p.connection.PreparePublication(ctx, open, p.note.ID, &p.note)
+	review, err := p.connection.publication(ctx, open, p.note.ID, &p.note, p.resolving)
 	if err != nil {
 		return err
 	}
@@ -268,16 +273,13 @@ func (p *VaultPublication) record(ctx context.Context, open OpenStore) error {
 	defer db.DB.Close()
 	root := vaultRoot(p.connection.prior)
 	n := p.note
-	if string(p.file.Data) != n.Content {
-		n, err = service.NewMemories(db).Update(ctx, n.ID, n.Revision, string(p.file.Data))
-		if err != nil {
-			return err
-		}
+	if string(p.file.Data) == n.Content {
+		return db.ConfirmVaultAgreement(ctx, root, n)
 	}
-	if err = db.RecordBaseline(ctx, root, n); err != nil {
-		return err
-	}
-	return db.RecordSource(ctx, root, n.ID, p.file.Data)
+	n.Revision++
+	n.Updated = time.Now().UTC()
+	n.Content = string(p.file.Data)
+	return db.SaveVaultAgreement(ctx, root, service.Change{Memory: n, Expected: p.note.Revision}, nil)
 }
 
 // SavedNote refreshes the terminal after publication restored the raw properties and line endings.

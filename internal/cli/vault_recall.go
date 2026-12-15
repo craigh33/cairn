@@ -27,9 +27,8 @@ func approvedVault(prefs config.Settings, w Workspace, action string) vaultRecal
 		return vaultRecall{}
 	}
 	allowed := map[string]string{}
-	source := vaultSource(v)
 	for _, name := range v.Notes {
-		id := obsidian.Memory(source, models.Scope{Project: v.Project}, models.File{Path: name}).ID
+		id := vaultMemory(v, models.File{Path: name}).ID
 		allowed[id] = name
 	}
 	return vaultRecall{prefs: prefs, connection: v, allowed: allowed}

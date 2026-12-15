@@ -108,3 +108,36 @@ func checkSourceDigest(t *testing.T, driver string) {
 		t.Fatal("source hash escaped its folder")
 	}
 }
+
+func TestVaultAgreementRollback(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			ctx, root := t.Context(), t.TempDir()
+			db := open(t, driver)
+			note, err := service.NewMemories(db).Add(ctx, models.Scope{}, "local")
+			if err != nil {
+				t.Fatal(err)
+			}
+			change := service.Change{Memory: note, Expected: note.Revision}
+			change.Memory.Revision++
+			change.Memory.Content = "vault"
+			if db.SaveVaultAgreement(ctx, root, change, &note) == nil {
+				t.Fatal("accepted duplicate snapshot ID")
+			}
+			got, err := db.Get(ctx, note.ID)
+			if err != nil || got.Content != note.Content {
+				t.Fatal("lost edit", err)
+			}
+			base, err := db.Baseline(ctx, root, note.ID)
+			if err != nil || base != "" {
+				t.Fatal("advanced baseline", err)
+			}
+			raw, err := db.SourceDigest(ctx, root, note.ID)
+			if err != nil || raw != "" {
+				t.Fatal("advanced external baseline", err)
+			}
+		})
+	}
+}

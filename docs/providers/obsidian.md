@@ -48,18 +48,54 @@ Replace `PROJECT` with the scope printed by `vault status` and `ID` with one mem
 
 Cairn makes a private backup of a replaced file under `~/.local/state/cairn/backups/` and records filenames for new copies under `~/.local/state/cairn/published/`. A new note requires a filesystem that supports hard links so an unrelated file cannot be replaced during creation. Replacements use an atomic rename. If tracking fails after a write, inspect the destination before retrying. Retain both versions until you have verified the contents.
 
+## Review changes at the end of the day
+
+Press **r** on Overview or run `cairn sync`. Cairn checks the last agreed private revision and vault bytes. A clean private copy takes eligible changes from its selected path. Local edits, a deleted private copy or simultaneous changes need your decision. Sync never writes to the vault.
+
+Open **Settings → Obsidian → Review changes**. Choose a path and press **Enter** to compare the copies. Pick an action, check the preview and press **y** to confirm. **Esc** cancels.
+
+| Key | CLI choice | Result |
+| --- | --- | --- |
+| **l** | `--keep local` | Publish the private body using the vault's properties and line endings. Cairn backs up the replaced file. |
+| **v** | `--keep vault` | Replace or restore the private copy from the selected file. This discards a private edit. |
+| **b** | `--keep both` | Keep the local edit as a separate inactive memory and follow the vault version under the original ID. |
+| **Esc** | `--keep defer` | Leave the decision pending without changing either version. |
+| **u** | `--keep unselect` | Stop refreshing and searching this path. Leave existing copies in place. |
+| **m** | `--moved-to Reports/Migrations.md` | Relink a missing note to this exact relative path. Keep the ID, retain a separate copy if the content differs and disable agent search for the whole selection pending fresh approval. |
+
+For example, if you edited the same migration plan in both places, use the ID from the summary and replace `CODE` with the code from the preview.
+
+```sh
+cairn sync
+cairn vault review
+cairn vault review ID
+cairn vault review ID --keep both
+cairn vault review ID --keep both --approve CODE
+```
+
+The list shows pending IDs, paths and status. A single-note diff can reveal private text in terminal history. Approval covers just the reviewed choice, selection and revisions. If either copy changes, preview again. An offline drive, a temporary file or a permission failure never authorises deletion. For a rename, wait for the drive to finish syncing and confirm the old path is gone before relinking. Cairn leaves the files where they are.
+
+## Reconnect on a second machine
+
+1. On the original machine, choose **Memories → s → .cairn** or use `cairn memory push ID` for each note you want in the portable library. Review the full Markdown and properties before sharing.
+2. Restore that library on the second machine and run `cairn sync`. Make the vault available separately. The restored library carries no folder selection or agent grant.
+3. Connect the corresponding folder and relative paths under the same logical scope. Use `--project NAME` if the new checkout has a different generated project name. A unique matching portable record keeps its ID. If the bytes differ, compare them with `cairn vault review`. Ambiguous identities require manual review.
+4. To allow agent search, bind the checkout to the same project and explicitly review the selection again with `--here --agents`. An agent also needs project memory access.
+
 ## Storage and recovery
 
 Cairn keeps one connection per machine in `~/.local/state/cairn/obsidian.toml`. The private database receives the complete Markdown, including properties. This is SQLite by default. Choosing PostgreSQL sends the notes to that server. The portable library receives no automatic copy or connection settings. Review raw properties before making a separate backup or portable copy.
 
 | Situation | Behaviour |
 | --- | --- |
-| Edited note | Cairn refreshes a clean private copy. Local changes or deletions produce a conflict instead of an overwrite. Compare `cairn memory show ID` with the source. |
+| Edited note | Cairn refreshes a clean private copy. Local changes or deletions produce a conflict instead of an overwrite. Use `cairn vault review ID` to compare the copies. |
 | Same title in two folders | Each relative path has its own identity within the selected folder and scope. |
-| Moved or missing file | The private copy remains. Agent search requires matching current source text. Review the new path as a new selection. |
+| Moved or missing file | The private copy remains. Agent search requires matching current source text. Review the new path with `--moved-to` or leave the decision pending. |
 | Offline folder or changed storage | Sync reports the connection unavailable and continues other sources. Check `cairn vault status`, remount the folder or review a new connection. |
 | Different folder, scope or machine | Connect again. Review the complete replacement selection. Previously imported private copies remain. |
-| Disconnect | Use Settings → Obsidian → Disconnect or preview `cairn vault disconnect` and repeat with `--apply`. Refresh and agent recall stop even if the folder is offline. Private copies and backups remain. |
+| Disconnect | Use Settings → Obsidian → Disconnect or preview `cairn vault disconnect` and repeat with `--apply`. Refresh and agent recall stop even if the folder is offline. Private memories, backups, comparison hashes, publication receipts and any explicitly exported copies remain. |
+
+To recover a replaced file, compare its private `.bak` with the current file, preserve the current version and copy the chosen backup back to the same path. Run `cairn sync` and review any outstanding conflict. The database and local selection are separate writes. If Cairn reports that the selection changed during a move, reconnect the new path after checking both copies.
 
 ## File support
 

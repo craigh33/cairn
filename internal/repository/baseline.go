@@ -57,6 +57,31 @@ func writeBaseline(ctx context.Context, db executor, dir, id, digest string) err
 
 // SaveSynced commits a revision together with the hash that protects subsequent local edits.
 func (s *Notes) SaveSynced(ctx context.Context, root string, change service.Change) error {
+	return s.saveAgreement(ctx, root, change, nil, false, false)
+}
+
+// SaveVaultAgreement commits a reviewed private revision, optional inactive copy and both comparison hashes together.
+func (s *Notes) SaveVaultAgreement(
+	ctx context.Context,
+	root string,
+	change service.Change,
+	copyNote *models.Memory,
+) error {
+	return s.saveAgreement(ctx, root, change, copyNote, true, false)
+}
+
+// ConfirmVaultAgreement records both baselines only if the private revision still matches.
+func (s *Notes) ConfirmVaultAgreement(ctx context.Context, root string, n models.Memory) error {
+	return s.saveAgreement(ctx, root, service.Change{Memory: n}, nil, true, true)
+}
+
+func (s *Notes) saveAgreement(
+	ctx context.Context,
+	root string,
+	change service.Change,
+	copyNote *models.Memory,
+	vault, confirm bool,
+) error {
 	dir, err := filepath.Abs(root)
 	if err != nil {
 		return errors.New("invalid source directory")
@@ -70,14 +95,46 @@ func (s *Notes) SaveSynced(ctx context.Context, root string, change service.Chan
 		return failure(ctx)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = saveOne(ctx, tx, change); err != nil {
+	if confirm {
+		err = verifyRevision(ctx, tx, change.Memory.ID, digest)
+	} else {
+		err = saveOne(ctx, tx, change)
+	}
+	if err != nil {
 		return err
 	}
 	if err = writeBaseline(ctx, tx, dir, change.Memory.ID, digest); err != nil {
 		return err
 	}
+	if copyNote != nil {
+		if err = saveOne(ctx, tx, service.Change{Memory: *copyNote}); err != nil {
+			return err
+		}
+	}
+	if vault {
+		raw := fmt.Sprintf("%x", sha256.Sum256([]byte(change.Memory.Content)))
+		if err = writeBaseline(ctx, tx, dir, "source/"+change.Memory.ID, raw); err != nil {
+			return err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return failure(ctx)
+	}
+	return nil
+}
+
+func verifyRevision(ctx context.Context, tx *sql.Tx, id, expected string) error {
+	var body string
+	if err := tx.QueryRowContext(ctx, "SELECT payload FROM cairn_notes WHERE id=$1", id).Scan(&body); err != nil {
+		return failure(ctx)
+	}
+	n, err := decode(body)
+	if err != nil {
+		return err
+	}
+	got, err := service.Fingerprint(n)
+	if err != nil || got != expected {
+		return errors.New("private revision changed")
 	}
 	return nil
 }

@@ -14,11 +14,12 @@ const vaultProfile = "obsidian.toml"
 
 // Vault holds one machine-local folder selection. Only a repository binding opts into recall.
 type Vault struct {
-	Folder     string   `toml:"folder,omitempty"`
-	Project    string   `toml:"project,omitempty"`
-	Repository string   `toml:"repository,omitempty"`
-	Storage    string   `toml:"storage,omitempty"`
-	Notes      []string `toml:"notes,omitempty"`
+	Folder     string            `toml:"folder,omitempty"`
+	Project    string            `toml:"project,omitempty"`
+	Repository string            `toml:"repository,omitempty"`
+	Storage    string            `toml:"storage,omitempty"`
+	Notes      []string          `toml:"notes,omitempty"`
+	Bindings   map[string]string `toml:"bindings,omitempty"`
 	original   []byte
 }
 
