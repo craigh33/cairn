@@ -199,6 +199,30 @@ def native_topic(options, base):
     print("Codex recalled an existing Claude auto-memory topic in isolation", flush=True)
 
 
+def vault_recall(options, base):
+    repo, env, run = setup(options, base, "vault")
+    folder = repo.parent / "Hill notes" / "Work" / "Decisions"
+    folder.mkdir(parents=True)
+    decision = "Migrations use " + secrets.token_hex(6)
+    raw = "---\naliases: [private]\n---\n" + decision
+    note = folder / "Plan.md"
+    note.write_text(raw)
+    (folder / "Other.md").write_text("Migrations for another project")
+    run("settings", "set", "providers", "claude,codex")
+    run("sync")
+    run("vault", "connect", str(folder), "--note", note.name, "--here", "--agents", "--apply")
+    for tool in ("claude", "codex"):
+        run("switch", tool, "--with-memory", "--apply")
+        found = invoke(getattr(options, tool), tool, env, repo, decision, False)
+        if (len(found["notes"]) != 1 or found["notes"][0]["source"] != "obsidian"
+                or found["notes"][0]["text"] != decision):
+            raise RuntimeError(f"{tool} did not recall just the approved vault body")
+    run("vault", "disconnect", "--apply")
+    if invoke(options.codex, "codex", env, repo, decision, False)["notes"] or note.read_text() != raw:
+        raise RuntimeError("Vault was modified or still searchable after disconnect")
+    print("Claude and Codex recalled only the selected Obsidian decision", flush=True)
+
+
 def handoff(options, source, target, base):
     repo, env, run = setup(options, base, "handoff")
     run("settings", "set", "providers", "claude,codex")
@@ -262,6 +286,8 @@ if __name__ == "__main__":
     if not options.discovery_only:
         with tempfile.TemporaryDirectory() as tmp:
             native_topic(options, Path(tmp).resolve())
+        with tempfile.TemporaryDirectory() as tmp:
+            vault_recall(options, Path(tmp).resolve())
         for source, target in [("claude", "codex"), ("codex", "claude")]:
             with tempfile.TemporaryDirectory() as tmp:
                 exercise(options, source, target, Path(tmp).resolve())
