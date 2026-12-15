@@ -125,11 +125,29 @@ func (p *Plan) Apply(backup string) error {
 	if err := os.MkdirAll(p.root, dirMode); err != nil {
 		return errors.New("cannot create destination")
 	}
+	return p.applyAt(backup, nil)
+}
+
+// ApplyExisting refuses to recreate a missing root or write through a swapped folder.
+func (p *Plan) ApplyExisting(backup string, expected os.FileInfo) error {
+	if expected == nil || !expected.IsDir() {
+		return errors.New("missing destination identity")
+	}
+	return p.applyAt(backup, expected)
+}
+
+func (p *Plan) applyAt(backup string, expected os.FileInfo) error {
 	root, err := os.OpenRoot(p.root)
 	if err != nil {
 		return errors.New("cannot open destination")
 	}
 	defer root.Close()
+	if expected != nil {
+		info, err := root.Stat(".")
+		if err != nil || !os.SameFile(info, expected) {
+			return errors.New("destination changed since preview")
+		}
+	}
 	for _, item := range p.changes {
 		if err := item.check(root); err != nil {
 			return err
@@ -141,7 +159,7 @@ func (p *Plan) Apply(backup string) error {
 		}
 	}
 	for i, item := range p.changes {
-		if err := item.write(root); err != nil {
+		if err := item.write(root, expected != nil); err != nil {
 			return errors.Join(err, p.rollback(root, i))
 		}
 	}
@@ -174,18 +192,20 @@ func (c change) backup(dir string) error {
 	return nil
 }
 
-func (c change) write(root *os.Root) error {
+func (c change) write(root *os.Root, existingRoot bool) error {
 	const dirMode = 0o700
-	if err := root.MkdirAll(path.Dir(c.file.Path), dirMode); err != nil {
-		return errors.New("cannot create parent directory")
+	if !existingRoot {
+		if err := root.MkdirAll(path.Dir(c.file.Path), dirMode); err != nil {
+			return errors.New("cannot create parent directory")
+		}
 	}
 	if err := c.check(root); err != nil {
 		return err
 	}
-	return replace(root, c.file)
+	return replace(root, c.file, &c, existingRoot && !c.exists)
 }
 
-func replace(root *os.Root, file models.File) error {
+func replace(root *os.Root, file models.File, expected *change, createOnly bool) error {
 	const normal = 0o600
 	const executable = 0o700
 	mode := fs.FileMode(normal)
@@ -201,6 +221,18 @@ func replace(root *os.Root, file models.File) error {
 	_, writeErr := f.Write(file.Data)
 	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return errors.New("cannot persist temporary file")
+	}
+	if expected != nil {
+		if err := expected.check(root); err != nil {
+			return err
+		}
+	}
+	if createOnly {
+		// Link installs a complete file only when the final name is still free.
+		if err := root.Link(tmp, file.Path); err != nil {
+			return errors.New("cannot create a new note without replacing a file")
+		}
+		return nil
 	}
 	if err := root.Rename(tmp, file.Path); err != nil {
 		return errors.New("cannot replace destination")
@@ -218,7 +250,10 @@ func (p *Plan) rollback(root *os.Root, count int) error {
 			continue
 		}
 		if item.exists {
-			result = errors.Join(result, replace(root, models.File{Path: item.file.Path, Data: item.previous}))
+			result = errors.Join(
+				result,
+				replace(root, models.File{Path: item.file.Path, Data: item.previous}, nil, false),
+			)
 		} else {
 			result = errors.Join(result, root.Remove(item.file.Path))
 		}

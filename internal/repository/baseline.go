@@ -2,8 +2,10 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 
 	"github.com/craigh33/cairn/pkg/models"
@@ -78,4 +80,18 @@ func (s *Notes) SaveSynced(ctx context.Context, root string, change service.Chan
 		return failure(ctx)
 	}
 	return nil
+}
+
+// SourceDigest returns the last agreed raw file hash, independent of the private revision.
+func (s *Notes) SourceDigest(ctx context.Context, root, id string) (string, error) {
+	return s.Baseline(ctx, root, "source/"+id)
+}
+
+// RecordSource records the exact external bytes without copying a path or body into the baseline.
+func (s *Notes) RecordSource(ctx context.Context, root, id string, data []byte) error {
+	dir, err := filepath.Abs(root)
+	if err != nil {
+		return errors.New("invalid source directory")
+	}
+	return writeBaseline(ctx, s.DB, dir, "source/"+id, fmt.Sprintf("%x", sha256.Sum256(data)))
 }

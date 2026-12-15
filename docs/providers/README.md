@@ -14,7 +14,7 @@ Cairn refreshes portable notes and enabled Claude topics on launch. [Share a mem
 
 Cross-provider output is limited to compatible Claude and Codex content. Private notes enter the checkout through an explicit portable share, push or backup. Library staging never turns notes into instructions.
 
-[Obsidian](obsidian.md) is an optional read-only source for inactive notes. Connect a folder from Settings and approve agent search separately.
+[Obsidian](obsidian.md) is an optional source and destination for inactive notes. Review imports, agent search and individual publications separately.
 
 ## Moving between agents
 

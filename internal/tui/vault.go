@@ -13,9 +13,9 @@ import (
 const vaultPage = "Obsidian"
 
 type vaultState struct {
-	plan         cli.VaultPlan
-	project      string
-	here, agents bool
+	plan                   cli.VaultPlan
+	project                string
+	here, agents, reviewed bool
 }
 
 func (m *Model) openVault() tea.Cmd {
@@ -34,15 +34,15 @@ func (m *Model) openVault() tea.Cmd {
 
 func (m *Model) pickFolder() tea.Cmd {
 	p := m.vault.plan
-	return m.input("Obsidian folder · read only", p.Folder(), func(dir string) tea.Cmd {
+	return m.input("Obsidian folder · preview", p.Folder(), func(dir string) tea.Cmd {
 		m.page = vaultPage
 		return m.run("Checking Obsidian notes", false, func(ctx context.Context) result {
 			preview, err := p.Browse(ctx, dir)
 			return result{err: err, apply: func(ui *Model) {
 				ui.goTo(vaultPage)
-				ui.vault = vaultState{plan: preview}
+				ui.vault = vaultState{plan: preview, reviewed: true}
 				if len(preview.Files) == 0 {
-					ui.show("No eligible notes", preview.Details())
+					ui.status = "No notes to import · r Review publishing only"
 				}
 			}}
 		})
@@ -51,6 +51,9 @@ func (m *Model) pickFolder() tea.Cmd {
 
 func (m *Model) vaultRows() []row {
 	p := m.vault.plan
+	if len(p.Files) == 0 && m.vault.reviewed {
+		return []row{{label: "Use for publishing only"}}
+	}
 	if len(p.Files) == 0 {
 		if p.Connected() {
 			return []row{{label: "Check saved selection"}, {label: "Replace folder or scope"}, {label: "Disconnect"}}
@@ -70,6 +73,8 @@ func (m *Model) vaultEnter() tea.Cmd {
 	case len(p.Files) > 0:
 		f := p.Files[m.pos]
 		m.show(f.Path, string(f.Data))
+	case m.vault.reviewed:
+		return m.reviewVault()
 	case !p.Connected() || m.pos == 1:
 		return m.pickFolder()
 	case m.pos == 0:
@@ -93,7 +98,7 @@ func (m *Model) vaultEnter() tea.Cmd {
 func (m *Model) vaultKey(key string) tea.Cmd {
 	v := &m.vault
 	files := v.plan.Files
-	if len(files) == 0 {
+	if !v.reviewed || len(files) == 0 && key != "p" && key != "r" {
 		return nil
 	}
 	m.status = ""
@@ -135,7 +140,7 @@ func (m *Model) vaultKey(key string) tea.Cmd {
 
 func (m *Model) vaultStatus() string {
 	v := m.vault
-	if len(v.plan.Files) == 0 {
+	if !v.reviewed {
 		return "Optional · local Markdown only"
 	}
 	scope := v.project
@@ -163,6 +168,9 @@ func (m *Model) reviewVault() tea.Cmd {
 		return nil
 	}
 	detail := "Refresh selected paths on launch and sync.\n"
+	if len(names) == 0 {
+		detail = ""
+	}
 	if p.Connected() {
 		detail += "Replaces the previous connection. Private copies remain.\n"
 	}
@@ -171,6 +179,9 @@ func (m *Model) reviewVault() tea.Cmd {
 			report, err := p.Apply(ctx, open)
 			if err != nil {
 				return result{err: err}
+			}
+			if len(names) == 0 {
+				return refreshed(ctx, "Connected for publishing only", report)
 			}
 			return refreshed(ctx, refreshStatus(report), report)
 		})

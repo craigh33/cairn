@@ -81,6 +81,7 @@ type Model struct {
 	overview   []string
 	reviewHint string
 	expanded   bool
+	shareVault cli.VaultPlan
 	shareNote  models.Memory
 	sharePos   int
 

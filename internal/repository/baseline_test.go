@@ -71,3 +71,40 @@ func TestSaveSyncedRollsBackOnBaselineFailure(t *testing.T) {
 		t.Fatal("private record changed without baseline", err)
 	}
 }
+
+func TestSourceDigestIsIndependentOfNoteRevision(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			checkSourceDigest(t, driver)
+		})
+	}
+}
+
+func checkSourceDigest(t *testing.T, driver string) {
+	t.Helper()
+	ctx, dir := t.Context(), t.TempDir()
+	db := open(t, driver)
+	n, err := service.NewMemories(db).Add(ctx, models.Scope{}, "Source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.RecordBaseline(ctx, dir, n); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.RecordSource(ctx, dir, n.ID, []byte(n.Content)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.SourceDigest(ctx, dir, n.ID)
+	if err != nil || got == "" {
+		t.Fatal("missing source hash", err)
+	}
+	record, err := db.Baseline(ctx, dir, n.ID)
+	if err != nil || record == got || record == "" {
+		t.Fatal("invalid private baseline", err)
+	}
+	if other, readErr := db.SourceDigest(ctx, t.TempDir(), n.ID); readErr != nil || other != "" {
+		t.Fatal("source hash escaped its folder")
+	}
+}

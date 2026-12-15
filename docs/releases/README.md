@@ -29,7 +29,7 @@ In Switch agent, press **m** to include project memory access. After you review 
 
 Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
 
-For optional [Obsidian notes](https://github.com/craigh33/cairn/blob/main/docs/providers/obsidian.md), press **s** then **o** from Overview or preview a folder with `cairn vault connect FOLDER`.
+For optional [Obsidian notes](https://github.com/craigh33/cairn/blob/main/docs/providers/obsidian.md), press **s** then **o** from Overview or preview a folder with `cairn vault connect FOLDER`. To publish one memory, use **Memories → s → Obsidian** or preview with `cairn vault publish ID`.
 
 ## Update or remove a manual installation
 

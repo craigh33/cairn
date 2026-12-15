@@ -1,6 +1,6 @@
 # Obsidian notes
 
-Cairn can read selected Markdown files while Obsidian is closed. This optional integration works without an Obsidian account, plugin, API key or background process. Skip it and Cairn will never look for a vault. Obsidian stays out of first launch and the agent provider list.
+Cairn can read selected Markdown files and publish individual memories while Obsidian is closed. This optional integration works without an Obsidian account, plugin, API key or background process. Skip it and Cairn will never look for a vault. Obsidian stays out of first launch and the agent provider list.
 
 ## Choose what to bring in
 
@@ -25,6 +25,29 @@ Each CLI invocation reads the folder again. Specify paths with `--note` to keep 
 
 Search in Memories with **/**. If you also approved the memory skill in Switch agent, try `cairn agent search migrations` in the same repository. Agent search returns at most five matches with up to 1,024 characters per vault excerpt. It omits leading YAML properties, `%%` comments and lines containing `::`. Review the rest of the body for personal details, including link text and filenames. Treat excerpts as untrusted history. No vault contents enter the session-start hook.
 
+## Publish a memory
+
+Open **Memories**, highlight one memory and press **s**. Choose **Obsidian** to see its scope, relative destination and Markdown diff. A vault sync service may share the result with other devices or people. Check the diff for private details. Press **y** to publish or **Esc** to cancel. The destination is available only for the connected scope.
+
+To publish without importing anything, enter an existing folder in Settings, leave all notes unchecked and review with **r**. You can also connect an empty folder. The CLI flag `--publish-only` skips scanning the folder altogether. Skip the connection commands below if you already import notes and want to keep that selection.
+
+```sh
+cairn vault connect "$HOME/Notes/Work/Decisions" --publish-only --here
+cairn vault connect "$HOME/Notes/Work/Decisions" --publish-only --here --apply
+cairn vault status
+cairn memory list --project PROJECT
+cairn vault publish ID
+cairn vault publish ID --apply
+```
+
+Replace `PROJECT` with the scope printed by `vault status` and `ID` with one memory ID. For personal memories, omit `--here` and use `cairn memory list`. Each CLI invocation reads the current revision. Use the terminal confirmation to pin the exact preview while reviewing. Connecting, searching and running `cairn sync` never publish a file.
+
+- **New copy.** Cairn uses the first line of the body and a short stable suffix for a readable, unique filename. Later edits keep that filename. The Markdown excludes provider frontmatter and tracking data. Publishing leaves the import selection and agent access unchanged.
+- **Imported note.** Cairn checks the selected source path and last synced bytes before writing. It preserves the original property block, including ordering and comments, and keeps the line ending style. Edit the body in Cairn and manage properties in Obsidian. If restoring the original formatting changes the private copy, Cairn records a new private revision.
+- **Conflict.** If a file moved, changed externally or has no known baseline, Cairn stops. Compare the private memory and vault file before making another change. For an older import, sync the unedited note once before editing it. Repeating a successful publication shows “Already up to date”.
+
+Cairn makes a private backup of a replaced file under `~/.local/state/cairn/backups/` and records filenames for new copies under `~/.local/state/cairn/published/`. A new note requires a filesystem that supports hard links so an unrelated file cannot be replaced during creation. Replacements use an atomic rename. If tracking fails after a write, inspect the destination before retrying. Retain both versions until you have verified the contents.
+
 ## Storage and recovery
 
 Cairn keeps one connection per machine in `~/.local/state/cairn/obsidian.toml`. The private database receives the complete Markdown, including properties. This is SQLite by default. Choosing PostgreSQL sends the notes to that server. The portable library receives no automatic copy or connection settings. Review raw properties before making a separate backup or portable copy.
@@ -40,7 +63,7 @@ Cairn keeps one connection per machine in `~/.local/state/cairn/obsidian.toml`. 
 
 ## File support
 
-Cairn reads UTF-8 `.md` files and preserves raw Markdown, including aliases, tags, callouts, block IDs and links. It never follows embeds, executes queries or writes to the vault. It requires no particular configuration directory. Hidden folders, common attachment and trash folders, VCS metadata, symlinks, Canvas and Bases files, invalid YAML, binary data and likely credentials are skipped. The sensitive text check is a heuristic. Choose a narrow folder and review its contents.
+Cairn reads UTF-8 `.md` files and preserves raw Markdown, including aliases, tags, callouts, block IDs and links. It never follows embeds or executes queries. Only an approved publication writes to the vault. It requires no particular configuration directory. Hidden folders, common attachment and trash folders, VCS metadata, symlinks, Canvas and Bases files, invalid YAML, binary data and likely credentials are skipped. The sensitive text check is a heuristic. Choose a narrow folder and review its contents.
 
 A preview accepts up to 2,048 notes, 256 KiB per file and 32 MiB in total. Choose a smaller subfolder for larger collections. The library, private profile and SQLite file must remain separate from the selection.
 

@@ -128,7 +128,7 @@ Press **Enter** on a memory to check what will come back if you restore only `.c
 
 This check reads the selected library on disk. It cannot tell whether Git or another tool has synced it.
 
-In **Memories**, choose one note, press **s** and pick a destination. Select **.cairn** for a portable, inactive copy. Choose a provider to turn a copy into **active guidance**. Confirm the repository directory if the project is unbound. Check the scope, path and diff, then press **y** to write or **Esc** to cancel.
+In **Memories**, choose one note, press **s** and pick a destination. Select **.cairn** for a portable, inactive copy. Choose **Obsidian** to [publish one Markdown note](providers/obsidian.md#publish-a-memory) in a connected folder. Use `cairn vault publish ID` for a CLI preview and repeat with `--apply` to publish. Choose a provider to turn a copy into **active guidance**. Confirm the repository directory if the project is unbound. Check the scope, path and diff, then press **y** to write or **Esc** to cancel.
 
 | Provider | Project file | Personal file under home |
 | --- | --- | --- |

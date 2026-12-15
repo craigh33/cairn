@@ -325,6 +325,9 @@ func (m *Model) footer() string {
 	case settings:
 		return "Enter Edit   o Obsidian   r Reset   Esc Back"
 	case vaultPage:
+		if m.vault.reviewed && len(m.vault.plan.Files) == 0 {
+			return "p Scope  r Review  Esc Back"
+		}
 		if len(m.vault.plan.Files) == 0 {
 			return "Enter Open    Esc Back"
 		}
@@ -342,6 +345,9 @@ func (m *Model) title() string {
 	}
 	switch m.page {
 	case share:
+		if m.shareVault.CanPublish(m.shareNote) {
+			return "Share memory"
+		}
 		if len(m.prefs.Enabled()) == 0 {
 			return "Save a portable memory"
 		}
@@ -428,6 +434,9 @@ func (m *Model) providerRows() []row {
 	var rows []row
 	list := m.prefs.Enabled()
 	if m.page == share {
+		if m.shareVault.CanPublish(m.shareNote) {
+			list = append([]string{vaultPage}, list...)
+		}
 		list = append([]string{portable}, list...)
 	}
 	if m.page == choose || m.page == destinations {
@@ -443,13 +452,7 @@ func (m *Model) providerRows() []row {
 			hint = m.sources[i].Status
 		}
 		if m.page == share {
-			hint = "Active guidance"
-			if name == "cursor" {
-				hint = "Project guidance only"
-			}
-			if name == portable {
-				hint = "Portable memory"
-			}
+			hint = shareHint(name)
 		}
 		rows = append(rows, row{label: label, hint: hint, index: i})
 	}
@@ -495,7 +498,7 @@ func (m *Model) smallFooter() string {
 	case settings:
 		return "o Obsidian  Enter Edit  r Reset"
 	case vaultPage:
-		if len(m.vault.plan.Files) > 0 {
+		if m.vault.reviewed {
 			return "Space Pick  p Scope  g Agents  r Review"
 		}
 		return "Enter Open  Esc Back"

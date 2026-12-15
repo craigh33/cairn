@@ -57,8 +57,8 @@ func vaultFolder(prefs config.Settings, dir string) (string, error) {
 	return resolved, prefs.CheckVault(resolved)
 }
 
-// Browse discovers available Markdown, with no default grant even on reconnect.
-func (p VaultPlan) Browse(ctx context.Context, dir string) (VaultPlan, error) {
+// Destination selects a folder for reviewed publishing without scanning its contents.
+func (p VaultPlan) Destination(dir string) (VaultPlan, error) {
 	if strings.HasPrefix(dir, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -74,7 +74,20 @@ func (p VaultPlan) Browse(ctx context.Context, dir string) (VaultPlan, error) {
 	p.next.Project, p.next.Repository = "", ""
 	p.next.Storage = p.prefs.StorageID()
 	p.next.Notes = nil
-	p.Preview, err = obsidian.Scan(ctx, folder, nil)
+	p.Preview = obsidian.Preview{}
+	if err = obsidian.CheckFolder(folder); err != nil {
+		return VaultPlan{}, err
+	}
+	return p, nil
+}
+
+// Browse discovers available Markdown, with no default grant even on reconnect.
+func (p VaultPlan) Browse(ctx context.Context, dir string) (VaultPlan, error) {
+	p, err := p.Destination(dir)
+	if err != nil {
+		return VaultPlan{}, err
+	}
+	p.Preview, err = obsidian.Scan(ctx, p.next.Folder, nil)
 	return p, err
 }
 
@@ -98,6 +111,10 @@ func (p VaultPlan) Select(names []string, project string, here, agents bool) (Va
 		return VaultPlan{}, errors.New("choose a valid project")
 	}
 	p.next.Project = project
+	return p.selectPaths(names, agents)
+}
+
+func (p VaultPlan) selectPaths(names []string, agents bool) (VaultPlan, error) {
 	p.next.Notes = nil
 	wanted := map[string]bool{}
 	for _, name := range names {
@@ -109,8 +126,11 @@ func (p VaultPlan) Select(names []string, project string, here, agents bool) (Va
 			delete(wanted, f.Path)
 		}
 	}
-	if len(wanted) > 0 || len(p.next.Notes) == 0 {
+	if len(wanted) > 0 || len(p.next.Notes) == 0 && (names == nil || agents) {
 		return VaultPlan{}, errors.New("select at least one eligible note using its exact relative path")
+	}
+	if len(p.next.Notes) == 0 {
+		p.Preview = obsidian.Preview{}
 	}
 	return p, nil
 }
@@ -130,7 +150,10 @@ func (p VaultPlan) Details() string {
 	if v.Project != "" {
 		scope = "Project " + v.Project
 	}
-	lines := []string{fmt.Sprintf("%s · %d selected · read-only folder", scope, len(v.Notes))}
+	if len(v.Notes) == 0 && p.Skipped == nil {
+		return scope + " · Publish only. No imports or agent access. Review each write separately."
+	}
+	lines := []string{fmt.Sprintf("%s · %d selected · read-only refresh", scope, len(v.Notes))}
 	if p.prefs.Config.Driver != config.SQLite {
 		lines = append(lines, "The configured PostgreSQL server receives the complete notes, including properties.")
 	}
@@ -165,12 +188,15 @@ func (p VaultPlan) Status(ctx context.Context) string {
 }
 
 func scanConnection(ctx context.Context, prefs config.Settings, v config.Vault) (obsidian.Preview, error) {
-	if len(v.Notes) == 0 || v.Storage != prefs.StorageID() || v.Project != "" && !models.ValidName(v.Project) {
+	if v.Storage != prefs.StorageID() || v.Project != "" && !models.ValidName(v.Project) {
 		return obsidian.Preview{}, errors.New("review Obsidian for the current storage")
 	}
 	dir, err := vaultFolder(prefs, v.Folder)
 	if err != nil || dir != v.Folder {
 		return obsidian.Preview{}, errors.New("selected Obsidian folder unavailable")
+	}
+	if len(v.Notes) == 0 {
+		return obsidian.Preview{}, ctx.Err()
 	}
 	return obsidian.Scan(ctx, dir, v.Notes)
 }
@@ -205,6 +231,9 @@ func (p VaultPlan) Apply(ctx context.Context, open OpenStore) (SyncReport, error
 	preview, err := scanConnection(ctx, p.prefs, p.next)
 	if err != nil {
 		return SyncReport{}, err
+	}
+	if len(p.next.Notes) == 0 {
+		return SyncReport{}, p.prefs.SaveVault(p.next)
 	}
 	if !p.matches(preview) {
 		return SyncReport{}, errors.New("selected notes changed, review again")
@@ -252,7 +281,7 @@ func (p VaultPlan) matches(preview obsidian.Preview) bool {
 
 func (r *refresh) vault(ctx context.Context, prefs config.Settings) error {
 	v, err := prefs.Vault()
-	if err == nil && v.Folder == "" {
+	if err == nil && (v.Folder == "" || len(v.Notes) == 0) {
 		return nil
 	}
 	if err == nil {
@@ -271,9 +300,13 @@ func vaultSource(v config.Vault) string {
 	return models.StableID(obsidian.Tool, models.Scope{}, v.Folder)
 }
 
+func vaultRoot(v config.Vault) string {
+	return filepath.Join(filepath.VolumeName(v.Folder)+string(filepath.Separator), obsidian.Tool, vaultSource(v))
+}
+
 func (r *refresh) importVault(ctx context.Context, v config.Vault, preview obsidian.Preview) error {
 	source := vaultSource(v)
-	root := filepath.Join(filepath.VolumeName(v.Folder)+string(filepath.Separator), obsidian.Tool, source)
+	root := vaultRoot(v)
 	r.VaultMissing = preview.Missing
 	for _, n := range preview.Skipped {
 		r.Skipped += n
@@ -282,6 +315,11 @@ func (r *refresh) importVault(ctx context.Context, v config.Vault, preview obsid
 		n := obsidian.Memory(source, models.Scope{Project: v.Project}, file)
 		if err := r.accept(ctx, root, n); err != nil {
 			return err
+		}
+		if r.byID[n.ID].Content == n.Content {
+			if err := recordSource(ctx, r.db, root, n.ID, file.Data); err != nil {
+				return err
+			}
 		}
 		r.VaultNotes++
 	}

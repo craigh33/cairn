@@ -21,14 +21,15 @@ import (
 )
 
 const (
-	// Tool identifies a read-only Obsidian source.
-	Tool        = "obsidian"
-	maxNote     = 256 << 10
-	maxBytes    = 32 << 20
-	maxFiles    = 2048
-	unavailable = "selected Obsidian folder unavailable"
-	missing     = "missing, moved or unreadable"
-	ignored     = "excluded folder, link or unsupported file"
+	// Tool identifies an Obsidian note.
+	Tool           = "obsidian"
+	markdownFormat = "markdown"
+	maxNote        = 256 << 10
+	maxBytes       = 32 << 20
+	maxFiles       = 2048
+	unavailable    = "selected Obsidian folder unavailable"
+	missing        = "missing, moved or unreadable"
+	ignored        = "excluded folder, link or unsupported file"
 )
 
 // Preview lists eligible files and counts exclusions without recording rejected names.
@@ -211,7 +212,7 @@ func Memory(source string, scope models.Scope, file models.File) models.Memory {
 	id := models.StableID(Tool, scope, source+"\x00"+file.Path)
 	return models.Memory{Entry: models.Entry{
 		ID: id, Kind: models.Note, Scope: scope, Path: scope.Prefix() + "/notes/obsidian/" + id + ".md",
-		Source: models.Origin{Tool: Tool, Format: "markdown"}, Targets: []string{Tool},
+		Source: models.Origin{Tool: Tool, Format: markdownFormat}, Targets: []string{Tool},
 		Extensions: map[string]string{"native.path": file.Path},
 	}, Content: string(file.Data)}
 }
