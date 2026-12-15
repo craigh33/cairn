@@ -5,18 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
-
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/sqlite"
-
-	tea "charm.land/bubbletea/v2"
 )
 
-func TestProjectPreferences(t *testing.T) {
+func TestSwitchProjectPreferences(t *testing.T) {
 	s, home := fresh(t)
 	fixture(t, home, "garden/.git/HEAD", "fixture")
 	t.Chdir(filepath.Join(home, "garden"))

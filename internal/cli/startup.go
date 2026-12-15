@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -138,13 +140,13 @@ func (w Workspace) refreshSession(
 		return SyncReport{}, "", err
 	}
 	defer db.DB.Close()
-	notes, err := db.List(ctx, models.Scope{Project: w.Project})
-	if err != nil {
-		return SyncReport{}, "", err
-	}
-	report, err := refreshNotes(ctx, prefs, db, notes, w)
-	if err != nil {
-		return report, "", err
+	// Reserve time for a fresh read of approvals even on a large first import.
+	const scanBudget = 1500 * time.Millisecond
+	scan, cancel := context.WithTimeout(ctx, scanBudget)
+	report, notes, refreshErr := w.sessionNotes(scan, prefs, db)
+	cancel()
+	if refreshErr != nil {
+		report.Skipped++
 	}
 	h, err := db.Handoff(ctx, w.accessFile())
 	if err != nil {
@@ -154,13 +156,27 @@ func (w Workspace) refreshSession(
 	if err != nil {
 		return report, "", err
 	}
-	if report.New > 0 || report.Updated > 0 {
-		notes, err = db.List(ctx, models.Scope{Project: w.Project})
-		if err != nil {
-			return report, "", err
-		}
-	}
 	return report, sessionContext(rules.Context(tool), notes, w.Project, h.Text != ""), nil
+}
+
+func (w Workspace) sessionNotes(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+) (SyncReport, []models.Memory, error) {
+	scope := models.Scope{Project: w.Project}
+	notes, err := db.List(ctx, scope)
+	if err != nil {
+		return SyncReport{}, nil, err
+	}
+	report, err := refreshNotes(ctx, prefs, db, notes, w)
+	if err != nil {
+		return report, nil, err
+	}
+	if report.New > 0 || report.Updated > 0 {
+		notes, err = db.List(ctx, scope)
+	}
+	return report, notes, err
 }
 
 func sessionContext(rules string, notes []models.Memory, project string, hasHandoff bool) string {

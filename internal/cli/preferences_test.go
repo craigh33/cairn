@@ -2,11 +2,14 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 )
 
 func submitPrompt(t *testing.T, tool, cwd, prompt string) string {
@@ -34,7 +37,7 @@ func suggestions(t *testing.T) cli.PreferenceReview {
 	return r
 }
 
-func TestCaptureApproval(t *testing.T) {
+func TestSwitchCaptureApproval(t *testing.T) {
 	home, repo := switchHome(t)
 	runRefresh(t)
 	const prompt = "For this repo, always include test results."
@@ -97,7 +100,7 @@ func TestCaptureApproval(t *testing.T) {
 	}
 }
 
-func TestCaptureRevocation(t *testing.T) {
+func TestSwitchCaptureRevocation(t *testing.T) {
 	_, repo := switchHome(t)
 	runRefresh(t)
 	runProject(t, 0, "switch", "codex", "--capture", "--apply")
@@ -106,4 +109,35 @@ func TestCaptureRevocation(t *testing.T) {
 		t.Fatal("access still active")
 	}
 	runProject(t, 1, "preferences", "list")
+}
+
+func TestSwitchPreferencesSurviveIncompleteRefresh(t *testing.T) {
+	_, repo := switchHome(t)
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--capture", "--apply")
+	submitPrompt(t, "codex", repo, "For this repo, always run tests.")
+	r := suggestions(t)
+	runProject(t, 0, "preferences", "approve", r.Items[0].ID, "1", "codex")
+	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	brokenNotes := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		db, err := switchStore(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = db.DB.ExecContext(
+			ctx,
+			"INSERT INTO cairn_notes(id,project,directory,revision,payload) VALUES('broken',$1,'',1,'invalid')",
+			r.Project,
+		); err != nil {
+			t.Fatal(err)
+		}
+		return db, nil
+	}
+	out := execute(t, brokenNotes, 0, "agent", "session-start", "codex")
+	if !strings.Contains(out, "incomplete") || !strings.Contains(out, "always run tests") ||
+		!strings.Contains(out, "handoff is available") ||
+		strings.Contains(out, "Private progress") ||
+		strings.Contains(out, "cairn agent search") {
+		t.Fatal(out)
+	}
 }
