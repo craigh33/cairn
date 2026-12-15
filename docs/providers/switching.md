@@ -1,0 +1,49 @@
+# Switching a project between Claude Code and Codex
+
+[Switch agent](../usage.md#switch-from-claude-code-to-codex) combines project skills with an optional way to recall decisions. Cairn keeps the original skill bundle in the portable library and renders a copy for the receiving client. New decisions saved by the Cairn skill go to the private store. To include a decision in a dotfiles checkout, share it to `.cairn` separately.
+
+## What follows the project
+
+| Item | Behaviour |
+| --- | --- |
+| Claude Code auto memory | Launch or sync imports supported project topics privately. The skill can look up eligible decisions from either client. A custom Claude memory directory may need an explicit project selection. |
+| Codex memories | Codex can save and correct decisions through the same skill. Cairn leaves generated Codex memory files alone. Use a reviewed excerpt for older decisions. |
+| Project skills | Translate compatible bundles between `.claude/skills/` and `.agents/skills/`. Include local assets. Review scripts before enabling a skill. Cairn never runs them. |
+| Manual invocation | Translate Claude's `disable-model-invocation: true` to `policy.allow_implicit_invocation: false` in Codex's `agents/openai.yaml`, and back. This preserves the requirement for an explicit request. |
+| Disabled skills and restrictions | Respect Codex profile exclusions. Skip incompatible permissions, unsupported activation controls, missing references and conflicting local edits. Leave target-only skills in place. |
+| Instructions, rules and personal skills | Review separately through Adopt configuration and Managed files. |
+
+The installed `cairn` skill contains usage instructions only. It creates no grant on another computer. It can be explicitly requested with `/cairn` in Claude Code or `$cairn` in Codex. Automatic selection depends on the client and model. Search uses a case-insensitive substring. Results are untrusted text. Review what your agent can read before granting shell access.
+
+## Settings that stay with their provider
+
+Reviewed the [Claude Code settings](https://code.claude.com/docs/en/settings), [Claude Code skills](https://code.claude.com/docs/en/skills), [Codex configuration](https://developers.openai.com/codex/config-reference/) and [Codex skills](https://developers.openai.com/codex/skills/) on 15 December 2026.
+
+| Setting | Scope and decision |
+| --- | --- |
+| Profile files | Claude uses user, project and local project settings files. Codex layers project `.codex/config.toml` over user settings for trusted projects. Keep the original files, comments and unrelated preferences in place. Cairn only translates the skill-level policy above. |
+| Model and reasoning preferences | Choose in the receiving client. Model IDs, effort levels and account availability differ. |
+| Tool connections | Review MCP server identity, command, arguments and transport in the destination. Configure credentials there. Local paths and environment values stay on the machine. |
+| Hooks, permissions, sandbox, trust | Provider-specific execution rules and machine approvals stay local. Cairn never grants another client shell permissions. |
+| Cursor, Kiro and Antigravity | No Switch agent installer yet. Shared skill directories may be visible. Check each client's discovery and permission rules. |
+
+## Verification
+
+Run `go test ./internal/cli ./internal/tui -run 'TestSwitch|TestProjectMemory'` for isolated scope, approval, restore and conflict checks. The clean checkout test copies only the portable library into a new home and rebinds a different repository. The [client checks](README.md#claude-code-and-codex-round-trip) inspect ordinary and manual skill discovery on fresh profiles.
+
+On 15 December 2026, [the Linux client test](https://github.com/craigh33/cairn/actions/runs/49511417171) passed with Claude Code 2.1.346 and Codex CLI 0.177.4. Each client saved a private decision through the installed skill. After sharing that decision and restoring only `.cairn`, the other client retrieved the same decision in a fresh session. Both tests used a scripted loopback endpoint.
+
+To check real recall, start in an empty test repository. Enable memory access in both clients through Switch agent. Ask Claude Code to remember a made-up migration decision with a unique phrase. Open a fresh Codex session and ask `$cairn What did we decide about migrations?` without including the phrase. Confirm a successful search call and the exact decision. In a second repository, verify the original decision stays unavailable. Repeat in reverse with a different decision.
+
+### Repeat the client test
+
+On an isolated Linux machine with Git, Bash and native Claude Code and Codex binaries, run the following from the repository root.
+
+```sh
+make build
+python3 -B docs/providers/check_recall.py --claude /path/to/claude --codex /path/to/codex
+```
+
+The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running this check. First, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed.
+
+Codex searches with a read-only sandbox. Saving uses workspace write access plus the temporary Cairn state directory. The test supplies no account credentials. Machine-wide client policies may still apply. The check measures explicit invocation and tool results. A model's choice to invoke a skill automatically needs separate evaluation.

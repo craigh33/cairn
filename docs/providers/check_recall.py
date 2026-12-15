@@ -1,0 +1,205 @@
+"""Check explicit Cairn skill calls with real CLI clients and scripted loopback responses."""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+
+def claude_events(model, command):
+    stop = "tool_use" if command else "end_turn"
+    usage = {"input_tokens": 1, "output_tokens": 1}
+    message = dict(type="message", role="assistant", id="msg_local", model=model,
+                   content=[], stop_reason=None, usage=usage)
+    if command:
+        block = dict(type="tool_use", id="toolu_local", name="Bash", input={})
+        delta = dict(type="input_json_delta", partial_json=json.dumps({"command": command}))
+    else:
+        block = dict(type="text", text="")
+        delta = dict(type="text_delta", text="Done")
+    yield dict(type="message_start", message=message)
+    yield dict(type="content_block_start", index=0, content_block=block)
+    yield dict(type="content_block_delta", index=0, delta=delta)
+    yield dict(type="content_block_stop", index=0)
+    yield dict(type="message_delta", delta=dict(stop_reason=stop, stop_sequence=None), usage=usage)
+    yield dict(type="message_stop")
+
+
+def codex_events(command):
+    if command:
+        item = dict(type="function_call", id="fc_1", call_id="call_1", name="exec_command",
+                    arguments=json.dumps({"cmd": command, "login": False}))
+    else:
+        item = dict(type="message", id="msg_1", role="assistant",
+                    content=[dict(type="output_text", text="Done")])
+    yield dict(type="response.created", response={"id": "resp_1"})
+    yield dict(type="response.output_item.done", item=item)
+    yield dict(type="response.completed", response={"id": "resp_1", "output": [item]})
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path.split("?")[0] not in ("/v1/messages", "/v1/responses"):
+            self.send_error(404)
+            return
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        command = None if self.server.requests else self.server.command
+        self.server.requests.append(body)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        events = claude_events(body["model"], command) if "messages" in body else codex_events(command)
+        for event in events:
+            self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
+
+    def log_message(self, *args):
+        pass
+
+
+def client(tool, home, url, env, save):
+    if tool == "claude":
+        env.update(ANTHROPIC_API_KEY="synthetic-fixture", ANTHROPIC_BASE_URL=url,
+                   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1")
+        verb = "remember" if save else "search"
+        return ["-p", "--no-session-persistence", "--tools", "Skill,Bash",
+                "--allowedTools", f"Bash(cairn agent {verb}:*)", "--"]
+    profile = home / ".codex"
+    profile.mkdir(mode=0o700, exist_ok=True)
+    env["CODEX_HOME"] = str(profile)
+    (profile / "config.toml").write_text(f"""model_provider="localfixture"
+model="gpt-5.4"
+[model_providers.localfixture]
+name="LocalFixture"
+base_url="{url}/v1"
+wire_api="responses"
+request_max_retries=0
+stream_max_retries=0
+""")
+    args = ["exec", "--ephemeral", "--sandbox"]
+    if save:
+        return args + ["workspace-write", "--add-dir", str(home / ".local/state/cairn")]
+    return args + ["read-only"]
+
+
+def tool_result(tool, request):
+    if tool == "claude":
+        for msg in request["messages"]:
+            for part in msg["content"]:
+                if isinstance(part, dict) and part.get("tool_use_id") == "toolu_local":
+                    return json.loads(part["content"])
+    else:
+        for item in request["input"]:
+            if item.get("type") == "function_call_output" and item.get("call_id") == "call_1":
+                for line in item["output"].splitlines():
+                    if line.startswith('{"project":'):
+                        return json.loads(line)
+    raise RuntimeError(f"{tool} did not return a Cairn result. Check shell access and sandbox support.")
+
+
+def invoke(binary, tool, env, repo, decision, save):
+    prefix = "/cairn " if tool == "claude" else "$cairn "
+    question = "Remember this migration decision." if save else "What did we decide about migrations?"
+    with HTTPServer(("127.0.0.1", 0), Fixture) as server:
+        server.requests = []
+        # Only locally generated fixture text ever enters a shell command.
+        server.command = (f"cairn agent remember -- '{decision}'" if save
+                          else "cairn agent search -- 'migrations'")
+        env = env.copy()
+        args = client(tool, repo.parent, f"http://127.0.0.1:{server.server_port}", env, save)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            subprocess.run([binary, *args, prefix + question], env=env, cwd=repo,
+                           capture_output=True, timeout=60, check=True)
+        finally:
+            server.shutdown()
+            worker.join()
+        if len(server.requests) < 2:
+            raise RuntimeError(f"{tool} did not complete the tool call")
+        initial = json.dumps(server.requests[0])
+        if "cairn agent remember" not in initial or decision in initial:
+            raise RuntimeError(f"{tool} did not start with just the skill and the question")
+        return tool_result(tool, server.requests[1])
+
+
+def setup(options, base, name):
+    home = base / name
+    repo = home / "project"
+    repo.mkdir(parents=True)
+    env = dict(HOME=str(home), SHELL="/bin/bash", PATH=f"{options.cairn.parent}:{os.defpath}",
+               NO_PROXY="127.0.0.1", TERM="dumb")
+    subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
+
+    def run(*args):
+        return subprocess.check_output([options.cairn, *args], cwd=repo, env=env, text=True)
+    return repo, env, run
+
+
+def native_topic(options, base):
+    repo, env, run = setup(options, base, "existing")
+    key = re.sub("[^A-Za-z0-9]", "-", str(repo))
+    topics = repo.parent / ".claude/projects" / key / "memory"
+    topics.mkdir(parents=True)
+    decision = "Migrations use " + secrets.token_hex(6)
+    (topics / "MEMORY.md").write_text("[Migration plan](plan.md)")
+    (topics / "plan.md").write_text(decision)
+    run("settings", "set", "providers", "claude,codex")
+    if json.loads(run("sync", "--json"))["claude_topics"] != 1:
+        raise RuntimeError("Expected one Claude auto-memory topic")
+    run("memory", "add", "Migrations for personal use")
+    run("memory", "add", "--project", "other", "Migrations for another project")
+    run("switch", "codex", "--with-memory", "--apply")
+    found = invoke(options.codex, "codex", env, repo, decision, False)
+    if (len(found["notes"]) != 1 or found["notes"][0]["source"] != "claude"
+            or found["notes"][0]["text"] != decision):
+        raise RuntimeError("Expected only the matching Claude project topic")
+    if (repo / "AGENTS.md").exists() or (topics / "plan.md").read_text() != decision:
+        raise RuntimeError("Unexpected provider file change")
+    print("Codex recalled an existing Claude auto-memory topic in isolation", flush=True)
+
+
+def exercise(options, source, target, base):
+    decision = "Migrations use " + secrets.token_hex(6)
+
+    repo, env, run = setup(options, base, "first")
+    run("settings", "set", "providers", "claude,codex")
+    run("sync")
+    run("switch", source, "--with-memory", "--apply")
+    saved = invoke(getattr(options, source), source, env, repo, decision, True)
+    if saved["status"] != "saved" or len(saved["notes"]) != 1:
+        raise RuntimeError(f"{source} did not save the fixture")
+    print(source, "saved a private project decision", flush=True)
+    note_id = saved["notes"][0]["id"]
+    run("memory", "push", note_id)
+    repo, env, run = setup(options, base, "second")
+    shutil.copytree(base / "first/.cairn", repo.parent / ".cairn")
+    shutil.rmtree(base / "first")
+    run("sync")
+    run("switch", target, "--project", saved["project"], "--with-memory", "--apply")
+    found = invoke(getattr(options, target), target, env, repo, decision, False)
+    if (found["project"] != saved["project"] or len(found["notes"]) != 1
+            or found["notes"][0]["id"] != note_id or found["notes"][0]["text"] != decision):
+        raise RuntimeError(f"{target} failed to recall the restored decision")
+    print(target, "recalled the exact decision after a clean restore", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cairn", type=Path, default=Path("bin/cairn"))
+    parser.add_argument("--claude", type=Path, required=True)
+    parser.add_argument("--codex", type=Path, required=True)
+    options = parser.parse_args()
+    for name in ("cairn", "claude", "codex"):
+        setattr(options, name, getattr(options, name).resolve(strict=True))
+    with tempfile.TemporaryDirectory() as tmp:
+        native_topic(options, Path(tmp).resolve())
+    for source, target in [("claude", "codex"), ("codex", "claude")]:
+        with tempfile.TemporaryDirectory() as tmp:
+            exercise(options, source, target, Path(tmp).resolve())

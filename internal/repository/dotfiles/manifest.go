@@ -103,6 +103,45 @@ func samePolicy(old, current models.Entry) bool {
 		maps.Equal(old.Extensions, current.Extensions)
 }
 
+// StageSkills adds new bundles and records approved destinations in one manifest change.
+func StageSkills(plan *filesystem.Plan, entries []models.Artifact) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	m, baseline, err := Load(plan)
+	if err != nil {
+		return err
+	}
+	for _, item := range entries {
+		if item.Kind != models.Bundle {
+			return errors.New("expected skill bundle")
+		}
+		idx := slices.IndexFunc(m.Entries, func(e models.Entry) bool { return e.ID == item.ID })
+		if err = stageBundle(plan, item, idx >= 0); err != nil {
+			return err
+		}
+		if idx < 0 {
+			m.Entries = append(m.Entries, item.Entry)
+		} else {
+			old := m.Entries[idx]
+			if old.Path != item.Path || old.Scope != item.Scope || old.Revision+1 != item.Revision ||
+				old.Kind != item.Kind ||
+				old.Source != item.Source {
+				return errors.New("skill changed, review again")
+			}
+			m.Entries[idx] = item.Entry
+		}
+	}
+	if err = m.Validate(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	return plan.Add(models.File{Path: manifestName, Data: append(data, '\n')}, baseline)
+}
+
 func stageBundle(plan *filesystem.Plan, item models.Artifact, existing bool) error {
 	if len(item.Files) == 0 {
 		return errors.New("empty bundle")

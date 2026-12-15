@@ -1,0 +1,143 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/spf13/cobra"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+// SwitchProjects offers the current repository first and restored scopes after it.
+func SwitchProjects() ([]string, error) {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return nil, err
+	}
+	w, err := currentProject(prefs, "")
+	if err != nil {
+		return nil, err
+	}
+	if err = profile().CheckPath(w.Root); err != nil {
+		return nil, err
+	}
+	manifest, _, err := dotfiles.Load(filesystem.NewPlan(w.Root))
+	if err != nil {
+		return nil, err
+	}
+	names := []string{w.Project}
+	for _, e := range manifest.Entries {
+		if e.Scope.Project != "" && (e.Kind == models.Note || e.Kind == models.Bundle) &&
+			!slices.Contains(names, e.Scope.Project) {
+			names = append(names, e.Scope.Project)
+		}
+	}
+	slices.Sort(names[1:])
+	return names, nil
+}
+
+// Summary lists proposed effects without disclosing private note content.
+func (s SwitchPlan) Summary() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Project · %s\n%s\n", s.Project, s.Destination)
+	if s.Bind {
+		b.WriteString("Remember this project on this machine.\n")
+	}
+	if s.Recall {
+		fmt.Fprintf(&b, "Cairn skill · Searchable project memories · %d\n", s.Memories)
+		b.WriteString(
+			"Allow any local process here to search, save and correct project notes.\nIncludes future notes.\nHosted agents may send results off this machine.\n",
+		)
+	} else {
+		b.WriteString("No new memory access.\n")
+	}
+	b.WriteString(
+		"Native memory, instructions and profile settings stay untouched.\nOther agents may read shared skill paths.\n",
+	)
+	if len(s.Library.Files()) > 0 {
+		fmt.Fprintf(&b, "Save skills and destinations in %s\n", s.Library.Destination)
+	}
+	for _, skill := range s.Skills {
+		fmt.Fprintln(&b, "Skill ·", skill)
+	}
+	for _, msg := range s.Notices {
+		fmt.Fprintln(&b, "Review ·", msg)
+	}
+	writes := s.plan.Paths()
+	for _, match := range s.Matches {
+		_, name, _ := strings.Cut(match, " · ")
+		status := "Unchanged"
+		if slices.Contains(writes, name) {
+			status = "Write"
+		}
+		fmt.Fprintln(&b, status+" · "+match)
+	}
+	if !s.Changed() {
+		b.WriteString("No eligible changes.\n")
+	}
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, b.String())
+}
+
+func switchCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
+	var opts SwitchOptions
+	var apply bool
+	cmd := &cobra.Command{
+		Use:   "switch claude|codex",
+		Short: "Preview project skills and optional Cairn memory access",
+		Args:  cobra.ExactArgs(1),
+	}
+	cmd.Flags().BoolVar(&opts.Recall, "with-memory", false, "install the Cairn skill and allow project memory access")
+	cmd.Flags().BoolVar(&apply, "apply", false, "approve the current plan and write its changes")
+	cmd.Flags().StringVar(&opts.Project, "project", "", "bind this repository to a restored project")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		opts.Tool = args[0]
+		plan, err := PrepareSwitch(cmd.Context(), opts, open)
+		if err == nil {
+			err = showSwitch(plan, apply, out)
+		}
+		if err != nil {
+			return exitError(report(diagnostics, err))
+		}
+		return nil
+	}
+	return cmd
+}
+
+func showSwitch(plan SwitchPlan, apply bool, out io.Writer) error {
+	if _, err := io.WriteString(out, plan.Summary()); err != nil {
+		return errors.New("cannot write switch summary")
+	}
+	if !plan.Changed() {
+		return nil
+	}
+	if !apply {
+		for _, file := range plan.Files() {
+			if utf8.Valid(file.Data) {
+				if _, err := fmt.Fprintf(out, "%q\n%q\n", file.Path, file.Data); err != nil {
+					return err
+				}
+			}
+		}
+		_, err := fmt.Fprintln(out, "Preview only. Repeat with --apply to approve.")
+		return err
+	}
+	if err := plan.Apply(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(out, "Applied. Start a fresh agent session.")
+	return err
+}

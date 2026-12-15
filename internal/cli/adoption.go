@@ -181,7 +181,12 @@ func (a *adoptionScan) read(ctx context.Context, o transfer, label string) {
 	if err != nil {
 		a.Notices = append(a.Notices, label+"skills skipped · "+err.Error())
 	} else {
-		a.Items = append(a.Items, skills...)
+		for _, skill := range skills {
+			if len(skill.Files) == 1 && skill.Files[0].Path == "SKILL.md" && string(skill.Files[0].Data) == agentSkill {
+				continue
+			}
+			a.Items = append(a.Items, skill)
+		}
 	}
 }
 

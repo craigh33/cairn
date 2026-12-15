@@ -16,6 +16,7 @@ import (
 )
 
 const claudeName = "claude"
+const codexName = "codex"
 
 type discoveryState struct {
 	sources    []discovery.Provider
@@ -223,7 +224,7 @@ func scanRoot(w cli.Workspace) string {
 			return custom
 		}
 		return filepath.Join(home, ".claude")
-	case "codex":
+	case codexName:
 		dir := os.Getenv("CODEX_HOME")
 		if dir == "" {
 			dir = filepath.Join(home, ".codex")
@@ -325,7 +326,7 @@ func overviewLines(sources []discovery.Provider, report cli.SyncReport) []string
 		switch p.Tool {
 		case claudeName:
 			lines = append(lines, "Claude  ·  Automatic project scan")
-		case "codex":
+		case codexName:
 			lines = append(lines, "Codex  ·  Generated memory stays private")
 		default:
 			manual = append(manual, p.Tool)

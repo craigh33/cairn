@@ -1,5 +1,7 @@
 # Claude Code
 
+[Switch a project](../usage.md#switch-from-claude-code-to-codex) between Claude Code and Codex with compatible skills and optional access to Cairn memories. See [what carries across](switching.md).
+
 Reviewed the [memory and instruction guide](https://code.claude.com/docs/en/memory)
 and [skills guide](https://code.claude.com/docs/en/skills) on 12 December 2026
 for the local terminal client. The initial review used published documentation. The subsequent isolated client checks below cover a single build and session configuration.

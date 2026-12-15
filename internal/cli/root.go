@@ -17,6 +17,8 @@ Usage: cairn [--help | --version]
        cairn completion bash|zsh|fish|powershell
        cairn detect [--personal | --repo PATH --project NAME] [--root PATH] [--json]
        cairn sync [--json]
+       cairn switch claude|codex [--project NAME] [--with-memory] [--apply]
+       cairn agent search QUERY | remember TEXT | correct ID REVISION TEXT | disconnect
        cairn init [--root PATH] [--json]
        cairn memory add [--project NAME] TEXT
        cairn memory list [--project NAME]

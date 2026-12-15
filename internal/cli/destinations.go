@@ -76,7 +76,7 @@ func (u Updates) Apply() error {
 	return nil
 }
 
-func (w Workspace) pending(ctx context.Context) (pendingFiles, error) {
+func (w Workspace) startUpdates() (pendingFiles, error) {
 	var p pendingFiles
 	prefs, err := config.ReadSettings(w.Root)
 	if err != nil {
@@ -86,9 +86,6 @@ func (w Workspace) pending(ctx context.Context) (pendingFiles, error) {
 	if err != nil {
 		return p, err
 	}
-	if w.Project != "" && (w.Project != prefs.Machine.Project || w.Repo != prefs.Machine.Repository) {
-		return p, errors.New("confirm this project directory on this machine first")
-	}
 	if err = checkPrivateState(prefs.PrivateDir); err != nil {
 		return p, err
 	}
@@ -96,6 +93,17 @@ func (w Workspace) pending(ctx context.Context) (pendingFiles, error) {
 	p.Review = Review{plan: filesystem.NewPlan(root), Destination: root}
 	p.receipts = filesystem.NewPlan(prefs.PrivateDir)
 	p.owners = map[string]string{}
+	return p, nil
+}
+
+func (w Workspace) pending(ctx context.Context) (pendingFiles, error) {
+	p, err := w.startUpdates()
+	if err != nil {
+		return p, err
+	}
+	if w.Project != "" && (w.Project != p.prefs.Machine.Project || w.Repo != p.prefs.Machine.Repository) {
+		return p, errors.New("confirm this project directory on this machine first")
+	}
 	p.items, err = w.Inventory(ctx)
 	if err != nil {
 		return p, err
@@ -128,6 +136,10 @@ func checkPrivateState(dir string) error {
 }
 
 func (p *pendingFiles) queue(ctx context.Context, item models.Artifact, tool string) error {
+	return p.queueWithReceipt(ctx, item, tool, item.ID)
+}
+
+func (p *pendingFiles) queueWithReceipt(ctx context.Context, item models.Artifact, tool, id string) error {
 	label := item.Path + " → " + tool + " · "
 	if !slices.Contains(p.prefs.Portable.Providers, tool) {
 		p.Notices = append(p.Notices, label+"provider disabled")
@@ -147,7 +159,7 @@ func (p *pendingFiles) queue(ctx context.Context, item models.Artifact, tool str
 		}
 		p.owners[name] = item.Path
 	}
-	group, err := p.compare(item.ID, tool, files)
+	group, err := p.compare(id, tool, files)
 	if err != nil {
 		p.Notices = append(p.Notices, label+err.Error())
 		return ctx.Err()

@@ -75,6 +75,7 @@ type Model struct {
 	discoveryState
 	artwork
 
+	switcher   switchState
 	weather    hillWeather
 	adoption   cli.Adoption
 	overview   []string
@@ -223,6 +224,7 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 func (m *Model) goTo(page string) {
 	m.page = page
 	if page == home || page == notes {
+		m.switcher = switchState{}
 		m.adoption = cli.Adoption{}
 		m.items = nil
 		m.diagnostics = ""
@@ -442,6 +444,8 @@ func (m *Model) shortcut(key string) tea.Cmd {
 
 func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
+	case switchAgent:
+		return m.switchKey(key)
 	case notes:
 		if key != "/" {
 			return m.noteKey(key)
@@ -479,6 +483,8 @@ func (m *Model) actionKey(key string) tea.Cmd {
 
 func (m *Model) homeKey(key string) tea.Cmd {
 	switch key {
+	case "w":
+		return m.chooseAgent()
 	case "/":
 		return m.input("Search memories", "", func(v string) tea.Cmd {
 			m.page = home
@@ -494,6 +500,8 @@ func (m *Model) homeKey(key string) tea.Cmd {
 
 func (m *Model) enter() tea.Cmd {
 	switch m.page {
+	case switchAgent:
+		return m.previewSwitch()
 	case unavailable:
 		return m.Init()
 	case share:

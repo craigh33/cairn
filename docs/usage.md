@@ -15,6 +15,7 @@ Cairn bundles its illustration for offline use. In a roomy terminal, Overview an
 | Overview | Move with the arrow keys or **j** and **k**. Press **Enter** to open, **?** for help, **Esc** to go back and **q** to quit. |
 | Project (**p**) | Pick a name and repository, or clear the name for personal scope. Cairn remembers this choice on this machine. Scripted scans and imports require explicit project flags. |
 | Memories | Press **a**, **e** or **d** to add, edit or delete a private note. **Ctrl+S** reviews an edit. Use **/** to filter by content, project, provider or ID. Press **g** to expand identical notes and **s** to share one. |
+| Switch agent (**w**) | Choose Claude Code or Codex. Use **p** to cycle restored projects, **m** to include memory access and **Enter** to preview. |
 | Adopt configuration (**a** on Overview) | Review personal files and the bound project or nearest Git repository. Press **Enter** to inspect a file, **n** for discovery details, **s** to select skills only, **Space** to toggle items, **r** to review the combined diff and **y** to save. **Esc** skips adoption. |
 | Providers (**i**) | Check available sources, select a provider and review existing context. Press **r** on the provider list to refresh detection. |
 | Library | Browse imported skills, guidance, rules and notes. Select with **Space**, press **r** and choose a destination and separate staging directory. Review the diff, then press **Enter** and **y** to write. |
@@ -37,11 +38,36 @@ Use `.cairn` to keep the configuration you want to carry between machines. A pri
 
 ## Switch from Claude Code to Codex
 
-1. Open `cairn` in your repository and select both providers. Press **/** on Overview and search for a decision from Claude Code. Check its project and source with **Enter**. To carry it to another machine, press **Esc**, **s**, then **Enter** to preview a portable memory. Confirm with **y**.
-2. On Overview, press **a**, then **s** to select only the discovered skills. Each bundle includes its companion files. Use **Space** to exclude any you want to keep private, **r** to review and **y** to save.
-3. Press **m** to [select Codex as a destination](#update-providers-from-cairn) for the skills. Review the project and the combined changes before applying. An explicit-only skill stays manual. Try it in a fresh Codex session with `$skill-name`.
+1. Run `cairn` inside the Git repository. Enable Claude and Codex. Cairn refreshes supported Claude Code topics into private storage. Press **/** to check a decision and its project.
+2. From Overview, press **w** and choose **Use with Codex**. Check the project name. If you restored `.cairn` on a new machine, press **p** to choose the old project. Confirm that it belongs to this checkout.
+3. Press **m** to include the optional Cairn memory skill. Press **Enter** to review the access, skill files, activation and skipped items. Press **y** to apply or **Esc** to cancel. For individual bundle selection, use **Adopt configuration** and **Managed files** instead.
+4. Start a new Codex session and try `$cairn What did we decide about migrations?`. Use `$skill-name` for a transferred skill. To go back, repeat with Claude and use `/cairn`. A decision saved through either skill is available in Cairn immediately.
 
-Cairn can find the memory again after you restore `.cairn`. Codex does not automatically recall it. Choosing a provider in **Share** turns a copy into active instructions. [Codex’s experimental memory importer](providers/codex.md#claude-code-memory-import) is separate from this workflow.
+Cairn saves compatible skills, companion files and destination choices in `.cairn`. It remembers the active repository on this machine. To carry a decision to another machine, select it in **Memories**, press **s** and review a portable copy in **.cairn**. Private notes and access approvals stay local. A restored project requires fresh approval on the new machine.
+
+### Project memory access
+
+Keep `cairn` on the agent's PATH. Your agent needs permission to run it. The skill uses the CLI on demand. **Any process able to run these commands in the active, approved checkout can search, add and correct eligible project memories, including future ones.** Personal notes, directory-specific notes, target restrictions and detected secrets are excluded. Secret detection is best effort. A hosted model may receive queries and returned text. Review project content and agent permissions first. These checks scope the `agent` commands. They provide no isolation from other commands available to a local shell.
+
+Cairn leaves generated memory stores and instruction files alone. It can read supported Claude topics, but Codex's [experimental memory importer](providers/codex.md#claude-code-memory-import) is separate. Codex decisions saved through the skill can be recalled in Claude. Codex's own generated memories remain outside this workflow. See [settings and skill compatibility](providers/switching.md).
+
+### Switch from the command line
+
+Run these in the repository. Set providers once if you have yet to choose them. Refresh before switching to bring in the latest Claude topics and portable notes.
+
+```sh
+cairn settings set providers claude,codex
+cairn sync
+cairn switch codex --with-memory
+cairn switch codex --with-memory --apply
+cairn agent search -- 'migrations'
+```
+
+Omit `--with-memory` for skills alone. This leaves existing memory approvals in place. Use `--project NAME` to select a restored project. The CLI recomputes the plan when you pass `--apply`. The interactive preview also checks for changes since you reviewed it. If a step fails after saving files, review again to finish. Existing unrecognised edits require manual review.
+
+Search returns up to five matching notes as JSON. Refine a broad query. Use `cairn agent remember -- 'Use additive migrations'` for a private decision or `cairn agent correct ID REVISION 'replacement'` with the ID and revision from search. Repeated text is a no-op. A stale revision requires a fresh review.
+
+Repeat the switch with memory enabled after upgrading Cairn to review skill updates. To revoke the active project's approval, run `cairn agent disconnect` in that checkout. To remove the launcher too, first check for personal edits, then remove the installed `.agents/skills/cairn/SKILL.md` or `.claude/skills/cairn/SKILL.md`. A shared skills directory may be visible to other agents. Deleting a skill alone leaves the CLI approval intact.
 
 ## Update providers from Cairn
 

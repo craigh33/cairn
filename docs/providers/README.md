@@ -1,5 +1,7 @@
 # Provider evidence
 
+[Switch a project](../usage.md#switch-from-claude-code-to-codex) between Claude Code and Codex with compatible skills and optional access to Cairn memories. See [what carries across](switching.md).
+
 Cairn refreshes portable notes and enabled Claude topics on launch. [Share a memory](../usage.md#share-a-memory) writes an explicitly approved copy as active guidance. The five project destinations and four supported personal destinations have been checked with local fixtures and Cairn’s own readers. Verify activation with your client. Output below refers to staging in a directory chosen by the user. Direct writes to generated agent memory stores are unsupported.
 
 | Client | Instructions and rules | Inactive notes | Skills | Verification |
