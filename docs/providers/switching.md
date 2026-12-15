@@ -34,3 +34,16 @@ Run `go test ./internal/cli ./internal/tui -run 'TestSwitch|TestProjectMemory'` 
 On 15 December 2026, Linux checks with Claude Code 2.1.346 and Codex CLI 0.177.4 confirmed explicit expansion of the installed Cairn skill in both clients. A scripted loopback endpoint requested a save in Claude Code. The local CLI found that decision. In the test environment the nested Codex sandbox refused shell startup before executing the search. Full in-client recall there remains unverified. No remote model or personal profile was used.
 
 To check real recall, start in an empty test repository. Enable memory access in both clients through Switch agent. Ask Claude Code to remember a made-up migration decision with a unique phrase. Open a fresh Codex session and ask `$cairn What did we decide about migrations?` without including the phrase. Confirm a successful search call and the exact decision. In a second repository, verify the original decision stays unavailable. Repeat in reverse with a different decision.
+
+### Repeat the client test
+
+On an isolated Linux machine with Git, Bash and native Claude Code and Codex binaries, run the following from the repository root.
+
+```sh
+make build
+python3 -B docs/providers/check_recall.py --claude /path/to/claude --codex /path/to/codex
+```
+
+The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running this check. A loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed.
+
+Codex searches with a read-only sandbox. Saving uses workspace write access plus the temporary Cairn state directory. The test supplies no account credentials. Machine-wide client policies may still apply. The check measures explicit invocation and tool results. A model's choice to invoke a skill automatically needs separate evaluation.
