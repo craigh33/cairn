@@ -57,7 +57,7 @@ func (o transfer) privateCommand(
 	}
 	defer db.DB.Close()
 	w := Workspace{Project: o.project}
-	plan, err := w.PrepareNotes(ctx, db, items, ids)
+	plan, err := w.PrepareSelection(ctx, db, items, ids, o.file)
 	if err != nil {
 		return report(diagnostics, err)
 	}

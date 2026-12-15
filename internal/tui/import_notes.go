@@ -116,7 +116,7 @@ func (m *Model) previewNotes() tea.Cmd {
 			return result{err: err}
 		}
 		defer db.DB.Close()
-		plan, err := w.PrepareNotes(ctx, db, items, ids)
+		plan, err := w.PrepareSelection(ctx, db, items, ids, src.file())
 		if err != nil && !src.topics && src.path != "" && len(ids) == 1 {
 			file := cli.ReviewedInput{Path: src.path, Tool: w.Tool, Project: w.Project}
 			list, e := cli.Conflicts(ctx, open, file)

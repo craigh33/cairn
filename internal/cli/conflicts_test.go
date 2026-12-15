@@ -189,3 +189,66 @@ func TestTwoMachineConflict(t *testing.T) {
 		t.Fatal("source clock diverged", r)
 	}
 }
+
+func TestReviewedFileRestoration(t *testing.T) {
+	home, _ := switchHome(t)
+	path := noteFile(t, home, "decision.md", "original")
+	flags := []string{"--from", "codex", "--file", path}
+	id := save(t, flags...).IDs[0]
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "private")
+	runProject(t, 0, "memory", "delete", "--revision", "2", id)
+	for _, args := range [][]string{{"import", "--private", "--dry-run"}, {"import", "--private"}} {
+		execute(t, testStore, 1, append(args, flags...)...)
+	}
+	if r := runRefresh(t); r.New != 0 || len(r.Conflicts) != 0 {
+		t.Fatal("automatic restore", r)
+	}
+	m := pendingMemory(t, flags...)
+	if m.ID != id || m.Reason != "deleted locally" || m.Blocked {
+		t.Fatal("could not restore original file")
+	}
+	args := append([]string{m.Key, "--keep", "incoming"}, flags...)
+	stale := approvalArgs(t, args...)
+	write(t, home, "decision.md", "revised")
+	runProject(t, 1, stale...)
+	runProject(t, 0, approvalArgs(t, args...)...)
+	if got := privateVersion(t, id); got.Content != "revised" || got.Revision != 3 {
+		t.Fatal("wrong restored revision")
+	}
+	if result := save(t, flags...); result.Unchanged != 1 {
+		t.Fatal(result)
+	}
+}
+
+func TestReviewedFileSameName(t *testing.T) {
+	home, _ := switchHome(t)
+	first := noteFile(t, home, "first/decision.md", "original")
+	second := noteFile(t, home, "second/decision.md", "different")
+	flags := []string{"--from", "codex", "--file", second}
+	id := save(t, "--from", "codex", "--file", first).IDs[0]
+	runProject(t, 1, append([]string{"conflicts", "--json"}, flags...)...)
+	execute(t, testStore, 1, append([]string{"import", "--private"}, flags...)...)
+	if n := privateVersion(t, id); n.Content != "original" {
+		t.Fatal("changed original")
+	}
+	runProject(t, 0, "memory", "delete", "--revision", "1", id)
+	execute(t, testStore, 1, append([]string{"import", "--private"}, flags...)...)
+	runProject(t, 1, append([]string{"conflicts", "--json"}, flags...)...)
+}
+
+func TestReviewedFileRestoreBlockedByAnotherProvider(t *testing.T) {
+	home, _ := switchHome(t)
+	path := noteFile(t, home, "decision.md", "original")
+	flags := []string{"--from", "codex", "--file", path}
+	id := save(t, flags...).IDs[0]
+	runProject(t, 0, "memory", "delete", "--revision", "1", id)
+	other := save(t, "--from", "kiro", "--file", path).IDs[0]
+	m := pendingMemory(t, flags...)
+	if !m.Blocked || m.ID != id {
+		t.Fatal("duplicate path offered for restoration")
+	}
+	runProject(t, 1, append([]string{"conflicts", m.Key, "--keep", "incoming"}, flags...)...)
+	if n := privateVersion(t, other); n.Source.Tool != "kiro" || n.Content != "original" {
+		t.Fatal("other provider note changed")
+	}
+}

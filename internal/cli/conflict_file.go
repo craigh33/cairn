@@ -21,6 +21,85 @@ func reviewedHistory(file string, n models.Memory) (repository.History, error) {
 	return repository.History{Channel: "file-" + n.Source.Tool, Root: key, ID: n.ID}, nil
 }
 
+// A reviewed file's portable ID is derived from its basename. Once a
+// private location is known, a different folder cannot claim that ID.
+func fileHistory(ctx context.Context, db *repository.Notes, file string, n models.Memory) (repository.History, error) {
+	h, err := reviewedHistory(file, n)
+	if err != nil {
+		return repository.History{}, err
+	}
+	history, err := db.SourceHistories(ctx, h.Channel, h.ID)
+	if err != nil || len(history) == 0 {
+		return h, err
+	}
+	for _, known := range history {
+		if h.Root == known.Root {
+			return known, nil
+		}
+	}
+	return repository.History{}, errors.New(
+		"a different file has this memory ID, use the original path or rename the new file",
+	)
+}
+
+// PrepareSelection checks the same file identity and deletion marker for
+// terminal review, dry runs and scripted imports. Automatic sync never reads it.
+func (w Workspace) PrepareSelection(
+	ctx context.Context,
+	db *repository.Notes,
+	items []models.Artifact,
+	ids []string,
+	file string,
+) (NoteReview, error) {
+	if file == "" {
+		return w.PrepareNotes(ctx, db, items, ids)
+	}
+	selected, err := service.Select(items, ids)
+	if err != nil {
+		return NoteReview{}, err
+	}
+	if len(selected) != 1 || len(selected[0].Files) != 1 {
+		return NoteReview{}, errors.New("review one Markdown file at a time")
+	}
+	item := selected[0]
+	n := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
+	h, err := fileHistory(ctx, db, file, n)
+	if err != nil {
+		return NoteReview{}, err
+	}
+	plan, err := w.PrepareNotes(ctx, db, items, ids)
+	if h.Version == 0 {
+		return plan, err
+	}
+	if err != nil {
+		return NoteReview{}, explainFileConflict(ctx, db, h, n, err)
+	}
+	if len(plan.Notes) > 0 {
+		return NoteReview{}, errors.New("deleted locally, review with cairn conflicts using the same source flags")
+	}
+	return plan, nil
+}
+
+// A private edit alone is protected by import, but it is not an unresolved
+// source change. Avoid directing the user to an empty conflict list.
+func explainFileConflict(
+	ctx context.Context,
+	db *repository.Notes,
+	h repository.History,
+	n models.Memory,
+	cause error,
+) error {
+	local, err := db.Get(ctx, n.ID)
+	if err != nil {
+		return cause
+	}
+	c, err := service.CompareMemory(n, local, h.Agreement, "")
+	if err == nil && c.Change == nil && c.Reason == "" {
+		return errors.New("source unchanged, kept your private edit")
+	}
+	return cause
+}
+
 // A reviewed excerpt is a one-time import. Its path is never persisted
 // or rediscovered on launch. The user must supply it again to compare.
 func (r *refresh) compareFile(ctx context.Context, prefs config.Settings, file ReviewedInput) error {
@@ -31,18 +110,11 @@ func (r *refresh) compareFile(ctx context.Context, prefs config.Settings, file R
 	}
 	item := items[0]
 	n := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
-	h, err := reviewedHistory(file.Path, n)
+	h, err := fileHistory(ctx, r.db, file.Path, n)
 	if err != nil {
 		return err
 	}
-	history, err := r.db.Histories(ctx)
-	if err != nil {
-		return err
-	}
-	r.comparisons = newComparisons(history, true, prefs)
-	if known, ok := r.comparisons.history[sourceKey{h.Channel, h.Root, h.ID}]; ok {
-		h = known
-	}
+	r.comparisons = newComparisons(nil, true, prefs)
 	local := r.byID[n.ID]
 	if local.ID == "" && h.Version == 0 {
 		return errors.New("import this reviewed note first")
@@ -51,10 +123,17 @@ func (r *refresh) compareFile(ctx context.Context, prefs config.Settings, file R
 	if err != nil {
 		return err
 	}
-	if c.Change != nil {
+	switch {
+	case r.paths[n.Path] != "" && r.paths[n.Path] != n.ID:
+		c.Reason, c.Blocked = "path belongs to another memory", true
+	case local.ID == "" && h.Agreement.Deleted > 0:
+		// Explicitly reselecting an excerpt can restore even the original
+		// bytes. An automatic refresh still honours the local deletion.
+		c.Reason = "deleted locally"
+	case c.Change != nil:
 		c.Reason = "reviewed file changed"
-		c.Change = nil
 	}
+	c.Change = nil
 	if c.Reason != "" {
 		r.pending(h, c)
 		r.comparisons.pending[0].file = file

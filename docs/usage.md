@@ -196,6 +196,8 @@ Replace `KEY` with the source-specific key from the list. Replace `CODE` with th
 
 For a reviewed Markdown excerpt, select the file again in **Providers** or run `cairn conflicts --from codex --file decision.md`. Repeat the source flags when viewing or confirming a key. Include the original `--project NAME` if applicable. Cairn never scans these excerpts on launch.
 
+If you deleted an excerpt in Cairn, select the original file again to restore it. In **Needs review**, press **i** to preview the incoming version and **y** to confirm. For scripts, run `cairn conflicts --from codex --file decision.md` and repeat those source flags with the key, `--keep incoming` and the approval code. Cairn checks the file again before saving. Use a different filename for an unrelated excerpt with the same name in the same project.
+
 An unchanged source stays quiet after a private edit or deletion. An unavailable source or changed scope prevents replacement. Check the original path, permissions and scope. Cairn never guesses a new path or deletes a private memory because a source disappeared. Older databases may have only a comparison hash. In that case the original text is unavailable until a new agreement is saved.
 
 ## Connect an optional Obsidian folder
@@ -321,7 +323,7 @@ cairn import --private --from claude --memory-dir "$REVIEWED_DIRECTORY" --projec
 
 Private imports use the configured database, including a configured PostgreSQL server. Notes stay inactive. The dry run reads existing notes without initialising or upgrading the database. Each invocation reads the current source. JSON reports selected IDs, new, saved, unchanged and skipped counts, and possible duplicate IDs. It omits note text and file paths. The saved count is zero in a dry run.
 
-Cairn skips matching content under a different ID in the same scope unless you add `--keep-duplicates`. It rejects a conflicting identity or changed source before saving the batch. Review the source and local version before retrying. An identical repeat saves nothing. Use `memory push` separately to publish a portable copy.
+Cairn skips matching content under a different ID in the same scope unless you add `--keep-duplicates`. It rejects a conflicting identity or changed source before saving the batch. Review the source and local version before retrying. An identical repeat saves nothing. If you edited only the private copy, reimporting the unchanged file stops and keeps your edit. [Compare a changed or deleted excerpt](#review-from-the-command-line) using its original provider, project and path. Use `memory push` separately to publish a portable copy.
 
 ## Import instructions, skills and reviewed notes
 

@@ -21,6 +21,17 @@ type History struct {
 
 // Histories returns known comparisons in stable order for missing-source detection.
 func (s *Notes) Histories(ctx context.Context) ([]History, error) {
+	return s.readHistories(ctx, `SELECT channel,checkout,id,version,deleted,accepted,payload
+ FROM cairn_memory_history ORDER BY channel,checkout,id`)
+}
+
+// SourceHistories returns only the recorded locations for one source and memory.
+func (s *Notes) SourceHistories(ctx context.Context, channel, id string) ([]History, error) {
+	return s.readHistories(ctx, `SELECT channel,checkout,id,version,deleted,accepted,payload
+ FROM cairn_memory_history WHERE channel=$1 AND id=$2`, channel, id)
+}
+
+func (s *Notes) readHistories(ctx context.Context, query string, args ...any) ([]History, error) {
 	if s.empty {
 		return nil, ctx.Err()
 	}
@@ -32,8 +43,7 @@ func (s *Notes) Histories(ctx context.Context) ([]History, error) {
 	if !ready {
 		return nil, errors.New("run cairn sync to upgrade memory history before reviewing")
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT channel,checkout,id,version,deleted,accepted,payload
- FROM cairn_memory_history ORDER BY channel,checkout,id`)
+	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, failure(ctx)
 	}
