@@ -1,10 +1,24 @@
 # Using Cairn
 
+## Choose an installation
+
+Use the [stable Homebrew release](../README.md#stable-release) for everyday use. Homebrew manages upgrades. Run `cairn` directly after installation. For Windows or a standalone binary, follow the [manual download and verification steps](releases/README.md#choose-a-download).
+
+### Try a release candidate
+
+Choose one Homebrew channel. If you already have the stable formula, follow the [channel switching guide](releases/homebrew.md#switch-channels) first.
+
+```sh
+brew tap craigh33/cairn https://github.com/craigh33/cairn.git
+brew install craigh33/cairn/cairn-rc
+cairn
+```
+
 ## Open the terminal app
 
 Run `cairn` in a terminal. If your library has no saved provider list, Cairn checks for installed tools and configuration markers. Press **Space** to change the suggested selection. **Esc** quits without saving. **Enter** saves your choices in `~/.cairn/settings.toml`, opens the private database and refreshes supported memories. Leave all unchecked to keep your library disconnected. Change the list later in **Settings → Providers**. Saving that list refreshes memories immediately.
 
-SQLite is built in. Homebrew users can run `cairn` directly. The optional `install` command copies a manual download. To choose a different library and providers, press **c**, enter a directory, select providers with **Space**, then press **Ctrl+S** to review and **y** to save.
+SQLite is built in. To choose a different library and providers, press **c**, enter a directory, select providers with **Space**, then press **Ctrl+S** to review and **y** to save.
 
 For longer actions, mist drifts across two hills beside the current task. Press **Esc** to cancel a read. Once a write starts, Cairn finishes it before accepting new input. Plain mode keeps the hills still.
 
@@ -25,6 +39,16 @@ Cairn bundles its illustration for offline use. In a roomy terminal, Overview an
 **Esc** cancels a preview. Cairn checks for conflicting edits before writing. Library transfers to Cursor are preview-only. The terminal uses Kiro v3 and Antigravity CLI. Use the commands below for other client options, backups and explicit note exchange. Cairn stages agent files for review and leaves Git operations to you.
 
 Run `cairn --help` for scripts. Without an interactive input and output terminal, bare `cairn` prints help. Generate completion scripts with `cairn completion bash`, `zsh`, `fish` or `powershell`.
+
+## Everyday tasks
+
+| I want to… | Start on Overview |
+| --- | --- |
+| Find a decision from a previous session | Press **/** and search for a word from the note. |
+| Keep a memory on another machine | Open **Memories**, highlight a note and press **s** to [review a portable copy](#share-a-memory) in **.cairn**. |
+| Use the same project memories in another agent | Press **w** in a Git checkout and [enable the memory skill](#switch-from-claude-code-to-codex). A hosted agent can receive matching excerpts. |
+| Pick up tomorrow where I left off | [Enable the skill in both agents](#wrap-up-and-resume), then finish with `/cairn wrap-up` in Claude Code and continue with `$cairn resume` in Codex. |
+| Bring over skills or rules | Press **a** to review individual files, then **m** on Overview to [manage destinations](#update-providers-from-cairn). |
 
 ## What happens when you open Cairn
 
