@@ -14,7 +14,7 @@
 
 On a Scottish hill, a cairn helps the next walker find their way. A note about why you chose a particular design can do the same for the next person to open your project. Sometimes that’s you, six months later, using a different tool.
 
-Keep memories, instructions and skills for your coding agents in one local library. Preview what will change before sharing a skill or moving project guidance between Claude Code and Codex.
+Keep your coding agents’ memories and skills in one local library. Search Claude Code memories across projects and move compatible skills between Claude Code and Codex.
 
 ## Get started
 
@@ -47,10 +47,11 @@ cairn
 
 ### First launch
 
-Choose which providers to sync. Cairn preselects detected tools. Press **Space** to toggle and **Enter** to save in `~/.cairn/settings.toml`. Cairn refreshes portable notes and, if selected, Claude Code memory topics on each launch.
+Press **Space** to change the detected providers and **Enter** to start. You can leave them all unchecked. Cairn refreshes portable notes and selected Claude Code memories on every launch.
 
-Review existing instructions, rules and skills together or press **Esc** to skip. Resume with **a** on Overview. Use **m** to [review updates to agent files](docs/usage.md#update-providers-from-cairn).
+- **/** searches private memories. To keep one across machines, press **s** and review a copy in **.cairn**.
+- **a** on Overview reviews existing skills and rules. Press **s** to select skills only. Use **m** to [update providers](docs/usage.md#update-providers-from-cairn).
 
-Open **Memories** to search with **/**, add a private note with **a** or [share a copy](docs/usage.md#share-a-memory) with **s**.
+[Switching from Claude Code to Codex](docs/usage.md#switch-from-claude-code-to-codex) keeps memories available in Cairn. Codex can use compatible skills. Native memory transfer is still experimental in Codex.
 
 [Install and upgrade](docs/releases/README.md) · [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

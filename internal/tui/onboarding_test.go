@@ -33,6 +33,9 @@ func TestAutoChooseBeforeSync(t *testing.T) {
 		}
 	}
 	s.complete(s.press(tea.KeyEnter))
+	s.show("Overview")
+	s.show("1 file")
+	s.complete(s.press('a'))
 	s.show("Adopt configuration")
 	s.show("1 selected")
 	s.show("codex")
@@ -62,6 +65,9 @@ func TestAutoSetupReview(t *testing.T) {
 	s.show("[✓] codex")
 	s.show("[ ] cursor")
 	s.complete(s.press(tea.KeyEnter))
+	s.show("1 new")
+	s.show("2 files")
+	s.complete(s.press('a'))
 	s.show("2 selected")
 	s.press('n')
 	s.show("1 topic")
@@ -99,7 +105,11 @@ func TestAutoCompactImport(t *testing.T) {
 	s.complete(s.model.Init())
 	s.show("Enter Sync  Esc Quit")
 	s.complete(s.press(tea.KeyEnter))
-	s.show("r Review  Esc Skip")
+	s.show("1 file")
+	s.complete(s.press('a'))
+	s.show("s Skills only  r Review")
+	s.press('s')
+	s.show("No skills found")
 	s.press(tea.KeyEsc)
 	s.complete(s.press('i'))
 	s.press('f')
@@ -115,4 +125,61 @@ func TestAutoCompactImport(t *testing.T) {
 	s.show("Save private memories?")
 	s.press(tea.KeyEsc)
 	s.show("Inactive [✓] review.md")
+}
+
+func TestSearchAfterDiscovery(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "A private decision")
+	fixture(t, home, ".claude/CLAUDE.md", "Separate guidance")
+	fixture(t, home, ".claude/projects/demo/memory/other.md", "Other topic")
+	fixture(t, home, ".claude/skills/demo/SKILL.md", "---\nname: demo\ndescription: Check docs\n---\nReview.")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.show("2 new")
+	s.show("1 skill")
+	if strings.Contains(s.model.View().Content, "private decision") {
+		t.Fatal("private note visible on launch")
+	}
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "decision"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("A private decision")
+	if strings.Contains(s.model.View().Content, "Other topic") {
+		t.Fatal("search ignored")
+	}
+	s.press('s')
+	s.show("› .cairn")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 16})
+	s.show("Portable memory")
+	s.show("Active guidance")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	s.complete(s.press('a'))
+	s.show("2 selected")
+	s.press('s')
+	s.show("1 skill selected")
+	s.complete(s.press('r'))
+	s.complete(s.press('y'))
+	data, err := os.ReadFile(filepath.Join(home, ".cairn", "cairn.json"))
+	if err != nil || !strings.Contains(string(data), "demo") || strings.Contains(string(data), "CLAUDE.md") ||
+		strings.Contains(string(data), "auto-memory") {
+		t.Fatal("skills only should leave guidance and memories out of the checkout", err)
+	}
+}
+
+func TestConnectAfterStartingWithoutProviders(t *testing.T) {
+	s, home := firstSession(t)
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Connected note")
+	s.complete(s.model.Init())
+	s.show("No providers")
+	s.press('i')
+	s.show("[ ] claude")
+	s.press(' ')
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.show("1 new")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Connected note")
 }

@@ -23,7 +23,7 @@ The installer prints the full path. Run `cairn` if the directory is on your PATH
 
 ## First launch
 
-Choose providers with **Space** and save with **Enter**. Cairn remembers your choices and refreshes supported memories automatically. Review any existing configuration or press **Esc** to skip. Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
+Choose providers with **Space** and save with **Enter**. Cairn remembers your choices and refreshes supported memories automatically. Leave all providers unchecked to start with just your library. From Overview, press **/** to search memories or **a** to review existing skills and configuration. Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
 
 ## Update or remove a manual installation
 

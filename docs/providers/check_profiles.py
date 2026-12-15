@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -68,9 +69,13 @@ def check_context(tool, requests, explicit):
         raise RuntimeError(f"unexpected manual skill expansion in {tool}")
     if "synthetic-body-normal-marker" in payload:
         raise RuntimeError(f"unexpected ordinary skill expansion in {tool}")
-    if not explicit and ("synthetic-transfer-normal" not in payload or
-                         "synthetic-transfer-explicit" in payload):
-        raise RuntimeError(f"unexpected skill description in {tool}")
+    # Codex can advertise skills by name and path without sending their descriptions.
+    catalogued = "synthetic-transfer-normal" in payload or (
+        tool == "codex" and re.search(r"local-normal: \(file: [^)]*/local-normal/SKILL\.md\)", payload)
+    )
+    if not explicit and (not catalogued or "synthetic-transfer-explicit" in payload or
+                         "local-explicit" in payload):
+        raise RuntimeError(f"unexpected skill catalogue in {tool}")
 
 
 def prepare(root, source, personal):

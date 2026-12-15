@@ -62,6 +62,7 @@ func TestAutoShareProject(t *testing.T) {
 	s.press('s')
 	s.show("Active guidance")
 	s.press('j')
+	s.press('j')
 	s.press(tea.KeyEnter)
 	s.show("Repository directory")
 	s.model.Update(tea.PasteMsg{Content: repo})
@@ -93,9 +94,7 @@ func TestAutoRestoreDotfiles(t *testing.T) {
 	s.press('\x13')
 	s.complete(s.press('y'))
 	s.press('s')
-	for range 5 {
-		s.press('j')
-	}
+	s.show("› .cairn")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Copy private memory")
 	s.complete(s.press('y'))
@@ -151,9 +150,7 @@ func TestAutoPortableCopyDetails(t *testing.T) {
 	details("No copy in .cairn")
 	s.press('g')
 	s.press('s')
-	for range 5 {
-		s.press('j')
-	}
+	s.show("› .cairn")
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	details("Matches .cairn")

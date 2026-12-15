@@ -13,7 +13,7 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
-func (m *Model) loadNotes() tea.Cmd {
+func (m *Model) searchNotes(query string) tea.Cmd {
 	cfg, open := m.prefs.Config, m.open
 	return m.run("Loading memories", false, func(ctx context.Context) result {
 		db, err := open(ctx, cfg)
@@ -22,7 +22,7 @@ func (m *Model) loadNotes() tea.Cmd {
 		}
 		defer db.DB.Close()
 		list, err := db.ListAll(ctx)
-		return result{err: err, apply: func(ui *Model) { ui.goTo(notes); ui.memories = list }}
+		return result{err: err, apply: func(ui *Model) { ui.goTo(notes); ui.memories = list; ui.query = query }}
 	})
 }
 

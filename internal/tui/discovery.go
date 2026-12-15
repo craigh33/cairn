@@ -32,6 +32,11 @@ type inventoryResult struct {
 
 func (m *Model) detect() tea.Cmd {
 	w, enabled := m.workspaceFor(""), m.prefs.Enabled()
+	if len(enabled) == 0 {
+		m.providerPicker(settings)
+		m.status = "Connect a provider to import"
+		return nil
+	}
 	return m.run("Finding providers", false, func(ctx context.Context) result {
 		sources, err := w.Detect(ctx, enabled)
 		return result{err: err, apply: func(ui *Model) {
@@ -305,6 +310,9 @@ func overviewLines(sources []discovery.Provider, report cli.SyncReport) []string
 	var lines, manual []string
 	if report.Portable > 0 {
 		lines = append(lines, ".cairn  ·  "+countLabel(report.Portable, "portable note"))
+	}
+	if len(sources) == 0 {
+		return append(lines, "No providers · i Connect")
 	}
 	for _, p := range sources {
 		if p.Tool == claudeName && report.ClaudeTopics > 0 {

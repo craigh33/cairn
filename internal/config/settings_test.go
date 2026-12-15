@@ -69,6 +69,24 @@ func TestPreferencesTravelWithoutMachineState(t *testing.T) {
 	}
 }
 
+func TestDisconnectedProvidersSurvivePreferenceChanges(t *testing.T) {
+	isolated(t)
+	save(t, load(t, ""), config.ThemeKey, config.Plain)
+	if load(t, "").Portable.Providers != nil {
+		t.Fatal("unset providers must prompt on first launch")
+	}
+	save(t, load(t, ""), config.ProvidersKey, config.NoProviders)
+	save(t, load(t, ""), config.ThemeKey, "heather")
+	restored := load(t, "")
+	if restored.Portable.Providers == nil || len(restored.Enabled()) != 0 {
+		t.Fatal("empty selection re-enabled providers")
+	}
+	save(t, restored, config.ProvidersKey, "")
+	if load(t, "").Portable.Providers != nil {
+		t.Fatal("reset did not restore first-run choice")
+	}
+}
+
 func TestSettingsRejectUnknownAndStaleWrites(t *testing.T) {
 	isolated(t)
 	s := load(t, "")
@@ -88,7 +106,7 @@ func TestSettingsRejectUnknownAndStaleWrites(t *testing.T) {
 			t.Errorf("accepted %s", key)
 		}
 	}
-	for _, value := range []string{"version=2", "version=1\nroot='private-value'", "version=1\nproviders=[]", "version=1\npassword='private-value'"} {
+	for _, value := range []string{"version=2", "version=1\nroot='private-value'", "version=1\nproviders=['unknown']", "version=1\npassword='private-value'"} {
 		if err := os.WriteFile(filepath.Join(s.Config.Root, config.PreferencesFile), []byte(value), 0o600); err != nil {
 			t.Fatal(err)
 		}

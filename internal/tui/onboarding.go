@@ -10,6 +10,7 @@ import (
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/discovery"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 const (
@@ -45,7 +46,7 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 				ui.choices = append(ui.choices, p.Tool)
 			}
 		}
-		ui.status = "Change these later in Settings"
+		ui.status = ""
 	}}
 }
 
@@ -56,28 +57,50 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 			return result{err: err}
 		}
 		out := synced(ctx, prefs, open)
-		if out.err != nil {
+		if out.err != nil || len(prefs.Enabled()) == 0 {
 			return out
 		}
 		w := cli.Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: prefs.Machine.Project}
 		a, err := w.Adoption(ctx, prefs.Enabled())
 		return result{apply: func(ui *Model) {
 			out.apply(ui)
-			if err != nil {
-				ui.status = "Could not inspect configuration · Press a to retry"
-				return
-			}
-			if len(a.Items) > 0 {
-				ui.openAdoption(a)
-			} else if len(a.Notices) > 0 {
-				ui.status = fmt.Sprintf("%d configuration notices · a Details · %s", len(a.Notices), ui.status)
-			}
+			ui.reviewHint = configurationHint(a, err)
 		}}
 	})
 }
 
+// Keep only counts on Overview. A later review always reads the latest files.
+func configurationHint(a cli.Adoption, err error) string {
+	if err != nil {
+		return "a  Retry scan"
+	}
+	skills := 0
+	for _, item := range a.Items {
+		if item.Kind == models.Bundle {
+			skills++
+		}
+	}
+	var parts []string
+	if skills > 0 {
+		parts = append(parts, countLabel(skills, "skill"))
+	}
+	if other := len(a.Items) - skills; other > 0 {
+		parts = append(parts, countLabel(other, "file"))
+	}
+	if len(a.Notices) > 0 {
+		parts = append(parts, countLabel(len(a.Notices), "notice"))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "a  " + strings.Join(parts, " · ")
+}
+
 func (m *Model) discoverConfig() tea.Cmd {
 	w, enabled := m.workspaceFor(""), m.prefs.Enabled()
+	if len(enabled) == 0 {
+		return m.detect()
+	}
 	return m.run("Finding existing configuration", false, func(ctx context.Context) result {
 		a, err := w.Adoption(ctx, enabled)
 		return result{err: err, apply: func(ui *Model) { ui.openAdoption(a) }}
@@ -85,7 +108,7 @@ func (m *Model) discoverConfig() tea.Cmd {
 }
 
 func (m *Model) openAdoption(a cli.Adoption) {
-	summary := m.status
+	m.reviewHint = ""
 	m.goTo(adopt)
 	m.adoption = a
 	m.items = a.Items
@@ -104,15 +127,25 @@ func (m *Model) openAdoption(a cli.Adoption) {
 		return
 	}
 	m.status = fmt.Sprintf("%d selected · %d notices", len(a.Items), len(a.Notices))
-	if strings.HasPrefix(summary, "Ready") {
-		m.status += " · " + summary
-	}
 }
 
 func (m *Model) adoptionKey(key string) tea.Cmd {
 	switch key {
 	case keySpace, " ":
 		m.toggleItem()
+	case "s":
+		skills := make(map[string]bool)
+		for _, item := range m.items {
+			if item.Kind == models.Bundle {
+				skills[item.ID] = true
+			}
+		}
+		if len(skills) == 0 {
+			m.status = "No skills found · selection unchanged"
+			return nil
+		}
+		m.selected = skills
+		m.status = countLabel(len(skills), "skill") + " selected · r Review"
 	case "n":
 		m.show("Discovery details", m.diagnostics)
 	case "r", keySave:

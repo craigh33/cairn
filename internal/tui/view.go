@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path"
@@ -18,7 +19,7 @@ import (
 const helpText = `↑ ↓ or k j   Navigate
 Enter         Open the highlighted item
 Esc           Back or cancel
-/             Filter the current list
+/             Search memories or filter a list
 Space         Select an item
 r             Review selected changes
 a             Adopt existing agent configuration
@@ -46,13 +47,14 @@ func (m *Model) rows() []row {
 	var rows []row
 	switch m.page {
 	case home:
+		review := cmp.Or(m.reviewHint, "a  Review skills and files")
 		return []row{
-			{label: notes, hint: "Search and edit private notes"},
+			{label: notes, hint: "/  Search private memories"},
 			{label: library, hint: "Browse and stage context"},
 			{label: providers, hint: "i  Import existing context"},
 			{label: "Project", hint: "Personal or project scope"},
 			{label: settings, hint: "Preferences and storage"},
-			{label: adopt, hint: "a  Review existing files"},
+			{label: adopt, hint: review},
 			{label: managed, hint: "m  Update agent files"},
 		}
 	case settings:
@@ -189,9 +191,11 @@ func (m *Model) listView(p palette) string {
 	lines := make([]string, 0, count)
 	for i := start; i < min(len(rows), start+count); i++ {
 		r := rows[i]
-		label := "  " + clean(r.label)
+		label := m.rowLabel(r)
 		if i == m.pos {
-			label = "› " + clean(r.label)
+			label = "› " + label
+		} else {
+			label = "  " + label
 		}
 		if m.width < narrow && m.page == settings {
 			label = strings.Split(r.hint, " · ")[0] + " " + label
@@ -213,9 +217,9 @@ func (m *Model) listView(p palette) string {
 	if m.page == choose && m.source == firstRun {
 		lines = append(
 			lines,
-			"",
-			"Sync supported memories on launch.",
-			"Review configuration before importing.",
+			"Claude · Auto-sync if selected",
+			"Others · Import Markdown",
+			"Review skills and rules later.",
 			"Agent files stay untouched.",
 		)
 	}
@@ -239,9 +243,12 @@ func (m *Model) contextFooter() string {
 	case destinations:
 		return "Space Toggle  Ctrl+S Review  Esc Back"
 	case adopt:
-		return "Space Toggle  r Review  n Details  Enter View  Esc Skip"
+		return "Space Pick  s Skills only  r Review  n Details  Enter View  Esc Skip"
 	}
 	if m.page == choose && m.source == firstRun {
+		if len(m.choices) == 0 {
+			return "Space Toggle  Enter Continue  Esc Quit"
+		}
 		return "Space Toggle  Enter Sync  Esc Quit"
 	}
 
@@ -303,7 +310,7 @@ func (m *Model) footer() string {
 	case settings:
 		return "Enter  Edit    r  Reset    Esc  Back"
 	case home:
-		return "Enter Open  r Sync  i Import  p Project  s Settings  ? Help  q Quit"
+		return "Enter Open  / Search  i Import  a Review  r Sync  ? Help  q Quit"
 	default:
 		return "↑↓  Move    Enter  Select    Esc  Back"
 	}
@@ -314,6 +321,11 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
+	case share:
+		if len(m.prefs.Enabled()) == 0 {
+			return "Save a portable memory"
+		}
+		return "Portable memory or active rule?"
 	case choose:
 		if m.source == firstRun {
 			return firstRun
@@ -356,7 +368,14 @@ func (m *Model) View() tea.View {
 		status = "Storage  ·  " + m.prefs.Config.Driver
 	}
 	if status == "" && m.page == choose {
-		status = "Order  ·  " + strings.Join(m.choices, ", ")
+		switch {
+		case len(m.choices) == 0:
+			status = "No providers · Library only"
+		case m.source == firstRun:
+			status = "Change providers in Settings"
+		default:
+			status = "Order  ·  " + strings.Join(m.choices, ", ")
+		}
 	}
 	lines := []string{header, rule, p.accent.Render(clean(m.title())), ""}
 	body := strings.Split(m.body(p), "\n")
@@ -386,7 +405,7 @@ func (m *Model) providerRows() []row {
 	var rows []row
 	list := m.prefs.Enabled()
 	if m.page == share {
-		list = append(list, portable)
+		list = append([]string{portable}, list...)
 	}
 	if m.page == choose || m.page == destinations {
 		list = config.Providers()
@@ -406,7 +425,7 @@ func (m *Model) providerRows() []row {
 				hint = "Project guidance only"
 			}
 			if name == portable {
-				hint = "Inactive portable note"
+				hint = "Portable memory"
 			}
 		}
 		rows = append(rows, row{label: label, hint: hint, index: i})
@@ -432,9 +451,9 @@ func (m *Model) smallFooter() string {
 	case notes:
 		return "a Add  e Edit  d Del  s Share  /"
 	case home:
-		return "r Sync  i Import  p Project  ?"
+		return "/ Search  i Import  r Sync  ?"
 	case adopt:
-		return "Space Pick  r Review  Esc Skip"
+		return "s Skills only  r Review  Esc"
 	case scan:
 		if m.sourceNote.path != "" {
 			return "Space Pick  r Review  Esc Back"
@@ -444,6 +463,9 @@ func (m *Model) smallFooter() string {
 		return "Space Pick  r Review  / Filter"
 	case choose:
 		if m.source == firstRun {
+			if len(m.choices) == 0 {
+				return "Space Pick  Enter Start  Esc Quit"
+			}
 			return "Space Pick  Enter Sync  Esc Quit"
 		}
 		return "Space Toggle  Ctrl+S Review"
@@ -451,6 +473,18 @@ func (m *Model) smallFooter() string {
 		return "Enter Edit  r Reset  Esc Back"
 	}
 	return ""
+}
+
+func (m *Model) rowLabel(r row) string {
+	if m.width < narrow {
+		if m.page == home && r.label == adopt && m.reviewHint != "" {
+			return "Review · " + m.reviewHint
+		}
+		if m.page == share {
+			return clean(r.label + " · " + r.hint)
+		}
+	}
+	return clean(r.label)
 }
 
 func (m *Model) rowHint(value, label string, width int) string {

@@ -28,6 +28,8 @@ const (
 	DriverKey = "driver"
 	// ThemeKey controls terminal colours.
 	ThemeKey = "theme"
+	// NoProviders selects a library without any connected agents.
+	NoProviders = "none"
 	// ProvidersKey defines the ordered provider menu.
 	ProvidersKey = "providers"
 	// PathKey selects a private SQLite file.
@@ -49,9 +51,10 @@ func Providers() []string { return []string{"claude", "codex", "cursor", "kiro",
 
 // Preferences contains the complete portable settings allowlist.
 type Preferences struct {
-	Version   int      `toml:"version"`
-	Theme     string   `toml:"theme,omitempty"`
-	Providers []string `toml:"providers,omitempty"`
+	Version int    `toml:"version"`
+	Theme   string `toml:"theme,omitempty"`
+	// An omitted list asks on first run. An explicit empty list keeps all agents disconnected.
+	Providers []string `toml:"providers,omitzero"`
 }
 
 // Local holds only machine-specific, non-secret overrides.
@@ -99,9 +102,6 @@ func (p Preferences) validate() error {
 	}
 	if !slices.Contains([]string{"", Auto, Plain, "ocean", "heather"}, p.Theme) {
 		return errors.New("choose auto, ocean, heather or plain")
-	}
-	if p.Providers != nil && len(p.Providers) == 0 {
-		return errors.New("choose at least one provider")
 	}
 	for i, v := range p.Providers {
 		if !slices.Contains(Providers(), v) || slices.Contains(p.Providers[:i], v) {
@@ -214,7 +214,7 @@ func ReadSettings(root string) (Settings, error) {
 
 // Enabled returns the provider menu with the preferred provider first.
 func (s *Settings) Enabled() []string {
-	if len(s.Portable.Providers) == 0 {
+	if s.Portable.Providers == nil {
 		return Providers()
 	}
 	return slices.Clone(s.Portable.Providers)
@@ -237,7 +237,7 @@ func (s *Settings) Fields() []Field {
 	}
 	return []Field{
 		field(ThemeKey, cmp.Or(s.Portable.Theme, Auto), s.Portable.Theme != "", ""),
-		field(ProvidersKey, strings.Join(s.Enabled(), ","), len(s.Portable.Providers) > 0, ""),
+		field(ProvidersKey, cmp.Or(strings.Join(s.Enabled(), ","), NoProviders), s.Portable.Providers != nil, ""),
 		field(RootKey, s.Config.Root, s.Machine.Root != "", "CAIRN_ROOT"),
 		field(DriverKey, s.Config.Driver, s.Machine.Driver != "", "CAIRN_DRIVER"),
 		field(PathKey, sqlitePath, s.Machine.SQLitePath != "", "CAIRN_DATABASE"),
@@ -267,7 +267,9 @@ func (s *Settings) Change(key, value string) error {
 		s.Portable.Theme = value
 	case ProvidersKey:
 		s.Portable.Providers = nil
-		if value != "" {
+		if value == NoProviders {
+			s.Portable.Providers = []string{}
+		} else if value != "" {
 			for v := range strings.SplitSeq(value, ",") {
 				s.Portable.Providers = append(s.Portable.Providers, strings.TrimSpace(v))
 			}
