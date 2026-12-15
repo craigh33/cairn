@@ -6,6 +6,12 @@ For PostgreSQL, configure a service in `~/.pg_service.conf` and keep authenticat
 
 `CAIRN_DRIVER` and `CAIRN_DATABASE` override the local profile. The settings display masks an external connection. Use a dedicated database with permission to create tables and indexes. Never commit credentials. Explicit `--driver` and `--database` flags override environment values. Use a path for SQLite and a DSN for PostgreSQL. The CLI reports generic connection errors.
 
+## Memory comparisons
+
+Schema 7 adds a private history row per source and memory. Back up the database before the first writable open if you may need to downgrade. Earlier versions reject the upgraded database. Existing comparison hashes still protect private changes. Cairn records a full base when the two copies agree, a safe refresh succeeds or you approve a version.
+
+The private database holds the accepted source text, identity, fingerprint and review revision. It keeps independent records for the portable checkout, Claude topics and manually selected Markdown files. Explicit file imports store a hash of the location. Deletion removes the base text and retains the fingerprint and revision to suppress unchanged imports. A conflict decision updates the private memory and agreement in one transaction. History stays out of portable exports, agent results and note backups.
+
 ## Project preferences
 
 Schema 6 adds a revisioned list per checkout, project and library binding in SQLite and PostgreSQL. The first writable open upgrades the database, including a normal launch with refresh. **Back up the database before upgrading** if you may need to return to an earlier binary. Older binaries reject the new schema. Read-only previews of schema 5 report an empty list.

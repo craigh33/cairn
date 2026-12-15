@@ -35,6 +35,10 @@ type SyncReport struct {
 
 // Summary is the compact status displayed after launch.
 func (r SyncReport) Summary() string {
+	hint := ""
+	if len(r.Conflicts) > 0 {
+		hint = " · cairn conflicts"
+	}
 	return fmt.Sprintf(
 		"%d new · %d updated · %d unchanged · %d skipped · %d conflicts",
 		r.New,
@@ -42,11 +46,13 @@ func (r SyncReport) Summary() string {
 		r.Unchanged,
 		r.Skipped,
 		len(r.Conflicts),
-	)
+	) + hint
 }
 
 type refresh struct {
 	SyncReport
+
+	comparisons *comparisonSet
 
 	workspace Workspace
 	db        *repository.Notes
@@ -87,15 +93,30 @@ func refreshNotes(
 		r.byID[n.ID] = n
 		r.paths[n.Path] = n.ID
 	}
-	if err = r.portable(ctx, prefs); err != nil {
+	if err = r.compareSources(ctx, prefs, false); err != nil {
 		return r.SyncReport, err
+	}
+	return r.SyncReport, ctx.Err()
+}
+
+func (r *refresh) compareSources(ctx context.Context, prefs config.Settings, preview bool) error {
+	history, err := r.db.Histories(ctx)
+	if err != nil {
+		return err
+	}
+	r.comparisons = newComparisons(history, preview, prefs)
+	if err = r.portable(ctx, prefs); err != nil {
+		return err
 	}
 	if slices.Contains(prefs.Portable.Providers, claudeTool) {
 		if err = r.claude(ctx); err != nil {
-			return r.SyncReport, err
+			return err
 		}
 	}
-	return r.SyncReport, ctx.Err()
+	if r.workspace.Project == "" {
+		r.reportMissing(prefs)
+	}
+	return ctx.Err()
 }
 
 func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
@@ -122,7 +143,7 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 			r.Skipped++
 			continue
 		}
-		if err = r.accept(ctx, root, note); err != nil {
+		if err = r.observe(ctx, repository.PortableSource, root, note); err != nil {
 			return err
 		}
 		r.Portable++
@@ -131,7 +152,7 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 }
 
 func (r *refresh) initialise(plan *filesystem.Plan, prefs config.Settings) error {
-	if r.workspace.Project != "" {
+	if r.workspace.Project != "" || r.comparisons.preview {
 		return nil
 	}
 	if err := dotfiles.Import(plan, nil); err != nil {
@@ -204,7 +225,7 @@ func (r *refresh) topics(ctx context.Context, dir, project string) error {
 			continue
 		}
 		note := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
-		if err = r.accept(ctx, dir, note); err != nil {
+		if err = r.observe(ctx, claudeTool, dir, note); err != nil {
 			return err
 		}
 		r.ClaudeTopics++
@@ -224,42 +245,6 @@ func topicProject(configDir, dir string) string {
 		label = "project"
 	}
 	return label + "-" + models.StableID(claudeTool, models.Scope{}, key)[:8]
-}
-
-func (r *refresh) accept(ctx context.Context, root string, note models.Memory) error {
-	if id := r.paths[note.Path]; id != "" && id != note.ID {
-		r.Conflicts = append(r.Conflicts, note.ID)
-		return nil
-	}
-	baseline, err := r.db.Baseline(ctx, root, note.ID)
-	if err != nil {
-		return err
-	}
-	old := r.byID[note.ID]
-	change, err := service.Reconcile(note, old, baseline)
-	switch {
-	case errors.Is(err, service.ErrSyncConflict):
-		r.Conflicts = append(r.Conflicts, note.ID)
-	case err != nil:
-		r.Skipped++
-	case change == nil:
-		r.Unchanged++
-		if baseline == "" {
-			return r.db.RecordBaseline(ctx, root, old)
-		}
-	default:
-		if err = r.db.SaveSynced(ctx, root, *change); err != nil {
-			return err
-		}
-		r.byID[note.ID] = change.Memory
-		r.paths[note.Path] = note.ID
-		if change.Expected == 0 {
-			r.New++
-		} else {
-			r.Updated++
-		}
-	}
-	return nil
 }
 
 func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {

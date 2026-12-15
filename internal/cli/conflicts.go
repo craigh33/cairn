@@ -1,0 +1,301 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+type sourceKey struct{ channel, root, id string }
+
+type comparisonSet struct {
+	preview bool
+	history map[sourceKey]repository.History
+	seen    map[sourceKey]bool
+	pending []MemoryConflict
+	cfg     config.Config
+}
+
+func newComparisons(history []repository.History, preview bool, prefs config.Settings) *comparisonSet {
+	set := &comparisonSet{
+		preview: preview,
+		history: map[sourceKey]repository.History{},
+		seen:    map[sourceKey]bool{},
+		cfg:     prefs.Config,
+	}
+	for _, h := range history {
+		set.history[sourceKey{h.Channel, h.Root, h.ID}] = h
+	}
+	return set
+}
+
+func (r *refresh) observe(ctx context.Context, channel, root string, n models.Memory) error {
+	dir, err := filepath.Abs(root)
+	if err != nil {
+		return errors.New("cannot identify memory source")
+	}
+	key := sourceKey{channel, dir, n.ID}
+	set := r.comparisons
+	set.seen[key] = true
+	h, known := set.history[key]
+	var legacy string
+	if !known {
+		h = repository.History{Channel: channel, Root: dir, ID: n.ID}
+		legacy, err = r.db.Baseline(ctx, dir, n.ID)
+		if err != nil {
+			return err
+		}
+	}
+	c, err := service.CompareMemory(n, r.byID[n.ID], h.Agreement, legacy)
+	if err != nil {
+		r.Skipped++
+		return ctx.Err()
+	}
+	if id := r.paths[n.Path]; id != "" && id != n.ID {
+		c.Reason = "path belongs to another memory"
+		c.Blocked = true
+	}
+	if c.Reason != "" {
+		r.pending(h, c)
+		return nil
+	}
+	if set.preview {
+		return nil
+	}
+	if c.Change == nil {
+		r.Unchanged++
+		if reflect.DeepEqual(c.Next, h.Agreement) {
+			return nil
+		}
+	}
+	if err = r.db.CommitComparison(ctx, h, c); err != nil {
+		return err
+	}
+	if c.Change != nil {
+		r.byID[n.ID] = c.Change.Memory
+		r.paths[n.Path] = n.ID
+		if c.Change.Expected == 0 {
+			r.New++
+		} else {
+			r.Updated++
+		}
+	}
+	return nil
+}
+
+func (r *refresh) reportMissing(prefs config.Settings) {
+	set := r.comparisons
+	root, _ := filepath.Abs(prefs.Config.Root)
+	for key, h := range set.history {
+		if set.seen[key] || h.Agreement.Deleted > 0 {
+			continue
+		}
+		switch h.Channel {
+		case repository.PortableSource:
+			if key.root != root {
+				continue
+			}
+		case claudeTool:
+			if !slices.Contains(prefs.Portable.Providers, claudeTool) {
+				continue
+			}
+		default:
+			continue
+		}
+		r.pending(
+			h,
+			service.Comparison{
+				History: h.Agreement,
+				Local:   r.byID[h.ID],
+				Reason:  "source unavailable or excluded",
+				Blocked: true,
+			},
+		)
+	}
+	slices.Sort(r.Conflicts)
+}
+
+func (r *refresh) pending(h repository.History, c service.Comparison) {
+	r.Conflicts = append(r.Conflicts, h.ID)
+	if !r.comparisons.preview {
+		return
+	}
+	m := MemoryConflict{
+		ID:         h.ID,
+		Source:     h.Channel,
+		Reason:     c.Reason,
+		Blocked:    c.Blocked,
+		history:    h,
+		comparison: c,
+		cfg:        r.comparisons.cfg,
+	}
+	m.Key = models.StableID(h.Channel, models.Scope{}, h.Root+"\x00"+h.ID)
+	r.comparisons.pending = append(r.comparisons.pending, m)
+}
+
+// MemoryConflict exposes a redacted summary. Only a selected detail view
+// reads out the private versions.
+type MemoryConflict struct {
+	Key        string `json:"key"`
+	ID         string `json:"id"`
+	Source     string `json:"source"`
+	Reason     string `json:"reason"`
+	Blocked    bool   `json:"blocked"`
+	history    repository.History
+	comparison service.Comparison
+	cfg        config.Config
+	file       ReviewedInput
+}
+
+// ReviewedInput is an explicitly supplied Markdown excerpt for this review only.
+type ReviewedInput struct{ Path, Tool, Project string }
+
+// Conflicts re-discovers the configured sources without importing or creating files.
+func Conflicts(ctx context.Context, open OpenStore, file ReviewedInput) ([]MemoryConflict, error) {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return nil, err
+	}
+	if open == nil {
+		return nil, errors.New("private storage unavailable")
+	}
+	cfg := prefs.Config
+	cfg.ReadOnly = true
+	db, err := open(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer db.DB.Close()
+	notes, err := db.ListAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r := refresh{db: db, byID: map[string]models.Memory{}, paths: map[string]string{}}
+	for _, n := range notes {
+		r.byID[n.ID] = n
+		r.paths[n.Path] = n.ID
+	}
+	if file.Path != "" {
+		err = r.compareFile(ctx, prefs, file)
+	} else {
+		err = r.compareSources(ctx, prefs, true)
+	}
+	if err != nil {
+		return nil, err
+	}
+	list := r.comparisons.pending
+	if list == nil {
+		list = []MemoryConflict{}
+	}
+	slices.SortFunc(list, func(a, b MemoryConflict) int { return strings.Compare(a.Key, b.Key) })
+	return list, ctx.Err()
+}
+
+// Details compares a single source without printing its absolute location.
+func (m MemoryConflict) Details() string {
+	c := m.comparison
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s · %s · %s\n", m.Source, m.ID, m.Reason)
+	writeVersion(&b, "Base", c.History.Base, "No saved base text")
+	writeVersion(&b, "Mine", c.Local, "Deleted or absent")
+	writeVersion(&b, "Incoming", c.Incoming, "Unavailable")
+	if m.Blocked {
+		b.WriteString("\nCheck the original path, project and access before retrying. No change can be applied.")
+	}
+	return b.String()
+}
+
+func writeVersion(b *strings.Builder, label string, n models.Memory, absent string) {
+	if n.ID == "" {
+		fmt.Fprintf(b, "\n%s · %s\n", label, absent)
+		return
+	}
+	fmt.Fprintf(b, "\n%s · %s · %s %s\n%s\n", label, n.Source.Tool, n.Scope.Prefix(), n.Scope.Directory, n.Content)
+}
+
+// Mine returns the starting point for a user-edited private merge.
+func (m MemoryConflict) Mine() string { return m.comparison.Local.Content }
+
+// MemoryDecision is bound to the exact inputs reviewed by the user.
+type MemoryDecision struct {
+	original             MemoryConflict
+	choice, merged, code string
+	comparison           service.Comparison
+}
+
+// Decide previews a single private decision without writing a provider or checkout.
+func (m MemoryConflict) Decide(choice, merged string) (MemoryDecision, error) {
+	var text *string
+	switch choice {
+	case "mine":
+	case "incoming":
+		text = &m.comparison.Incoming.Content
+	case "merge":
+		text = &merged
+	default:
+		return MemoryDecision{}, errors.New("choose mine, incoming or merge")
+	}
+	c, err := m.comparison.ResolveMemory(text)
+	if err != nil {
+		return MemoryDecision{}, err
+	}
+	data, err := json.Marshal(
+		[]any{
+			m.Key,
+			m.cfg,
+			m.history.Version,
+			m.history.Agreement.Deleted,
+			m.history.Agreement.Accepted,
+			m.comparison,
+			choice,
+			merged,
+		},
+	)
+	if err != nil {
+		return MemoryDecision{}, errors.New("cannot compare these revisions")
+	}
+	return MemoryDecision{original: m, choice: choice, merged: merged, code: string(digest(data)), comparison: c}, nil
+}
+
+// Details includes the result and the versions being compared.
+func (d MemoryDecision) Details() string {
+	text := "Keep my private version"
+	if d.comparison.Change != nil {
+		text = "Save privately\n" + d.comparison.Change.Memory.Content
+	}
+	return d.original.Details() + "\n" + text + "\nLeave all source files unchanged."
+}
+
+// Apply reloads the approved source and runs the private compare-and-save transaction.
+func (d MemoryDecision) Apply(ctx context.Context, open OpenStore) error {
+	list, err := Conflicts(ctx, open, d.original.file)
+	if err != nil {
+		return err
+	}
+	for _, m := range list {
+		if m.Key != d.original.Key {
+			continue
+		}
+		fresh, e := m.Decide(d.choice, d.merged)
+		if e != nil || fresh.code != d.code {
+			break
+		}
+		db, e := open(ctx, m.cfg)
+		if e != nil {
+			return e
+		}
+		defer db.DB.Close()
+		return db.CommitComparison(ctx, m.history, fresh.comparison)
+	}
+	return errors.New(changedReview)
+}

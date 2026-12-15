@@ -25,6 +25,7 @@ r             Review selected changes
 a             Adopt existing agent configuration
 w             Switch agent for this repository
 v             Review project preferences
+x             Compare conflicting memories
 m             Review managed files by scope
 i             Import existing context
 c             Customise library and providers
@@ -73,6 +74,8 @@ func (m *Model) rows() []row {
 		return m.sourceRows()
 	case recipients:
 		return m.recipientRows()
+	case conflictPage:
+		return m.conflictRows()
 	case preferences:
 		return m.preferenceRows()
 	case switchAgent:
@@ -258,6 +261,8 @@ func (m *Model) contextFooter() string {
 		return "c Capture  s Startup  m Memory  Enter Preview  Esc"
 	case recipients:
 		return "Space Toggle  Enter Review  Esc Back"
+	case conflictPage:
+		return "Enter Compare  m Mine  i Incoming  e Merge  Esc Defer"
 	case preferences:
 		return "r Choose agents  Enter View  e Edit  d Remove  Esc"
 	case managed:
@@ -332,7 +337,7 @@ func (m *Model) footer() string {
 	case settings:
 		return "Enter  Edit    r  Reset    Esc  Back"
 	case home:
-		return "Enter Open  w Switch  / Search  i Import  r Sync  ? Help  q Quit"
+		return "Enter Open  w Switch  / Search  i Import  r Sync  x Review  ? Help  q Quit"
 	default:
 		return "↑↓  Move    Enter  Select    Esc  Back"
 	}
@@ -473,6 +478,8 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
+	case conflictPage:
+		return "m Mine i In e Merge Esc Defer"
 	case preferences:
 		return "r Agents  Enter View  e Edit  d Del"
 	case notes:

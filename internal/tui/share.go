@@ -103,7 +103,7 @@ func (m *Model) confirmShare(w cli.Workspace, plan cli.Review, note models.Memor
 				return result{err: err}
 			}
 			if w.Tool == portable {
-				if err = db.RecordBaseline(ctx, w.Root, note); err != nil {
+				if err = db.ConfirmPortable(ctx, w.Root, note); err != nil {
 					return result{err: err}
 				}
 			}

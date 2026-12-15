@@ -75,6 +75,7 @@ type Model struct {
 	discoveryState
 	artwork
 
+	conflicts  []cli.MemoryConflict
 	rules      cli.PreferenceReview
 	switcher   switchState
 	weather    hillWeather
@@ -157,7 +158,7 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) resu
 func refreshStatus(report cli.SyncReport) string {
 	var parts []string
 	if n := len(report.Conflicts); n > 0 {
-		parts = append(parts, countLabel(n, "conflict"))
+		parts = append(parts, countLabel(n, "conflict")+" · x Review")
 	}
 	if report.Skipped > 0 {
 		parts = append(parts, fmt.Sprintf("%d skipped", report.Skipped))
@@ -226,6 +227,7 @@ func (m *Model) goTo(page string) {
 	m.page = page
 	if page == home || page == notes {
 		m.switcher = switchState{}
+		m.conflicts = nil
 		m.rules = cli.PreferenceReview{}
 		m.adoption = cli.Adoption{}
 		m.items = nil
@@ -442,6 +444,8 @@ func (m *Model) shortcut(key string) tea.Cmd {
 
 func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
+	case conflictPage:
+		return m.conflictKey(key)
 	case recipients:
 		return m.recipientKey(key)
 	case preferences:
@@ -487,6 +491,8 @@ func (m *Model) homeKey(key string) tea.Cmd {
 	switch key {
 	case "c":
 		return m.setupRoot()
+	case "x":
+		return m.openConflicts(cli.ReviewedInput{})
 	case "v":
 		return m.openPreferences()
 	case "w":
@@ -506,6 +512,8 @@ func (m *Model) homeKey(key string) tea.Cmd {
 
 func (m *Model) enter() tea.Cmd {
 	switch m.page {
+	case conflictPage:
+		return m.conflictKey(keyEnter)
 	case recipients:
 		return m.recipientKey(keyEnter)
 	case preferences:

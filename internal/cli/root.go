@@ -17,6 +17,9 @@ Usage: cairn [--help | --version]
        cairn completion bash|zsh|fish|powershell
        cairn detect [--personal | --repo PATH --project NAME] [--root PATH] [--json]
        cairn sync [--json]
+       cairn conflicts [KEY] [--from PROVIDER --file FILE --project NAME] [--json]
+       cairn conflicts KEY --keep mine|incoming|defer [--approve CODE]
+       cairn conflicts KEY --merge FILE [--approve CODE]
        cairn switch claude|codex|antigravity [--project NAME] [--with-memory] [--on-start | --capture] [--apply]
        cairn preferences list
        cairn preferences approve ID REVISION AGENTS (comma-separated)

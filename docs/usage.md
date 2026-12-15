@@ -136,7 +136,36 @@ Open Cairn or press **r** on Overview to refresh. For scripts, set your provider
 - Codex, Cursor, Kiro and Antigravity support reviewed Markdown excerpts. Their internal memory stores, conversations and generated files stay outside the scan. Instructions, rules and skills have their own review flow.
 - Only the configured private database receives newly discovered content. The default SQLite file stays outside `.cairn`. If you selected PostgreSQL, that server receives the memories. No files are sent to agents or Git on launch.
 
-Identical text in the same scope appears together. Press **Enter** to see sources or **g** to work on one record. Changes to a known source refresh a clean local copy. Portable updates require a newer revision. Missing files never delete notes, and a changed or deleted local note stays protected. Compare conflicting IDs with `cairn memory show ID` and the source before deciding what to keep.
+Identical text in the same scope appears together. Press **Enter** to see sources or **g** to work on one record. Changes to a known source refresh a clean local copy. Portable updates require a newer revision. Missing files never delete notes, and a changed or deleted local note stays protected. Press **x** on Overview to review a conflict.
+
+## Review a memory conflict
+
+Suppose you edited a migration decision in Cairn and Claude Code changed the same topic. Press **r** on Overview to refresh, then **x** to open **Needs review**. Press **Enter** to compare the last accepted source, your private copy and the incoming version. Check the project on each version. Press **Esc** to return to the list.
+
+| Key | Decision | Effect |
+| --- | --- | --- |
+| **m** | Keep mine | Acknowledge this source version and keep the private edit or deletion. |
+| **i** | Use incoming | Update or restore the private note from this source. |
+| **e** | Merge | Edit your private copy and press **Ctrl+S** to preview the result. |
+| **Esc** | Defer | Leave both versions untouched for later. |
+
+Press **y** to confirm a preview. A decision changes only the private database. Sharing to an agent or `.cairn` remains a separate action. If anything changes during review, open the comparison again. A new source edit can prompt again after keeping a private edit.
+
+### Review from the command line
+
+```sh
+cairn sync
+cairn conflicts
+cairn conflicts KEY
+cairn conflicts KEY --keep incoming
+cairn conflicts KEY --keep incoming --approve CODE
+```
+
+Replace `KEY` with the source-specific key from the list. Replace `CODE` with the code from the preview. Other choices are `--keep mine`, `--keep defer` and `--merge merged.md`. The list and `cairn conflicts --json` omit private text and paths. A selected comparison prints note text, so avoid sending it to logs.
+
+For a reviewed Markdown excerpt, select the file again in **Providers** or run `cairn conflicts --from codex --file decision.md`. Repeat the source flags when viewing or confirming a key. Include the original `--project NAME` if applicable. Cairn never scans these excerpts on launch.
+
+An unchanged source stays quiet after a private edit or deletion. An unavailable source or changed scope prevents replacement. Check the original path, permissions and scope. Cairn never guesses a new path or deletes a private memory because a source disappeared. Older databases may have only a comparison hash. In that case the original text is unavailable until a new agreement is saved.
 
 ## Share a memory
 

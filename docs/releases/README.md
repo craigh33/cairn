@@ -31,6 +31,8 @@ For optional [project preferences](https://github.com/craigh33/cairn/blob/main/d
 
 Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
 
+If sync flags conflicting memories, press **x** on Overview or run `cairn conflicts` to [compare versions](https://github.com/craigh33/cairn/blob/main/docs/usage.md#review-a-memory-conflict). A decision changes your private memory only.
+
 ## Update or remove a manual installation
 
 Close the app. From a newly verified download, run the install command again with `--replace` and the same optional `--dir`. Check the installed copy with `cairn --version`. To uninstall, remove only the installed executable. Your library, preferences and private notes stay in your user account.

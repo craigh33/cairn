@@ -43,7 +43,7 @@ func TestMigrationFailureRollsBackVersion(t *testing.T) {
 	defer recovered.Close()
 	if err := recovered.QueryRowContext(ctx, "SELECT MAX(version) FROM cairn_schema").
 		Scan(&count); err != nil ||
-		count != 6 {
+		count != 7 {
 		t.Fatalf("version %d: %v", count, err)
 	}
 }
