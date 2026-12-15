@@ -23,6 +23,7 @@ Esc           Back or cancel
 Space         Select an item
 r             Review selected changes
 a             Adopt existing agent configuration
+w             Switch agent for this repository
 m             Review managed files by scope
 i             Import existing context
 c             Customise library and providers
@@ -56,6 +57,7 @@ func (m *Model) rows() []row {
 			{label: settings, hint: "Preferences and storage"},
 			{label: adopt, hint: review},
 			{label: managed, hint: "m  Update agent files"},
+			{label: switchAgent, hint: "w  Project skills and memories"},
 		}
 	case settings:
 		for i, f := range m.prefs.Fields() {
@@ -67,6 +69,8 @@ func (m *Model) rows() []row {
 		}
 	case providers:
 		return m.sourceRows()
+	case switchAgent:
+		return m.switchRows()
 	case managed:
 		return m.managedRows()
 	case share, targets, choose, destinations:
@@ -137,6 +141,9 @@ func colours(theme string) palette {
 }
 
 func (m *Model) scopeName() string {
+	if len(m.switcher.projects) > 0 {
+		return m.switcher.projects[m.switcher.index]
+	}
 	if m.project == "" {
 		return "Personal"
 	}
@@ -211,6 +218,9 @@ func (m *Model) listView(p palette) string {
 		}
 		lines = append(lines, label)
 	}
+	if m.page == switchAgent {
+		lines = m.switchDetails(lines)
+	}
 	if m.page == providers {
 		lines = m.providerDetails(lines, count)
 	}
@@ -238,6 +248,8 @@ func (m *Model) listView(p palette) string {
 
 func (m *Model) contextFooter() string {
 	switch m.page {
+	case switchAgent:
+		return "m Memory  Enter Preview  Esc"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
@@ -310,7 +322,7 @@ func (m *Model) footer() string {
 	case settings:
 		return "Enter  Edit    r  Reset    Esc  Back"
 	case home:
-		return "Enter Open  / Search  i Import  a Review  r Sync  ? Help  q Quit"
+		return "Enter Open  w Switch  / Search  i Import  r Sync  ? Help  q Quit"
 	default:
 		return "↑↓  Move    Enter  Select    Esc  Back"
 	}
@@ -451,7 +463,7 @@ func (m *Model) smallFooter() string {
 	case notes:
 		return "a Add  e Edit  d Del  s Share  /"
 	case home:
-		return "/ Search  i Import  r Sync  ?"
+		return "/ Search  w Switch  i Import  ?"
 	case adopt:
 		return "s Skills only  r Review  Esc"
 	case scan:

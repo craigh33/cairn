@@ -25,6 +25,8 @@ func (m *Model) openPage() tea.Cmd {
 		return m.inventory()
 	case providers:
 		return m.detect()
+	case switchAgent:
+		return m.chooseAgent()
 	case managed:
 		return m.managedFiles()
 	case adopt:

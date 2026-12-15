@@ -16,10 +16,25 @@ import (
 
 // Read validates the manifest and reopens inert files without any local index.
 func Read(ctx context.Context, dir string) ([]models.Artifact, error) {
+	return readEntries(ctx, dir, "")
+}
+
+// ProjectSkills opens only skill bundles belonging to the requested project.
+func ProjectSkills(ctx context.Context, dir, project string) ([]models.Artifact, error) {
+	if !models.ValidName(project) {
+		return nil, errors.New("select a project")
+	}
+	return readEntries(ctx, dir, project)
+}
+
+func readEntries(ctx context.Context, dir, project string) ([]models.Artifact, error) {
 	plan := filesystem.NewPlan(dir)
 	manifest, raw, err := Load(plan)
 	if err != nil {
 		return nil, err
+	}
+	if raw == nil && project != "" {
+		return nil, nil
 	}
 	if raw == nil {
 		return nil, errors.New("checkout has no cairn.json")
@@ -36,6 +51,9 @@ func Read(ctx context.Context, dir string) ([]models.Artifact, error) {
 		}
 		if !strings.HasPrefix(entry.Path, entry.Scope.Prefix()+"/") {
 			return nil, errors.New("entry outside its scope")
+		}
+		if project != "" && (entry.Scope != (models.Scope{Project: project}) || entry.Kind != models.Bundle) {
+			continue
 		}
 		item, err := readOne(ctx, plan, root, entry)
 		if err != nil {
