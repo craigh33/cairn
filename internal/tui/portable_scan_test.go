@@ -108,6 +108,29 @@ func TestPortableScanBlocksWholeSensitiveSkill(t *testing.T) {
 	s.assertLibrary(0)
 }
 
+func TestBlockedRuleHidesSelector(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".claude/rules/a.md", "---\npaths: [\"token=synthetic-private\"]\n---\nPrivate rule")
+	s.startDiscovery()
+	s.model.Update(tea.WindowSizeMsg{Width: 150, Height: 24})
+	s.press('s')
+	s.complete(s.press('y'))
+	s.show("blocked · Personal")
+	if strings.Contains(s.model.View().Content, "synthetic-private") {
+		t.Error("blocked selector exposed in scan results")
+	}
+	s.press(tea.KeyEnter)
+	s.show("Scan estimate · blocked")
+	s.show("potentially private content")
+	screen := s.model.View().Content
+	if strings.Contains(screen, "synthetic-private") || strings.Contains(screen, "Private rule") {
+		t.Error("blocked rule exposed in preview")
+	}
+	s.press(tea.KeyEsc)
+	s.filterScan("synthetic-private")
+	s.show("No matches")
+}
+
 func TestPortableScanDoesNotAuthorizeStaleWrite(t *testing.T) {
 	s, home := fresh(t)
 	fixture(t, home, ".claude/rules/demo.md", "Initial rule")

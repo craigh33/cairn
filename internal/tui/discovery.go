@@ -24,9 +24,9 @@ type discoveryState struct {
 	groupPreview cli.GroupReview
 	sources      []discovery.Provider
 	results      map[string]inventoryResult
+	estimates    map[string]service.PortableDecision
 	sourcePos    int
 	sourceNote   noteSource
-	estimates    map[string]service.PortableDecision
 }
 
 type inventoryResult struct {

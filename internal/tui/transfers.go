@@ -203,7 +203,7 @@ func (m *Model) inspectRow() {
 		return
 	}
 	i := rows[m.pos].index
-	item := m.items[i]
+	item := m.displayItem(m.items[i])
 	var b strings.Builder
 	fmt.Fprintf(
 		&b,

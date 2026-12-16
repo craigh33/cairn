@@ -6,12 +6,25 @@ import (
 	"strings"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
+
+// Selectors and warnings can contain source text. Hide them along with
+// file bodies in the list, filter and preview, leaving the scan intact.
+func (m *Model) displayItem(item models.Artifact) models.Artifact {
+	if m.page == scan && m.estimates[item.ID].Action == cli.PortableBlocked {
+		item.Activation = ""
+		item.Warnings = nil
+		item.Files = nil
+	}
+	return item
+}
 
 func (m *Model) portableRows() []row {
 	var rows []row
 	for i, item := range m.items {
+		item = m.displayItem(item)
 		d := m.estimates[item.ID]
 		name := artifactLabel(item)
 		scope := scopeLabel(item.Scope)
