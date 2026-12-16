@@ -35,7 +35,7 @@ func (m *Model) confirmSuggestion(plan cli.MemorySuggestion, project string) {
 		rule.Text,
 	)
 	m.ask("Suggest project preference?", detail, func() tea.Cmd {
-		return m.run("Saving private suggestion", true, func(ctx context.Context) result {
+		return m.updatePreferences("Saving private suggestion", func(ctx context.Context) result {
 			return saveSuggestion(ctx, open, plan)
 		})
 	})

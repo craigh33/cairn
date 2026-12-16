@@ -18,6 +18,14 @@ const (
 	antigravityName = "antigravity"
 )
 
+// Some screens return directly to Overview. Check the grant on return and after a refresh, never in View.
+func (m *Model) checkPending(previous string, msg tea.Msg) {
+	_, completed := msg.(finished)
+	if m.page == home && (previous != home || completed) && !m.pending.Current(m.prefs) {
+		m.pending = cli.PendingPreferences{}
+	}
+}
+
 func (m *Model) openPreferences() tea.Cmd {
 	open := m.open
 	return m.run("Loading preferences", false, func(ctx context.Context) result {
@@ -34,6 +42,7 @@ func loadPreferences(ctx context.Context, open cli.OpenStore) result {
 	return result{apply: func(ui *Model) {
 		ui.goTo(preferences)
 		ui.rules = rules
+		ui.pending = rules.Pending()
 		ui.foundRules = nil
 		for _, group := range found {
 			ui.foundRules = append(ui.foundRules, foundRule{sources: group.Sources})
@@ -116,10 +125,16 @@ func (m *Model) reviewReplacement() tea.Cmd {
 		detail+"\n\nThe new wording replaces the current rule. "+cli.DeliveryWarning(targets))
 }
 
+// A write can succeed even if reloading the list fails. Only a fresh review can restore the count.
+func (m *Model) updatePreferences(label string, job task) tea.Cmd {
+	m.pending = cli.PendingPreferences{}
+	return m.run(label, true, job)
+}
+
 func (m *Model) decidePreference(id, action, value, title, body string) tea.Cmd {
 	rules, open := m.rules, m.open
 	return m.ask(title, body, func() tea.Cmd {
-		return m.run("Updating preference", true, func(ctx context.Context) result {
+		return m.updatePreferences("Updating preference", func(ctx context.Context) result {
 			if err := rules.Decide(ctx, open, id, action, value); err != nil {
 				return result{err: err}
 			}

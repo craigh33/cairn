@@ -435,6 +435,10 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
+	case home:
+		if m.pending.Count > 0 {
+			return home + " · v " + countLabel(m.pending.Count, "suggestion")
+		}
 	case share:
 		if m.shareVault.CanPublish(m.shareNote) {
 			return "Share memory"

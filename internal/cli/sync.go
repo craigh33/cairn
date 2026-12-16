@@ -68,6 +68,22 @@ type refresh struct {
 // SyncMemories prepares a fresh library and refreshes all supported sources.
 // Only absent defaults and private state can be written here.
 func SyncMemories(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, error) {
+	return syncMemories(ctx, prefs, open, nil)
+}
+
+// SyncOverview also checks for pending preferences on the open sync connection.
+func SyncOverview(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, PendingPreferences, error) {
+	var pending PendingPreferences
+	report, err := syncMemories(ctx, prefs, open, &pending)
+	return report, pending, err
+}
+
+func syncMemories(
+	ctx context.Context,
+	prefs config.Settings,
+	open OpenStore,
+	pending *PendingPreferences,
+) (SyncReport, error) {
 	if err := ctx.Err(); err != nil {
 		return SyncReport{}, err
 	}
@@ -80,7 +96,11 @@ func SyncMemories(ctx context.Context, prefs config.Settings, open OpenStore) (S
 	if err != nil {
 		return SyncReport{}, err
 	}
-	return refreshNotes(ctx, prefs, db, current, Workspace{})
+	report, err := refreshNotes(ctx, prefs, db, current, Workspace{})
+	if err == nil && pending != nil {
+		*pending = pendingPreferences(ctx, prefs, db)
+	}
+	return report, err
 }
 
 func refreshNotes(
