@@ -35,6 +35,9 @@ func (w Workspace) PrepareNotes(
 	}, nil
 }
 
+// Duplicate identifies a selected note with matching text in the same scope.
+func (r NoteReview) Duplicate(id string) bool { return r.plan.Duplicate(id) }
+
 // Apply saves only the reviewed private candidates, using a single database transaction.
 func (r NoteReview) Apply(ctx context.Context, db *repository.Notes) error {
 	return service.NewMemories(db).ApplyImport(ctx, r.plan)

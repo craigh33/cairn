@@ -77,12 +77,19 @@ func (m *Model) toggleItem() {
 		return
 	}
 	id := m.items[rows[m.pos].index].ID
+	if reason := m.sourceNote.blockedReason(id); m.privateScan() && reason != "" {
+		m.status = reason
+		return
+	}
 	if m.selected[id] {
 		delete(m.selected, id)
 	} else {
 		m.selected[id] = true
 	}
-	m.status = fmt.Sprintf("%d selected", len(m.selected))
+	m.status = ""
+	if !m.privateScan() {
+		m.status = fmt.Sprintf("%d selected", len(m.selected))
+	}
 }
 
 func (m *Model) transfer() tea.Cmd {
@@ -204,7 +211,17 @@ func (m *Model) inspectRow() {
 		fmt.Fprintf(&b, "\nPortable source · %s\n", item.Path)
 	}
 	if item.Kind == models.Note {
-		b.WriteString("Inactive note")
+		b.WriteString("\nInactive note")
+	}
+	if m.privateScan() {
+		fmt.Fprintf(&b, " · %s · %s · Private Memories", scopeLabel(item.Scope), m.sourceNote.states[item.ID])
+		if reason := m.sourceNote.blockedReason(item.ID); reason != "" {
+			b.WriteString("\n" + reason)
+		}
+		if m.sourceNote.states[item.ID] == service.NoteBlocked {
+			m.show("Source preview", b.String())
+			return
+		}
 	}
 	for _, file := range item.Files {
 		if service.Sensitive(file) {

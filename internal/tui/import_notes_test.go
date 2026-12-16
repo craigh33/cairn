@@ -3,6 +3,7 @@ package tui_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -45,7 +46,8 @@ func TestReviewedFileRequiresUnchangedSource(t *testing.T) {
 	s.show("No notes")
 }
 
-func TestClaudeProjectTopicsPrivateImport(t *testing.T) {
+func topicSession(t *testing.T) (session, string, string) {
+	t.Helper()
 	s, home := fresh(t)
 	profile := filepath.Join(home, ".claude")
 	t.Setenv("CLAUDE_CONFIG_DIR", profile)
@@ -65,18 +67,25 @@ func TestClaudeProjectTopicsPrivateImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.startDiscovery()
-	if err := os.WriteFile(filepath.Join(dir, "topic.md"), []byte("A private project note"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	manifest := filepath.Join(prefs.Config.Root, "cairn.json")
+	return s, dir, filepath.Join(prefs.Config.Root, "cairn.json")
+}
+
+func (s session) openTopics() {
+	s.t.Helper()
+	s.complete(s.press('m'))
+	s.show("Confirm Claude memory directory")
+	s.complete(s.press(tea.KeyEnter))
+}
+
+func TestClaudeProjectTopicsPrivateImport(t *testing.T) {
+	s, dir, manifest := topicSession(t)
+	fixture(t, dir, "topic.md", "A private project note")
 	before, err := os.ReadFile(manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
 	review := func() {
-		s.complete(s.press('m'))
-		s.show("Confirm Claude memory directory")
-		s.complete(s.press(tea.KeyEnter))
+		s.openTopics()
 		s.show("topic.md")
 		s.press(' ')
 		s.complete(s.press('r'))
@@ -134,4 +143,149 @@ func TestReviewedFilePrivateEdit(t *testing.T) {
 	s.complete(s.press('i'))
 	s.reviewFile(path)
 	s.show("source unchanged, kept your private edit")
+}
+
+func TestPrivateFilterKeepsOnlyExplicitSelections(t *testing.T) {
+	s, dir, _ := topicSession(t)
+	fixture(t, dir, "alpha.md", "Alpha source")
+	fixture(t, dir, "beta.md", "Beta source")
+	fixture(t, dir, "gamma.md", "Unselected source")
+	s.openTopics()
+	s.show("New · demo")
+	s.press('r')
+	s.show("Select items with Space first")
+	s.press(' ')
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "beta.md"})
+	s.press(tea.KeyEnter)
+	s.show("1 selected · 1 hidden")
+	s.press(tea.KeyEnter)
+	s.show("demo · New · Private Memories")
+	s.show("Beta source")
+	s.press(tea.KeyEsc)
+	s.press(' ')
+	s.show("2 selected · 1 hidden")
+	s.complete(s.press('r'))
+	s.show("1 selected outside the filter")
+	s.show("2 new · 0 unchanged")
+	s.show("Portable Library stays unchanged")
+	s.show("Alpha source")
+	s.show("Beta source")
+	if strings.Contains(s.model.View().Content, "Unselected source") {
+		t.Fatal("preview exposed the unselected note")
+	}
+	s.press(tea.KeyEsc)
+	s.show("2 selected · 1 hidden")
+	s.press(' ')
+	s.show("1 selected · 1 hidden")
+	s.complete(s.press('r'))
+	s.show("1 new · 0 unchanged")
+	s.show("Alpha source")
+	s.complete(s.press('y'))
+	s.show("1 imported")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Alpha source")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	s.openTopics()
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "unchanged"})
+	s.press(tea.KeyEnter)
+	s.show("alpha.md")
+	if strings.Contains(s.model.View().Content, "beta.md") || strings.Contains(s.model.View().Content, "gamma.md") {
+		t.Fatal("saved a deselected or unselected note")
+	}
+}
+
+func TestPrivateBlockedTopicAndRescan(t *testing.T) {
+	s, dir, _ := topicSession(t)
+	fixture(t, dir, "unsafe.md", "password: private-value")
+	s.openTopics()
+	s.show("Blocked")
+	s.press(' ')
+	s.show("Sensitive or invalid note hidden")
+	s.press('r')
+	s.show("Select items with Space first")
+	s.press(tea.KeyEnter)
+	s.show("Redact or fix the source")
+	if strings.Contains(s.model.View().Content, "private-value") {
+		t.Fatal("sensitive topic shown")
+	}
+	s.press(tea.KeyEsc)
+	fixture(t, dir, "unsafe.md", "Redacted\x1b]52;c;payload\a")
+	s.complete(s.press('s'))
+	s.show("New · demo")
+	s.press(' ')
+	s.complete(s.press('r'))
+	s.show("Redacted")
+	if strings.Contains(s.model.View().Content, "\x1b]52") {
+		t.Fatal("preview contains a terminal escape sequence")
+	}
+}
+
+func TestPrivateRetryRequiresFreshSelection(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "retry.md", "Before")
+	s.startDiscovery()
+	s.reviewFile(filepath.Join(home, "retry.md"))
+	fixture(t, home, "retry.md", "After")
+	s.complete(s.press('y'))
+	s.show("s Rescan")
+	s.press('y')
+	s.show("source changed")
+	s.complete(s.press('s'))
+	s.press('r')
+	s.show("Select items with Space first")
+	s.press(' ')
+	s.complete(s.press('r'))
+	s.show("After")
+	s.complete(s.press('y'))
+	s.show("1 imported")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("After")
+}
+
+func TestPrivateTopicConflictAndDuplicate(t *testing.T) {
+	s, dir, _ := topicSession(t)
+	fixture(t, dir, "original.md", "Existing source")
+	s.openTopics()
+	s.press(' ')
+	s.complete(s.press('r'))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	fixture(t, dir, "original.md", "Changed upstream")
+	fixture(t, dir, "repeat.md", "Existing source")
+	s.openTopics()
+	s.show("Conflict")
+	s.show("Duplicate")
+	s.press(' ')
+	s.show("Compare with the private copy")
+	s.press('j')
+	s.press(' ')
+	s.complete(s.press('r'))
+	s.show("1 new · 0 unchanged")
+	s.show("Possible duplicate")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Existing source")
+}
+
+func TestPrivateImportFocusesNewlySavedNote(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "first.md", "An unrelated decision")
+	fixture(t, home, "second.md", "New decision")
+	s.startDiscovery()
+	s.reviewFile(filepath.Join(home, "first.md"))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	s.reviewFile(filepath.Join(home, "second.md"))
+	s.complete(s.press('y'))
+	s.show("1 imported")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("New decision")
 }
