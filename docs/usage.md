@@ -264,7 +264,7 @@ Press **Enter** to compare changed lines. Line numbers refer to **Base**, the la
 
 Check the action and project in the preview. Press **y** to confirm or **Esc** to cancel and return to your draft or the list. If the editor cannot preserve the original formatting, use `--merge` from the command line.
 
-A decision changes only the private database. Sharing to an agent or `.cairn` remains a separate action. Cairn rechecks both versions before saving. If either changed, press **x** to review the latest versions. Keeping your private edit or deletion silences that source version across restarts. A new source edit can prompt again.
+A decision changes only the private database. Sharing to an agent or `.cairn` remains a separate action. Cairn rechecks both versions before saving. If either changed, press **x** on Overview to refresh automatic sources. For a Markdown file you chose manually, open **Providers**, press **f** and select the file again. Keeping your private edit or deletion silences that source version across restarts. A new source edit can prompt again.
 
 If you connected Obsidian, **x** also checks your selected notes. Choose **Obsidian** in the list, or go straight to the vault changes when those are the only ones pending. [Review vault changes](providers/obsidian.md#review-changes-at-the-end-of-the-day) separately. Choosing **Local** there can write to the vault after confirmation.
 
