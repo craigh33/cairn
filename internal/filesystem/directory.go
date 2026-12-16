@@ -20,9 +20,15 @@ type directory struct {
 func (p *Plan) BindRoot() error {
 	d := &directory{path: p.root}
 	for {
-		info, err := os.Stat(d.path)
-		if err == nil && info.IsDir() {
-			d.info = info
+		root, err := os.OpenRoot(d.path)
+		if err == nil {
+			// Stat the open directory. On Windows os.Stat(path) can defer
+			// looking up the file ID until after a checkout replacement.
+			d.info, err = root.Stat(".")
+			_ = root.Close()
+			if err != nil {
+				return errors.New("cannot identify checkout directory")
+			}
 			slices.Reverse(d.missing)
 			p.anchor = d
 			return nil
