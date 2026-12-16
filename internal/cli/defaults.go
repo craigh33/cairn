@@ -41,6 +41,7 @@ type DefaultReview struct {
 	Project   string         `json:"project,omitempty"`
 	Available []string       `json:"available"`
 	Items     []PersonalRule `json:"items"`
+	Setup     ProjectSetup   `json:"-"`
 
 	catalog          service.Defaults
 	projectRules     service.Preferences
@@ -164,13 +165,10 @@ func (r *DefaultReview) loadProject(
 	if err != nil {
 		return errors.New("cannot verify the project directory")
 	}
-	if w.checkGrant(prefs) == nil {
+	r.Setup = projectSetup(prefs, w)
+	if r.Setup.Granted {
 		r.projectRules, err = db.Preferences(ctx, w.accessFile())
-		for _, tool := range service.ProjectAgents() {
-			if w.hasStartup(prefs, tool, false) {
-				r.Available = append(r.Available, tool)
-			}
-		}
+		r.Available = r.Setup.startupAgents()
 	}
 	return err
 }

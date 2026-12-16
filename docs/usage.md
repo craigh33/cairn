@@ -130,7 +130,7 @@ Startup refreshes the active project’s portable notes and enabled Claude topic
 
 ### Project preferences
 
-Open **Switch agent** (**w**) to enable startup for each receiving agent. Choose how to find a rule.
+Choose how to find a rule. Suggestions stay private until you approve recipients.
 
 | Starting point | What to do |
 | --- | --- |
@@ -138,7 +138,9 @@ Open **Switch agent** (**w**) to enable startup for each receiving agent. Choose
 | Missing or hidden rule | Open **Memories**, expand a group with **g** and press **v** on an unrestricted project note. Confirm with **y**. Editing the note later leaves the saved rule alone. |
 | New prompt | Enable **c** in **Switch agent** on the sending client. In a new session, say “For this repo, always include test results in PR descriptions.” Cairn checks short, single-line English prompts locally and saves matches in your configured database. |
 
-**Choose recipients.** Press **v** on Overview. Select a saved suggestion, press **r**, toggle agents with **Space**, review with **Enter** and confirm with **y**. This replaces the recipient list. In a new session, ask for a PR description. A hosted model can receive the approved text. Codex can treat it as a developer instruction.
+**Choose recipients.** Press **v** on Overview, select a saved suggestion and press **r**. Toggle agents with **Space**, review with **Enter** and confirm with **y**. This replaces the recipient list. Hosted agents can receive the text. Codex can treat it as a developer instruction.
+
+**Set up a recipient.** Enable a disabled agent in **Settings → Providers**. For **Startup off**, return to Overview, press **w**, select the agent and press **s**. Review with **Enter** and confirm with **y**. Paused recipients stay approved until you replace the list. For a missing or changed hook, use **w** then **i** to check the files. Review commands in the agent’s `/hooks` screen and start a new session.
 
 **Correct a rule.** On a suggestion, press **x** and select the approved rule it replaces. Compare both with **Enter**. Press **y** to keep the original ID, source and recipients, record the correction and remove the suggestion. **e** edits a rule and clears recipients. **d** removes it. Existing sessions retain earlier context.
 

@@ -437,7 +437,8 @@ func (m *Model) move(delta int) {
 		return
 	}
 	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
-	if m.page == importGroups || m.page == providers || m.page == preferences {
+	if m.page == importGroups || m.page == providers || m.page == preferences || m.page == recipients ||
+		m.page == defaultAgents {
 		m.status = ""
 	}
 }
@@ -496,9 +497,7 @@ func (m *Model) actionKey(key string) tea.Cmd {
 		return m.copyKey(key)
 	case personalDefaults:
 		return m.defaultKey(key)
-	case defaultAgents:
-		return m.defaultAgentKey(key)
-	case recipients:
+	case defaultAgents, recipients:
 		return m.recipientKey(key)
 	case preferences:
 		if key == "p" {

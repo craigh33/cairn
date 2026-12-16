@@ -101,8 +101,9 @@ func (w Workspace) saveSuggestion(
 type PreferenceReview struct {
 	service.Preferences
 
-	Project   string   `json:"project"`
-	Available []string `json:"available"`
+	Project   string       `json:"project"`
+	Available []string     `json:"available"`
+	Setup     ProjectSetup `json:"-"`
 
 	binding string
 	storage string
@@ -149,13 +150,13 @@ func ProjectPreferences(ctx context.Context, open OpenStore) (PreferenceReview, 
 	defer db.DB.Close()
 	p, err := db.Preferences(ctx, w.accessFile())
 	r := PreferenceReview{
-		Project: w.Project, Preferences: p, binding: w.accessFile(), storage: prefs.StorageID(), Available: []string{},
+		Project:     w.Project,
+		Preferences: p,
+		binding:     w.accessFile(),
+		storage:     prefs.StorageID(),
+		Setup:       projectSetup(prefs, w),
 	}
-	for _, tool := range service.ProjectAgents() {
-		if w.hasStartup(prefs, tool, false) {
-			r.Available = append(r.Available, tool)
-		}
-	}
+	r.Available = r.Setup.startupAgents()
 	return r, err
 }
 
