@@ -14,7 +14,7 @@
 
 On a Scottish hill, a cairn helps the next walker find their way. A note about why you chose a particular design can do the same for the next person to open your project. Sometimes that’s you, six months later, using a different tool.
 
-Cairn keeps your coding agents’ memories and skills in a local library. Pick up a Claude Code project in Codex with the decisions you made and the skills you use.
+Cairn keeps your coding agents’ memories and skills in one local library. Find a past decision, then choose what to share when you switch tools.
 
 ## Get started
 
@@ -30,7 +30,7 @@ cairn
 
 ### Pre-release
 
-To try the latest candidate, use the [pre-release instructions](docs/usage.md#try-a-release-candidate).
+[Try a release candidate](docs/usage.md#try-a-release-candidate) for the latest features, including [Switch agent](docs/usage.md#switch-agents).
 
 ### Manual download
 
@@ -38,6 +38,6 @@ On Windows or without Homebrew, [download and run the binary](docs/releases/READ
 
 ### First launch
 
-Choose providers with **Space** and press **Enter**. Cairn refreshes portable notes and supported Claude Code memories. Press **/** to find a decision or **w** to [switch agents](docs/usage.md#switch-from-claude-code-to-codex).
+Choose providers with **Space** and save with **Enter**. Press **i** to [import a reviewed note](docs/usage.md#bring-in-existing-memories), then **/** on Overview to find it. Already have `.cairn`? [Restore your library](docs/usage.md#restore-on-another-machine).
 
-[User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+[User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Architecture](docs/architecture/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
