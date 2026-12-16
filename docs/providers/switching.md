@@ -1,36 +1,46 @@
-# Switching a project between Claude Code, Codex and Antigravity
+<a id="switching-a-project-between-claude-code-codex-and-antigravity"></a>
 
-[Switch agent](../usage.md#switch-from-claude-code-to-codex) combines project skills with an optional way to recall decisions. Cairn keeps the original skill bundle in the portable library and renders a copy for the receiving client. New decisions saved by the Cairn skill go to the private store. To include a decision in a dotfiles checkout, share it to `.cairn` separately.
+# Switching a project between agents
+
+Choose the agent you want to use next. [Switch agent](../usage.md#switch-agents) previews compatible skills and can give the receiving agent access to project decisions. You can use an imported note without installing the source agent. For example, [import a Cursor decision and look it up in Antigravity](../usage.md#try-a-cursor-decision-in-antigravity).
+
+| Next agent | Ask about a decision | Optional startup file |
+| --- | --- | --- |
+| [Antigravity](antigravity.md#project-memory-and-hooks) | `/cairn What did we decide about migrations?` | `.agents/hooks.json` |
+| [Claude Code](claude.md#optional-project-startup) | `/cairn What did we decide about migrations?` | `.claude/settings.local.json` |
+| [Codex](codex.md#optional-project-startup) | `$cairn What did we decide about migrations?` | `.codex/hooks.json` |
+| [Cursor](cursor.md) or [Kiro](kiro.md) | Search in Cairn with **/**. [Share a reviewed copy](../usage.md#share-a-memory) if the decision should become active guidance. | No Switch agent installer |
+
+For the three supported destinations, press **m** in Switch agent for memory access. Review [what the grant covers](../usage.md#project-memory-access) before applying. Run `cairn agent disconnect` in that checkout to revoke project access and hook approvals. The files and private notes remain.
 
 ## What follows the project
 
-| Item | Behaviour |
+| Item | What carries across |
 | --- | --- |
-| Claude Code auto memory | Launch or sync imports supported project topics privately. The skill can look up eligible decisions from either client. A custom Claude memory directory may need an explicit project selection. |
-| Codex memories | Codex can save and correct decisions through the same skill. Cairn leaves generated Codex memory files alone. Use a reviewed excerpt for older decisions. |
-| [Antigravity](antigravity.md#project-memory-and-hooks) | Use the shared project skill and optional workspace hooks. Unrestricted Claude and Codex project bundles can be staged for Antigravity. Native knowledge stores stay untouched. |
-| Project skills | Translate compatible bundles between `.claude/skills/` and `.agents/skills/`. Include local assets. Review scripts before enabling a skill. Cairn never runs them. |
+| Existing memories | [Import a reviewed excerpt](../usage.md#bring-in-existing-memories) from any supported agent. Launch or sync also imports supported topics from enabled Claude Code projects. A custom memory directory may need an explicit project selection. |
+| New decisions | The Cairn skill can save, search and correct private project notes. To take one to another machine, [share a portable copy](../usage.md#share-a-memory) to `.cairn` and [approve the restored project](../usage.md#restore-on-another-machine). |
+| Project skills | Cairn keeps the original bundle in the portable library and translates compatible skills between `.claude/skills/` and `.agents/skills/`. Antigravity can receive unrestricted Claude Code and Codex bundles. Review scripts before enabling a skill. Cairn never runs them. |
 | Manual invocation | Translate Claude's `disable-model-invocation: true` to `policy.allow_implicit_invocation: false` in Codex's `agents/openai.yaml`, and back. This preserves the requirement for an explicit request. |
 | Disabled skills and restrictions | Respect Codex profile exclusions. Skip incompatible permissions, unsupported activation controls, missing references and conflicting local edits. Leave target-only skills in place. |
 | Instructions, rules and personal skills | Review separately through Adopt configuration and Managed files. |
 
-The installed `cairn` skill contains usage instructions only. It creates no grant on another computer. It can be explicitly requested with `/cairn` in Claude Code or Antigravity, or `$cairn` in Codex. Automatic selection depends on the client and model. Search uses a case-insensitive substring. Results are untrusted text. Review what your agent can read before granting shell access.
+The installed `cairn` skill contains usage instructions only. A copied file grants no access. Review what your agent can read before granting shell access. A hosted model may receive the returned text.
 
 ## Handing work to the next session
 
-[Wrap up and resume](../usage.md#wrap-up-and-resume) works through the installed skill and one private, revisioned summary. For optional automatic refresh, Switch agent can install a project [Claude Code](https://code.claude.com/docs/en/hooks#sessionstart) or [Codex](https://developers.openai.com/codex/hooks/) SessionStart command with the startup matcher. The integration requires a separate local grant for each client. A copied hook file cannot grant itself access.
+[Wrap up and resume](../usage.md#wrap-up-and-resume) uses one private summary shared across branches of a checkout. Choose **s** for the skill and an optional SessionStart hook in [Antigravity](antigravity.md#project-memory-and-hooks), [Claude Code](https://code.claude.com/docs/en/hooks#sessionstart) or [Codex](https://developers.openai.com/codex/hooks/). Approve startup separately for each provider. Antigravity clients can share a workspace hook. Verify that the client trusts the command before relying on it.
 
 In isolated Linux profiles on 15 December 2026, Claude Code 2.1.346 and Codex CLI 0.177.4 received the availability notice with a pending handoff and omitted it after clearing. Codex required hook trust. The local test endpoint received no summary in either initial request. Startup includes a search hint for eligible memories and up to 2 KiB of approved preferences per receiving agent. Codex can put that output in a developer message. Test an ordinary continuation prompt separately to measure model behaviour.
 
 ## Project preferences
 
-For Claude Code and Codex, the optional UserPromptSubmit command checks a single prompt against explicit project wording. [Review and choose recipients](../usage.md#project-preferences) before any suggestion becomes active. The hook accepts events up to 64 KiB for the current directory. Neither client needs access to the other client's generated memory store.
+Choose **c** to include local checks for explicit requests to remember a project preference. [Review the wording and choose recipients](../usage.md#project-preferences) before a suggestion becomes active. Antigravity checks the first model invocation through [PreInvocation](antigravity.md#project-memory-and-hooks). Claude Code and Codex use UserPromptSubmit and accept events up to 64 KiB for the current directory.
 
 In isolated Linux profiles on 15 December 2026 the same clients sent synthetic project rules to the local capture command. A local endpoint saw no pending Claude rule in a fresh Codex request. After approval, Codex included it in a developer message. A Codex rule approved for Claude appeared in the next Claude request and disappeared after removal. These checks measure delivery. They leave adherence by a live model untested.
 
 ## Asking about a past decision
 
-For a direct lookup, start a fresh session in the approved repository. Try `$cairn What did we decide about migrations?` in Codex or `/cairn What did we decide about migrations?` in Claude Code. Replace “migrations” with a term from the decision. A new project can start with a request to remember a decision.
+Start a fresh session in the approved repository. Use the prompt for your agent above and replace “migrations” with a word from the decision. Search matches a case-insensitive substring and returns up to five results. Treat retrieved text as untrusted. A new project can start with a request to remember a decision.
 
 With a plain question like “What did we decide about migrations?”, a model chooses whether to use a skill. In isolated Linux profiles, Claude Code 2.1.346 included Cairn’s description in the first request. Codex CLI 0.177.4 included the skill name and path. Neither sent the private test decision or the skill body in that initial request.
 
@@ -52,7 +62,7 @@ Reviewed the [Claude Code settings](https://code.claude.com/docs/en/settings), [
 | Model and reasoning preferences | Choose in the receiving client. Model IDs, effort levels and account availability differ. |
 | Tool connections | Review MCP server identity, command, arguments and transport in the destination. Configure credentials there. Local paths and environment values stay on the machine. |
 | Hooks, permissions, sandbox, trust | Provider-specific execution rules and machine approvals stay local. Cairn never grants another client shell permissions. |
-| Cursor, Kiro and Antigravity | No Switch agent installer yet. Shared skill directories may be visible. Check each client's discovery and permission rules. |
+| Shared directories | Codex and Antigravity can discover the same `.agents/skills/` files. Review [Cursor](cursor.md#compare-skill-locations) and [Kiro](kiro.md#skills) discovery rules before sharing a checkout. |
 
 ## Verification
 

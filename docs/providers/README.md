@@ -1,24 +1,38 @@
 # Provider evidence
 
-[Switch a project](../usage.md#switch-from-claude-code-to-codex) between Claude Code, Codex and Antigravity with compatible skills and optional access to Cairn memories. See [what carries across](switching.md).
+Start with the agent you already use. Pick a decision you want to keep, [import it](../usage.md#bring-in-existing-memories) and press **/** in Cairn to find it. For a complete example, [take a Cursor decision into Antigravity](../usage.md#try-a-cursor-decision-in-antigravity).
 
-Cairn refreshes portable notes and enabled Claude topics on launch. [Share a memory](../usage.md#share-a-memory) writes an explicitly approved copy as active guidance. The five project destinations and four supported personal destinations have been checked with local fixtures and Cairn’s own readers. Verify activation with your client. Output below refers to staging in a directory chosen by the user. Direct writes to generated agent memory stores are unsupported.
+## Start with your agent
 
-| Client | Instructions and rules | Inactive notes | Skills | Verification |
-| --- | --- | --- | --- | --- |
-| [Claude Code](claude.md) | Read and stage guidance and native path rules | Local topics and reviewed excerpts | Authored bundles and explicit-only translation | Fixtures and initial request inspection on Claude Code 2.1.346 |
-| [Codex](codex.md) | Read the effective chain and stage compatible guidance | Reviewed excerpts only | Shared bundles and explicit-only translation | Fixtures and initial request inspection on CLI 0.172.0-alpha.2 |
-| [Cursor](cursor.md) | Read project MDC files and preview only | Project excerpts | Project discovery and preview | Fixtures. CLI requires sign-in |
-| [Kiro](kiro.md) | Read steering and stage native v3 modes | Reviewed Markdown. JSONL pending a versioned sample | Native staging and opt-in shared discovery | Fixtures. CLI requires sign-in |
-| [Antigravity](antigravity.md) | Read App or CLI rules and stage compatible defaults | Reviewed excerpts | Default roots with workflow collision checks | Fixtures. CLI requires sign-in |
+Cairn can import a Markdown excerpt you review from any of these agents. Automatic discovery of native memories currently covers Claude Code project topics. Cairn also refreshes portable notes from `.cairn`. It never writes to generated stores or reads session histories.
 
-Cairn translates compatible Claude and Codex content. Antigravity can also receive their unrestricted project skills. Private notes enter the checkout through an explicit portable share, push or backup. Library staging never turns notes into instructions.
+| Provider | Bring in a memory | Find a project decision | Optional hooks |
+| --- | --- | --- | --- |
+| [Antigravity](antigravity.md) | Reviewed excerpt | `/cairn` | [Startup and first invocation](antigravity.md#project-memory-and-hooks) |
+| [Claude Code](claude.md) | Automatic topics or reviewed excerpt | `/cairn` | [Startup and prompt submission](claude.md#optional-project-startup) |
+| [Codex](codex.md) | Reviewed excerpt | `$cairn` | [Startup and prompt submission](codex.md#optional-project-startup) |
+| [Cursor](cursor.md) | Reviewed project excerpt only | Search in Cairn | Unavailable |
+| [Kiro](kiro.md) | Reviewed excerpt. JSONL exports are unsupported | Search in Cairn | Unavailable |
+
+[Switch agent](../usage.md#switch-agents) can install a skill to look up eligible notes on demand. The receiving agent can use the same project library regardless of which provider supplied the note. Review [who can run the commands](../usage.md#project-memory-access) before granting access.
+
+To make one decision apply as a rule, [share a memory](../usage.md#share-a-memory) and approve the destination and diff. Cairn can write project guidance for all five providers and personal guidance for all except Cursor. Sharing writes an active copy and keeps the original note private.
 
 [Obsidian](obsidian.md) is an optional source and destination for inactive notes. Review imports, agent search and individual publications separately.
 
 ## Moving between agents
 
-A compatible skill can move as a bundle. A learned memory needs a way for the destination to retrieve it. On a clean machine, approved portable notes are searchable in Cairn even when the source agent is absent. See the [Claude to Codex memory experiment](codex.md#claude-code-memory-import) for the limits of native import.
+Open **Adopt configuration** to [review skills and rules](../usage.md#import-instructions-skills-and-reviewed-notes). The Library can [stage files in a separate directory](../usage.md#restore-into-a-staging-directory) before installation. The table covers that workflow. [Switch agent](switching.md) installs compatible project skills directly after review.
+
+| Provider | Rules and skills | Verification on Linux |
+| --- | --- | --- |
+| Antigravity | Read App or CLI defaults and stage compatible bundles. Check workflow name collisions. | [CLI 1.5.30](antigravity.md#installed-cli-check) required sign-in. Hook tests used synthetic events. |
+| Claude Code | Read and stage guidance, native path rules and compatible skills. | [2.1.346](#claude-code-and-codex-round-trip) included the expected skills in test requests. |
+| Codex | Read the effective instruction chain and stage guidance and compatible skills. | [CLI 0.177.4](switching.md#verification) passed scripted recall checks. |
+| Cursor | Discover project MDC rules and skills. Preview only. | [Agent CLI 2026.12.10-bbb5732](cursor.md#installed-cli-check) required sign-in. |
+| Kiro | Read native steering and skills. Opt in to shared skill discovery. Stage native bundles and v3 steering. | [CLI 3.10.2](kiro.md#installed-cli-check) required sign-in. |
+
+The file checks use local fixtures. Verify activation in your own client. On a [new machine](../usage.md#restore-on-another-machine), portable notes are searchable without installing the source agent. Enable project access again in the receiving checkout.
 
 On 14 December 2026 the personal and project skill checks below also passed with Claude Code 2.1.346 and Codex CLI 0.177.4 on Linux. That Codex version advertised the ordinary skill by name and path. The manual-only skill remained absent until explicitly requested. The checks inspect requests sent to a local test endpoint and do not measure model behaviour.
 
