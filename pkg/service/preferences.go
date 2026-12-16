@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"errors"
 	"math"
 	"regexp"
@@ -16,11 +17,14 @@ import (
 
 // Preference is one proposed or reviewed standing rule for a single checkout.
 // A target names the approved receiving client. Empty targets mean private review.
+// Source identifies the original agent. CorrectedBy records the most recent
+// agent whose suggestion replaced the approved wording.
 type Preference struct {
-	ID      string   `json:"id"`
-	Source  string   `json:"source"`
-	Text    string   `json:"text"`
-	Targets []string `json:"targets,omitempty"`
+	ID          string   `json:"id"`
+	Source      string   `json:"source"`
+	CorrectedBy string   `json:"corrected_by,omitempty"`
+	Text        string   `json:"text"`
+	Targets     []string `json:"targets,omitempty"`
 }
 
 // Preferences keeps one revision for the whole review so concurrent edits cannot
@@ -99,7 +103,9 @@ func (p *Preferences) Check() error {
 	seen := map[string]bool{}
 	for _, item := range p.Items {
 		if !models.ValidName(item.ID) || seen[item.ID] || !validPreference(item.Text) ||
-			!slices.Contains(ProjectAgents(), item.Source) || (len(item.Targets) > 0 && !validTargets(item.Targets)) {
+			!slices.Contains(ProjectAgents(), item.Source) ||
+			(item.CorrectedBy != "" && !slices.Contains(ProjectAgents(), item.CorrectedBy)) ||
+			(len(item.Targets) > 0 && !validTargets(item.Targets)) {
 			return errors.New("invalid project preference")
 		}
 		seen[item.ID] = true
@@ -144,7 +150,8 @@ func (p *Preferences) Suggest(source, text string) (bool, error) {
 	return err == nil, err
 }
 
-// Review applies an explicit decision. Edits suspend all delivery until reviewed again.
+// Review applies an explicit decision. Edits suspend delivery. A replacement approves
+// a private suggestion by ID for the current rule's existing recipients only.
 func (p *Preferences) Review(id, action, value string) error {
 	items := slices.Clone(p.Items)
 	i := slices.IndexFunc(items, func(item Preference) bool { return item.ID == id })
@@ -158,6 +165,14 @@ func (p *Preferences) Review(id, action, value string) error {
 			return errors.New("choose distinct project agents separated by commas")
 		}
 		items[i].Targets = targets
+	case "replace":
+		j := slices.IndexFunc(items, func(item Preference) bool { return item.ID == value })
+		if len(items[i].Targets) == 0 || j < 0 || len(items[j].Targets) != 0 {
+			return errors.New("choose an approved preference and a private suggestion")
+		}
+		items[i].Text = items[j].Text
+		items[i].CorrectedBy = cmp.Or(items[j].CorrectedBy, items[j].Source)
+		items = slices.Delete(items, j, j+1)
 	case "edit":
 		text := strings.TrimSpace(value)
 		if !validPreference(text) {

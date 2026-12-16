@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
@@ -24,14 +25,19 @@ func checkPreferenceRevisions(t *testing.T, driver string) {
 	if err != nil || p.Revision != 0 {
 		t.Fatal(err, p)
 	}
-	if _, err = p.Suggest("claude", "always test"); err != nil {
-		t.Fatal(err)
-	}
-	for _, action := range []string{"suggest", "approve", "remove"} {
-		if action != "suggest" {
-			if err = p.Review(p.Items[0].ID, action, "codex"); err != nil {
-				t.Fatal(err)
-			}
+	for _, action := range []string{"suggest", "approve", "correct", "replace", "remove"} {
+		switch action {
+		case "suggest":
+			_, err = p.Suggest("claude", "always test")
+		case "correct":
+			_, err = p.Suggest("codex", "always run unit tests")
+		case "replace":
+			err = p.Review(p.Items[0].ID, action, p.Items[1].ID)
+		default:
+			err = p.Review(p.Items[0].ID, action, "codex")
+		}
+		if err != nil {
+			t.Fatal(err)
 		}
 		if err = db.SavePreferences(ctx, key, p); err != nil {
 			t.Fatal(err)
@@ -40,7 +46,7 @@ func checkPreferenceRevisions(t *testing.T, driver string) {
 			t.Fatal("stale write", action)
 		}
 		current, readErr := db.Preferences(ctx, key)
-		if readErr != nil || current.Revision != p.Revision || current.Context("codex") != p.Context("codex") {
+		if readErr != nil || !reflect.DeepEqual(current, p) {
 			t.Fatal(readErr, current)
 		}
 		other, readErr := db.Preferences(ctx, uuid.NewString())
