@@ -129,3 +129,40 @@ func TestGroupRejectsNewSensitiveData(t *testing.T) {
 		t.Fatal("sensitive selection was accepted")
 	}
 }
+
+func TestGroupRejectsReplacedLibrary(t *testing.T) {
+	home := privateHome(t)
+	const settings = "version=1\nproviders=['claude']\n"
+	write(t, home, ".cairn/settings.toml", settings)
+	write(t, home, ".claude/rules/check.md", "Use go test")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := cli.Workspace{Root: prefs.Config.Root, Tool: "claude"}
+	items, err := w.Discover(t.Context(), io.Discard)
+	if err != nil || len(items) != 1 {
+		t.Fatal("expected one rule", err)
+	}
+	group, err := w.GroupImport(prefs, items, []string{items[0].ID}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := group.Preview(t.Context(), nil, false)
+	if err != nil || plan.New != 1 {
+		t.Fatal("expected one new rule", err)
+	}
+	if err := os.Rename(w.Root, filepath.Join(home, "old")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, ".cairn/settings.toml", settings)
+	if err := plan.Save(t.Context(), nil); err == nil {
+		t.Fatal("a new checkout with identical settings inherited the approval")
+	}
+	for _, root := range []string{w.Root, filepath.Join(home, "old")} {
+		files, err := os.ReadDir(root)
+		if err != nil || len(files) != 1 || files[0].Name() != "settings.toml" {
+			t.Fatal("wrote to checkout after replacement", err)
+		}
+	}
+}
