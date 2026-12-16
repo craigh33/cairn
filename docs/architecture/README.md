@@ -1,38 +1,99 @@
 # Cairn package guide
 
-Cairn is one Go module. A command line application and third-party programs use the same domain types. This is the target layout. Add packages when a capability needs them.
-
-| Location | Owns |
-| --- | --- |
-| `cmd/main.go` | Read configuration, select the database, construct providers and repositories, inject them into services, run the CLI and close resources |
-| `pkg/models` | Portable records, identity, scope, kind and validation |
-| `pkg/service` | Discovery, selection, revisions, conflict decisions, import and export. Define small interfaces here where consumed |
-| `pkg/provider/<tool>` | Concrete standalone constructors and native discovery, reading or rendering for one tool |
-| `internal/cli` | Cobra command tree, flag parsing, JSON output, exit codes and shared workspace operations |
-| `internal/tui` | Bubble Tea v2 event loop, Bubbles editors and Lip Gloss terminal views |
-| `internal/config` | Typed TOML preferences, private profile, precedence and conflict checks |
-| `internal/models/<tool>` and `internal/mappers/<tool>` | Private wire formats and pure conversions |
-| `internal/agentskills` and `internal/filesystem` | Shared skill parsing and validation, confined file access, backups and atomic replacement |
-| `internal/repository/{dotfiles,sqlite,postgres}` | Portable tree and local state implementations |
-| `internal/database` and `db/migrations` | Connections, transaction boundaries and versioned SQL |
+To [add a provider reader](#adding-a-provider), start with a fixture and a focused test. To change how memories travel, follow one project decision from [import](#a-transfer-through-the-system) to [agent search](#what-an-agent-can-see).
 
 ## Dependency direction
 
-Services consume canonical models and small capabilities, such as a memory reader, a skill renderer or a revision store. A reader need not implement a writer. Core packages cannot import SQL drivers, the CLI or concrete providers. A public provider may use internal helpers, but its signatures must only expose accessible types. A Go caller can construct a provider without opening a database. See the [public model example](../../pkg/models/example_test.go).
+Arrows point from a Go package to a package it imports. This map shows the two entry paths, one example provider and both database drivers.
+
+```mermaid
+flowchart TD
+    Main["cmd/main.go"] --> TUI["internal/tui"]
+    Main --> CLI["internal/cli"]
+    Main -->|openStore| Drivers["sqlite or postgres"]
+    TUI --> CLI
+    Drivers --> Repo["internal/repository"]
+    CLI --> Repo
+    CLI --> Service["pkg/service"]
+    CLI --> Provider["pkg/provider/kiro"]
+    Repo --> Service
+    Provider --> Mapper["internal/mappers/kiro"]
+    Mapper --> Models["pkg/models"]
+    Service --> Models
+```
+
+* **Command or screen.** [main](../../cmd/main.go) passes the [Bubble Tea launcher](../../internal/tui/model.go) to [Cobra](../../internal/cli/settings.go). Running `cairn` opens the terminal app. Both the app and `cairn sync` call `cli.SyncMemories`. See the [routing](../../internal/cli/settings_test.go) and [terminal refresh](../../internal/tui/sync_test.go) tests.
+* **Shared behaviour.** [Services](../../pkg/service/memory.go) define the small interfaces they consume, such as `Store`. Keep [identity](../../pkg/models/record.go) and [scope validation](../../pkg/models/example_test.go) independent of clients and storage. Public provider methods expose public types so [Go callers](../../examples/discovery/main.go) can use a reader without opening a database.
+* **Storage.** `openStore` chooses [SQLite](../../internal/repository/sqlite) by default or [PostgreSQL](../../internal/repository/postgres) when configured. Both return `*repository.Notes` and use [internal/database](../../internal/database/database.go) for [migrations](../../db/migrations). The [dotfiles repository](../../internal/repository/dotfiles) handles the [portable manifest](manifest.md) and its files.
+* **Skill bundles and file writes.** [internal/agentskills](../../internal/agentskills) validates shared skill formats. [filesystem.Plan](../../internal/filesystem/plan.go) confines file access to a root and checks for edits between preview and apply.
 
 ## A transfer through the system
 
-1. The CLI resolves a selected checkout and asks the Claude provider for scoped input. The provider discovers a rule file. Its mapper preserves the relative base and paths while converting native data to a canonical rule.
-2. The import service checks identity and revisions. It proposes a reviewable change to the dotfiles manifest and content. The portable repository applies approved files. The local index records private source paths and hashes.
-3. A Codex renderer can express unconditional scoped instructions through AGENTS.md. A Claude paths filter may have no equivalent. In that case the service reports the affected rule and skips that output. Keep the original rule for a compatible destination.
-4. Diff and apply use the same plan. Apply verifies baselines again, backs up changed files outside the checkout and preserves unrelated data. Repeating a successful operation produces an empty plan.
+In [TestProjectMemoryAccess](../../internal/cli/switch_test.go), the `garden` checkout has a memory topic called `decision.md` containing “Migration uses cedar”. Follow that decision through a refresh. Dotted arrows are separate actions the user chooses.
 
-## Command contract
+```mermaid
+flowchart TD
+    Topic["decision.md"] -->|Topic mapper| Note["Project note"]
+    Note --> Compare{"CompareMemory"}
+    History["Private note and last agreement"] --> Compare
+    Compare -->|Unchanged| Keep["Keep local version"]
+    Compare -->|Safe change| Save["CommitComparison"]
+    Compare -->|Diverged| Review["cairn conflicts"]
+    Save --> DB[("Private database")]
+    DB -.->|memory push| Copy["Inactive .cairn copy"]
+    DB -.->|Share to provider| Active["Active guidance"]
+```
 
-Run `go run ./cmd --help` to see the available surface. The planned workflow is init, memory add/list/show/search/update, scan, import, diff, apply and doctor. Support JSON on stdout for automation. Send diagnostics to stderr. Exit 0 means success, 1 an operational or validation failure and 2 invalid syntax. Wrap errors for callers and redact credentials.
+1. [SyncMemories](../../internal/cli/sync.go) reads portable notes and, when Claude Code is enabled, its supported project topics. [SyncTopics](../../pkg/provider/claude/memory.go) uses the [Topic mapper](../../internal/mappers/claude/memory.go) to preserve the origin, scope and bytes. Cairn skips suspected secrets and constructs an inactive `models.Memory`. A [reviewed Markdown file](../../internal/cli/conflict_file.go) requires explicit selection for each import.
+2. [observe](../../internal/cli/conflicts.go) calls [CompareMemory](../../pkg/service/conflict.go) with the incoming note, private version and last agreement for that source. An unchanged source adds no duplicate and preserves local edits. Divergent edits require [review](../usage.md#review-a-memory-conflict). A change of scope or restrictions blocks the write.
+3. [CommitComparison](../../internal/repository/history.go) saves the change and agreement in one transaction. A stale revision rolls it back. See the [comparison](../../pkg/service/conflict_test.go) and [transaction](../../internal/repository/history_test.go) tests.
 
-Explicit flags override environment settings, followed by the machine profile and built-in defaults. Portable settings hold only a schema version, theme and provider order. The terminal calls the same memory services and file planning code as the scripted commands. SQLite is the offline default. PostgreSQL requires an explicit driver and connection. Never take a database connection or a local checkout binding from a portable file. See the [format decision](manifest.md).
+[Push a note](../../internal/cli/exchange.go) to make it portable or [share a copy](../../internal/cli/share.go) as active provider guidance. The private original stays inactive. [Comparison history](storage.md#memory-comparisons) stays in the database.
+
+## What an agent can see
+
+[Switch agent](../providers/switching.md) supports Claude Code, Codex and Antigravity. This example connects a second agent to the `garden` checkout. The skill calls Cairn locally when the agent needs a decision.
+
+```mermaid
+sequenceDiagram
+    participant D as Developer
+    participant C as Cairn
+    participant A as Agent
+    D->>C: Preview switch with memory
+    C-->>D: Project, files and count
+    D->>C: Approve with --apply
+    C->>C: Recheck plan and install skill
+    opt Approved startup hook
+        A->>C: Start session
+        C-->>A: Approved preferences and hints
+    end
+    A->>C: Search for migration
+    C-->>A: Migration uses cedar
+    D->>C: Disconnect
+    A->>C: Search again
+    C-->>A: Access denied
+```
+
+* [PrepareSwitch](../../internal/cli/switch.go) previews `--with-memory`. Applying installs the skill and records approval for the checkout, project and library on this machine. Any process able to run Cairn there can use the grant. A hosted model may receive the results.
+* On clients that support hooks, `--on-start` also installs a [startup hook](../../internal/cli/startup.go). `--capture` adds prompt capture to that setup. Cairn rechecks the receiving provider’s approval before returning preferences and any search or handoff hints. Note and handoff text require separate requests. See the [revocation](../../internal/cli/startup_test.go) and [Antigravity hook](../../internal/cli/antigravity_test.go) tests.
+* [Agent search](../../internal/cli/agent.go) checks the [local grant](../../internal/cli/preferences.go) and returns at most five eligible project matches. Personal notes and other projects stay private. [Optional vault excerpts](../../internal/cli/vault_recall.go) require an approved, still-current source. `cairn agent disconnect` revokes access and hook approvals. Installed files and private notes remain.
 
 ## Adding a provider
 
-Start with a [provider guide](../providers/README.md) and inert fixtures. Implement the public reader and pure mappers separately. Add a renderer only for verified capabilities. Exercise discovery, precedence, a lossy case and repeat operations in adjacent tests. Document the client version, surface, expected readers and limitations.
+Start with a read-only capability. To see how Cairn reads Kiro steering files, run these tests from the repository root. They use temporary directories and need no agent installation.
+
+```sh
+go test -count=1 -run '^TestPersonalAndWorkspace$' ./pkg/provider/kiro
+go test -count=1 -run '^TestKiroModes$' ./internal/cli
+```
+
+1. **Define the input.** [TestPersonalAndWorkspace](../../pkg/provider/kiro/provider_test.go) copies [personal](../providers/testdata/kiro/personal.md.txt) and [workspace](../providers/testdata/kiro/workspace.md.txt) fixtures into separate roots. The same filename must yield distinct IDs and scopes. For a new reader, add sanitised samples and an adjacent test for this boundary.
+2. **Read and map.** Follow [Instructions](../../pkg/provider/kiro/provider.go) through [Inventory](../../internal/mappers/markdown/inventory.go) to [Mode](../../internal/mappers/kiro/steering.go). Put native fields in [internal/models](../../internal/models/kiro/steering.go), pure conversions in `internal/mappers/<tool>` and file discovery in `pkg/provider/<tool>`. Pass the caller’s context through I/O.
+3. **Preserve restrictions.** Trace the [fileMatch fixture](../providers/testdata/kiro/match.md.txt) in [TestKiroModes](../../internal/cli/providers_test.go). Check that a valid pattern keeps its `fileMatch` activation and an invalid mode stays `unresolved` with a warning. Skip any write that would widen its scope. Keep rendering separate until the destination can preserve the rule.
+4. **Connect discovery.** Implement the relevant [reader interface](../../pkg/service/import.go). The [CLI inventory](../../internal/cli/import.go) expects both instruction and skill readers. Expose only verified capabilities, test the supported paths and record client versions and limitations in the [provider guide](../providers/README.md).
+
+## Command contract
+
+After [building](../../CONTRIBUTING.md#local-setup), run `./bin/cairn --help`. Keep JSON on stdout and diagnostics on stderr. Return 0 for success, 1 for an operational or validation error and 2 for invalid syntax. Redact credentials.
+
+[Settings](../../internal/config/settings.go) resolve explicit overrides before environment values, then the machine profile and defaults. Portable settings contain only the schema version, theme and ordered provider list. Keep database connections and repository bindings local.

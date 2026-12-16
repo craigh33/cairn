@@ -2,6 +2,8 @@
 
 Start from `main` and work on a branch. Keep each pull request focused on one change. Use [Conventional Commits](https://www.conventionalcommits.org/) for commits and the squash title so Release Please can prepare the changelog.
 
+New to the codebase? Follow a [project memory from import to agent search](docs/architecture/README.md#a-transfer-through-the-system) or [trace a provider reader](docs/architecture/README.md#adding-a-provider) with two fixture tests. The [package diagram](docs/architecture/README.md#dependency-direction) shows where each change belongs.
+
 ## Local setup
 
 On macOS, run `brew bundle install`. On other systems, install Go as specified by `go.mod`, Make, pre-commit, Gitleaks, golangci-lint v2 and GoReleaser v2. CI and the pre-commit lint hook use golangci-lint v2.13.2.
@@ -14,7 +16,7 @@ make build
 pre-commit run --all-files
 ```
 
-Run `./bin/cairn` after building. The [package guide](docs/architecture/README.md) describes the layout. The [discovery example](examples/discovery/main.go) runs without a database via `go run ./examples/discovery /path/to/project`.
+Run `./bin/cairn` after building. The [discovery example](examples/discovery/main.go) runs without a database via `go run ./examples/discovery /path/to/project`.
 
 Install both hook stages before contributing. The hooks check whitespace, final newlines and YAML, prevent direct commits to main, lint changed Go code, scan staged changes for secrets and check commit messages. CI runs the complete Go lint and test suite and builds a release snapshot.
 
