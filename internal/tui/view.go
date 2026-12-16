@@ -265,10 +265,7 @@ func (m *Model) contextFooter() string {
 	case recipients:
 		return "Space Toggle  Enter Review  Esc Back"
 	case conflictPage:
-		if m.pos == len(m.conflicts) {
-			return "Enter Review Obsidian changes  Esc Back"
-		}
-		return "Enter Compare  m Mine  i Incoming  e Merge  Esc Defer"
+		return m.conflictFooter()
 	case preferences:
 		return "r Choose agents  Enter View  e Edit  d Remove  Esc"
 	case managed:
@@ -404,7 +401,7 @@ func (m *Model) View() tea.View {
 	width := m.contentWidth()
 	rule := p.quiet.Render(strings.Repeat("─", width))
 	header := p.accent.Render("◆ CAIRN") + "  " + p.quiet.Render(m.version) + "   /   " + clean(m.scopeName())
-	status := m.status
+	status := cmp.Or(m.status, m.conflictStatus())
 	if status == "" && m.page == providers {
 		status = m.providerStatus()
 	}
@@ -498,11 +495,6 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
-	case conflictPage:
-		if m.pos == len(m.conflicts) {
-			return "Enter Review  Esc Back"
-		}
-		return "m Mine i In e Merge Esc Defer"
 	case preferences:
 		return "r Agents  Enter View  e Edit  d Del"
 	case notes:

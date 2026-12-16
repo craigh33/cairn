@@ -251,7 +251,9 @@ Identical text in the same scope appears together. Press **Enter** to see source
 
 ## Review a memory conflict
 
-Suppose you edited a migration decision in Cairn and Claude Code changed the same topic. Press **r** on Overview to refresh, then **x** to open **Needs review**. Press **Enter** to compare the last accepted source, your private copy and the incoming version. Check the project on each version. Press **Esc** to return to the list.
+If you edit a memory in Cairn and its source changes, press **r** on Overview to refresh, then **x** to open **Needs review**. Choose the row for your source and project.
+
+Press **Enter** to compare changed lines. Line numbers refer to **Base**, the last accepted source. **Mine** shows your private copy and **Incoming** shows the latest source. Press **Esc** to return to the list, then **f** to read all three versions in full. If a version is missing or the scope changed, **Enter** shows the available versions and explains the issue.
 
 | Key | Decision | Effect |
 | --- | --- | --- |
@@ -260,7 +262,9 @@ Suppose you edited a migration decision in Cairn and Claude Code changed the sam
 | **e** | Merge | Edit your private copy and press **Ctrl+S** to preview the result. |
 | **Esc** | Defer | Leave both versions untouched for later. |
 
-Press **y** to confirm a preview. A decision changes only the private database. Sharing to an agent or `.cairn` remains a separate action. If anything changes during review, open the comparison again. A new source edit can prompt again after keeping a private edit.
+Check the action and project in the preview. Press **y** to confirm or **Esc** to cancel and return to your draft or the list. If the editor cannot preserve the original formatting, use `--merge` from the command line.
+
+A decision changes only the private database. Sharing to an agent or `.cairn` remains a separate action. Cairn rechecks both versions before saving. If either changed, press **x** to review the latest versions. Keeping your private edit or deletion silences that source version across restarts. A new source edit can prompt again.
 
 If you connected Obsidian, **x** also checks your selected notes. Choose **Obsidian** in the list, or go straight to the vault changes when those are the only ones pending. [Review vault changes](providers/obsidian.md#review-changes-at-the-end-of-the-day) separately. Choosing **Local** there can write to the vault after confirmation.
 
