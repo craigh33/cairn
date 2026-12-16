@@ -12,6 +12,8 @@ Schema 7 adds a private history row per source and memory. Back up the database 
 
 The private database holds the accepted source text, identity, fingerprint and review revision. It keeps independent records for the portable checkout, Claude topics and manually selected Markdown files. Explicit file imports store a hash of the location. Deletion removes the base text and retains the fingerprint and revision to suppress unchanged imports. A conflict decision updates the private memory and agreement in one transaction. History stays out of portable exports, agent results and note backups.
 
+`memory pull` uses the same comparison as `sync`. If the checkout is unchanged, sync quietly preserves a private edit or deletion. Pull reports a conflict so the user knows the requested copy was not restored. A successful pull commits the note, source agreement and checkout fingerprint together. A failed write leaves all three unchanged for retry. After conflict review, the private revision may be ahead of the checkout revision. Cairn compares the next incoming revision with the last accepted checkout revision and advances the private revision independently.
+
 ## Project preferences
 
 Schema 6 adds a revisioned list per checkout, project and library binding in SQLite and PostgreSQL. The first writable open upgrades the database, including a normal launch with refresh. **Back up the database before upgrading** if you may need to return to an earlier binary. Older binaries reject the new schema. Read-only previews of schema 5 report an empty list.

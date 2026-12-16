@@ -29,10 +29,7 @@ func (o *options) exchange(ctx context.Context, command string, db *repository.N
 		if err != nil {
 			return err
 		}
-		if err := service.NewMemories(db).Pull(ctx, note, baseline); err != nil {
-			return err
-		}
-		if err := db.ConfirmPortable(ctx, o.cfg.Root, note); err != nil {
+		if err := db.PullPortable(ctx, o.cfg.Root, note, baseline); err != nil {
 			return err
 		}
 		return o.message(out, "pulled")
