@@ -13,13 +13,6 @@ func (m *Model) privateScan() bool {
 	return m.page == scan && m.sourceNote.path != ""
 }
 
-func (m *Model) selectionStatus() string {
-	if !m.privateScan() || m.status != "" {
-		return m.status
-	}
-	return fmt.Sprintf("%d selected · %d hidden", len(m.selected), m.hiddenSelections())
-}
-
 func (src noteSource) blockedReason(id string) string {
 	if src.states[id] == service.NoteBlocked {
 		return "Sensitive or invalid note hidden. Redact or fix the source, then press s to rescan."

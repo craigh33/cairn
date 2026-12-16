@@ -411,9 +411,12 @@ func (m *Model) View() tea.View {
 	width := m.contentWidth()
 	rule := p.quiet.Render(strings.Repeat("─", width))
 	header := p.accent.Render("◆ CAIRN") + "  " + p.quiet.Render(m.version) + "   /   " + clean(m.scopeName())
-	status := m.selectionStatus()
+	status := m.status
 	if status == "" && m.page == providers {
 		status = m.providerStatus()
+	}
+	if status == "" && m.privateScan() {
+		status = fmt.Sprintf("%d selected · %d hidden", len(m.selected), m.hiddenSelections())
 	}
 	if status == "" && m.page == vaultPage {
 		status = m.vaultStatus()
