@@ -46,6 +46,6 @@ On Windows or without Homebrew, [verify and run the binary](docs/releases/README
 
 ### First launch
 
-Already have `.cairn`? [Restore it before launch](docs/usage.md#restore-on-another-machine). Choose providers with **Space** and save with **Enter**. Open **Memories** and press **/** to find a decision or **i** to [import an existing memory](docs/usage.md#bring-in-existing-memories).
+Already have `.cairn`? [Restore it before launch](docs/usage.md#restore-on-another-machine). Choose providers with **Space** and save with **Enter**. Open **Memories** and press **/** to find a decision. From Overview, press **i** to [import an existing memory](docs/usage.md#bring-in-existing-memories).
 
 [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Architecture](docs/architecture/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

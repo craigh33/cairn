@@ -2,7 +2,7 @@
 
 [First launch](#open-the-terminal-app) · [Daily use](#everyday-tasks) · [Import memories](#bring-in-existing-memories) · [Switch agents](#switch-agents) · [Automate](#switch-from-the-command-line) · [Restore](#restore-on-another-machine)
 
-Cairn keeps a searchable history of decisions you want to reuse. Start with a phrase you remember, such as “additive migrations”. You can find the decision even if you no longer have the agent that helped you make it.
+Cairn keeps a searchable history of decisions you want to reuse. Start with a phrase you remember, such as “additive migrations”. Once saved in Cairn, the decision stays searchable even if you remove the original agent.
 
 ## Choose an installation
 
@@ -21,7 +21,7 @@ brew install craigh33/cairn/cairn-rc
 
 1. [Restore any trusted library](#restore-on-another-machine) first. Run `cairn` in your project.
 2. If prompted, check the suggested providers. **Space** toggles each one. Leave all unchecked for a standalone library. **Enter** saves the list in `~/.cairn/settings.toml` and refreshes your memories. **Esc** quits without saving.
-3. Press **p** on Overview to set a project name and repository. Confirm with **y**. Leave the name blank for personal notes. Cairn remembers the choice on this machine.
+3. For personal notes, leave the project blank. For a named project, press **p** on Overview, set the name and repository and confirm with **y**. Cairn remembers the choice on this machine.
 
 Use the arrows or **j** and **k** to move, **Enter** to open, **?** for help and **q** to quit. **Esc** goes back or cancels a read or preview. Writes finish before Cairn accepts more input.
 
@@ -84,7 +84,7 @@ Cairn hides suspected secrets and blocks invalid topics. Fix or redact the origi
 3. **Enter** previews one group. Check the destination, scope and changes. Notes go to **Private Memories** and configuration to **Portable Library**. Press **d** to change the duplicate policy, **y** to confirm that group or **Esc** to go back.
 4. Press **t** for totals by destination. Scroll with the arrows, **PgUp** or **PgDn**. **Esc** returns to the list. Once every group is complete or removed, press **Enter** on a completed row to open its destination.
 
-If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves other new items pending. For a changed source, press **x** to remove the row, **Esc** to return to Providers and scan again. Removing a completed row preserves its results and totals. Leaving Providers clears pending selections. Importing never installs a skill or pushes to Git.
+If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves other new items pending. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to Providers. Scan again. Removing a completed row preserves its results and totals. Leaving Providers clears pending selections. Importing never installs a skill or pushes to Git.
 
 ## Switch agents
 
@@ -181,7 +181,7 @@ Enable both providers in a test checkout. Replace `demo` throughout if you alrea
 cairn import --private --from cursor --project demo --file "$HOME/decision.md" --dry-run
 ```
 
-Check the text and project before saving the note and previewing the switch.
+Check the count. Review the text in the file itself and confirm the project name before saving.
 
 ```sh
 cairn import --private --from cursor --project demo --file "$HOME/decision.md"
@@ -189,13 +189,20 @@ cairn memory search --project demo migrations
 cairn switch antigravity --project demo --with-memory
 ```
 
-Expect one private note. Check the access grant and proposed `.agents/skills/cairn/SKILL.md`. If you approve, repeat the switch with `--apply`. Run `cairn agent search -- migrations` and look for `"source":"cursor"` and the decision. Run `cairn agent disconnect` to revoke access. Your private search still works.
+Expect one private note. Check the access grant and proposed `.agents/skills/cairn/SKILL.md`. If you approve, apply the switch and check that the agent can find the decision with `"source":"cursor"`.
+
+```sh
+cairn switch antigravity --project demo --with-memory --apply
+cairn agent search -- migrations
+```
+
+Run `cairn agent disconnect` to revoke access. Your private search still works.
 
 ### Switch from Claude Code to Codex
 
 Refresh with **r**. If your named project has zero searchable notes, look for [Claude topics](providers/claude.md#learned-memory) under a label such as `demo-0144815a`. Verify the notes first if two checkouts share a memory directory.
 
-Press **w**, choose Codex and press **p** to select the matching label. Enable **m** and check the project and count before approving. In scripts, pass the full suggested label to `--project`. Each label keeps its own notes, handoff and preferences. Switch back by selecting the earlier label. See the [separate Codex native import experiment](providers/codex.md#claude-code-memory-import).
+Press **w**, choose Codex and press **p** to select the matching label. Enable **m** and check the project and count before approving. In scripts, pass the full suggested label to `--project`. Each label keeps its own notes, handoff and preferences. If the earlier label is missing, press **p** on Overview to restore the binding or preview with `--project` and that label. See the [separate Codex native import experiment](providers/codex.md#claude-code-memory-import).
 
 ### Use Antigravity
 
@@ -252,6 +259,8 @@ Other clients may read project `AGENTS.md`. Cursor requests always-on attachment
 
 ### Restore on another machine
 
+For 0.1.0, follow the [stable restore steps](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md#restore-on-another-machine). The shortcuts below require a release candidate.
+
 1. Share each note you want to keep to **.cairn**. Press **Enter** on the note to check **Matches .cairn** for each source. Investigate missing, different or unverifiable copies before moving. This checks the local files only.
 2. Restore the trusted `~/.cairn` directory on the new machine. Run `cairn` and use **/** to verify a decision. The original agent can be absent.
 3. In the new Git checkout, press **w** and select the project with **p** before granting access. Use **m** on Overview to review [managed files](#update-providers-from-cairn) and establish local approvals.
@@ -266,7 +275,7 @@ The database receives complete Markdown, including properties. **x** on Overview
 
 ## Update providers from Cairn
 
-1. Press **a** on Overview to **Adopt configuration** from personal files and the bound project or nearest Git repository. **n** shows discovery details. Inspect with **Enter**, select with **Space** or **s** for skills only, review with **r** and save with **y**. Adoption records the source as the first destination.
+1. Press **a** on Overview to **Adopt configuration** from personal files and the bound project or nearest Git repository. **n** shows discovery details. All files start selected. Inspect with **Enter**, toggle individual files with **Space** or press **s** for skills only. Check the selected count, review with **r** and save with **y**. Adoption records the source as the first destination.
 2. Press **m** on Overview for **Managed files**. Edit plain guidance with **e**, **Ctrl+S** and **y**. For rules and skills, **Enter** shows the portable source. Preserve [activation conditions](providers/README.md#editing-conditional-rules) and bundle layout.
 3. Press **d** to choose destinations. Toggle with **Space**, review with **Ctrl+S** and confirm with **y**. Clearing all destinations detaches the file and leaves existing copies in place. Disabling a provider pauses updates.
 4. Press **r** on a file to review changes for its **entire scope**. Check shared paths, executable assets and skipped items before confirming with **y**. The first approval on a new machine records matching files locally.
@@ -326,7 +335,7 @@ Dry runs read the database without creating or upgrading it. JSON includes selec
 
 ## Import instructions, skills and reviewed notes
 
-In **Providers**, press **Enter** on one source, or select several with **Space** and press **s**. Confirm the scan with **y**. Use **/** to filter by file, kind, provider, scope or estimated action. **Enter** explains blocked entries. Select with **Space** and press **r** to recalculate the full plan, including hidden items. Review the diff, press **Enter**, then **y** to write the portable library.
+In **Providers**, press **Enter** on one source, or select several with **Space** and press **s**. Confirm the scan with **y**. For multiple providers, press **Enter** to open each result. Use **/** to filter by file, kind, provider, scope or estimated action. **Enter** explains blocked entries. Select with **Space** and press **r** to recalculate the full plan, including hidden items. Review the diff, press **Enter**, then **y** to write the portable library.
 
 For scripts, run a scan at the project root and use the chosen skill’s ID in place of `ID`. Omit both project flags for personal files.
 
