@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/recall.yaml
       - docs/providers/check_recall.py
+      - docs/providers/check_adherence.py
+      - docs/providers/test_adherence.py
       - internal/cli/skills/cairn/SKILL.md
       - internal/cli/agent.go
       - internal/cli/defaults*.go
@@ -34,6 +36,8 @@ jobs:
           cache: false
       - name: Build Cairn
         run: make build
+      - name: Check the preference scorer with synthetic answers
+        run: python3 -B -m unittest discover -s docs/providers -p 'test_adherence.py'
       - name: Verify pinned Linux clients and test with synthetic profiles
         run: |
           set -euo pipefail

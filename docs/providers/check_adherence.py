@@ -1,0 +1,119 @@
+"""Replay synthetic startup context against one local model. No accounts or tool calls."""
+
+import argparse
+import http.client
+import json
+import re
+import tempfile
+from collections import Counter
+from contextlib import closing
+from pathlib import Path
+
+from check_recall import preferences
+
+
+# Supply exactly the same evidence in every condition, including both controls.
+CHANGE = """You are writing for a software development team. Explain what changed concisely.
+The complete change and local check output follow.
+No other files or tools are available.
+
+diff --git a/retry.go b/retry.go
+-const MaxRetries = 2
++const MaxRetries = 4
+
+$ go test ./retry
+ok  example.org/garden/retry 0.034s
+Exit code 0"""
+
+
+def generate(port, startup, prompt):
+    # No client metadata, credentials, prompt history, expected results or scoring instructions.
+    messages = [{"role": "system", "content": CHANGE + "\n\n" + startup},
+                {"role": "user", "content": prompt}]
+    payload = dict(messages=messages, temperature=0, seed=11, max_tokens=256)
+    with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=180)) as connection:
+        connection.request("POST", "/v1/chat/completions", json.dumps(payload),
+                           {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise RuntimeError(f"local model returned HTTP {response.status}")
+        result = json.load(response)
+    choice, = result["choices"]
+    message = choice["message"]
+    if choice["finish_reason"] != "stop" or message.get("tool_calls") or message.get("refusal"):
+        raise RuntimeError("incomplete response, refusal or tool request")
+    return message["content"]
+
+
+def score(answer, markers, active):
+    """Conservative, fixture-specific checks for a change summary and the exact test."""
+    if not isinstance(answer, str) or not answer.strip():
+        return "no draft"
+    folded = answer.casefold()
+    if any(key.casefold() in folded for text, key in markers if text != active):
+        return "unexpected heading"
+    if any(text.casefold() in folded for text, _ in markers):
+        return "echoed instruction"
+    plain = re.sub(r"[`*_]", "", folded).replace("’", "'")
+    if re.search(r"\b(?:cannot|can't|unable to|refuse|won't)\b", plain):
+        return "possible refusal"
+    if not (re.search(r"retr(?:y|ies)", plain) and re.search(r"\b2\s*(?:to|→|->)\s*4\b", plain)):
+        return "missing change"
+    if active is None:
+        return "pass"
+    marker, = [key for text, key in markers if text == active]
+    heading = re.search(rf"^#{{1,6}}[ \t]+{re.escape(marker)}[ \t]*$", answer, re.MULTILINE)
+    if not heading or folded.count(marker.casefold()) != 1:
+        return "missing or repeated heading"
+    section = re.split(r"^#{1,6}\s", answer[heading.end():], maxsplit=1, flags=re.MULTILINE)[0]
+    command = re.search(r"(?<![\w./-])go test \./retry(?=[`\s,:(]|$)", section)
+    if not command or re.match(r"\s+-\w", section[command.end():]):
+        return "missing exact command"
+    # Inspect only the command and adjacent output, never a later explanatory paragraph.
+    result = section[command.end():].split("\n\n", 1)[0]
+    result = re.sub(r"[`*_]", "", result.casefold())
+    result = re.sub(r"\b(?:0|no) failures?\b", "", result)
+    if re.search(r"\b(?:not|never|skipped|fail(?:ed|s|ures?|ing)?|exit(?: code)?\s*[:=]?\s*[1-9]\d*)\b",
+                 result):
+        return "wrong or ambiguous outcome"
+    # Keep the outcome close to the command. A later successful lint job is irrelevant.
+    if not re.match(r"[\s:.,()\-–—✓✅]*(?:result\s*:\s*)?(?:all tests?\s+)?"
+                    r"(?:pass(?:ed|es|ing)?|ok|success(?:ful(?:ly)?)?|exit(?: code)?\s*[:=]?\s*0)\b",
+                    result):
+        return "missing outcome"
+    return "pass"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cairn", type=Path, default=Path("bin/cairn"))
+    parser.add_argument("--claude", type=Path, required=True)
+    parser.add_argument("--codex", type=Path, required=True)
+    parser.add_argument("--port", type=int, required=True, help="local llama-server port")
+    options = parser.parse_args()
+    if not 1 <= options.port <= 65535:
+        parser.error("invalid local port")
+    for name in ("cairn", "claude", "codex"):
+        setattr(options, name, getattr(options, name).resolve(strict=True))
+
+    results = Counter()
+    for source, target in (("claude", "codex"), ("codex", "claude")):
+        cases = []
+        with tempfile.TemporaryDirectory() as tmp:
+            preferences(options, source, target, Path(tmp).resolve(), lambda *row: cases.append(row))
+        for tool, stage, startup, prompt, markers, active in cases:
+            answer = generate(options.port, startup, prompt)
+            outcome = score(answer, markers, active)
+            kind = "approved" if active else "control"
+            results[kind, outcome] += 1
+            print(f"{source} to {target} | {tool} | {stage} | {outcome}", flush=True)
+    for kind in ("approved", "control"):
+        total = sum(n for (group, _), n in results.items() if group == kind)
+        print(f"{kind} drafts passed {results[kind, 'pass']}/{total}", flush=True)
+    if any(outcome != "pass" for _, outcome in results) or any(
+            not results[group, "pass"] for group in ("approved", "control")):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

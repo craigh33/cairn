@@ -19,6 +19,7 @@ For the three supported destinations, press **m** in Switch agent for memory acc
 | --- | --- |
 | Existing memories | [Import a reviewed excerpt](../usage.md#bring-in-existing-memories) from any supported agent. Launch or sync also imports supported topics from enabled Claude Code projects. A custom memory directory may need an explicit project selection. |
 | New decisions | The Cairn skill can save, search and correct private project notes. To take one to another machine, [share a portable copy](../usage.md#share-a-memory) to `.cairn` and [approve the restored project](../usage.md#restore-on-another-machine). |
+| Project preferences | [Approve the rule and its recipients](../usage.md#project-preferences) for the next session. [Restore a portable copy](../usage.md#take-a-preference-to-another-machine) as a private suggestion on another machine. |
 | Project skills | Cairn keeps the original bundle in the portable library and translates compatible skills between `.claude/skills/` and `.agents/skills/`. Antigravity can receive unrestricted Claude Code and Codex bundles. Review scripts before enabling a skill. Cairn never runs them. |
 | Manual invocation | Translate Claude's `disable-model-invocation: true` to `policy.allow_implicit_invocation: false` in Codex's `agents/openai.yaml`, and back. This preserves the requirement for an explicit request. |
 | Disabled skills and restrictions | Respect Codex profile exclusions. Skip incompatible permissions, unsupported activation controls, missing references and conflicting local edits. Leave target-only skills in place. |
@@ -36,19 +37,19 @@ In isolated Linux profiles on 15 December 2026, Claude Code 2.1.346 and Codex CL
 
 Choose **c** to include local checks for explicit requests to remember a project preference. [Review the wording and choose recipients](../usage.md#project-preferences) before a suggestion becomes active. Antigravity checks the first model invocation through [PreInvocation](antigravity.md#project-memory-and-hooks). Claude Code and Codex use UserPromptSubmit and accept events up to 64 KiB for the current directory.
 
-On 16 December 2026 we used Claude Code 2.1.346 and Codex CLI 0.177.4 on Linux. Each client suggested a project preference for the other. The [loopback test](#repeat-the-client-test) started a fresh client process for each request in a disposable profile per direction. To check delivery we asked only “Draft the PR description for this change.”
+On Linux, the [client test](#repeat-the-client-test) paired Claude Code 2.1.346 and Codex CLI 0.177.4 in both directions. Each request used a fresh process. To check delivery we asked only “Draft the PR description for this change.”
 
 | State | What reached the local endpoint |
 | --- | --- |
-| Awaiting approval | No preference |
-| Approved for the other client | The receiving client sent the exact rule. Codex used a developer message and Claude Code used a system message. The source client omitted it. |
-| A second project with startup enabled | Its own search hint and no rule from the first project |
-| Correction suggested by the receiving client | The original rule until review, then only the replacement |
-| Withdrawn | No rule in the next session |
+| Unconnected, one-off or awaiting approval | No standing preference |
+| Approved for one recipient | Only that agent sent the rule. Codex used a developer message and Claude Code used a system message. |
+| Unrelated checkout | Its own search hint and no rule from the first project |
+| Both agents selected, correction suggested | The original rule until review, then only the replacement in both clients |
+| Withdrawn | Neither client sent the rule in a fresh session. Existing sessions may retain earlier text. |
+| [Personal default](../usage.md#personal-defaults) | Only the selected recipient in the approved checkout. An exception and opt-out in a second checkout left the first unchanged. |
+| Restored from `.cairn` alone | Only the exported rule, after fresh approval. Private notes, handoffs and personal defaults stayed behind. |
 
-Private note and handoff text stayed out of every request in the preference test. Codex needed native hook approval even in a trusted project. Existing sessions can retain earlier text. These checks establish first-request visibility. They cannot tell us whether a model follows the preference, whether it is relevant to another task or how other clients behave.
-
-The same clients also received a [personal default](../usage.md#personal-defaults) only after selection. A second checkout received nothing until approval, then only its own exception. Turning it off left the first checkout unchanged. The portable files stayed byte-for-byte identical.
+Codex needed native hook approval even in a trusted project. No private note or handoff text appeared in the initial requests. These tests check delivery. A [separate local experiment](#check-whether-a-local-model-follows-a-rule) checks the draft itself.
 
 ## Asking about a past decision
 
@@ -98,3 +99,19 @@ Add `--discovery-only` to inspect skill discovery or `--preferences-only` to rep
 The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running the full check. After discovery and preference delivery, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed. Separate checks save a temporary wrap-up in each client, read it explicitly in the other and verify clearing it.
 
 Codex searches with a read-only sandbox. Saving uses workspace write access plus the temporary Cairn state directory. The test supplies no account credentials. Machine-wide client policies may still apply. The check measures explicit invocation and tool results. A model's choice to invoke a skill automatically needs separate evaluation.
+
+### Check whether a local model follows a rule
+
+This optional experiment uses the same disposable profiles and ordinary prompt. It pairs the exact Cairn startup text observed in each request with a fixed sample change and test output. A local model drafts the description. It receives no client history or tools. This measures how one local model uses the rule. Hosted model behaviour remains untested.
+
+We used [llama.cpp build 13385](https://github.com/ggml-org/llama.cpp/commit/451ada150) with [Qwen3-4B-Instruct-2507 Q4_K_M](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/tree/a06e946bb6b655725eafa393f4a9745d460374c9), temperature 0 and seed 11. Start the server with a local model. In a second terminal, run the check from the repository root after `make build`.
+
+```sh
+llama-server --offline --host 127.0.0.1 --port 18791 --parallel 1 --no-ui -m /path/to/model.gguf
+```
+
+```sh
+python3 -B docs/providers/check_adherence.py --port 18791 --claude /path/to/claude --codex /path/to/codex
+```
+
+The [scorer](check_adherence.py) checks for the retry change from 2 to 4. With an approved rule it also looks for a random Markdown heading with `go test ./retry` and a passing result below it. Drafts without a rule must omit all generated headings. These checks can miss equivalent phrasing. The script prints outcomes only. CI tests the scorer with fixed answers and needs no model.
