@@ -59,7 +59,7 @@ func (m *Model) copyKey(key string) tea.Cmd {
 func (m *Model) reviewCopy(title string, plan cli.PreferenceTransfer) {
 	open := m.open
 	m.ask(title, plan.Details(), func() tea.Cmd {
-		return m.run("Updating preferences", true, func(ctx context.Context) result {
+		return m.updatePreferences("Updating preferences", func(ctx context.Context) result {
 			if err := plan.Apply(ctx, open); err != nil {
 				return result{apply: func(ui *Model) {
 					ui.cancelPrompt()

@@ -10,12 +10,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -107,6 +109,53 @@ type PreferenceReview struct {
 
 	binding string
 	storage string
+}
+
+// PendingPreferences keeps only a count and its local checkout and storage identifiers.
+type PendingPreferences struct {
+	Count            int
+	binding, storage string
+}
+
+// Pending counts saved suggestions awaiting recipients, excluding discovery previews.
+func (r PreferenceReview) Pending() PendingPreferences {
+	p := PendingPreferences{binding: r.binding, storage: r.storage}
+	for _, rule := range r.Items {
+		if len(rule.Targets) == 0 {
+			p.Count++
+		}
+	}
+	return p
+}
+
+// Current checks the live approval and the scope displayed on Overview without opening a database.
+func (p PendingPreferences) Current(view config.Settings) bool {
+	if p.Count == 0 || view.StorageID() != p.storage {
+		return false
+	}
+	prefs, w, err := reviewProject()
+	return err == nil && hasProjectAgent(prefs) && w.accessFile() == p.binding && prefs.StorageID() == p.storage &&
+		view.Machine.Project == w.Project && view.Machine.Repository == w.Repo
+}
+
+// A slow or unreadable suggestion list must never fail a memory refresh.
+func pendingPreferences(ctx context.Context, prefs config.Settings, db *repository.Notes) PendingPreferences {
+	if prefs.Machine.Repository == "" || !hasProjectAgent(prefs) {
+		return PendingPreferences{}
+	}
+	w, err := currentProject(prefs, "")
+	if err != nil || w.checkGrant(prefs) != nil {
+		return PendingPreferences{}
+	}
+	const budget = 100 * time.Millisecond
+	lookup, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	key := w.accessFile()
+	rules, err := db.Preferences(lookup, key)
+	if err != nil {
+		return PendingPreferences{}
+	}
+	return PreferenceReview{Preferences: rules, binding: key, storage: prefs.StorageID()}.Pending()
 }
 
 func reviewProject() (config.Settings, Workspace, error) {

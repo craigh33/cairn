@@ -81,6 +81,7 @@ type Model struct {
 	defaults     defaultsState
 	conflicts    []cli.MemoryConflict
 	rules        cli.PreferenceReview
+	pending      cli.PendingPreferences
 	foundRules   []foundRule
 	copies       cli.PortableRules
 	switcher     switchState
@@ -140,6 +141,7 @@ func New(ctx context.Context, version string, open cli.OpenStore) *Model {
 
 // Init prepares defaults and refreshes private memories on every launch.
 func (m *Model) Init() tea.Cmd {
+	m.pending = cli.PendingPreferences{}
 	open := m.open
 	return m.run("Refreshing memories", true, func(ctx context.Context) result {
 		return openLibrary(ctx, open)
@@ -158,11 +160,18 @@ func openLibrary(ctx context.Context, open cli.OpenStore) result {
 }
 
 func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) result {
-	report, err := cli.SyncMemories(ctx, prefs, open)
+	report, pending, err := cli.SyncOverview(ctx, prefs, open)
 	if err != nil {
 		return result{err: err}
 	}
-	return refreshed(ctx, refreshStatus(report), report)
+	next := refreshed(ctx, refreshStatus(report), report)
+	if next.err != nil {
+		return next
+	}
+	return result{apply: func(ui *Model) {
+		ui.pending = pending
+		next.apply(ui)
+	}}
 }
 
 func refreshStatus(report cli.SyncReport) string {
@@ -296,6 +305,7 @@ func (m *Model) finish(done finished) {
 
 // Update handles window events, asynchronous service results and keyboard input.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	defer m.checkPending(m.page, msg)
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = v.Width, v.Height

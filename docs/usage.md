@@ -130,7 +130,7 @@ Startup refreshes the active project’s portable notes and enabled Claude topic
 
 ### Project preferences
 
-Choose how to find a rule. Suggestions stay private until you approve recipients.
+Overview counts saved suggestions awaiting review in this checkout. Press **r** to refresh after a session and **v** to review. Suggestions stay private until you approve recipients.
 
 | Starting point | What to do |
 | --- | --- |
