@@ -428,14 +428,7 @@ func (m *Model) View() tea.View {
 		status = "Storage  ·  " + m.prefs.Config.Driver
 	}
 	if status == "" && m.page == choose {
-		switch {
-		case len(m.choices) == 0:
-			status = "No providers · Library only"
-		case m.source == firstRun:
-			status = "Change providers in Settings"
-		default:
-			status = "Order  ·  " + strings.Join(m.choices, ", ")
-		}
+		status = m.choiceStatus()
 	}
 	lines := []string{header, rule, p.accent.Render(clean(m.title())), ""}
 	body := strings.Split(m.body(p), "\n")
@@ -459,6 +452,17 @@ func (m *Model) View() tea.View {
 	}
 	screen.SetContent(strings.Join(lines, "\n"))
 	return screen
+}
+
+func (m *Model) choiceStatus() string {
+	switch {
+	case len(m.choices) == 0:
+		return "No providers · Library only"
+	case m.source == firstRun:
+		return "Change providers in Settings"
+	default:
+		return "Order  ·  " + strings.Join(m.choices, ", ")
+	}
 }
 
 func (m *Model) providerRows() []row {
