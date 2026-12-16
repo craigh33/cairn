@@ -10,11 +10,17 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
+)
+
+const (
+	mergeChoice    = "merge"
+	incomingChoice = "incoming"
 )
 
 type sourceKey struct{ channel, root, id string }
@@ -224,11 +230,25 @@ func writeVersion(b *strings.Builder, label string, n models.Memory, absent stri
 		fmt.Fprintf(b, "\n%s · %s\n", label, absent)
 		return
 	}
-	fmt.Fprintf(b, "\n%s · %s · %s %s\n%s\n", label, n.Source.Tool, n.Scope.Prefix(), n.Scope.Directory, n.Content)
+	fmt.Fprintf(b, "\n%s · %s · %s\n%s\n", label, n.Source.Tool, reviewScope(n.Scope), reviewText(n.Content))
+}
+
+// Display control characters without executing terminal escape sequences.
+// Approval and storage always use the original text.
+func reviewText(text string) string {
+	return strings.Map(func(r rune) rune {
+		if (r != '\n' && r != '\t' && unicode.IsControl(r)) || unicode.Is(unicode.Bidi_Control, r) {
+			return unicode.ReplacementChar
+		}
+		return r
+	}, text)
 }
 
 // Mine returns the starting point for a user-edited private merge.
 func (m MemoryConflict) Mine() string { return m.comparison.Local.Content }
+
+// Deleted reports whether the local copy is absent and can be restored.
+func (m MemoryConflict) Deleted() bool { return !m.Blocked && m.comparison.Local.ID == "" }
 
 // MemoryDecision is bound to the exact inputs reviewed by the user.
 type MemoryDecision struct {
@@ -242,9 +262,9 @@ func (m MemoryConflict) Decide(choice, merged string) (MemoryDecision, error) {
 	var text *string
 	switch choice {
 	case "mine":
-	case "incoming":
+	case incomingChoice:
 		text = &m.comparison.Incoming.Content
-	case "merge":
+	case mergeChoice:
 		text = &merged
 	default:
 		return MemoryDecision{}, errors.New("choose mine, incoming or merge")
@@ -273,11 +293,26 @@ func (m MemoryConflict) Decide(choice, merged string) (MemoryDecision, error) {
 
 // Details includes the result and the versions being compared.
 func (d MemoryDecision) Details() string {
-	text := "Keep my private version"
-	if d.comparison.Change != nil {
-		text = "Save privately\n" + d.comparison.Change.Memory.Content
+	action := "Keep my private version"
+	deleted := d.original.Deleted()
+	switch {
+	case d.choice == mergeChoice:
+		action = "Save private merge"
+	case d.choice == incomingChoice && deleted:
+		action = "Restore from incoming"
+	case d.choice == incomingChoice:
+		action = "Use incoming version"
+	case deleted:
+		action = "Keep private deletion"
 	}
-	return d.original.Details() + "\n" + text + "\nLeave all source files unchanged."
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n%s · %s\nLeave all source files unchanged.\n",
+		action, d.original.Source, reviewScope(d.original.Scope()))
+	if d.choice == mergeChoice {
+		fmt.Fprintf(&b, "\nMerged text\n%s\n", reviewText(d.merged))
+	}
+	b.WriteString("\n" + d.original.Details())
+	return b.String()
 }
 
 // Apply reloads the approved source and runs the private compare-and-save transaction.

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
@@ -45,12 +46,48 @@ func (m *Model) showConflicts(list []cli.MemoryConflict) {
 func (m *Model) conflictRows() []row {
 	var rows []row
 	for _, c := range m.conflicts {
-		rows = append(rows, row{label: c.Source + " · " + c.Reason, hint: c.ID})
+		label := fmt.Sprintf("%.6s · %s · %s", c.ID, c.Source, scopeLabel(c.Scope()))
+		rows = append(rows, row{label: label, hint: c.Reason})
 	}
 	if n := len(m.vault.changes); n > 0 {
 		rows = append(rows, row{label: "Obsidian · " + countLabel(n, "change"), hint: "Enter Review"})
 	}
 	return rows
+}
+
+func (m *Model) conflictStatus() string {
+	if m.page != conflictPage || m.width >= narrow || m.pos >= len(m.conflicts) {
+		return ""
+	}
+	if m.conflicts[m.pos].Blocked {
+		return m.conflicts[m.pos].Reason
+	}
+	if m.conflicts[m.pos].Deleted() {
+		return "m Keep deleted i Restore e Merge"
+	}
+	return "m Mine  i Incoming  e Merge"
+}
+
+func (m *Model) conflictFooter() string {
+	if m.pos >= len(m.conflicts) {
+		if m.width < narrow {
+			return "Enter Review  Esc Back"
+		}
+		return "Enter Review Obsidian changes  Esc Back"
+	}
+	if m.conflicts[m.pos].Blocked {
+		return "Enter Inspect  Esc Back"
+	}
+	if m.conflicts[m.pos].Deleted() {
+		if m.width < narrow {
+			return "Enter Inspect  Esc Defer"
+		}
+		return "Enter Inspect  m Keep deleted  i Restore  e Merge  Esc Defer"
+	}
+	if m.width < narrow {
+		return "Enter Diff  f Full  Esc Defer"
+	}
+	return "Enter Diff  f Full  m Mine  i Incoming  e Merge  Esc Defer"
 }
 
 func (m *Model) conflictKey(key string) tea.Cmd {
@@ -61,8 +98,15 @@ func (m *Model) conflictKey(key string) tea.Cmd {
 		return nil
 	}
 	c := m.conflicts[m.pos]
-	if c.Blocked || key == keyEnter {
+	if key == keyEnter {
+		m.show(conflictPage, c.Diff())
+		return nil
+	}
+	if key == "f" {
 		m.show(conflictPage, c.Details())
+		return nil
+	}
+	if c.Blocked {
 		return nil
 	}
 	switch key {
@@ -71,13 +115,17 @@ func (m *Model) conflictKey(key string) tea.Cmd {
 	case "i":
 		return m.reviewDecision(c, "incoming", "")
 	case "e":
-		m.page, m.back, m.prompt = edit, conflictPage, "Merge privately"
 		m.area = textarea.New()
 		m.area.Prompt = "  "
 		m.area.MaxHeight = 0
 		m.area.ShowLineNumbers = false
 		m.resize()
 		m.area.SetValue(c.Mine())
+		if m.area.Value() != c.Mine() {
+			m.status = "Use CLI --merge for exact text"
+			return nil
+		}
+		m.page, m.back, m.prompt = edit, conflictPage, "Merge privately"
 		m.submit = func(value string) tea.Cmd { return m.reviewDecision(c, "merge", value) }
 		return m.area.Focus()
 	}
