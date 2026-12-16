@@ -121,6 +121,74 @@ func TestPortableReviewRechecksSelection(t *testing.T) {
 	}
 }
 
+func prepareCheckout(t *testing.T, root string) cli.Review {
+	t.Helper()
+	w := cli.Workspace{Root: root, Repo: t.TempDir(), Tool: "kiro", Project: "demo"}
+	write(t, w.Repo, ".kiro/steering/a.md", "Selected rule")
+	items, err := w.Discover(t.Context(), io.Discard)
+	if err != nil || len(items) != 1 {
+		t.Fatal("missing candidate", err)
+	}
+	r, err := w.Prepare(t.Context(), items, []string{items[0].ID}, "", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestPortableReviewCheckout(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"replaced", "redirected", "missing"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			checkChangedCheckout(t, scenario)
+		})
+	}
+}
+
+func checkChangedCheckout(t *testing.T, scenario string) {
+	t.Helper()
+	root := t.TempDir()
+	r := prepareCheckout(t, root)
+	if err := os.Rename(root, filepath.Join(t.TempDir(), "moved")); err != nil {
+		t.Fatal(err)
+	}
+	switch scenario {
+	case "replaced":
+		if err := os.Mkdir(root, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	case "redirected":
+		if err := os.Symlink(t.TempDir(), root); err != nil {
+			t.Skip(err)
+		}
+	}
+	if r.Apply() == nil {
+		t.Fatal("review applied to a changed checkout")
+	}
+	if _, err := os.Stat(root); scenario == "missing" && !os.IsNotExist(err) {
+		t.Fatal("recreated missing checkout")
+	}
+}
+
+func TestPortableReviewFirstUseAndLink(t *testing.T) {
+	t.Parallel()
+	first := filepath.Join(t.TempDir(), "new", ".cairn") + string(filepath.Separator)
+	link := filepath.Join(t.TempDir(), ".cairn")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Skip(err)
+	}
+	for _, root := range []string{first, link} {
+		r := prepareCheckout(t, root)
+		if err := r.Apply(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "cairn.json")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestPortableReportRespectsScopeAndUntrackedFiles(t *testing.T) {
 	t.Parallel()
 	dir, root := t.TempDir(), t.TempDir()

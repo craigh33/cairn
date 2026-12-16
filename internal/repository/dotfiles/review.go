@@ -20,6 +20,9 @@ func ReviewImport(
 	keep bool,
 ) (*filesystem.Plan, []service.PortableDecision, error) {
 	plan := filesystem.NewPlan(dir)
+	if err := plan.BindRoot(); err != nil {
+		return nil, nil, err
+	}
 	m, baseline, err := Load(plan)
 	if err != nil {
 		return nil, nil, err

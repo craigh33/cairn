@@ -96,3 +96,45 @@ func TestApplyExistingRequiresOriginalRoot(t *testing.T) {
 		t.Fatal("recreated missing folder")
 	}
 }
+
+func TestFirstUseChecksParentBeforeWriting(t *testing.T) {
+	t.Parallel()
+	for _, changed := range []string{"checkout created", "parent replaced"} {
+		t.Run(changed, func(t *testing.T) {
+			t.Parallel()
+			checkFirstUseDirectory(t, changed)
+		})
+	}
+}
+
+func checkFirstUseDirectory(t *testing.T, changed string) {
+	t.Helper()
+	parent := t.TempDir()
+	root := filepath.Join(parent, "checkout")
+	p := filesystem.NewPlan(root)
+	if err := p.BindRoot(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Add(models.File{Path: "note.md", Data: []byte("first")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckRoot(); err != nil {
+		t.Fatal(err)
+	}
+	dest := root
+	if changed == "parent replaced" {
+		if err := os.Rename(parent, filepath.Join(t.TempDir(), "moved")); err != nil {
+			t.Fatal(err)
+		}
+		dest = parent
+	}
+	if err := os.Mkdir(dest, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if p.Apply(t.TempDir()) == nil {
+		t.Fatal("applied a stale review")
+	}
+	if entries, err := os.ReadDir(dest); err != nil || len(entries) != 0 {
+		t.Fatal("wrote to a different checkout", err)
+	}
+}
