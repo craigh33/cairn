@@ -19,19 +19,32 @@ func (m *PreferenceMemory) matches(other *PreferenceMemory) bool {
 	return m != nil && other != nil && *m == *other
 }
 
-func (p Preference) latestSource() (string, *PreferenceMemory) {
+func (p Preference) latestSource() (string, *PreferenceMemory, bool) {
 	if p.CorrectedBy != "" {
-		return p.CorrectedBy, p.Correction
+		return p.CorrectedBy, p.Correction, p.PortableCorrection
 	}
-	return p.Source, p.Memory
+	return p.Source, p.Memory, p.Portable
 }
 
-func validPreferenceSource(source string, memory *PreferenceMemory) bool {
-	if memory == nil {
+func (p Preference) validOrigins() bool {
+	if !validPreferenceSource(p.Source, p.Memory, p.Portable) {
+		return false
+	}
+	if p.CorrectedBy == "" {
+		return p.Correction == nil && !p.PortableCorrection
+	}
+	return validPreferenceSource(p.CorrectedBy, p.Correction, p.PortableCorrection)
+}
+
+func validPreferenceSource(source string, memory *PreferenceMemory, portable bool) bool {
+	if memory == nil && !portable {
 		return slices.Contains(ProjectAgents(), source)
 	}
-	return models.ValidName(memory.ID) && memory.Revision > 0 &&
-		(slices.Contains(ProjectAgents(), source) || slices.Contains([]string{"cairn", "cursor", "kiro", "manual"}, source))
+	if memory != nil && (portable || !models.ValidName(memory.ID) || memory.Revision <= 0) {
+		return false
+	}
+	return slices.Contains(ProjectAgents(), source) ||
+		slices.Contains([]string{"cairn", "cursor", "kiro", "manual"}, source)
 }
 
 // SuggestMemory queues one short standing rule from an explicitly selected

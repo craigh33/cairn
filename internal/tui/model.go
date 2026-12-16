@@ -81,6 +81,7 @@ type Model struct {
 	conflicts    []cli.MemoryConflict
 	rules        cli.PreferenceReview
 	foundRules   []foundRule
+	copies       cli.PortableRules
 	switcher     switchState
 	weather      hillWeather
 	adoption     cli.Adoption
@@ -251,6 +252,7 @@ func (m *Model) goTo(page string) {
 		m.conflicts = nil
 		m.rules = cli.PreferenceReview{}
 		m.foundRules = nil
+		m.copies = cli.PortableRules{}
 		m.adoption = cli.Adoption{}
 		m.items = nil
 		m.diagnostics = ""
@@ -491,6 +493,8 @@ func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
 	case conflictPage:
 		return m.conflictKey(key)
+	case portablePreferences:
+		return m.copyKey(key)
 	case recipients:
 		return m.recipientKey(key)
 	case preferences:
@@ -579,6 +583,8 @@ func (m *Model) enter() tea.Cmd {
 		return m.importKey(keyEnter)
 	case conflictPage:
 		return m.conflictKey(keyEnter)
+	case portablePreferences:
+		return m.copyKey(keyEnter)
 	case recipients:
 		return m.recipientKey(keyEnter)
 	case replaceRule:
@@ -687,7 +693,7 @@ func (m *Model) escape() tea.Cmd {
 			return m.reload()
 		}
 		m.goTo(settings)
-	case recipients, replaceRule:
+	case recipients, replaceRule, portablePreferences:
 		m.page, m.pos, m.status = preferences, m.sharePos, ""
 	case destinations:
 		m.page, m.pos, m.status = managed, m.sharePos, ""

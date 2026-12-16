@@ -45,6 +45,7 @@ func loadPreferences(ctx context.Context, open cli.OpenStore) result {
 		case partial:
 			ui.status = "Some notes skipped · v in Memories to suggest one"
 		}
+		ui.copies = cli.PortableRules{}
 	}}
 }
 
@@ -86,8 +87,14 @@ func preferenceSource(rule service.Preference) string {
 		return source
 	}
 	source := from(rule.Source, rule.Memory)
+	if rule.Portable {
+		source += " · portable"
+	}
 	if rule.CorrectedBy != "" {
-		return source + " · Corrected by " + from(rule.CorrectedBy, rule.Correction)
+		source += " · Corrected by " + from(rule.CorrectedBy, rule.Correction)
+		if rule.PortableCorrection {
+			source += " · portable"
+		}
 	}
 	return source
 }
@@ -134,6 +141,9 @@ func (m *Model) decidePreference(id, action, value, title, body string) tea.Cmd 
 }
 
 func (m *Model) preferenceKey(key string) tea.Cmd {
+	if key == "o" {
+		return m.openPortableRules("")
+	}
 	if group := m.foundRule(); group != nil {
 		return m.foundRuleKey(group, key)
 	}
@@ -159,6 +169,8 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 		detail += "\n\nCurrently shared with " + strings.Join(item.Targets, ", ")
 	}
 	switch key {
+	case "b":
+		return m.openPortableRules(item.ID)
 	case "r":
 		m.chooseRecipients(item.Targets)
 	case "x":
@@ -171,7 +183,7 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 			m.sharePos, m.pos, m.page, m.status = m.pos, 0, replaceRule, ""
 		}
 	case keyEnter:
-		actions := "r Choose agents · e Edit · d Remove"
+		actions := "r Choose agents · e Edit · d Remove\nb Export to .cairn · o Portable copies"
 		if len(item.Targets) == 0 {
 			actions += "\nx Replace an approved rule with this suggestion"
 		}

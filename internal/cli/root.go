@@ -26,6 +26,8 @@ Usage: cairn [--help | --version]
        cairn conflicts KEY --keep mine|incoming|defer [--approve CODE]
        cairn conflicts KEY --merge FILE [--approve CODE]
        cairn switch claude|codex|antigravity [--project NAME] [--with-memory] [--on-start | --capture] [--apply]
+       cairn preferences portable
+       cairn preferences export ID REVISION | restore KEY | revoke KEY [--approve CODE]
        cairn preferences list
        cairn preferences approve ID REVISION AGENTS (comma-separated)
        cairn preferences replace APPROVED_ID REVISION SUGGESTION_ID

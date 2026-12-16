@@ -232,6 +232,7 @@ func preferenceCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Comman
 		}
 		group.AddCommand(sub)
 	}
+	addPreferenceTransfers(group, out, diagnostics, open)
 	return group
 }
 

@@ -78,6 +78,20 @@ sequenceDiagram
 * On clients that support hooks, `--on-start` also installs a [startup hook](../../internal/cli/startup.go). `--capture` adds prompt capture to that setup. Cairn rechecks the receiving provider’s approval before returning preferences and any search or handoff hints. Note and handoff text require separate requests. See the [revocation](../../internal/cli/startup_test.go) and [Antigravity hook](../../internal/cli/antigravity_test.go) tests.
 * [Agent search](../../internal/cli/agent.go) checks the [local grant](../../internal/cli/preferences.go) and returns at most five eligible project matches. Personal notes and other projects stay private. [Optional vault excerpts](../../internal/cli/vault_recall.go) require an approved, still-current source. `cairn agent disconnect` revokes access and hook approvals. Installed files and private notes remain.
 
+## How a preference travels
+
+```mermaid
+flowchart LR
+    A[Project memory or prompt] -->|Review| B[Private suggestion]
+    B -->|Choose recipients| C[Approved startup rule]
+    B -->|Export| D[Inactive copy in .cairn]
+    C -->|Export| D
+    D -->|Review and restore| E[Suggestion on new machine]
+    E -->|Choose recipients again| F[Approved startup rule there]
+```
+
+[Transfer commands](../../internal/cli/preference_portable.go) check the checkout and revision before each write. The [portable format](../../internal/repository/dotfiles/preferences.go) excludes private IDs, note contents and recipients. See [storage](storage.md#project-preferences) for limits.
+
 ## Adding a provider
 
 Start with a read-only capability. To see how Cairn reads Kiro steering files, run these tests from the repository root. They use temporary directories and need no agent installation.
