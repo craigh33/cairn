@@ -100,6 +100,10 @@ func (m *Model) importRows() []row {
 	return rows
 }
 
+func (m *Model) pendingImports() bool {
+	return slices.ContainsFunc(m.groups, func(group importSelection) bool { return !group.done })
+}
+
 func (m *Model) importKey(key string) tea.Cmd {
 	g := m.groups[m.pos]
 	switch key {
@@ -112,7 +116,7 @@ func (m *Model) importKey(key string) tea.Cmd {
 			m.status = ""
 		}
 	case keyEnter, "r":
-		if g.done && slices.ContainsFunc(m.groups, func(other importSelection) bool { return !other.done }) {
+		if g.done && m.pendingImports() {
 			m.status = "Review or remove the remaining imports before leaving"
 			return nil
 		}
@@ -284,6 +288,9 @@ func (m *Model) importFooter() string {
 		return "y Save  Esc Back  ↑↓ Scroll"
 	case importGroups:
 		g := m.groups[m.pos]
+		if g.done && m.pendingImports() {
+			return "↑↓ Next  x Remove  Esc Back"
+		}
 		if g.done && g.private {
 			return "Enter Memories  x Remove  Esc"
 		}
@@ -293,7 +300,10 @@ func (m *Model) importFooter() string {
 		return "Enter Review  x Remove  Esc"
 	case scan:
 		if m.width < narrow {
-			return "Space  b Add  r Review  Esc Back"
+			if m.sourceNote.path != "" {
+				return "Space b / s  r Review  Esc Back"
+			}
+			return "Space  b Add  / Filter  r Review"
 		}
 		if m.sourceNote.path != "" {
 			return ""
