@@ -16,6 +16,7 @@ const switchAgent = "Switch agent"
 
 type switchState struct {
 	projects []string
+	synced   string
 	index    int
 	recall   bool
 	onStart  bool
@@ -34,11 +35,12 @@ func (m *Model) chooseAgent() tea.Cmd {
 		m.status = "Enable Claude, Codex or Antigravity in Settings"
 		return nil
 	}
-	return m.run("Finding project memories and skills", false, func(_ context.Context) result {
-		projects, err := cli.SwitchProjects()
+	open := m.open
+	return m.run("Finding project memories and skills", false, func(ctx context.Context) result {
+		choices, err := cli.SwitchProjects(ctx, open)
 		return result{err: err, apply: func(ui *Model) {
 			ui.goTo(switchAgent)
-			ui.switcher = switchState{projects: projects, tools: tools}
+			ui.switcher = switchState{projects: choices.Projects, synced: choices.Synced, tools: tools}
 		}}
 	})
 }
@@ -63,7 +65,15 @@ func (m *Model) switchRows() []row {
 
 func (m *Model) switchDetails(lines []string) []string {
 	s := m.switcher
-	lines = append(lines, "Project · "+s.projects[s.index], mark(s.recall)+"Cairn memory skill")
+	lines = append(lines, "Project · "+s.projects[s.index])
+	if s.synced != "" {
+		if s.projects[s.index] == s.synced {
+			lines = append(lines, "Synced Claude notes · m Memory")
+		} else {
+			lines = append(lines, "p  Cycle to synced Claude notes · "+s.synced)
+		}
+	}
+	lines = append(lines, mark(s.recall)+"Cairn memory skill")
 	lines = append(lines, mark(s.onStart)+"Refresh at session start")
 	lines = append(lines, mark(s.capture)+"Suggest project preferences")
 	if len(s.projects) > 1 {
@@ -111,6 +121,7 @@ func (m *Model) previewSwitch() tea.Cmd {
 	opts := cli.SwitchOptions{
 		Tool:    s.tools[m.pos],
 		Project: s.projects[s.index],
+		Synced:  s.projects[s.index] == s.synced,
 		Recall:  s.recall,
 		OnStart: s.onStart,
 		Capture: s.capture,
@@ -120,7 +131,7 @@ func (m *Model) previewSwitch() tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		detail := switchDetail(plan)
+		detail := switchDetail(plan, s.projects)
 		return result{apply: func(ui *Model) {
 			if !plan.Changed() {
 				ui.show("Project status", detail)
@@ -156,9 +167,15 @@ func memoryHelp(plan cli.SwitchPlan) string {
 		switchLabel(plan.Tool), plan.Memories, plan.MemoryHelp())
 }
 
-func switchDetail(plan cli.SwitchPlan) string {
+func switchDetail(plan cli.SwitchPlan, projects []string) string {
 	var b strings.Builder
-	if plan.Recall && !plan.Changed() {
+	if plan.Synced != "" {
+		if slices.Contains(projects, plan.Synced) {
+			fmt.Fprintf(&b, "Press Esc then p until the project is %s\n", plan.Synced)
+		} else {
+			b.WriteString("Reopen Switch agent to refresh the project list.\n")
+		}
+	} else if plan.Recall && !plan.Changed() {
 		b.WriteString(memoryHelp(plan) + "\n\n")
 	}
 	b.WriteString(plan.Summary())

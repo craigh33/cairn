@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -17,32 +18,46 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 )
 
-// SwitchProjects offers the current repository first and restored scopes after it.
-func SwitchProjects() ([]string, error) {
+// SwitchScopes identifies the explicitly selectable label for synced Claude topics.
+type SwitchScopes struct {
+	Projects []string
+	Synced   string
+}
+
+// SwitchProjects keeps the current binding first, followed by a verified
+// alternative for this checkout and any remaining portable scopes.
+func SwitchProjects(ctx context.Context, open OpenStore) (SwitchScopes, error) {
+	var choices SwitchScopes
 	prefs, err := config.ReadSettings("")
 	if err != nil {
-		return nil, err
+		return choices, err
 	}
 	w, err := currentProject(prefs, "")
 	if err != nil {
-		return nil, err
+		return choices, err
 	}
 	if err = profile().CheckPath(w.Root); err != nil {
-		return nil, err
+		return choices, err
 	}
 	manifest, _, err := dotfiles.Load(filesystem.NewPlan(w.Root))
 	if err != nil {
-		return nil, err
+		return choices, err
 	}
 	names := []string{w.Project}
+	choices.Synced = syncedProject(ctx, prefs, w, open)
+	if choices.Synced != "" {
+		names = append(names, choices.Synced)
+	}
+	firstPortable := len(names)
 	for _, e := range manifest.Entries {
 		if e.Scope.Project != "" && (e.Kind == models.Note || e.Kind == models.Bundle) &&
 			!slices.Contains(names, e.Scope.Project) {
 			names = append(names, e.Scope.Project)
 		}
 	}
-	slices.Sort(names[1:])
-	return names, nil
+	slices.Sort(names[firstPortable:])
+	choices.Projects = names
+	return choices, ctx.Err()
 }
 
 // memoryPrompt gives the first question to try in a fresh session after approval.
@@ -103,6 +118,13 @@ func (s SwitchPlan) Summary() string {
 	}
 	if s.Recall {
 		fmt.Fprintf(&b, "Cairn skill · Searchable project memories · %d\n", s.Memories)
+		if s.Synced != "" {
+			fmt.Fprintf(
+				&b,
+				"Synced Claude notes for this checkout are separate. Preview with --project %s\n",
+				s.Synced,
+			)
+		}
 		b.WriteString(
 			"Allow any local process here to search, save and correct project notes, review preferences and replace or clear the handoff.\nIncludes future notes.\nHosted agents may send results off this machine.\n",
 		)
@@ -155,7 +177,8 @@ func switchCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	cmd.Flags().
 		BoolVar(&opts.Capture, "capture", false, "include startup and check prompts locally for project preferences")
 	cmd.Flags().BoolVar(&apply, "apply", false, "approve the current plan and write its changes")
-	cmd.Flags().StringVar(&opts.Project, "project", "", "bind this repository to a restored project")
+	cmd.Flags().
+		StringVar(&opts.Project, "project", "", "bind this repository to one project label, including a synced or restored project")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		opts.Tool = args[0]
 		plan, err := PrepareSwitch(cmd.Context(), opts, open)

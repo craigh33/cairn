@@ -23,6 +23,7 @@ import (
 type SwitchOptions struct {
 	Tool    string
 	Project string
+	Synced  bool // Recheck a suggestion selected from the project list.
 	Recall  bool
 	OnStart bool
 	Capture bool
@@ -41,6 +42,7 @@ type SwitchPlan struct {
 	Capture  bool
 	Bind     bool
 	Memories int
+	Synced   string // Optional alternative when the selected scope is empty.
 	apply    func() error
 }
 
@@ -57,6 +59,7 @@ type switchSnapshot struct {
 	bind, recall, onStart, capture bool
 	skills                         []string
 	memories                       int
+	synced                         string
 	sources                        []models.Artifact
 }
 
@@ -78,6 +81,7 @@ func PrepareSwitch(ctx context.Context, opts SwitchOptions, open OpenStore) (Swi
 		Capture:  snapshot.capture,
 		Bind:     snapshot.bind,
 		Memories: snapshot.memories,
+		Synced:   snapshot.synced,
 		apply: func() error {
 			now, readErr := opts.preview(context.WithoutCancel(ctx), stamp, open)
 			if readErr != nil || !reflect.DeepEqual(snapshot, now) {
@@ -123,6 +127,13 @@ func (o SwitchOptions) preview(ctx context.Context, stamp time.Time, open OpenSt
 		return s, err
 	}
 	w.Tool = o.Tool
+	if o.Synced {
+		current := w
+		current.Project = prefs.Machine.Project
+		if prefs.Machine.Repository != current.Repo || syncedProject(ctx, prefs, current, open) != w.Project {
+			return s, errors.New("synced project changed, reopen Switch agent")
+		}
+	}
 	s.pendingFiles, err = w.startUpdates()
 	if err != nil {
 		return s, err
@@ -163,6 +174,9 @@ func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open Op
 	}
 	s.bind = (s.recall || len(s.skills) > 0) &&
 		(w.Project != prefs.Machine.Project || w.Repo != prefs.Machine.Repository)
+	if s.bind && w.Repo == prefs.Machine.Repository {
+		s.Notices = append(s.Notices, "Changing the project keeps notes, preferences and handoffs separate.")
+	}
 	if !s.recall && string(prior) == string(w.accessData()) {
 		s.Notices = append(
 			s.Notices,
@@ -202,6 +216,12 @@ func (s *switchSnapshot) enableRecall(ctx context.Context, open OpenStore, old [
 		}
 	}
 	s.recall = true
+	if s.memories == 0 {
+		project, dir := checkoutScope(s.prefs, w)
+		if project != "" && hasSyncedTopic(ctx, db, models.Scope{Project: project}, dir) {
+			s.synced = project
+		}
+	}
 	return s.receipts.Add(models.File{Path: w.accessFile(), Data: w.accessData()}, old)
 }
 
