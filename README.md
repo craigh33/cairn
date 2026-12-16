@@ -7,10 +7,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/craigh33/cairn/releases/latest"><img alt="Latest stable release" height="24" src="https://img.shields.io/github/v/release/craigh33/cairn?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;label=release&amp;labelColor=10364a&amp;color=0e7774" /></a>
-  <a href="https://github.com/craigh33/cairn/actions/workflows/ci-release.yaml?query=branch%3Amain"><img alt="Build status on main" height="24" src="https://img.shields.io/github/actions/workflow/status/craigh33/cairn/ci-release.yaml?branch=main&amp;style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=build&amp;labelColor=10364a" /></a>
+  <a href="https://github.com/craigh33/cairn/releases/latest"><img alt="Latest stable release" height="24" src="https://img.shields.io/github/v/release/craigh33/cairn?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;label=stable&amp;labelColor=10364a&amp;color=0e7774" /></a>
+  <a href="https://github.com/craigh33/cairn/releases?q=rc"><img alt="Latest release candidate" height="24" src="https://img.shields.io/github/v/release/craigh33/cairn?include_prereleases&amp;filter=*-rc.*&amp;sort=semver&amp;style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;label=RC&amp;labelColor=10364a&amp;color=b64e17" /></a>
+  <a href="https://github.com/craigh33/cairn/actions/workflows/ci-release.yaml?query=branch%3Amain+event%3Apush"><img alt="CI Release workflow on pushes to main" height="24" src="https://img.shields.io/github/actions/workflow/status/craigh33/cairn/ci-release.yaml?branch=main&amp;event=push&amp;style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=CI%20Release&amp;labelColor=10364a" /></a>
   <a href="go.mod"><img alt="Minimum Go version" height="24" src="https://img.shields.io/github/go-mod/go-version/craigh33/cairn?style=for-the-badge&amp;logo=go&amp;logoColor=white&amp;label=go&amp;labelColor=10364a&amp;color=087c9b" /></a>
-  <a href="LICENSE"><img alt="Apache 2.0 licence" height="24" src="https://img.shields.io/github/license/craigh33/cairn?style=for-the-badge&amp;logo=apache&amp;logoColor=white&amp;label=licence&amp;labelColor=10364a&amp;color=b64e17" /></a>
+  <a href="LICENSE"><img alt="Apache 2.0 licence" height="24" src="https://img.shields.io/github/license/craigh33/cairn?style=for-the-badge&amp;logo=apache&amp;logoColor=white&amp;label=licence&amp;labelColor=10364a&amp;color=516472" /></a>
 </p>
 
 # Cairn
