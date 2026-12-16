@@ -79,6 +79,8 @@ func (m *Model) rows() []row {
 		return m.sourceRows()
 	case importGroups:
 		return m.importRows()
+	case portablePreferences:
+		return m.copyRows()
 	case recipients:
 		return m.recipientRows()
 	case replaceRule:
@@ -283,7 +285,9 @@ func (m *Model) contextFooter() string {
 	case conflictPage:
 		return m.conflictFooter()
 	case preferences:
-		return "r Agents  x Replace  Enter View  e Edit  d Remove  Esc"
+		return "r Agents  b Export  o Portable  x Replace  Enter View  e Edit  d Remove"
+	case portablePreferences:
+		return "Enter Restore  d Revoke  Esc Back"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
@@ -526,8 +530,11 @@ func (m *Model) emptyList() string {
 	if m.query != "" {
 		return "No matches. Press / to change the filter."
 	}
+	if m.page == portablePreferences {
+		return "No portable copies for this project. Press Esc, then b on a local rule."
+	}
 	if m.page == preferences {
-		return "No preferences yet. Use w then c for capture."
+		return "No preferences yet. Press o for portable copies or use w then c for capture."
 	}
 	if m.page == notes {
 		if m.noteProvider != "" {
@@ -544,7 +551,7 @@ func (m *Model) emptyList() string {
 func (m *Model) smallFooter() string {
 	switch m.page {
 	case preferences:
-		return "r Agents  x Replace  Enter View"
+		return "r Agents  b Export  o Portable"
 	case notes:
 		return "a Add  e Edit  v Suggest  s Share"
 	case home:

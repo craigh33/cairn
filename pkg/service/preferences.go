@@ -17,15 +17,18 @@ import (
 // Preference is one proposed or reviewed standing rule for a single checkout.
 // A target names the approved receiving client. Empty targets mean private review.
 // Source identifies the original provider. CorrectedBy records the most recent
-// provider whose suggestion replaced the approved wording.
+// provider whose suggestion replaced the approved wording. Portable and
+// PortableCorrection identify copies restored without private note references.
 type Preference struct {
-	ID          string            `json:"id"`
-	Source      string            `json:"source"`
-	Memory      *PreferenceMemory `json:"memory,omitempty"`
-	CorrectedBy string            `json:"corrected_by,omitempty"`
-	Correction  *PreferenceMemory `json:"correction,omitempty"`
-	Text        string            `json:"text"`
-	Targets     []string          `json:"targets,omitempty"`
+	ID                 string            `json:"id"`
+	Source             string            `json:"source"`
+	Memory             *PreferenceMemory `json:"memory,omitempty"`
+	Portable           bool              `json:"portable,omitempty"`
+	CorrectedBy        string            `json:"corrected_by,omitempty"`
+	Correction         *PreferenceMemory `json:"correction,omitempty"`
+	PortableCorrection bool              `json:"portable_correction,omitempty"`
+	Text               string            `json:"text"`
+	Targets            []string          `json:"targets,omitempty"`
 }
 
 // Preferences keeps one revision for the whole review so concurrent edits cannot
@@ -111,8 +114,7 @@ func (p *Preferences) Check() error {
 	seen := map[string]bool{}
 	for _, item := range p.Items {
 		if !models.ValidName(item.ID) || seen[item.ID] || !validPreference(item.Text) ||
-			!validPreferenceSource(item.Source, item.Memory) ||
-			((item.CorrectedBy != "" || item.Correction != nil) && !validPreferenceSource(item.CorrectedBy, item.Correction)) ||
+			!item.validOrigins() ||
 			(len(item.Targets) > 0 && !validTargets(item.Targets)) {
 			return errors.New("invalid project preference")
 		}
@@ -184,7 +186,7 @@ func (p *Preferences) Review(id, action, value string) error {
 			return errors.New("choose an approved preference and a private suggestion")
 		}
 		items[i].Text = items[j].Text
-		items[i].CorrectedBy, items[i].Correction = items[j].latestSource()
+		items[i].CorrectedBy, items[i].Correction, items[i].PortableCorrection = items[j].latestSource()
 		items = slices.Delete(items, j, j+1)
 	case "edit":
 		text := strings.TrimSpace(value)

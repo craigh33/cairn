@@ -40,7 +40,8 @@ func SwitchProjects(ctx context.Context, open OpenStore) (SwitchScopes, error) {
 	if err = profile().CheckPath(w.Root); err != nil {
 		return choices, err
 	}
-	manifest, _, err := dotfiles.Load(filesystem.NewPlan(w.Root))
+	plan := filesystem.NewPlan(w.Root)
+	manifest, _, err := dotfiles.Load(plan)
 	if err != nil {
 		return choices, err
 	}
@@ -54,6 +55,11 @@ func SwitchProjects(ctx context.Context, open OpenStore) (SwitchScopes, error) {
 		if e.Scope.Project != "" && (e.Kind == models.Note || e.Kind == models.Bundle) &&
 			!slices.Contains(names, e.Scope.Project) {
 			names = append(names, e.Scope.Project)
+		}
+	}
+	for _, project := range dotfiles.PreferenceProjects(ctx, plan) {
+		if !slices.Contains(names, project) {
+			names = append(names, project)
 		}
 	}
 	slices.Sort(names[firstPortable:])
