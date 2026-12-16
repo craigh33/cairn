@@ -11,6 +11,9 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const skillText = "---\nname: demo\ndescription: Check docs\n---\nUse the library."
@@ -222,4 +225,210 @@ func TestGroupedCompactFilter(t *testing.T) {
 	}
 	s.press(tea.KeyEsc)
 	s.show("1 item")
+}
+
+func (s session) totals(want ...string) {
+	s.t.Helper()
+	s.show("t Totals")
+	s.press('t')
+	s.show("Import totals")
+	for _, text := range want {
+		s.show(text)
+	}
+	s.press(tea.KeyEsc)
+	s.show("Review imports")
+}
+
+func TestImportTotalsAcrossGroups(t *testing.T) {
+	s, home := mixedImport(t)
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 21})
+	s.press(tea.KeyEsc)
+	fixture(t, home, "copy.md", "Private garden decision")
+	s.addFile("copy.md")
+	s.addFile("note.md")
+	s.press('b')
+	s.totals(
+		"Portable Library · 1 item",
+		"0 skipped · 1 pending",
+		"Private Memories · 3 items",
+		"0 skipped · 3 pending",
+	)
+	s.press('j')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press('j')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('y')
+	s.press('j')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('y')
+	s.totals("1 saved · 1 unchanged", "1 skipped · 0 pending", "0 skipped · 1 pending")
+	s.press('x')
+	s.totals("Private Memories · 3 items", "1 saved · 1 unchanged")
+	s.press('k')
+	s.press('k')
+	s.complete(s.press(tea.KeyEnter))
+	fixture(t, home, skillFile, skillText+" Revised")
+	s.complete(s.press('y'))
+	s.show("Enter Retry")
+	s.totals("0 saved · 0 unchanged", "0 conflicts · 1 failed", "1 saved · 1 unchanged")
+	s.complete(s.press(tea.KeyEnter))
+	s.totals("Portable Library · 1 item", "0 conflicts · 1 failed")
+	fixture(t, home, skillFile, skillText)
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyEsc)
+	s.totals("0 skipped · 1 pending", "1 skipped · 0 pending")
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press('t')
+	s.show("1 saved · 0 unchanged")
+	s.show("1 saved · 1 unchanged")
+	for _, forbidden := range []string{"1 failed", "1 pending", "Private garden decision", "demo/SKILL.md"} {
+		if strings.Contains(s.model.View().Content, forbidden) {
+			t.Fatalf("unexpected %q in totals", forbidden)
+		}
+	}
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("Portable Library · 1 item")
+	s.press(tea.KeyPgDown)
+	s.show("Private Memories · 3 items")
+	s.press(tea.KeyEsc)
+	s.show("Enter Library")
+	s.assertLibrary(1)
+}
+
+func TestImportTotalsPartialConflict(t *testing.T) {
+	s, home := mixedImport(t)
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	fixture(t, home, skillFile, skillText+" Updated")
+	fixture(t, home, ".claude/rules/new.md", "One more rule")
+	s.press('s')
+	s.complete(s.press('y'))
+	s.press(' ')
+	s.press('j')
+	s.press(' ')
+	s.press('r')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("1 conflict")
+	s.totals("Portable Library · 3 items", "1 saved · 0 unchanged", "0 skipped · 1 pending", "1 conflict · 0 failed")
+	s.press('x')
+	s.totals("Portable Library · 1 item", "1 saved · 0 unchanged", "0 conflicts · 0 failed")
+	s.assertLibrary(1)
+}
+
+func TestGroupTotalsFailedWrites(t *testing.T) {
+	s, dir, _ := topicSession(t)
+	fixture(t, dir, "a.md", "Existing topic")
+	fixture(t, dir, "b.md", "Existing topic")
+	fixture(t, dir, "c.md", "New topic")
+	s.openTopics()
+	s.press(' ')
+	s.press('b')
+	s.press('b')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.openTopics()
+	s.press(' ')
+	s.press('j')
+	s.press(' ')
+	s.press('j')
+	s.press(' ')
+	s.press('r')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("1 new · 1 unchanged · 1 skipped")
+	db := importStore(t)
+	if _, err := db.DB.ExecContext(t.Context(), `CREATE TRIGGER fail_import BEFORE INSERT ON cairn_notes
+ BEGIN SELECT RAISE(ABORT, 'blocked'); END`); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('y'))
+	s.totals("Private Memories · 4 items", "1 saved · 1 unchanged", "1 skipped · 0 pending", "0 conflicts · 1 failed")
+	if saved, err := db.ListAll(t.Context()); err != nil || len(saved) != 1 {
+		t.Fatal("failed transaction wrote a note", err)
+	}
+	if _, err := db.DB.ExecContext(t.Context(), "DROP TRIGGER fail_import"); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.totals("Private Memories · 4 items", "2 saved · 1 unchanged", "1 skipped · 0 pending", "0 conflicts · 0 failed")
+}
+
+func TestGroupPrivateConflictTotals(t *testing.T) {
+	s, dir, _ := topicSession(t)
+	fixture(t, dir, "a.md", "Initial decision")
+	fixture(t, dir, "b.md", "Existing decision")
+	fixture(t, dir, "c.md", "New decision")
+	for _, count := range []int{2, 3} {
+		s.openTopics()
+		for range count {
+			s.press(' ')
+			s.press('j')
+		}
+		s.press('b')
+	}
+	s.press('b')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	// A separate client changes one of the two saved notes before
+	// the user reviews the group containing those notes and a new one.
+	db := importStore(t)
+	saved, err := db.ListAll(t.Context())
+	if err != nil || len(saved) != 2 {
+		t.Fatal("expected two saved notes", err)
+	}
+	if _, err = service.NewMemories(db).Update(t.Context(), saved[0].ID, 1, "Private change"); err != nil {
+		t.Fatal(err)
+	}
+	s.press('j')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("1 conflict")
+	s.totals("2 saved · 1 unchanged", "0 skipped · 1 pending", "1 conflict · 0 failed")
+}
+
+func importStore(t *testing.T) *repository.Notes {
+	t.Helper()
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sqlite.Open(t.Context(), prefs.Config.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.DB.Close() })
+	return db
+}
+
+func TestGroupKeepsPrivateEdit(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "decision.md", "Original choice")
+	s.startDiscovery()
+	s.addFile("decision.md")
+	s.press('b')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	db := importStore(t)
+	notes, err := db.ListAll(t.Context())
+	if err != nil || len(notes) != 1 {
+		t.Fatal("expected one saved note", err)
+	}
+	if _, err = service.NewMemories(db).Update(t.Context(), notes[0].ID, 1, "My change"); err != nil {
+		t.Fatal(err)
+	}
+	s.addFile("decision.md")
+	s.press('b')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("keep private edit")
+	s.show("0 new · 1 unchanged")
+	if s.press('y') != nil {
+		t.Fatal("no change should require a write")
+	}
+	s.totals("1 saved · 1 unchanged", "0 conflicts · 0 failed")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("My change")
 }

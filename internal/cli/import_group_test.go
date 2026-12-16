@@ -10,6 +10,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestGroupBindsReviewedFileAndSettings(t *testing.T) {
@@ -165,5 +166,62 @@ func TestGroupRejectsReplacedLibrary(t *testing.T) {
 		if err != nil || len(files) != 1 || files[0].Name() != "settings.toml" {
 			t.Fatal("wrote to checkout after replacement", err)
 		}
+	}
+}
+
+func TestGroupReviewedFileOutcomes(t *testing.T) {
+	home := privateHome(t)
+	ctx := t.Context()
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := cli.Workspace{Root: prefs.Config.Root, Tool: "codex"}
+	review := func(path string) cli.ImportGroup {
+		t.Helper()
+		items, e := w.ReviewedFile(path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		group, e := w.GroupImport(prefs, items, []string{items[0].ID}, path, false)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return group
+	}
+	group := review(noteFile(t, home, "decision.md", "Original choice"))
+	plan, err := group.Preview(ctx, testStore, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = plan.Save(ctx, testStore); err != nil {
+		t.Fatal(err)
+	}
+	id := group.Items()[0].ID
+	db, err := testStore(ctx, prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	if _, err = service.NewMemories(db).Update(ctx, id, 1, "Private change"); err != nil {
+		t.Fatal(err)
+	}
+	if r, e := group.Preview(
+		ctx,
+		testStore,
+		false,
+	); !errors.Is(e, cli.ErrPrivateEditKept) || r.Unchanged != 1 ||
+		r.Action(id) != "keep private edit" {
+		t.Fatal("kept edit counted as a write or failure", e)
+	}
+	other := review(noteFile(t, home, "other/decision.md", "New choice"))
+	if r, e := other.Preview(ctx, testStore, false); e == nil || r.Conflicts != 1 {
+		t.Fatal("different file with same ID did not count as conflict")
+	}
+	if err = db.Delete(ctx, id, 2); err != nil {
+		t.Fatal(err)
+	}
+	if r, e := group.Preview(ctx, testStore, false); e == nil || r.Conflicts != 1 {
+		t.Fatal("deleted note did not count as conflict")
 	}
 }

@@ -116,7 +116,21 @@ func (g ImportGroup) Preview(ctx context.Context, open OpenStore, keep bool) (Gr
 	}
 	defer db.DB.Close()
 	r.notes, err = w.PrepareSelection(ctx, db, g.items, g.ids, g.file())
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrPrivateEditKept):
+		r.Unchanged = 1
+		r.actions[g.ids[0]] = "keep private edit"
+		return r, err
+	case errors.Is(err, errReviewedPath), errors.Is(err, errReviewedDeletion):
+		r.Conflicts = 1
+		return r, err
+	case err != nil:
+		// A single conflict stops the whole plan. Inspect the selected
+		// notes independently so untouched siblings stay pending.
+		states, checkErr := service.NewMemories(db).InspectNotes(ctx, models.Scope{Project: w.Project}, g.items)
+		if checkErr == nil {
+			countPrivateConflicts(&r, states)
+		}
 		return r, err
 	}
 	totals := r.notes.summary(g.items, true, keep)
@@ -136,6 +150,17 @@ func (g ImportGroup) file() string {
 		return ""
 	}
 	return g.source
+}
+
+func countPrivateConflicts(r *GroupReview, states map[string]service.PrivateNoteStatus) {
+	for _, status := range states {
+		if status == service.NoteConflict {
+			r.Conflicts++
+		}
+		if status == service.NoteUnchanged {
+			r.Unchanged++
+		}
+	}
 }
 
 func countPortable(r *GroupReview) {

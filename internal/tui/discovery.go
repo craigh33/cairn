@@ -20,7 +20,9 @@ const claudeName = "claude"
 const codexName = "codex"
 
 type discoveryState struct {
-	groups       []importSelection
+	groups           []importSelection
+	completedImports map[string]importCounts
+
 	groupPreview cli.GroupReview
 	sources      []discovery.Provider
 	results      map[string]inventoryResult
