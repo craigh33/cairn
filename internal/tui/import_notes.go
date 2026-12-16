@@ -150,13 +150,11 @@ func (m *Model) previewNotes() tea.Cmd {
 }
 
 func (m *Model) previewPrivate(group cli.ImportGroup, keep bool) tea.Cmd {
-	w, src, open := m.workspace, m.sourceNote, m.open
-	fileConflict := !src.topics && len(m.items) == 1 && src.states[m.items[0].ID] == service.NoteConflict
+	open := m.open
 	return m.run("Checking for duplicates", false, func(ctx context.Context) result {
 		plan, err := group.Preview(ctx, open, keep)
-		if err != nil && fileConflict {
-			file := cli.ReviewedInput{Path: src.path, Tool: w.Tool, Project: w.Project}
-			list, e := cli.Conflicts(ctx, open, file)
+		if err != nil && !errors.Is(err, cli.ErrPrivateEditKept) {
+			list, e := group.FileConflicts(ctx, open)
 			if e == nil && len(list) > 0 {
 				return result{apply: func(ui *Model) { ui.showConflicts(list) }}
 			}

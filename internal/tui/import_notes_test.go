@@ -429,3 +429,25 @@ func TestPrivateImportFocusesNewlySavedNote(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.show("New decision")
 }
+
+func TestPrivateConflictRechecksProvider(t *testing.T) {
+	s, home := fresh(t)
+	path := filepath.Join(home, "excerpt.md")
+	fixture(t, home, "excerpt.md", "Reviewed excerpt")
+	s.startDiscovery()
+	s.reviewFile(path)
+	s.complete(s.press('y'))
+	s.press('d')
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	s.press('f')
+	s.model.Update(tea.PasteMsg{Content: path})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("deleted locally")
+	s.press(' ')
+	fixture(t, home, ".cairn/settings.toml", "version=1\nproviders=[]\n")
+	s.complete(s.press('r'))
+	s.show("settings changed")
+	checkPrivateCount(t, 0)
+}

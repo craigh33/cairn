@@ -53,3 +53,16 @@ func (r GroupReview) FirstPrivateNote() models.Memory {
 func (r NoteReview) Apply(ctx context.Context, db *repository.Notes) error {
 	return service.NewMemories(db).ApplyImport(ctx, r.plan)
 }
+
+// FileConflicts routes a reviewed excerpt to conflict resolution only if the
+// selected file, provider and store still match the original review.
+func (g ImportGroup) FileConflicts(ctx context.Context, open OpenStore) ([]MemoryConflict, error) {
+	if g.file() == "" {
+		return nil, nil
+	}
+	if _, err := g.current(ctx); err != nil {
+		return nil, err
+	}
+	w := g.workspace
+	return Conflicts(ctx, open, ReviewedInput{Path: g.file(), Tool: w.Tool, Project: w.Project})
+}
