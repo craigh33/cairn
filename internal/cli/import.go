@@ -28,6 +28,7 @@ const kiroTool = "kiro"
 const antigravityTool = "antigravity"
 const cursorTool = "cursor"
 const claudeTool = "claude"
+const manualTool = "manual"
 const codexTool = "codex"
 
 type transfer struct {
@@ -291,12 +292,12 @@ func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 
 func selectedFile(file, tool string, scope models.Scope) ([]models.Artifact, error) {
 	if tool == "" {
-		tool = "manual"
+		tool = manualTool
 	}
 	if tool == cursorTool && scope.Project == "" {
 		return nil, errors.New("select a project for Cursor memories")
 	}
-	if !slices.Contains([]string{"manual", codexTool, claudeTool, cursorTool, antigravityTool, kiroTool}, tool) {
+	if !slices.Contains([]string{manualTool, codexTool, claudeTool, cursorTool, antigravityTool, kiroTool}, tool) {
 		return nil, errors.New("unknown note provider")
 	}
 	if err := checkNotePath(file); err != nil {

@@ -63,7 +63,7 @@ func (m *Model) rows() []row {
 			{label: adopt, hint: review},
 			{label: managed, hint: "m  Update agent files"},
 			{label: switchAgent, hint: "w  Project skills and memories"},
-			{label: preferences, hint: "v  Review captured rules"},
+			{label: preferences, hint: "v  Find rules in memories"},
 		}
 	case vaultPage:
 		return m.vaultRows()
@@ -312,6 +312,15 @@ func (m *Model) contextFooter() string {
 }
 
 func (m *Model) pageFooter() string {
+	if group := m.foundRule(); group != nil {
+		if len(group.sources) > 1 {
+			return "Enter Preview  g Source  d Hide"
+		}
+		return "Enter Preview  d Hide  Esc Back"
+	}
+	if m.page == preferences && len(m.rules.Items) == 0 {
+		return "Esc Back"
+	}
 	if m.page == notes && m.noteProvider != "" {
 		if m.width < narrow {
 			return "v Suggest  s Share  e Edit  /"
@@ -425,6 +434,18 @@ func (m *Model) pageStatus() string {
 		return status
 	}
 	switch m.page {
+	case preferences:
+		if group := m.foundRule(); group != nil {
+			if len(group.sources) > 1 {
+				return fmt.Sprintf(
+					"Unsaved · %s · Source %d/%d",
+					group.selected().Proposal().Source,
+					group.index+1,
+					len(group.sources),
+				)
+			}
+			return "Found in project memories · Unsaved"
+		}
 	case switchAgent:
 		if m.width < narrow || m.bodyHeight() < 13 {
 			return m.switcher.previewStatus()

@@ -20,20 +20,24 @@ func (m *Model) suggestMemory() tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		rule := plan.Proposal()
-		detail := fmt.Sprintf(
-			"Project · %s\nFrom · %s\n\n%s\n\nSave a private copy for review. The original memory stays unchanged.\nNo agent receives this rule until you approve recipients.",
-			note.Scope.Project,
-			preferenceSource(rule),
-			rule.Text,
-		)
 		return result{apply: func(ui *Model) {
-			ui.ask("Suggest project preference?", detail, func() tea.Cmd {
-				return ui.run("Saving private suggestion", true, func(ctx context.Context) result {
-					return saveSuggestion(ctx, open, plan)
-				})
-			})
+			ui.confirmSuggestion(plan, note.Scope.Project)
 		}}
+	})
+}
+
+func (m *Model) confirmSuggestion(plan cli.MemorySuggestion, project string) {
+	open, rule := m.open, plan.Proposal()
+	detail := fmt.Sprintf(
+		"Project · %s\nFrom · %s\n\n%s\n\nSave a private copy for review. The original memory stays unchanged.\nNo agent receives this rule until you approve recipients.",
+		project,
+		preferenceSource(rule),
+		rule.Text,
+	)
+	m.ask("Suggest project preference?", detail, func() tea.Cmd {
+		return m.run("Saving private suggestion", true, func(ctx context.Context) result {
+			return saveSuggestion(ctx, open, plan)
+		})
 	})
 }
 
