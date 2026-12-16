@@ -497,18 +497,22 @@ func (m *Model) actionKey(key string) tea.Cmd {
 		return m.homeKey(key)
 	}
 	if key == "/" && (m.page == notes || m.page == library || m.page == scan) {
-		label := "Filter by text, kind or provider"
-		if m.privateScan() {
-			label = "Filter by file, action, scope or provider"
-		}
-		return m.input(label, m.query, func(v string) tea.Cmd {
-			m.page = m.back
-			m.query = strings.TrimSpace(v)
-			m.pos = 0
-			return nil
-		})
+		return m.filterItems()
 	}
 	return nil
+}
+
+func (m *Model) filterItems() tea.Cmd {
+	label := "Filter by text, kind or provider"
+	if m.privateScan() {
+		label = "Filter by file, action, scope or provider"
+	}
+	return m.input(label, m.query, func(v string) tea.Cmd {
+		m.page = m.back
+		m.query = strings.TrimSpace(v)
+		m.pos = 0
+		return nil
+	})
 }
 
 func (m *Model) homeKey(key string) tea.Cmd {
