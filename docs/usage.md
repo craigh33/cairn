@@ -140,7 +140,7 @@ Startup refreshes the active project’s portable notes and enabled Claude topic
 
 **Correct a rule.** Highlight a new suggestion and press **x**. Choose the approved rule it replaces, press **Enter** and check both versions and recipients. **y** keeps the rule’s ID, original source and recipients, records the correcting agent and removes the suggestion. **Esc** leaves both alone. Editing with **e** pauses delivery until reapproved. **d** removes a rule.
 
-Capture looks for explicit project instructions such as “always”, “never” or “prefer”. Detection is best effort. Each checkout supports 64 entries of up to 320 bytes each and 2 KiB of approved preferences per recipient. Apply **s** alone to stop capture and retain startup. Re-enabling startup resumes approved delivery. Preferences stay outside the portable library and note backups.
+Capture looks for explicit project instructions such as “always”, “never” or “prefer”. Detection is best effort. Each checkout supports 64 entries of up to 320 bytes each and 2 KiB of approved preferences per recipient. Apply **s** alone to stop capture and retain startup. Re-enabling startup resumes approved delivery. Memory backups omit preferences. [Save a portable copy](#take-a-preference-to-another-machine) to reuse a rule elsewhere.
 
 ### Switch from the command line
 
@@ -270,7 +270,15 @@ For 0.1.0, follow the [stable restore steps](https://github.com/craigh33/cairn/b
 2. Restore the trusted `~/.cairn` directory on the new machine. Run `cairn` and use **/** to verify a decision. The original agent can be absent.
 3. In the new Git checkout, press **w** and select the project with **p** before granting access. Use **m** on Overview to review [managed files](#update-providers-from-cairn) and establish local approvals.
 
-Portable settings, notes, rules and skills travel in `.cairn`. Private-only notes, handoffs, project preferences, machine paths, backups and approvals stay behind. Use a [separate backup](architecture/storage.md#transfer-and-recovery) for private notes. Cairn leaves Git operations to you.
+Portable settings, notes, rules, skills and selected preferences travel in `.cairn`. Handoffs, machine paths and approvals stay behind. Use a [separate backup](architecture/storage.md#transfer-and-recovery) for private notes. Cairn leaves Git operations to you.
+
+### Take a preference to another machine
+
+1. Press **v** on Overview. Select a saved project preference and press **b**. Check the wording and source for private details before confirming with **y**. Anyone with the file can read it.
+2. [Restore your dotfiles](#restore-on-another-machine) and connect the matching project in **Switch agent**. Press **v** → **o** on Overview. Choose a copy with **Enter** and confirm with **y**. It returns as a private suggestion.
+3. Press **r** to choose agents with startup enabled. Future edits stay local. To remove a portable copy, press **d** in **Portable preferences**. Local rules, other checkouts and Git history remain.
+
+For scripts, preview `cairn preferences export ID REVISION`. Use `cairn preferences portable` to find a key for `cairn preferences restore KEY` or `cairn preferences revoke KEY`. Repeat each change with `--approve CODE` after review.
 
 ## Connect an optional Obsidian folder
 

@@ -20,7 +20,9 @@ After conflict review, the private revision may be ahead of the checkout revisio
 
 Schema 6 adds a revisioned list per checkout, project and library binding in SQLite and PostgreSQL. The first writable open upgrades the database, including a normal launch with refresh. **Back up the database before upgrading** if you may need to return to an earlier binary. Older binaries reject the new schema. Read-only previews of schema 5 report an empty list.
 
-A single conditional write checks the previous revision. An edit clears recipients. Removing the last item keeps the revision to reject stale approvals. The configured database is trusted and contains the rule text, source agent and approved recipients. Protect write access because approved rules can reach a model with developer priority. Local grants control startup and capture per provider. Neither the portable library nor a memory backup contains these preferences.
+A single conditional write checks the previous revision. An edit clears recipients. Removing the last item keeps the revision to reject stale approvals. The configured database is trusted and contains the rule text, source agent and approved recipients. Protect write access because approved rules can reach a model with developer priority. Local grants control startup and capture per provider. Memory backups omit preferences.
+
+An explicit export writes one inactive copy to `.cairn/projects/<project>/preferences.toml`. Each entry contains wording, source and optional correcting provider. The file accepts up to 64 rules and 64 KiB. It sits outside the note manifest, search and automatic imports. Restore creates a private suggestion without recipients. An existing match retains its original approvals. Removing a copy leaves local rules and Git history intact.
 
 ## Private handoffs
 
