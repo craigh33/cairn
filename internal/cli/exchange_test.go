@@ -196,3 +196,37 @@ func checkPull(t *testing.T, db *repository.Notes, root, id, body string, revisi
 		t.Fatal("transfer fingerprint does not match history", err)
 	}
 }
+
+func TestEquivalentPortableRevision(t *testing.T) {
+	for _, action := range []string{"pull", "sync"} {
+		t.Run(action, func(t *testing.T) {
+			home, _ := switchHome(t)
+			root := filepath.Join(home, ".cairn")
+			send := machine(t)
+			id := strings.Fields(send(0, "add", "original"))[0]
+			send(0, "push", "--root", root, id)
+			runProject(t, 0, "memory", "pull", id)
+			// While the receiver is offline the sender edits and reverts.
+			send(0, "update", "--revision", "1", id, "temporary")
+			send(0, "update", "--revision", "2", id, "original")
+			send(0, "push", "--root", root, id)
+			if action == "sync" {
+				runRefresh(t)
+			} else {
+				runProject(t, 0, "memory", "pull", id)
+			}
+			if n := privateVersion(t, id); n.Revision != 3 || n.Content != "original" {
+				t.Fatalf("newer identical checkout left private revision at %d", n.Revision)
+			}
+			if r := runRefresh(t); r.Unchanged != 1 || r.Updated != 0 {
+				t.Fatal("identical repeat changed the private note", r)
+			}
+			runProject(t, 0, "memory", "update", "--revision", "3", id, "legitimate edit")
+			runProject(t, 0, "memory", "push", id)
+			send(0, "pull", "--root", root, id)
+			if !strings.Contains(send(0, "show", id), "r4  legitimate edit") {
+				t.Fatal("receiver could not share the next edit")
+			}
+		})
+	}
+}
