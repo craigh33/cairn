@@ -22,13 +22,13 @@
 
 On a Scottish hill, a cairn helps the next walker find their way. A note about why you chose a particular design can do the same for the next person to open your project. Sometimes that’s you, six months later, using a different tool.
 
-Cairn keeps your coding agents’ memories and skills in one local library. Find a past decision, then choose what to share when you switch tools.
+Cairn keeps coding decisions in a private database. Search your memories, share a project with another agent or take selected notes and skills with you in `.cairn`.
 
 ## Get started
 
 ### Stable release
 
-On macOS or Linux, install with [Homebrew](docs/releases/homebrew.md) and open Cairn in your project.
+On macOS or Linux, install with [Homebrew](docs/releases/homebrew.md). Run `cairn` in your project.
 
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
@@ -38,14 +38,14 @@ cairn
 
 ### Pre-release
 
-[Try a release candidate](docs/usage.md#try-a-release-candidate) for the latest features, including [Switch agent](docs/usage.md#switch-agents).
+For [Switch agent](docs/usage.md#switch-agents) and project handoffs, [try a release candidate](docs/usage.md#try-a-release-candidate).
 
 ### Manual download
 
-On Windows or without Homebrew, [download and run the binary](docs/releases/README.md#choose-a-download). Use `cairn install` only if you want to copy a manual download to your user bin directory.
+On Windows or without Homebrew, [verify and run the binary](docs/releases/README.md#choose-a-download). Use `cairn install` only to copy a manual download to your user bin directory.
 
 ### First launch
 
-Choose providers with **Space** and save with **Enter**. Press **i** to [import a reviewed note](docs/usage.md#bring-in-existing-memories), then **/** on Overview to find it. Already have `.cairn`? [Restore your library](docs/usage.md#restore-on-another-machine).
+Already have `.cairn`? [Restore it before launch](docs/usage.md#restore-on-another-machine). Choose providers with **Space** and save with **Enter**. Open **Memories** and press **/** to find a decision or **i** to [import an existing memory](docs/usage.md#bring-in-existing-memories).
 
 [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Architecture](docs/architecture/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
