@@ -138,7 +138,8 @@ func (m *Model) previewGroup(keep bool) tea.Cmd {
 		if err != nil {
 			return groupFailed(g, plan, err)
 		}
-		return result{apply: func(ui *Model) {
+		return result{discard: plan.Portable.Release, apply: func(ui *Model) {
+			ui.groupPreview.Portable.Release()
 			ui.status = ""
 			ui.groupPreview = plan
 			ui.page = groupPreview
@@ -185,6 +186,7 @@ func (m *Model) groupPreviewKey(key string) tea.Cmd {
 
 func (m *Model) backToGroups() {
 	m.page, m.offset, m.status, m.detail = importGroups, 0, "", ""
+	m.groupPreview.Portable.Release()
 	m.groupPreview = cli.GroupReview{}
 }
 

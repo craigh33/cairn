@@ -92,6 +92,7 @@ func (g ImportGroup) current(ctx context.Context) (config.Settings, error) {
 }
 
 // Preview validates the original source and uses the same plans as scripted imports.
+// Release the portable review when the preview is replaced or closed.
 func (g ImportGroup) Preview(ctx context.Context, open OpenStore, keep bool) (GroupReview, error) {
 	prefs, err := g.current(ctx)
 	if err != nil {

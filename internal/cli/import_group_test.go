@@ -152,6 +152,7 @@ func TestGroupRejectsReplacedLibrary(t *testing.T) {
 	if err != nil || plan.New != 1 {
 		t.Fatal("expected one new rule", err)
 	}
+	t.Cleanup(plan.Portable.Release)
 	if err := os.Rename(w.Root, filepath.Join(home, "old")); err != nil {
 		t.Fatal(err)
 	}

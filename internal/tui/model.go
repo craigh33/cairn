@@ -58,6 +58,7 @@ func Launch(ctx context.Context, version string, open cli.OpenStore) int {
 	m := New(ctx, version, open)
 	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	m.plan.Release()
+	m.groupPreview.Portable.Release()
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "cairn: terminal session ended unexpectedly")
 		return 1
@@ -246,6 +247,7 @@ func (m *Model) goTo(page string) {
 		m.adoption = cli.Adoption{}
 		m.items = nil
 		m.diagnostics = ""
+		m.groupPreview.Portable.Release()
 		m.discoveryState = discoveryState{}
 	}
 	m.cancelPrompt = nil
