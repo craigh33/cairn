@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -37,6 +38,35 @@ func (s *Notes) Preferences(ctx context.Context, binding string) (service.Prefer
 
 // SavePreferences compares the last reviewed revision in the write itself.
 func (s *Notes) SavePreferences(ctx context.Context, binding string, p service.Preferences) error {
+	return writePreferences(ctx, s.DB, binding, p)
+}
+
+// SaveMemorySuggestion checks the reviewed memory and preference revisions
+// in one transaction. The suggestion keeps that snapshot across later edits.
+func (s *Notes) SaveMemorySuggestion(
+	ctx context.Context,
+	binding string,
+	p service.Preferences,
+	note models.Memory,
+) error {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return failure(ctx)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err = checkLocal(ctx, tx, note.ID, note); err != nil {
+		return err
+	}
+	if err = writePreferences(ctx, tx, binding, p); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return failure(ctx)
+	}
+	return nil
+}
+
+func writePreferences(ctx context.Context, db executor, binding string, p service.Preferences) error {
 	if binding == "" || p.Revision < 1 || p.Check() != nil {
 		return errors.New("invalid preferences")
 	}
@@ -46,7 +76,7 @@ func (s *Notes) SavePreferences(ctx context.Context, binding string, p service.P
 	}
 	var result sql.Result
 	if p.Revision == 1 {
-		result, err = s.DB.ExecContext(
+		result, err = db.ExecContext(
 			ctx,
 			`INSERT INTO cairn_preferences (binding,revision,payload) VALUES ($1,$2,$3) ON CONFLICT (binding) DO NOTHING`,
 			binding,
@@ -54,7 +84,7 @@ func (s *Notes) SavePreferences(ctx context.Context, binding string, p service.P
 			string(raw),
 		)
 	} else {
-		result, err = s.DB.ExecContext(
+		result, err = db.ExecContext(
 			ctx,
 			`UPDATE cairn_preferences SET revision=$1,payload=$2 WHERE binding=$3 AND revision=$4`,
 			p.Revision,

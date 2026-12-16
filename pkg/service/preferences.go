@@ -1,7 +1,6 @@
 package service
 
 import (
-	"cmp"
 	"errors"
 	"math"
 	"regexp"
@@ -17,14 +16,16 @@ import (
 
 // Preference is one proposed or reviewed standing rule for a single checkout.
 // A target names the approved receiving client. Empty targets mean private review.
-// Source identifies the original agent. CorrectedBy records the most recent
-// agent whose suggestion replaced the approved wording.
+// Source identifies the original provider. CorrectedBy records the most recent
+// provider whose suggestion replaced the approved wording.
 type Preference struct {
-	ID          string   `json:"id"`
-	Source      string   `json:"source"`
-	CorrectedBy string   `json:"corrected_by,omitempty"`
-	Text        string   `json:"text"`
-	Targets     []string `json:"targets,omitempty"`
+	ID          string            `json:"id"`
+	Source      string            `json:"source"`
+	Memory      *PreferenceMemory `json:"memory,omitempty"`
+	CorrectedBy string            `json:"corrected_by,omitempty"`
+	Correction  *PreferenceMemory `json:"correction,omitempty"`
+	Text        string            `json:"text"`
+	Targets     []string          `json:"targets,omitempty"`
 }
 
 // Preferences keeps one revision for the whole review so concurrent edits cannot
@@ -43,6 +44,10 @@ const (
 // SuggestedPreference recognises a single explicit repository-wide statement.
 // Ignore uncertain intent instead of retaining the surrounding conversation.
 func SuggestedPreference(prompt string) string {
+	return standingRule(prompt, false)
+}
+
+func standingRule(prompt string, projectNote bool) string {
 	if len(prompt) > maxPreferenceBytes || strings.ContainsAny(prompt, "?!;\n\r") {
 		return ""
 	}
@@ -52,6 +57,9 @@ func SuggestedPreference(prompt string) string {
 	match := regexp.MustCompile(`(?i)^` + scope + `[,:]? +` + rule + `$`).FindStringSubmatch(prompt)
 	if match == nil {
 		match = regexp.MustCompile(`(?i)^` + rule + ` +` + scope + `[.]?$`).FindStringSubmatch(prompt)
+	}
+	if match == nil && projectNote {
+		match = regexp.MustCompile(`(?i)^` + rule + `$`).FindStringSubmatch(prompt)
 	}
 	if match == nil {
 		return ""
@@ -103,8 +111,8 @@ func (p *Preferences) Check() error {
 	seen := map[string]bool{}
 	for _, item := range p.Items {
 		if !models.ValidName(item.ID) || seen[item.ID] || !validPreference(item.Text) ||
-			!slices.Contains(ProjectAgents(), item.Source) ||
-			(item.CorrectedBy != "" && !slices.Contains(ProjectAgents(), item.CorrectedBy)) ||
+			!validPreferenceSource(item.Source, item.Memory) ||
+			((item.CorrectedBy != "" || item.Correction != nil) && !validPreferenceSource(item.CorrectedBy, item.Correction)) ||
 			(len(item.Targets) > 0 && !validTargets(item.Targets)) {
 			return errors.New("invalid project preference")
 		}
@@ -137,16 +145,21 @@ func (p *Preferences) Context(tool string) string {
 
 // Suggest queues a private proposal. Matching text from another agent is a no-op.
 func (p *Preferences) Suggest(source, text string) (bool, error) {
+	return p.suggest(Preference{Source: source, Text: text})
+}
+
+func (p *Preferences) suggest(proposal Preference) (bool, error) {
 	for _, item := range p.Items {
-		if strings.EqualFold(item.Text, text) {
+		if strings.EqualFold(item.Text, proposal.Text) || proposal.Memory.matches(item.Memory) ||
+			proposal.Memory.matches(item.Correction) {
 			return false, nil
 		}
 	}
 	if len(p.Items) >= maxRules {
 		return false, errors.New("review existing preferences first")
 	}
-	id := uuid.NewString()
-	err := p.replace(append(slices.Clone(p.Items), Preference{ID: id, Source: source, Text: text}))
+	proposal.ID = uuid.NewString()
+	err := p.replace(append(slices.Clone(p.Items), proposal))
 	return err == nil, err
 }
 
@@ -171,7 +184,7 @@ func (p *Preferences) Review(id, action, value string) error {
 			return errors.New("choose an approved preference and a private suggestion")
 		}
 		items[i].Text = items[j].Text
-		items[i].CorrectedBy = cmp.Or(items[j].CorrectedBy, items[j].Source)
+		items[i].CorrectedBy, items[i].Correction = items[j].latestSource()
 		items = slices.Delete(items, j, j+1)
 	case "edit":
 		text := strings.TrimSpace(value)

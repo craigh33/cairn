@@ -36,6 +36,8 @@ Adoption records identical source files locally. Restoring a library on a new ma
 
 Each open applies pending embedded SQL scripts in one transaction. An unsupported newer schema or failed migration stops the operation. Keep a backup before upgrading. PostgreSQL uses a transaction advisory lock to serialise schema changes. SQLite uses one connection per process with a five-second lock wait. PostgreSQL uses the server's transaction and lock settings. Updates and deletes compare the supplied revision in the write itself. If another writer wins, inspect the new record before retrying.
 
+A preference suggested from a memory keeps a copy of the rule, its source and the reviewed note ID and revision. Approval and later edits belong to the preference. Older release candidates may reject unfamiliar sources or discard this history when saving preferences. Keep a backup before switching versions.
+
 ## Transfer and recovery
 
 Use `memory backup [--project NAME] NEW_DIRECTORY` once per scope. The target must be new. Check for the final `cairn.json` before relying on a backup. Remove any incomplete directory only after inspecting it. Copy the complete tree to the destination. Run `memory restore DIRECTORY` with an empty database, or one without overlapping IDs. The reader accepts v1 notes, leaves files alone and inserts the complete batch transactionally. On any conflict, inspect the destination and retry with a fresh database. Verify the expected scope using `memory list --project NAME --json` before replacing any original data.

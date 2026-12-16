@@ -129,6 +129,10 @@ Startup refreshes the active project’s portable notes and enabled Claude topic
 
 ### Project preferences
 
+**Start from a memory.** In **Memories**, press **g** if you need to expand a group. Highlight one unrestricted note from the approved project, such as “Always include test results in PR descriptions.” Press **v** to preview and **y** to save a private suggestion. Press **r** to choose agents with startup enabled. Editing or deleting the note later leaves the preference unchanged.
+
+**Start from a prompt.**
+
 1. Choose **c** in **Switch agent** for the client that should capture suggestions. Enable **s** or **c** on each recipient. Review and approve each hook.
 2. In a new session say “For this repo, always include test results in PR descriptions.” Cairn checks short, single-line English prompts locally. Matching suggestions go to your configured database, including a remote PostgreSQL server if selected. Keep sensitive details out.
 3. Press **v** on Overview. Inspect the wording with **Enter**, then **Esc**. Press **r**, select recipients with **Space**, review with **Enter** and confirm with **y**. This replaces the recipient list.

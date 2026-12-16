@@ -623,6 +623,8 @@ func (m *Model) enter() tea.Cmd {
 
 func (m *Model) noteKey(key string) tea.Cmd {
 	switch key {
+	case "v":
+		return m.suggestMemory()
 	case "s":
 		return m.chooseDestination()
 	case "g":

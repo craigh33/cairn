@@ -30,7 +30,7 @@ m             Review managed files by scope
 i             Import existing context
 c             Customise library and providers
 r             Refresh memories from Overview
-Memories      s Share · g Group or expand identical notes
+Memories      v Suggest preference · s Share · g Group or expand identical notes
 p             Choose a project
 Providers     Space select · s scan · n Saved notes
               m Claude project topics
@@ -314,9 +314,9 @@ func (m *Model) contextFooter() string {
 func (m *Model) pageFooter() string {
 	if m.page == notes && m.noteProvider != "" {
 		if m.width < narrow {
-			return "e Edit  d Del  s Share  /  Esc"
+			return "v Suggest  s Share  e Edit  /"
 		}
-		return "e Edit  d Delete  s Share  g Group  / Filter  Enter View  i Providers"
+		return "v Suggest  e Edit  d Del  s Share  g Group  / Filter  Enter View  i Providers"
 	}
 	if footer := m.importFooter(); footer != "" {
 		return footer
@@ -368,9 +368,9 @@ func (m *Model) footer() string {
 		return "↑↓  Scroll    Esc  Back"
 	case notes:
 		if m.expanded {
-			return "a Add  e Edit  d Delete  s Share  g Group  / Filter  Enter View  Esc Back"
+			return "a Add  e Edit  d Del  v Suggest  s Share  g Group  / Filter  Enter View"
 		}
-		return "a Add  e Edit  d Delete  s Share  g Expand  / Filter  Enter View  Esc Back"
+		return "a Add  e Edit  d Del  v Suggest  s Share  g Expand  / Filter  Enter View"
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
@@ -546,7 +546,7 @@ func (m *Model) smallFooter() string {
 	case preferences:
 		return "r Agents  x Replace  Enter View"
 	case notes:
-		return "a Add  e Edit  d Del  s Share  /"
+		return "a Add  e Edit  v Suggest  s Share"
 	case home:
 		return "/ Search  w Switch  i Import  ?"
 	case adopt:

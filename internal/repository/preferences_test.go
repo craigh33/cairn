@@ -5,7 +5,50 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
+
+func TestMemorySuggestionCommit(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			checkMemorySuggestionCommit(t, driver)
+		})
+	}
+}
+
+func checkMemorySuggestionCommit(t *testing.T, driver string) {
+	t.Helper()
+	db := open(t, driver)
+	scope := models.Scope{Project: uuid.NewString()}
+	ctx, binding := t.Context(), uuid.NewString()
+	note, err := service.NewMemories(db).Add(ctx, scope, "Prefer small changes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p service.Preferences
+	if added, err := p.SuggestMemory(scope.Project, note); err != nil || !added {
+		t.Fatal(err)
+	}
+	different := note
+	different.Content = "Always format Go files"
+	if err = db.SaveMemorySuggestion(ctx, binding, p, different); err == nil {
+		t.Fatal("accepted different content with the same revision")
+	}
+	if err = db.SaveMemorySuggestion(ctx, binding, p, note); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SaveMemorySuggestion(ctx, binding, p, note); err == nil {
+		t.Fatal("stale approval")
+	}
+	saved, err := db.Preferences(ctx, binding)
+	if err != nil || !reflect.DeepEqual(saved, p) {
+		t.Fatal("lost source provenance", err)
+	}
+}
 
 func TestPreferenceRevisions(t *testing.T) {
 	t.Parallel()

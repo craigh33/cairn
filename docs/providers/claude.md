@@ -54,6 +54,8 @@ load the rule unconditionally. Skip rendering ambiguous rules and explain why.
 
 ## Learned memory
 
+To [suggest a project preference](../usage.md#project-preferences), choose a plain rule or an auto-memory topic with `type: feedback`, optional `name` and `description`, and a single short rule in the body. Cairn checks the whole note for sensitive content and leaves the header out of the suggestion. Longer notes remain searchable.
+
 On launch and during `cairn sync`, Cairn enumerates immediate `projects/<key>/memory` directories under the enabled Claude profile and a safe personal `autoMemoryDirectory`. It reads top-level Markdown topics up to 1 MiB each. An index with standalone prose is kept as a note. An index containing only headings and links is used for link metadata. Cairn never follows index links. Unreadable, linked, malformed or potentially sensitive inputs are skipped independently. Repository settings cannot redirect this scan. A custom location or a project with an encoded key gets a stable scope without guessing an absolute repository path.
 
 The separate project scan below remains available for explicit selection and nonstandard locations. To share a memory as an authored Claude rule, [review the provider diff](../usage.md#share-a-memory). No action writes to Claude auto memory.
