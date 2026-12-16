@@ -82,6 +82,60 @@ class Client:
             raise RuntimeError("Expected one completed memory import")
 
 
+def check_resources(roots, home, expected):
+    # A successful job alone says nothing about the bytes Codex actually staged.
+    for root in roots:
+        projects = sorted(p.name for p in root.iterdir()) if root.exists() else []
+        if projects != (["project-a"] if expected else []):
+            raise RuntimeError("Unexpected imported projects")
+        if expected:
+            folder = root / "project-a"
+            scope = json.loads((folder / "scope.json").read_text())
+            if scope["cwd"] != str(home / "project-a"):
+                raise RuntimeError("Import used the wrong workspace")
+            actual = {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*.md")}
+            if actual != expected:
+                raise RuntimeError("Unexpected imported Markdown")
+
+
+def check_selection(client, home, profile, source):
+    both = ["project-a", "project-b"]
+    expected = {p.name: p.read_bytes() for p in source.glob("*.md")}
+    client.import_one(client.detect(both))
+    client.detect(["project-b"])
+    roots = list(profile.glob("*/extensions/external_agent_import/resources"))
+    if not roots:
+        raise RuntimeError("No native resources after completed import")
+    check_resources(roots, home, expected)
+
+    # Keep the detected project key, then change the source without another detection.
+    decision = source / "decision.md"
+    decision.write_text("Updated synthetic decision")
+    selection = client.detect(both)
+    expected["decision.md"] = b"Changed after detection"
+    fixture = Path(__file__).parent / "testdata/claude/memory/seasons.md.fixture"
+    expected["seasons.md"] = fixture.read_bytes()
+    decision.write_bytes(expected["decision.md"])
+    (source / "seasons.md").write_bytes(expected["seasons.md"])
+    client.import_one(selection)
+    check_resources(roots, home, expected)
+    client.detect(["project-b"])
+    print("Codex imported the later edit and an unindexed sibling from the selected project")
+
+    # Detection alone must leave the prior import intact. Test one deletion, then all.
+    for removed in (["seasons.md"], ["decision.md", "MEMORY.md"]):
+        for name in removed:
+            (source / name).unlink()
+        selection = client.detect(both)
+        check_resources(roots, home, expected)
+        client.import_one(selection)
+        for name in removed:
+            del expected[name]
+        check_resources(roots, home, expected)
+        client.detect(["project-b"])
+    print("Reimport removed the deleted resources. Consolidation and recall untested.")
+
+
 def exercise(binary, home, enabled):
     profile = home / ".codex"
     profile.mkdir()
@@ -93,7 +147,8 @@ def exercise(binary, home, enabled):
     args = [binary, "app-server"]
     if enabled:
         args += ["--enable", "external_agent_memory_import"]
-    with subprocess.Popen(args, cwd=home, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    # Start from the excluded workspace so the caller's cwd cannot satisfy the scope check.
+    with subprocess.Popen(args, cwd=home / "project-b", env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True) as process:
         try:
             client = Client(process)
@@ -101,20 +156,9 @@ def exercise(binary, home, enabled):
                 client.detect([])
                 print("Default profile offered no memory migration")
                 return
-            both = ["project-a", "project-b"]
-            client.import_one(client.detect(both))
-            client.detect(["project-b"])
-            files = list(profile.rglob("decision.md"))
-            if not files or any(path.read_bytes() != (first / "decision.md").read_bytes()
-                                or path.parent.name != "project-a"
-                                or json.loads((path.parent / "scope.json").read_text())["cwd"] != str(home / "project-a")
-                                for path in files):
-                raise RuntimeError("Unexpected memory payload or scope")
+            check_selection(client, home, profile, first)
             if list(home.rglob("AGENTS.md")) or list(profile.rglob("*.jsonl")):
                 raise RuntimeError("Unexpected instructions or session files")
-            (first / "decision.md").write_text("Updated synthetic decision")
-            client.detect(both)
-            print("Selected project imported, repeat skipped, edit detected. Recall untested.")
         finally:
             process.kill()
 

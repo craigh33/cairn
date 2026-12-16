@@ -71,9 +71,17 @@ python3 -B docs/providers/check_codex_summary.py --codex /path/to/codex-0.177.4 
 
 ## Claude Code memory import
 
-Cairn can restore a saved [Claude Code auto-memory topic](https://code.claude.com/docs/en/memory#auto-memory) from `.cairn` and search it privately. It cannot yet make Codex recall that topic natively. The existing provider share action makes the text an instruction, which changes when and how it is used.
+To use an existing [Claude Code auto-memory topic](https://code.claude.com/docs/en/memory#auto-memory) in Codex, [enable project memory access](../usage.md#switch-from-claude-code-to-codex) and ask `$cairn` about the decision. This searches Cairn’s private project notes, including reviewed copies restored from `.cairn`. Sharing a note as guidance makes its text an active instruction.
 
-The [Codex migration reader](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/external-agent-migration/src/memory.rs) finds Markdown in a Claude project’s memory directory. It uses session evidence to resolve the working directory. The [importer](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/external-agent-migration/src/memory_import.rs) takes project keys and reads the source again. Its selection covers a project, including files a user might have excluded from Cairn. A portable checkout alone cannot satisfy that contract. Keep the importer separate from automatic sync.
+**Keep the native one-time migration out of Cairn sync.** The [Codex migration reader](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/external-agent-migration/src/memory.rs) uses Claude session evidence to find the workspace. The [importer](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/external-agent-migration/src/memory_import.rs) accepts a project key and reads the live Markdown files again. It cannot limit the transfer to the files and versions approved in Cairn. A portable checkout alone lacks the required session evidence.
+
+On 16 December 2026 the [migration probe](check_codex_memory.py) reproduced that boundary on Codex CLI 0.177.4 for Linux x86-64.
+
+1. **Selection.** The app server ran in project B. Selecting A imported only A’s resources and recorded A’s working directory. The project without session evidence stayed absent.
+2. **Changes after detection.** After detecting a changed project, the probe edited the same topic again and added an unlinked Markdown sibling. Submitting the earlier selection copied the later edit and the sibling. The probe compared the stored bytes and scope in every imported resource directory.
+3. **Deletion.** Removing one source file and later all source Markdown made A eligible again each time. Detection left the previous copy intact. Explicitly reimporting A removed the corresponding resources. Removal from an existing summary remains unverified.
+
+The local copy can queue [background consolidation](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/memories/README.md#phase-2-global-consolidation). A hosted model may receive imported content, and [memory generation can use quota](https://developers.openai.com/codex/memories/). The probe verified job completion and the local copies. The probe did not request a model turn or measure quota use.
 
 On 14 December 2026, the Linux CLI builds 0.172.0-alpha.2 and [0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4) both listed `external_agent_memory_import` as under development and disabled. This optional probe launches each app server in a temporary environment with synthetic projects, first with defaults and then with the flag enabled for that process only. Use a disposable Linux environment without system-wide client settings. No model session is started.
 
