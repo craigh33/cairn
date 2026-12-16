@@ -13,6 +13,7 @@ import (
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/discovery"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const claudeName = "claude"
@@ -23,15 +24,17 @@ type discoveryState struct {
 	groupPreview cli.GroupReview
 	sources      []discovery.Provider
 	results      map[string]inventoryResult
+	estimates    map[string]service.PortableDecision
 	sourcePos    int
 	sourceNote   noteSource
 	saved        map[string]int
 }
 
 type inventoryResult struct {
-	items    []models.Artifact
-	warnings string
-	err      error
+	estimates map[string]service.PortableDecision
+	items     []models.Artifact
+	warnings  string
+	err       error
 }
 
 func (m *Model) detect() tea.Cmd {
@@ -279,7 +282,8 @@ func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
 		fmt.Fprintf(&detail, "%s  ·  %s\n", p.Tool, scanRoot(w))
 	}
 	detail.WriteString(
-		"\nRead instructions, rules, skills and relevant profile settings. Memory sync runs separately. No files will change.",
+		"\nRead instructions, rules, skills and relevant profile settings. Compare with your Portable Library. " +
+			"Memory sync runs separately. No files will change.",
 	)
 	return m.ask("Scan selected sources?", detail.String(), func() tea.Cmd {
 		return m.run("Scanning provider files", false, func(ctx context.Context) result {
@@ -289,8 +293,13 @@ func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
 					return result{err: err}
 				}
 				var warnings strings.Builder
-				items, err := w.Discover(ctx, &warnings)
-				results[w.Tool] = inventoryResult{items: items, warnings: warnings.String(), err: err}
+				var r inventoryResult
+				r.items, r.err = w.Discover(ctx, &warnings)
+				r.warnings = warnings.String()
+				if r.err == nil && len(r.items) > 0 {
+					r.estimates, r.err = w.InspectPortable(ctx, r.items)
+				}
+				results[w.Tool] = r
 			}
 			return result{apply: func(ui *Model) { ui.finishScan(work, results) }}
 		})
@@ -324,6 +333,7 @@ func (m *Model) openInventory(w cli.Workspace, r inventoryResult, src noteSource
 	m.sourcePos = slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == w.Tool })
 	m.goTo(scan)
 	m.workspace, m.items, m.diagnostics, m.sourceNote = w, r.items, r.warnings, src
+	m.estimates = r.estimates
 	m.status = r.warnings
 	if len(r.items) == 0 && m.status == "" {
 		m.status = "No results · f Choose reviewed Markdown"

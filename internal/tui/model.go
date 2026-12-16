@@ -531,7 +531,7 @@ func (m *Model) actionKey(key string) tea.Cmd {
 
 func (m *Model) filterItems() tea.Cmd {
 	label := "Filter by text, kind or provider"
-	if m.privateScan() {
+	if m.page == scan {
 		label = "Filter by file, action, scope or provider"
 	}
 	return m.input(label, m.query, func(v string) tea.Cmd {

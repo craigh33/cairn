@@ -78,7 +78,7 @@ func (m *Model) toggleItem() {
 		return
 	}
 	id := m.items[rows[m.pos].index].ID
-	if reason := m.sourceNote.blockedReason(id); m.privateScan() && reason != "" {
+	if reason := m.blockedImport(id); reason != "" {
 		m.status = reason
 		return
 	}
@@ -88,7 +88,7 @@ func (m *Model) toggleItem() {
 		m.selected[id] = true
 	}
 	m.status = ""
-	if !m.privateScan() {
+	if m.page != scan {
 		m.status = fmt.Sprintf("%d selected", len(m.selected))
 	}
 }
@@ -126,16 +126,17 @@ func (m *Model) stage() tea.Cmd {
 
 func (m *Model) prepare(w cli.Workspace, output, from string) tea.Cmd {
 	var ids []string
-	for _, item := range m.items {
-		if m.selected[item.ID] {
-			ids = append(ids, item.ID)
-		}
-	}
+	labels := make(map[string]string, len(m.selected))
 	items := m.items
 	var diagnostics strings.Builder
 	diagnostics.WriteString(m.diagnostics)
 	for _, item := range items {
-		if m.selected[item.ID] && len(item.Warnings) > 0 {
+		if !m.selected[item.ID] {
+			continue
+		}
+		ids = append(ids, item.ID)
+		labels[item.ID] = artifactLabel(item)
+		if len(item.Warnings) > 0 {
 			fmt.Fprintf(&diagnostics, "%s  %s\n", item.Path, strings.Join(item.Warnings, "\n"))
 		}
 	}
@@ -147,24 +148,21 @@ func (m *Model) prepare(w cli.Workspace, output, from string) tea.Cmd {
 		}
 		var body strings.Builder
 		fmt.Fprintf(&body, "Destination   %s\n%s", plan.Destination, diagnostics.String()+warnings.String())
-		if plan.HasDuplicates() {
-			if plan.KeepDuplicates {
-				body.WriteString("Possible duplicates included · d to skip\n")
-			} else {
-				body.WriteString("Press d to include possible duplicates.\n")
+		if from == scan {
+			appendPortableReview(&body, plan, labels)
+		} else {
+			for _, file := range plan.Files() {
+				appendChange(&body, plan, file)
 			}
 		}
-		files := plan.Files()
-		for _, file := range files {
-			appendChange(&body, plan, file)
-		}
-		if len(files) == 0 && !plan.HasDuplicates() {
+		count := plan.FileCount()
+		if count == 0 && !plan.HasDuplicates() {
 			body.WriteString("\nAlready up to date. No files to write.")
 		}
 		return result{discard: plan.Release, apply: func(ui *Model) {
 			ui.plan.Release()
 			ui.plan = plan
-			ui.fileCount = len(files)
+			ui.fileCount = count
 			ui.page, ui.back, ui.prompt, ui.detail = review, from, review, body.String()
 			ui.offset, ui.pos = 0, 0
 		}}
@@ -205,7 +203,7 @@ func (m *Model) inspectRow() {
 		return
 	}
 	i := rows[m.pos].index
-	item := m.items[i]
+	item := m.displayItem(m.items[i])
 	var b strings.Builder
 	fmt.Fprintf(
 		&b,
@@ -221,6 +219,21 @@ func (m *Model) inspectRow() {
 	}
 	if item.Kind == models.Note {
 		b.WriteString("\nInactive note")
+	}
+	if m.page == scan && !m.privateScan() {
+		d := m.estimates[item.ID]
+		fmt.Fprintf(
+			&b,
+			"\n%s · Portable Library\nScan estimate · %s · %s\n",
+			scopeLabel(item.Scope),
+			d.Action,
+			d.Reason,
+		)
+		if d.Action == cli.PortableBlocked {
+			m.show("Source preview", b.String())
+			return
+		}
+		b.WriteString("Review recalculates the result for your selection.")
 	}
 	if m.privateScan() {
 		fmt.Fprintf(&b, " · %s · %s · Private Memories", scopeLabel(item.Scope), m.sourceNote.states[item.ID])

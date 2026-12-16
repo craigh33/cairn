@@ -35,7 +35,8 @@ p             Choose a project
 Providers     Space select · s scan · n Saved notes
               m Claude project topics
               f Markdown · r refresh
-Private notes / Filter by file or action · s Rescan
+Scan results  / Filter by file or action · b Add · r Review
+Private notes s Rescan
 s             Settings from Overview
               o Optional Obsidian folder
 Ctrl+S        Save edits or providers
@@ -96,10 +97,12 @@ func (m *Model) rows() []row {
 		return m.noteRows()
 	case adopt:
 		return m.adoptionRows()
-	case library, scan:
+	case scan:
 		if m.privateScan() {
 			return m.privateRows()
 		}
+		return m.portableRows()
+	case library:
 		for i, item := range m.items {
 			label := fmt.Sprintf("%s%s  %s", mark(m.selected[item.ID]), item.Kind, artifactLabel(item))
 			hint := item.Source.Tool + " " + item.Activation
@@ -401,14 +404,7 @@ func (m *Model) title() string {
 	case confirm, inspect, entry, edit:
 		return m.prompt
 	case scan:
-		if m.sourceNote.path != "" {
-			title := m.workspace.Tool + " · Private Memories"
-			if m.query != "" {
-				return title + " / " + m.query
-			}
-			return title + fmt.Sprintf(" (%d)", len(m.items))
-		}
-		return m.workspace.Tool + " · " + scan + fmt.Sprintf(" (%d)", len(m.items))
+		return m.scanTitle()
 	case library, notes:
 		return m.libraryTitle()
 	}
@@ -431,7 +427,7 @@ func (m *Model) View() tea.View {
 	if status == "" && m.page == providers {
 		status = m.providerStatus()
 	}
-	if status == "" && m.privateScan() {
+	if status == "" && m.page == scan {
 		status = fmt.Sprintf("%d selected · %d hidden", len(m.selected), m.hiddenSelections())
 	}
 	if status == "" && m.page == vaultPage {
@@ -582,7 +578,7 @@ func (m *Model) rowLabel(r row) string {
 
 func (m *Model) rowHint(value, label string, width int) string {
 	hint := clean(value)
-	if m.page == notes {
+	if m.page == notes || m.page == scan {
 		return ansi.Truncate(hint, width/2, "…")
 	}
 	if m.hasRoom() {
