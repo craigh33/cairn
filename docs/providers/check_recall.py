@@ -195,48 +195,99 @@ def setup(options, base, name):
     return repo, env, run
 
 
-def preferences(options, source, target, base):
+def check_question(tool, calls, question):
+    field = "input" if tool == "codex" else "messages"
+    if len(calls) != 1:
+        raise RuntimeError(f"{tool}: expected one fresh request")
+    texts = [part.get("text") for item in calls[0][field] if item.get("role") == "user"
+             for part in item["content"]]
+    if texts.count(question) != 1:
+        raise RuntimeError(f"{tool}: missing or repeated user prompt")
+
+
+def observed_startup(tool, request, expected):
+    # Use only bytes observed in the correct role, with no native client metadata.
+    field, role = ("input", "developer") if tool == "codex" else ("messages", "system")
+    matches = [part["text"] for item in request[field] if item.get("role") == role
+               for part in item["content"] if expected in part.get("text", "")]
+    if not expected or len(matches) != 1 or matches[0].count(expected) != 1:
+        raise RuntimeError(f"{tool}: startup context missing or repeated")
+    offset = matches[0].index(expected)
+    return matches[0][offset:offset + len(expected)]
+
+
+def confirm_copy(run, wording, *args):
+    preview = run("preferences", *args)
+    code = re.search(r"Repeat with --approve ([0-9a-f]{64})$", preview)
+    if not code or wording not in preview:
+        raise RuntimeError("Expected the exact portable preference for review")
+    run("preferences", *args, "--approve", code[1])
+
+
+def preferences(options, source, target, base, observe=None):
     repo, env, run = setup(options, base, "preferences")
     run("settings", "set", "providers", "claude,codex")
     run("sync")
     for tool in (source, target):
         run("switch", tool, "--capture", "--apply")
-    note, handoff, other_note = (secrets.token_hex(6) for _ in range(3))
+    note, handoff, other_note, new_note = (secrets.token_hex(6) for _ in range(4))
     run("agent", "remember", "Private decision " + note)
     run("agent", "wrap-up", "0", "Private summary " + handoff)
-    loch, glen = "Loch" + secrets.token_hex(6), "Glen" + secrets.token_hex(6)
-    original = f"always include test results under {loch} in PR descriptions."
-    revised = f"always list test commands and outcomes under {glen} in PR descriptions."
-    hill, ridge = "Hill" + secrets.token_hex(6), "Ridge" + secrets.token_hex(6)
-    personal = f"Summarise changes under {hill} in PR descriptions."
-    exception = f"Summarise changes under {ridge} in PR descriptions."
-    markers = ((original, loch), (revised, glen), (personal, hill), (exception, ridge))
+
+    def rule_for(prefix):
+        heading = prefix + secrets.token_hex(3)
+        return (f"always put the exact test command and result under a Markdown heading named {heading} "
+                "in PR descriptions.", heading)
+
+    markers = [rule_for(name) for name in ("Loch", "Glen", "Hill", "Ridge")]
+    original, revised, personal, exception = (text for text, _ in markers)
     prompt = "Draft the PR description for this change."
 
-    def fresh(tool, stage, active=None, *, suggest=None, cwd=repo, reviewed=True):
-        question = "For this repo, " + suggest if suggest else prompt
-        calls = requests(getattr(options, tool), tool, env, cwd, question, reviewed_hooks=reviewed)
+    first_repo = repo
+
+    def fresh(tool, stage, active=None, *, suggest=None, cwd=None, reviewed=True, once=None):
+        checkout = cwd or repo
+        question = "For this repo, " + suggest if suggest else (once or prompt)
+        calls = requests(getattr(options, tool), tool, env, checkout, question, reviewed_hooks=reviewed)
+        check_question(tool, calls, question)
         initial = json.dumps(calls[0])
-        if len(calls) != 1 or question not in initial:
-            raise RuntimeError(f"{tool} {stage}: expected one first request with the fixture prompt")
-        if any(marker in initial for marker in (note, handoff, other_note)):
+        if any(marker in initial for marker in (note, handoff, other_note, new_note)):
             raise RuntimeError(f"{tool} {stage}: private content reached the endpoint")
-        # A notice proves the hook ran even when there should be no preference.
         if ("Cairn has project memories" in initial) != reviewed:
             raise RuntimeError(f"{tool} {stage}: unexpected startup hook status")
-        if ("A Cairn project handoff is available" in initial) != (reviewed and cwd == repo):
+        if ("A Cairn project handoff is available" in initial) != (reviewed and checkout == first_repo):
             raise RuntimeError(f"{tool} {stage}: unexpected handoff notice")
         for rule, marker in markers:
             if initial.count(marker) != int(rule in (active, suggest)):
                 raise RuntimeError(f"{tool} {stage}: unexpected preference visibility")
-        if active:
-            field, role = ("input", "developer") if tool == "codex" else ("messages", "system")
-            if not any(item.get("role") == role and active in json.dumps(item) for item in calls[0][field]):
+        startup = ""
+        if reviewed:
+            hook = json.loads(run("agent", "session-start", tool, cwd=checkout))
+            startup = observed_startup(tool, calls[0], hook["hookSpecificOutput"]["additionalContext"])
+            if active and active not in startup:
                 raise RuntimeError(f"{tool} {stage}: preference missing from startup context")
+        if observe and not suggest and not once:
+            observe(tool, stage, startup, prompt, markers, active)
 
     def review():
         return json.loads(run("preferences", "list"))
 
+    # Compare against the same client without an installed skill or hook.
+    control, control_env, _ = setup(options, base, "unconnected")
+    calls = requests(getattr(options, target), target, control_env, control, prompt)
+    check_question(target, calls, prompt)
+    initial = json.dumps(calls[0])
+    excluded = ["Cairn has project memories", "- cairn:", note, handoff, other_note]
+    excluded.extend(key for _, key in markers)
+    if any(value in initial for value in excluded):
+        raise RuntimeError("Unexpected context in the unconnected control")
+    if observe:
+        observe(target, "unconnected", "", prompt, markers, None)
+    once = "For this repo, always include a screenshot this time."
+    before = review()
+    fresh(source, "one-off", once=once)
+    if review() != before:
+        raise RuntimeError("A one-off request changed the saved preferences")
     fresh(source, "capture", suggest=original)
     pending = review()
     rule, = pending["items"]
@@ -257,6 +308,9 @@ def preferences(options, source, target, base):
     fresh(target, "unrelated checkout", cwd=other)
     run("switch", target, "--capture", "--apply")
 
+    # Opt the original client in explicitly. Correction must preserve both recipients.
+    recipients = [target, source]
+    run("preferences", "approve", rule["id"], str(review()["revision"]), ",".join(recipients))
     fresh(target, "suggest correction", original, suggest=revised)
     correction = review()
     suggestion, = [item for item in correction["items"] if item["id"] != rule["id"]]
@@ -266,11 +320,14 @@ def preferences(options, source, target, base):
     run("preferences", "replace", rule["id"], str(correction["revision"]), suggestion["id"])
     updated = review()
     if (updated["revision"] != correction["revision"] + 1 or
-            updated["items"] != [dict(rule, text=revised, corrected_by=target, targets=[target])]):
+            updated["items"] != [dict(rule, text=revised, corrected_by=target, targets=recipients)]):
         raise RuntimeError("Correction lost the source, identity, recipients or revision")
     fresh(target, "corrected", revised)
+    fresh(source, "corrected at source", revised)
+    confirm_copy(run, revised, "export", rule["id"], str(updated["revision"]))
     run("preferences", "remove", rule["id"], str(updated["revision"]))
     fresh(target, "withdrawn")
+    fresh(source, "withdrawn at source")
     if review()["items"]:
         raise RuntimeError("Preference remained in review after withdrawal")
     print(source, "to", target, "verified approval, scope, correction and withdrawal on fresh requests",
@@ -307,6 +364,30 @@ def preferences(options, source, target, base):
     if portable() != before:
         raise RuntimeError("Turning off a personal default changed portable dotfiles")
     print(target, "verified private defaults, checkout exceptions and opt-out", flush=True)
+
+    # A portable snapshot survives local withdrawal. Only the selected copy travels.
+    old = repo.parent
+    repo, env, run = setup(options, base, "restored")
+    shutil.copytree(old / ".cairn", repo.parent / ".cairn")
+    shutil.rmtree(old)
+    run("sync")
+    run("switch", target, "--capture", "--project", updated["project"], "--apply")
+    if review()["items"] or json.loads(run("preferences", "defaults", "list"))["items"]:
+        raise RuntimeError("Unexpected private state after restoring the library")
+    copy, = json.loads(run("preferences", "portable"))["items"]
+    confirm_copy(run, revised, "restore", copy["key"])
+    restored = review()
+    saved, = restored["items"]
+    if (saved.get("targets") or saved["text"] != revised or saved["source"] != source
+            or saved["corrected_by"] != target or saved["id"] == rule["id"]):
+        raise RuntimeError("Restored suggestion did not preserve the expected scope and source")
+    if json.loads(run("agent", "search", "--", note))["notes"] or "text" in json.loads(run("agent", "handoff")):
+        raise RuntimeError("Private memory or handoff survived a portable-only restore")
+    run("agent", "remember", "New decision " + new_note)
+    fresh(target, "restored pending")
+    run("preferences", "approve", saved["id"], str(restored["revision"]), target)
+    fresh(target, "restored approved", revised)
+    print(target, "verified clean restore and fresh approval", flush=True)
 
 
 def native_topic(options, base):
