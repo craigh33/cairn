@@ -25,6 +25,7 @@ type discoveryState struct {
 	results      map[string]inventoryResult
 	sourcePos    int
 	sourceNote   noteSource
+	saved        map[string]int
 }
 
 type inventoryResult struct {
@@ -34,17 +35,18 @@ type inventoryResult struct {
 }
 
 func (m *Model) detect() tea.Cmd {
-	w, enabled := m.workspaceFor(""), m.prefs.Enabled()
-	if len(enabled) == 0 {
+	w, prefs, open := m.workspaceFor(""), m.prefs, m.open
+	if len(prefs.Enabled()) == 0 {
 		m.providerPicker(settings)
 		m.status = "Connect a provider to import"
 		return nil
 	}
 	return m.run("Finding providers", false, func(ctx context.Context) result {
-		sources, err := w.Detect(ctx, enabled)
+		state, err := providerInventory(ctx, w, prefs, open)
 		return result{err: err, apply: func(ui *Model) {
 			ui.goTo(providers)
-			ui.discoveryState = discoveryState{sources: sources, results: map[string]inventoryResult{}}
+			ui.discoveryState = state
+			sources := state.sources
 			first := slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Configured })
 			if first < 0 {
 				first = slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Installed })
@@ -63,7 +65,12 @@ func (m *Model) returnToProviders() {
 func (m *Model) sourceRows() []row {
 	rows := make([]row, 0, len(m.sources))
 	for i, p := range m.sources {
-		label := mark(m.selected[p.Tool]) + p.Tool + "  ·  " + p.Status
+		saved := "store unavailable"
+		if m.saved != nil {
+			saved = fmt.Sprintf("%d saved", m.saved[p.Tool])
+		}
+		name := mark(m.selected[p.Tool]) + p.Tool + " · " + saved
+		label := name + " · " + p.Status
 		hint := "Not scanned"
 		if p.NeedsProject {
 			hint = "Needs project"
@@ -71,9 +78,9 @@ func (m *Model) sourceRows() []row {
 		if r, ok := m.results[p.Tool]; ok {
 			hint = r.summary()
 			if m.width < narrow {
-				label = mark(m.selected[p.Tool]) + p.Tool + "  " + fmt.Sprintf("%d found", len(r.items))
+				label = name + " · " + fmt.Sprintf("%d found", len(r.items))
 				if r.err != nil {
-					label = mark(m.selected[p.Tool]) + p.Tool + "  Context error"
+					label = name + " · Context error"
 				}
 			}
 		}
@@ -147,7 +154,14 @@ func (m *Model) providerDetails(lines []string, count int) []string {
 		features = append(features, "skills")
 	}
 	if len(lines) < count {
-		lines = append(lines, "", memory)
+		saved := "Private store unavailable · r Retry"
+		if m.saved != nil {
+			saved = "In Cairn  ·  " + countLabel(m.saved[p.Tool], "private note") + " in this scope"
+			if m.saved[p.Tool] > 0 {
+				saved += "   n Open"
+			}
+		}
+		lines = append(lines, "", saved, memory)
 	}
 	if !p.NeedsProject {
 		lines = append(
@@ -166,12 +180,18 @@ func (m *Model) providerDetails(lines []string, count int) []string {
 }
 
 func (m *Model) providerKey(key string) tea.Cmd {
+	if m.pendingImports() && key == "n" {
+		m.status = "b Review imports before opening saved notes"
+		return nil
+	}
 	if len(m.groups) > 0 && (key == "r" || key == "p") {
 		m.status = "b Review imports · Esc clears selections before changing scope"
 		return nil
 	}
 	tool := m.sources[m.pos].Tool
 	switch key {
+	case "n":
+		return m.providerNotes(tool)
 	case "b":
 		m.openGroups()
 	case keySpace, " ":

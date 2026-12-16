@@ -37,7 +37,7 @@ Cairn bundles its illustration for offline use. In a roomy terminal, Overview an
 | Memories | Press **a**, **e** or **d** to add, edit or delete a private note. **Ctrl+S** reviews an edit. Use **/** to filter by content, project, provider or ID. Press **g** to expand identical notes and **s** to share one. |
 | Switch agent (**w**) | Choose Claude Code, Codex or [Antigravity](#use-antigravity). Use **p** to cycle restored projects, **m** to include memory access and **Enter** to preview. |
 | Adopt configuration (**a** on Overview) | Review personal files and the bound project or nearest Git repository. Press **Enter** to inspect a file, **n** for discovery details, **s** to select skills only, **Space** to toggle items, **r** to review the combined diff and **y** to save. **Esc** skips adoption. |
-| Providers (**i**) | Check available sources, select a provider and review existing context. Press **r** on the provider list to refresh detection. |
+| Providers (**i**) | Check available sources. Press **n** to open the highlighted provider’s saved notes or **r** to refresh the list. |
 | Library | Browse imported skills, guidance, rules and notes. Select with **Space**, press **r** and choose a destination and separate staging directory. Review the diff, then press **Enter** and **y** to write. |
 | Managed files (**m**) | View personal and project files, edit guidance with **e**, choose destinations with **d** or review provider changes for the highlighted scope with **r**. |
 | Settings (**s**) | Inspect each setting and its source. Press **Enter** to edit or **r** to reset. In the provider picker, **Space** toggles a provider and **Ctrl+S** reviews the order. |
@@ -84,7 +84,7 @@ Choose your providers on first launch or in **Settings → Providers**. Press **
 
 ### Review a file or select specific topics
 
-1. Press **i** on Overview. Cairn checks installed commands and known paths without reading note contents. Press **p** to set the project name and repository. Confirm with **y**. Leave the name blank for personal notes. Cursor requires a project.
+1. Press **i** on Overview. Each row shows how many private notes Cairn has saved from that provider in the current scope. **n** opens those notes. The count excludes subdirectories and other projects. **Not scanned** refers to instructions, rules and skills. Press **p** to set the project name and repository. Confirm with **y**. Leave the name blank for personal notes. Cursor requires a project.
 2. Highlight the provider, press **f**, enter the file’s absolute path or `~/` path and press **Enter**. To select Claude Code topics instead, press **m** on its row in project scope. Check or edit the proposed directory before pressing **Enter**.
 3. Nothing starts selected. Press **Enter** to inspect a note’s path, scope, status and text, then **Esc** to return. Press **/** to filter by filename, provider, scope or status such as `new`, `duplicate` or `unchanged`. Narrow terminals show just the filename for selectable notes.
 4. Press **Space** to select or deselect a note. Filtering keeps your selections. The hidden count tells you how many selected notes are outside the filter. Press **r** to review the whole selection, including hidden notes. Cairn flags repeated text in the same scope or selection.

@@ -78,17 +78,18 @@ type Model struct {
 	discoveryState
 	artwork
 
-	conflicts  []cli.MemoryConflict
-	rules      cli.PreferenceReview
-	switcher   switchState
-	weather    hillWeather
-	adoption   cli.Adoption
-	overview   []string
-	reviewHint string
-	expanded   bool
-	shareVault cli.VaultPlan
-	shareNote  models.Memory
-	sharePos   int
+	conflicts    []cli.MemoryConflict
+	rules        cli.PreferenceReview
+	switcher     switchState
+	weather      hillWeather
+	adoption     cli.Adoption
+	overview     []string
+	reviewHint   string
+	expanded     bool
+	noteProvider string
+	shareVault   cli.VaultPlan
+	shareNote    models.Memory
+	sharePos     int
 
 	ctx                       context.Context
 	open                      cli.OpenStore
@@ -239,6 +240,9 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 
 func (m *Model) goTo(page string) {
 	m.page = page
+	if page == home || page == providers {
+		m.noteProvider = ""
+	}
 	if page == home || page == notes {
 		m.vault = vaultState{}
 		m.switcher = switchState{}
@@ -427,7 +431,7 @@ func (m *Model) move(delta int) {
 		return
 	}
 	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
-	if m.page == importGroups {
+	if m.page == importGroups || m.page == providers {
 		m.status = ""
 	}
 }
@@ -620,6 +624,10 @@ func (m *Model) noteKey(key string) tea.Cmd {
 		m.pos = 0
 		m.status = ""
 	case "a":
+		if m.noteProvider != "" {
+			m.status = "Open Memories from Overview to add a Cairn note"
+			return nil
+		}
 		return m.editor(false)
 	case "e":
 		return m.editor(true)

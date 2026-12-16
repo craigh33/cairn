@@ -67,6 +67,7 @@ func (m *Model) removeNote() tea.Cmd {
 
 func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 	cfg, open := m.prefs.Config, m.open
+	tool := m.noteProvider
 	return m.run("Saving memory changes", true, func(ctx context.Context) result {
 		db, err := open(ctx, cfg)
 		if err != nil {
@@ -85,7 +86,12 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		list, err := db.ListAll(ctx)
+		var list []models.Memory
+		if tool != "" {
+			list, err = db.ListBySource(ctx, note.Scope, tool)
+		} else {
+			list, err = db.ListAll(ctx)
+		}
 		return result{err: err, apply: func(ui *Model) {
 			ui.goTo(notes)
 			ui.memories = list

@@ -165,11 +165,11 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 					return result{err: err}
 				}
 				w := cli.Workspace{Project: s.Machine.Project, Repo: s.Machine.Repository, Root: s.Config.Root}
-				sources, err := w.Detect(ctx, s.Enabled())
+				state, err := providerInventory(ctx, w, s, open)
 				return result{err: err, apply: func(ui *Model) {
 					ui.project, ui.repo, ui.prefs = w.Project, w.Repo, s
 					ui.goTo(providers)
-					ui.discoveryState = discoveryState{sources: sources, results: map[string]inventoryResult{}}
+					ui.discoveryState = state
 				}}
 			}
 			return refreshed(ctx, "Settings saved", cli.SyncReport{})

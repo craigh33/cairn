@@ -193,6 +193,9 @@ func (m *Model) backToGroups() {
 func (m *Model) finishGroup(plan cli.GroupReview) {
 	g := &m.groups[m.pos]
 	g.saved, g.unchanged, g.skipped = plan.New, plan.Unchanged, plan.Skipped
+	if g.private && m.saved != nil {
+		m.saved[g.tool] += plan.New
+	}
 	g.done = true
 	g.group = cli.ImportGroup{}
 	m.backToGroups()

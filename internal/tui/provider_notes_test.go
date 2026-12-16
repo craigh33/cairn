@@ -1,0 +1,145 @@
+package tui_test
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/internal/tui"
+)
+
+func TestOpenProviderNotes(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "one.md", "Personal example from Claude")
+	fixture(t, home, "two.md", "Mentions claude but belongs to Codex")
+	fixture(t, home, ".claude/projects/elsewhere/memory/a.md", "Different scope")
+	s.startDiscovery()
+	s.show("claude · 0 saved")
+	s.reviewFile(filepath.Join(home, "one.md"))
+	s.complete(s.press('y'))
+	s.complete(s.press('i'))
+	s.press('j')
+	s.reviewFile(filepath.Join(home, "two.md"))
+	s.complete(s.press('y'))
+	s.complete(s.press('i'))
+	s.show("claude · 1 saved")
+	s.show("codex · 1 saved")
+	s.show("1 private note in this scope")
+	s.show("Not scanned")
+	if strings.Contains(s.model.View().Content, "Personal example") {
+		t.Fatal("provider detection exposed note text")
+	}
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("claude · 1 saved")
+	s.show("n Notes")
+	s.complete(s.press('n'))
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	s.show("Memories · claude")
+	s.show("Personal example")
+	for _, other := range []string{"Mentions claude", "Different scope"} {
+		if strings.Contains(s.model.View().Content, other) {
+			t.Fatalf("unrelated note visible: %s", other)
+		}
+	}
+	s.press(tea.KeyEsc)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("All projects and personal")
+	s.show("Different scope")
+	s.show("Mentions claude")
+}
+
+func TestProviderCountsChangeScope(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "one.md", "Personal decision")
+	s.startDiscovery()
+	s.addFile("one.md")
+	s.press('n')
+	s.show("b Review imports")
+	s.press('b')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.show("claude · 1 saved")
+	s.complete(s.press('n'))
+	s.show("Personal decision")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	s.press('p')
+	s.model.Update(tea.PasteMsg{Content: "demo"})
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyEnter)
+	s.complete(s.press('y'))
+	s.show("claude · 0 saved")
+	s.press('n')
+	s.show("No saved notes here")
+}
+
+func TestProviderCountsUnavailable(t *testing.T) {
+	s, _ := fresh(t)
+	offline := false
+	s.model = tui.New(t.Context(), "test", func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		if offline {
+			if !cfg.ReadOnly {
+				t.Error("expected a read-only connection")
+			}
+			return nil, errors.New("sensitive store detail")
+		}
+		return sqlite.Open(ctx, cfg.Database)
+	})
+	s.complete(s.model.Init())
+	offline = true
+	s.complete(s.press('i'))
+	s.show("Private store unavailable")
+	if strings.Contains(s.model.View().Content, "sensitive") {
+		t.Fatal("database details exposed")
+	}
+	s.press('s')
+	s.show("Scan selected sources?")
+	s.press(tea.KeyEsc)
+	offline = false
+	s.complete(s.press('r'))
+	s.show("claude · 0 saved")
+}
+
+func TestProviderNotesKeepScopeAfterChanges(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "one.md", "Personal example")
+	fixture(t, home, ".claude/projects/elsewhere/memory/a.md", "Different scope")
+	s.startDiscovery()
+	s.reviewFile(filepath.Join(home, "one.md"))
+	s.complete(s.press('y'))
+	s.complete(s.press('i'))
+	s.complete(s.press('n'))
+	checkScope := func() {
+		t.Helper()
+		s.show("Memories · claude")
+		if strings.Contains(s.model.View().Content, "Different scope") {
+			t.Fatal("saving changes expanded the provider filter")
+		}
+	}
+	s.press('a')
+	s.show("Open Memories from Overview")
+	s.press('e')
+	s.model.Update(tea.PasteMsg{Content: "changed"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.show("changed")
+	checkScope()
+	s.press('s')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Copy private memory")
+	s.complete(s.press('y'))
+	s.show("Saved to")
+	checkScope()
+	s.press('d')
+	s.complete(s.press('y'))
+	s.show("No saved notes here")
+	checkScope()
+}
