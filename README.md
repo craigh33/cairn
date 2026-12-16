@@ -16,6 +16,10 @@ On a Scottish hill, a cairn helps the next walker find their way. A note about w
 
 Cairn keeps your coding agents’ memories and skills in a local library. Pick up a Claude Code project in Codex with the decisions you made and the skills you use.
 
+[![Latest stable release](https://img.shields.io/github/v/release/craigh33/cairn?label=stable&color=006b69)](https://github.com/craigh33/cairn/releases/latest)
+[![Build status on main](https://img.shields.io/github/actions/workflow/status/craigh33/cairn/ci-release.yaml?branch=main&label=build)](https://github.com/craigh33/cairn/actions/workflows/ci-release.yaml?query=branch%3Amain)
+[![Apache 2.0 licence](https://img.shields.io/github/license/craigh33/cairn?label=licence&color=006b69)](LICENSE)
+
 ## Get started
 
 ### Stable release
