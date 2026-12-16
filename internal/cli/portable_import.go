@@ -55,6 +55,12 @@ func (o transfer) preparePortable(
 		if err := o.checkSelectedSource(ctx, selected, ids); err != nil {
 			return err
 		}
+		if err := profile().CheckPath(o.root); err != nil {
+			return err
+		}
+		if err := plan.CheckRoot(); err != nil {
+			return err
+		}
 		_, current, err := dotfiles.ReviewImport(ctx, o.root, selected, o.keep)
 		if err != nil {
 			return err

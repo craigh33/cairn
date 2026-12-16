@@ -21,6 +21,7 @@ import (
 type Plan struct {
 	root    string
 	changes []change
+	anchor  *directory
 }
 
 type change struct {
@@ -121,6 +122,14 @@ func (p *Plan) Apply(backup string) error {
 	if len(p.changes) == 0 {
 		return nil
 	}
+	if p.anchor != nil {
+		root, err := p.anchor.open()
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		return p.applyChanges(root, backup, false)
+	}
 	const dirMode = 0o700
 	if err := os.MkdirAll(p.root, dirMode); err != nil {
 		return errors.New("cannot create destination")
@@ -148,6 +157,10 @@ func (p *Plan) applyAt(backup string, expected os.FileInfo) error {
 			return errors.New("destination changed since preview")
 		}
 	}
+	return p.applyChanges(root, backup, expected != nil)
+}
+
+func (p *Plan) applyChanges(root *os.Root, backup string, existingRoot bool) error {
 	for _, item := range p.changes {
 		if err := item.check(root); err != nil {
 			return err
@@ -159,7 +172,7 @@ func (p *Plan) applyAt(backup string, expected os.FileInfo) error {
 		}
 	}
 	for i, item := range p.changes {
-		if err := item.write(root, expected != nil); err != nil {
+		if err := item.write(root, existingRoot); err != nil {
 			return errors.Join(err, p.rollback(root, i))
 		}
 	}
