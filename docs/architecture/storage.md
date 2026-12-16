@@ -22,6 +22,8 @@ Schema 6 adds a revisioned list per checkout, project and library binding in SQL
 
 A single conditional write checks the previous revision. An edit clears recipients. Removing the last item keeps the revision to reject stale approvals. The configured database is trusted and contains the rule text, source agent and approved recipients. Protect write access because approved rules can reach a model with developer priority. Local grants control startup and capture per provider. Neither the portable library nor a memory backup contains these preferences.
 
+Opening Project preferences checks up to 128 project notes in ID order. It skips oversized records and groups matching suggestions in memory. Saving or hiding a suggestion records a private digest of the wording for that checkout in `cairn_note_baselines`. This keeps a reviewed suggestion from resurfacing. Selecting a note in Memories still allows manual review.
+
 ## Private handoffs
 
 Schema 5 adds one revisioned handoff per project, repository and library binding in the configured database. Upgrading applies this change on the next writable open. Earlier binaries reject the newer schema. Back up the database before upgrading if you may need to downgrade. A clear removes the summary and preserves a revision to reject stale writes. The handoff stays out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read its contents.
