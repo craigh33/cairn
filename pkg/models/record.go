@@ -4,7 +4,6 @@ package models
 import (
 	"errors"
 	"io/fs"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -85,10 +84,23 @@ type Skill struct {
 	Files map[string][]byte
 }
 
-// ValidName reports whether a value is a safe identifier.
+// ValidName accepts 1 to 128 ASCII letters, digits, dots, underscores or
+// hyphens. The first byte must be a letter or digit.
 func ValidName(value string) bool {
-	valid, _ := regexp.MatchString(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`, value)
-	return valid
+	const maxLength = 128
+	if len(value) == 0 || len(value) > maxLength {
+		return false
+	}
+	for i := range len(value) {
+		c := value[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			continue
+		}
+		if i == 0 || (c != '.' && c != '_' && c != '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // ValidPath accepts only portable, slash-separated relative paths.

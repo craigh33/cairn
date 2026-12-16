@@ -3,6 +3,8 @@ package models_test
 import (
 	"encoding/json"
 	"os"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/pkg/models"
@@ -51,5 +53,32 @@ func TestPathsStayWithinScope(t *testing.T) {
 	}
 	if (models.Scope{Directory: "subdir"}).Validate() == nil {
 		t.Error("directory lacks a project")
+	}
+}
+
+func TestValidName(t *testing.T) {
+	t.Parallel()
+	grammar := regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+	check := func(s string) {
+		t.Helper()
+		if models.ValidName(s) != grammar.MatchString(s) {
+			t.Errorf("changed identifier grammar for %q", s)
+		}
+	}
+	for _, name := range []string{"", "a", "9.B-c_d", "Glèann", "a\n", strings.Repeat("a", 128), strings.Repeat("a", 129)} {
+		check(name)
+	}
+	for i := range 256 {
+		b := string([]byte{byte(i)})
+		check(b + "a")
+		check("a" + b)
+	}
+}
+
+func BenchmarkValidName(b *testing.B) {
+	for b.Loop() {
+		if !models.ValidName("cairn-frontend-8f329b40") {
+			b.Fatal("rejected a project identifier")
+		}
 	}
 }

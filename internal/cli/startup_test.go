@@ -8,7 +8,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 )
@@ -108,7 +111,19 @@ func TestSessionRespectsDeletedTopic(t *testing.T) {
 	if json.Unmarshal([]byte(search), &result) != nil || len(result.Notes) != 1 {
 		t.Fatal("expected one project memory")
 	}
+	if err := os.Remove(filepath.Join(home, path)); err != nil {
+		t.Fatal(err)
+	}
+	offline := stalledSession(t, switchStore)
+	if !strings.Contains(offline, "cairn agent search") || strings.Contains(offline, "cedar") {
+		t.Fatal("offline source hid an eligible private copy or exposed its contents", offline)
+	}
 	runProject(t, 0, "memory", "delete", "--revision", "1", result.Notes[0].ID)
+	deleted := stalledSession(t, switchStore)
+	if !strings.Contains(deleted, "incomplete") || strings.Contains(deleted, "cairn agent search") {
+		t.Fatal("a deleted private copy triggered a search hint after timeout", deleted)
+	}
+	write(t, home, path, "Use cedar")
 	if out := runProject(t, 0, "agent", "session-start", "codex"); strings.TrimSpace(out) != "{}" {
 		t.Fatal("an unchanged deleted topic triggered a notice", out)
 	}
@@ -122,7 +137,7 @@ func TestSessionRespectsDeletedTopic(t *testing.T) {
 }
 
 func TestSessionRevocationDuringRefresh(t *testing.T) {
-	for _, change := range []string{"disconnect", "disable provider", "switch database"} {
+	for _, change := range []string{"disconnect", "disable provider", "switch database", "disconnect during timeout"} {
 		t.Run(change, func(t *testing.T) {
 			home, repo := switchHome(t)
 			runRefresh(t)
@@ -133,7 +148,7 @@ func TestSessionRevocationDuringRefresh(t *testing.T) {
 			runProject(t, 0, "agent", "wrap-up", "0", "Private handoff")
 			revoke := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 				switch change {
-				case "disconnect":
+				case "disconnect", "disconnect during timeout":
 					runProject(t, 0, "agent", "disconnect")
 				case "disable provider":
 					runProject(t, 0, "settings", "set", "providers", "claude")
@@ -142,10 +157,84 @@ func TestSessionRevocationDuringRefresh(t *testing.T) {
 				}
 				return switchStore(ctx, cfg)
 			}
-			out := execute(t, revoke, 0, "agent", "session-start", "codex")
+			var out string
+			if change == "disconnect during timeout" {
+				out = stalledSession(t, revoke)
+			} else {
+				out = execute(t, revoke, 0, "agent", "session-start", "codex")
+			}
 			if strings.TrimSpace(out) != "{}" {
 				t.Fatal("sent context after revocation", out)
 			}
 		})
+	}
+}
+
+func stalledSession(t *testing.T, open cli.OpenStore) string {
+	t.Helper()
+	var out string
+	synctest.Test(t, func(t *testing.T) {
+		slowStore := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) != 2*time.Second {
+				t.Fatal("expected a two-second startup deadline")
+			}
+			db, err := open(ctx, cfg)
+			if err != nil {
+				return nil, err
+			}
+			// Hold the only connection beyond the scan deadline, then let the
+			// fresh reads proceed inside the command's two-second deadline.
+			conn, err := db.DB.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			time.AfterFunc(1600*time.Millisecond, func() {
+				if err := conn.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			return db, nil
+		}
+		out = execute(t, slowStore, 0, "agent", "session-start", "codex")
+	})
+	return out
+}
+
+func TestSessionRefreshInterrupted(t *testing.T) {
+	home, repo := switchHome(t)
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--capture", "--apply")
+	submitPrompt(t, "codex", repo, "For this repo, always run tests.")
+	rules := suggestions(t)
+	runProject(t, 0, "preferences", "approve", rules.Items[0].ID, "1", "codex")
+	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	runProject(t, 0, "memory", "add", "Private personal decision")
+	runProject(t, 0, "memory", "add", "--project", "other", "Private unrelated decision")
+	runProject(t, 0, "memory", "add", "--project", rules.Project, "token=excluded")
+	key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(repo, "-")
+	write(t, home, ".claude/projects/"+key+"/memory/current.md", "Private cedar decision")
+	empty := stalledSession(t, switchStore)
+	if !strings.Contains(empty, "incomplete") || strings.Contains(empty, "cairn agent search") ||
+		strings.Contains(empty, "Private") || strings.Contains(empty, "excluded") {
+		t.Fatal(empty)
+	}
+	runProject(t, 0, "agent", "remember", "Private project decision")
+	out := stalledSession(t, switchStore)
+	if strings.Contains(out, "Private") || strings.Contains(out, "excluded") {
+		t.Fatal("startup exposed private text", out)
+	}
+	for _, want := range []string{"incomplete", "cairn agent search", "handoff is available", "always run tests"} {
+		if !strings.Contains(out, want) {
+			t.Fatal(out)
+		}
+	}
+	if r := runRefresh(t); r.New != 1 || r.Skipped != 0 {
+		t.Fatal("full sync did not recover the interrupted import", r)
+	}
+	if r := runRefresh(t); r.New != 0 || r.Unchanged != 1 {
+		t.Fatal("repeat sync changed the recovered note", r)
+	}
+	if got := runProject(t, 0, "agent", "search", "cedar"); !strings.Contains(got, "Private cedar decision") {
+		t.Fatal(got)
 	}
 }
