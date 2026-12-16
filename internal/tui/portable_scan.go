@@ -1,0 +1,84 @@
+package tui
+
+import (
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+func (m *Model) portableRows() []row {
+	var rows []row
+	for i, item := range m.items {
+		d := m.estimates[item.ID]
+		name := artifactLabel(item)
+		scope := scopeLabel(item.Scope)
+		fields := []string{d.Action, name, string(item.Kind), scope, item.Source.Tool, item.Activation}
+		if !m.matches(strings.Join(fields, " ")) {
+			continue
+		}
+		prefix := mark(m.selected[item.ID])
+		if d.Action == cli.PortableBlocked {
+			prefix = ""
+		}
+		label := fmt.Sprintf("%s%s  %s", prefix, item.Kind, name)
+		hint := d.Action + " · " + scope
+		if item.Activation != "" {
+			hint += " · " + item.Activation
+		}
+		if m.width < narrow {
+			label = prefix + d.Action + "  " + path.Base(name)
+		}
+		rows = append(rows, row{label: label, hint: hint, index: i})
+	}
+	return rows
+}
+
+func (m *Model) scanTitle() string {
+	label := "Portable Library estimates"
+	if m.privateScan() {
+		label = "Private Memories"
+	} else if m.width < narrow {
+		label = "Estimates"
+	}
+	title := m.workspace.Tool + " · " + label
+	if m.query != "" {
+		return title + " / " + m.query
+	}
+	return title + fmt.Sprintf(" (%d)", len(m.items))
+}
+
+func (m *Model) blockedImport(id string) string {
+	if m.privateScan() {
+		return m.sourceNote.blockedReason(id)
+	}
+	if d := m.estimates[id]; m.page == scan && d.Action == cli.PortableBlocked {
+		return d.Reason
+	}
+	return ""
+}
+
+func appendPortableReview(body *strings.Builder, plan cli.Review, labels map[string]string) {
+	if plan.HasDuplicates() {
+		if plan.KeepDuplicates {
+			body.WriteString("Possible duplicates included · d to skip\n")
+		} else {
+			body.WriteString("Press d to include possible duplicates.\n")
+		}
+	}
+	decisions := plan.PortableDecisions()
+	fmt.Fprintf(body, "\nSelected for review · %d\n", len(decisions))
+	for _, d := range decisions {
+		action := d.Action
+		if action == service.PortableDuplicate {
+			action = "skip duplicate"
+			if plan.KeepDuplicates {
+				action = "keep duplicate"
+			}
+		}
+		fmt.Fprintf(body, "%s · %s · %s\n", action, scopeLabel(d.Scope), clean(labels[d.ID]))
+	}
+	appendLibraryDiff(body, plan)
+}
