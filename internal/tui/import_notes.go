@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -135,23 +134,27 @@ func (src noteSource) read(ctx context.Context, w cli.Workspace) inventoryResult
 }
 
 func (m *Model) previewNotes() tea.Cmd {
-	w, items, src := m.workspace, m.items, m.sourceNote
-	cfg, open := m.prefs.Config, m.open
-	cfg.ReadOnly = true
 	var ids []string
-	for _, item := range items {
+	for _, item := range m.items {
 		if m.selected[item.ID] {
 			ids = append(ids, item.ID)
 		}
 	}
+	src := m.sourceNote
+	group, err := m.workspace.GroupImport(m.prefs, m.items, ids, src.path, src.topics)
+	if err != nil {
+		m.status = err.Error()
+		return nil
+	}
+	return m.previewPrivate(group, false)
+}
+
+func (m *Model) previewPrivate(group cli.ImportGroup, keep bool) tea.Cmd {
+	w, src, open := m.workspace, m.sourceNote, m.open
+	fileConflict := !src.topics && len(m.items) == 1 && src.states[m.items[0].ID] == service.NoteConflict
 	return m.run("Checking for duplicates", false, func(ctx context.Context) result {
-		db, err := open(ctx, cfg)
-		if err != nil {
-			return result{err: err}
-		}
-		defer db.DB.Close()
-		plan, err := w.PrepareSelection(ctx, db, items, ids, src.file())
-		if err != nil && !src.topics && src.path != "" && len(ids) == 1 {
+		plan, err := group.Preview(ctx, open, keep)
+		if err != nil && fileConflict {
 			file := cli.ReviewedInput{Path: src.path, Tool: w.Tool, Project: w.Project}
 			list, e := cli.Conflicts(ctx, open, file)
 			if e == nil && len(list) > 0 {
@@ -161,50 +164,61 @@ func (m *Model) previewNotes() tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		return result{apply: func(ui *Model) { ui.reviewNotes(plan, src, w, items, ids) }}
+		return result{apply: func(ui *Model) { ui.reviewNotes(group, plan) }}
 	})
 }
 
-func (m *Model) reviewNotes(
-	plan cli.NoteReview,
-	src noteSource,
-	w cli.Workspace,
-	items []models.Artifact,
-	ids []string,
-) {
-	detail := m.noteReviewDetail(plan)
-	if len(plan.Notes) == 0 {
+func (m *Model) reviewNotes(group cli.ImportGroup, plan cli.GroupReview) {
+	detail := m.noteReviewDetail(plan, group.Items())
+	if plan.New == 0 && plan.Duplicates == 0 {
 		m.show("Already up to date", detail)
 		return
 	}
+	title := "Save private memories?"
+	if plan.New == 0 {
+		title = "Skip duplicate memories?"
+	}
+	m.ask(title, detail, func() tea.Cmd {
+		status := fmt.Sprintf("%d imported · %d unchanged · %d skipped", plan.New, plan.Unchanged, plan.Skipped)
+		if plan.New == 0 {
+			m.cancelPrompt()
+			m.status = status
+			return nil
+		}
+		return m.saveNotes(plan, status)
+	})
+	if plan.Duplicates > 0 {
+		m.toggleDuplicates = func() tea.Cmd {
+			m.cancelPrompt()
+			return m.previewPrivate(group, plan.Skipped > 0)
+		}
+	}
+}
+
+func (m *Model) saveNotes(plan cli.GroupReview, status string) tea.Cmd {
 	cfg, open := m.prefs.Config, m.open
-	m.ask("Save private memories?", detail, func() tea.Cmd {
-		return m.run("Importing private memories", true, func(ctx context.Context) result {
-			if err := src.recheck(ctx, w, items, ids); err != nil {
-				return retryNotes(err)
-			}
-			db, err := open(ctx, cfg)
-			if err != nil {
-				return result{err: err}
-			}
+	cfg.ReadOnly = true
+	return m.run("Importing private memories", true, func(ctx context.Context) result {
+		if err := plan.Save(ctx, open); err != nil {
+			return retryNotes(err)
+		}
+		db, err := open(ctx, cfg)
+		var list []models.Memory
+		if err == nil {
 			defer db.DB.Close()
-			if err = plan.SaveSelection(ctx, db, src.file(), true); err != nil {
-				return retryNotes(err)
-			}
-			list, err := db.ListAll(ctx)
+			list, err = db.ListAll(ctx)
+		}
+		return result{apply: func(ui *Model) {
 			if err != nil {
-				return result{apply: func(ui *Model) {
-					ui.goTo(home)
-					ui.status = "Notes saved · Open Memories to refresh"
-				}}
+				ui.goTo(home)
+				ui.status = status + " · Open Memories to refresh"
+				return
 			}
-			return result{apply: func(ui *Model) {
-				ui.goTo(notes)
-				ui.memories = list
-				ui.focusImported(plan.Notes[0])
-				ui.status = fmt.Sprintf("%d imported · %d unchanged", len(plan.Notes), plan.Unchanged)
-			}}
-		})
+			ui.goTo(notes)
+			ui.memories = list
+			ui.focusImported(plan.FirstPrivateNote())
+			ui.status = status
+		}}
 	})
 }
 
@@ -223,27 +237,4 @@ func (m *Model) focusImported(first models.Memory) {
 			return
 		}
 	}
-}
-
-func (src noteSource) recheck(ctx context.Context, w cli.Workspace, items []models.Artifact, ids []string) error {
-	r := src.read(ctx, w)
-	if r.err != nil {
-		return r.err
-	}
-	before, err := service.Select(items, ids)
-	if err != nil {
-		return err
-	}
-	after, err := service.Select(r.items, ids)
-	if err != nil || !reflect.DeepEqual(before, after) {
-		return errors.New("source changed, review again")
-	}
-	return nil
-}
-
-func (src noteSource) file() string {
-	if src.topics {
-		return ""
-	}
-	return src.path
 }

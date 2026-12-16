@@ -335,6 +335,9 @@ func (m *Model) footer() string {
 	case edit:
 		return "Ctrl+S  Review    Esc  Cancel"
 	case confirm:
+		if m.toggleDuplicates != nil {
+			return "y Confirm  d Duplicates  Esc"
+		}
 		return "y  Confirm    Esc  Cancel    ↑↓  Scroll"
 	case choose:
 		return "Space Toggle  Ctrl+S Review  Esc Back"

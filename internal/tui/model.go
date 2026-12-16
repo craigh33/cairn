@@ -110,6 +110,7 @@ type Model struct {
 	area                      textarea.Model
 	submit                    func(string) tea.Cmd
 	accept                    func() tea.Cmd
+	toggleDuplicates          func() tea.Cmd
 	choices                   []string
 	source                    string
 	generation                int
@@ -252,6 +253,7 @@ func (m *Model) goTo(page string) {
 	}
 	m.cancelPrompt = nil
 	m.accept = nil
+	m.toggleDuplicates = nil
 	m.submit = nil
 	m.plan.Release()
 	m.plan = cli.Review{}
@@ -374,6 +376,7 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 		m.page, m.prompt, m.detail, m.offset = page, prompt, previousDetail, offset
 		m.status = ""
 		m.accept = nil
+		m.toggleDuplicates = nil
 		m.cancelPrompt = nil
 	}
 	m.page, m.prompt, m.detail, m.accept = confirm, title, detail, accept
@@ -438,6 +441,9 @@ func (m *Model) show(title, body string) {
 }
 
 func (m *Model) shortcut(key string) tea.Cmd {
+	if key == "d" && m.page == confirm && m.toggleDuplicates != nil {
+		return m.toggleDuplicates()
+	}
 	switch m.page {
 	case importGroups:
 		return m.importKey(key)

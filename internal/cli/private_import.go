@@ -38,6 +38,17 @@ func (w Workspace) PrepareNotes(
 // Duplicate identifies a selected note with matching text in the same scope.
 func (r NoteReview) Duplicate(id string) bool { return r.plan.Duplicate(id) }
 
+// FirstPrivateNote returns the first note included by the reviewed duplicate
+// policy, or a zero value when this selection has no private writes.
+func (r GroupReview) FirstPrivateNote() models.Memory {
+	for _, note := range r.notes.Notes {
+		if r.keep || !r.notes.Duplicate(note.ID) {
+			return note
+		}
+	}
+	return models.Memory{}
+}
+
 // Apply saves only the reviewed private candidates, using a single database transaction.
 func (r NoteReview) Apply(ctx context.Context, db *repository.Notes) error {
 	return service.NewMemories(db).ApplyImport(ctx, r.plan)

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -58,43 +59,32 @@ func (m *Model) hiddenSelections() int {
 	return hidden
 }
 
-func (m *Model) noteReviewDetail(plan cli.NoteReview) string {
+func (m *Model) noteReviewDetail(plan cli.GroupReview, items []models.Artifact) string {
 	var detail strings.Builder
 	fmt.Fprintf(
 		&detail,
-		"%s · %s · Private Memories\n%d new · %d unchanged\n",
+		"%s · %s · Private Memories\n%d new · %d unchanged · %d skipped\n",
 		m.workspace.Tool,
 		m.scopeName(),
-		len(plan.Notes),
-		plan.Unchanged,
+		plan.New, plan.Unchanged, plan.Skipped,
 	)
+	if plan.Skipped > 0 {
+		detail.WriteString("d Include duplicates\n")
+	} else if plan.Duplicates > 0 {
+		detail.WriteString("d Skip duplicates\n")
+	}
 	if hidden := m.hiddenSelections(); hidden > 0 {
 		fmt.Fprintf(&detail, "%d selected outside the filter. Review all selected notes below.\n", hidden)
 	}
-	if plan.PossibleDuplicates > 0 {
-		fmt.Fprintf(
-			&detail,
-			"%s. Confirm to keep copies or Esc to change selection.\n",
-			countLabel(plan.PossibleDuplicates, "potential duplicate"),
-		)
-	}
 	detail.WriteString("Notes stay inactive. The Portable Library stays unchanged.\n")
-	writes := make(map[string]bool, len(plan.Notes))
-	for _, note := range plan.Notes {
-		writes[note.ID] = true
-		label := note.Extensions["native.path"]
-		if label == "" {
-			label = note.Path
+	for _, item := range items {
+		action := plan.Action(item.ID)
+		label := clean(artifactLabel(item))
+		if action == service.PortableUnchanged {
+			fmt.Fprintf(&detail, "\nUnchanged · %s\n", label)
+			continue
 		}
-		if plan.Duplicate(note.ID) {
-			label += " · Possible duplicate"
-		}
-		fmt.Fprintf(&detail, "\n── %s ──\n%s\n", clean(label), note.Content)
-	}
-	for _, item := range m.items {
-		if m.selected[item.ID] && !writes[item.ID] {
-			fmt.Fprintf(&detail, "\nUnchanged · %s\n", clean(artifactLabel(item)))
-		}
+		fmt.Fprintf(&detail, "\n── %s · %s ──\n%s\n", label, action, item.Files[0].Data)
 	}
 	return detail.String()
 }
