@@ -214,6 +214,7 @@ func preferenceCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Comman
 		Use:   "preferences",
 		Short: "Review suggested project preferences and choose receiving agents",
 	}
+	group.AddCommand(defaultsCommand(out, diagnostics, open))
 	for _, use := range []string{
 		"list", "approve ID REVISION TARGETS", "edit ID REVISION TEXT", "remove ID REVISION",
 		"replace APPROVED_ID REVISION SUGGESTION_ID",

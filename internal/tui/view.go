@@ -25,6 +25,7 @@ b             Add picks from scan results · review them in Providers
 a             Adopt existing agent configuration
 w             Switch agent for this repository
 v             Review project preferences
+Preferences   r Agents · b Export · o Portable copies · p Personal defaults
 x             Compare conflicting memories
 m             Review managed files by scope
 i             Import existing context
@@ -39,10 +40,37 @@ Scan results  / Filter by file or action · b Add · r Review
 Private notes s Rescan
 s             Settings from Overview
               o Optional Obsidian folder
+              p Personal defaults
 Ctrl+S        Save edits or providers
 Ctrl+C        Cancel a read or quit
 
 Memories refresh on launch. Use s on a memory to review a portable copy or active provider guidance. The library holds portable rules, guidance, skills and selected notes. Use Providers to scan a source. Select items with Space and press r to review the destination before writing.`
+
+const preferenceHelp = `Project preferences
+o      Open portable copies
+p      Personal defaults
+
+Found in memories
+Enter  Preview before saving
+g      Next matching source
+d      Hide this wording here
+
+Saved preferences
+Enter  Show wording and source
+r      Choose receiving agents
+b      Export a portable copy
+x      Replace an approved rule
+e      Edit and clear recipients
+d      Remove the saved rule`
+
+const defaultHelp = `Personal defaults
+a      Add a private rule
+Enter  Show wording and agents
+r      Use original wording here
+x      Change wording here
+f      Turn off here
+e      Edit and clear approvals
+d      Remove from all projects`
 
 type row struct {
 	label, hint   string
@@ -68,19 +96,15 @@ func (m *Model) rows() []row {
 	case vaultPage:
 		return m.vaultRows()
 	case settings:
-		for i, f := range m.prefs.Fields() {
-			value := f.Value
-			if value == "" {
-				value = "Default"
-			}
-			rows = append(rows, row{label: f.Key + "   " + value, hint: f.Scope + " · " + f.Source, index: i})
-		}
+		return m.settingsRows()
 	case providers:
 		return m.sourceRows()
 	case importGroups:
 		return m.importRows()
 	case portablePreferences:
 		return m.copyRows()
+	case personalDefaults, defaultAgents:
+		return m.defaultRows()
 	case recipients:
 		return m.recipientRows()
 	case replaceRule:
@@ -165,6 +189,9 @@ func colours(theme string) palette {
 func (m *Model) scopeName() string {
 	if m.page == inspect && m.prompt == currentCheckout {
 		return m.switcher.setup.Project
+	}
+	if m.page == personalDefaults || m.page == defaultAgents {
+		return cmp.Or(m.defaults.Project, "Personal")
 	}
 	if len(m.switcher.projects) > 0 {
 		return m.switcher.projects[m.switcher.index]
@@ -278,14 +305,14 @@ func (m *Model) contextFooter() string {
 			return "m s c  i Status  p  Enter  Esc"
 		}
 		return "m Memory  s Startup  c Capture  i Status  p Project  Enter Preview"
-	case recipients:
+	case personalDefaults:
+		return "a Add  r Use here  x Override  f Off here  e Edit  d Remove  Enter View"
+	case recipients, defaultAgents:
 		return "Space Toggle  Enter Review  Esc Back"
 	case replaceRule:
 		return "Enter Compare  Esc Back"
 	case conflictPage:
 		return m.conflictFooter()
-	case preferences:
-		return "r Agents  b Export  o Portable  x Replace  Enter View  e Edit  d Remove"
 	case portablePreferences:
 		return "Enter Restore  d Revoke  Esc Back"
 	case managed:
@@ -316,14 +343,8 @@ func (m *Model) contextFooter() string {
 }
 
 func (m *Model) pageFooter() string {
-	if group := m.foundRule(); group != nil {
-		if len(group.sources) > 1 {
-			return "Enter Preview  g Source  d Hide  o Portable"
-		}
-		return "Enter Preview  d Hide  o Portable  Esc Back"
-	}
-	if m.page == preferences && len(m.rules.Items) == 0 {
-		return "o Portable  Esc Back"
+	if m.page == preferences {
+		return m.preferenceFooter()
 	}
 	if m.page == notes && m.noteProvider != "" {
 		if m.width < narrow {
@@ -387,7 +408,7 @@ func (m *Model) footer() string {
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
-		return "Enter Edit   o Obsidian   r Reset   Esc Back"
+		return "Enter Edit   p Defaults   o Obsidian   r Reset   Esc Back"
 	case vaultPage:
 		if m.vault.changes != nil {
 			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
@@ -460,6 +481,10 @@ func (m *Model) pageStatus() string {
 		return fmt.Sprintf("%d selected · %d hidden", len(m.selected), m.hiddenSelections())
 	case vaultPage:
 		return m.vaultStatus()
+	case defaultAgents:
+		return cmp.Or(m.defaults.override, m.defaults.Items[m.sharePos].Text)
+	case personalDefaults:
+		return "Editing or removing a default affects all projects"
 	case settings:
 		return "Portable → settings.toml    Local → profile.toml"
 	case home:
@@ -552,10 +577,13 @@ func (m *Model) emptyList() string {
 		return "No matches. Press / to change the filter."
 	}
 	if m.page == portablePreferences {
-		return "No portable copies for this project. Press Esc, then b on a local rule."
+		return "No portable copies here.\nPress Esc, then b on a saved\nproject preference."
+	}
+	if m.page == personalDefaults {
+		return "No personal defaults yet.\nPress a to add one. Choose agents\nseparately for each project."
 	}
 	if m.page == preferences {
-		return "No preferences yet. Press o for portable copies or use w then c for capture."
+		return "No preferences yet.\nPress o for portable copies or\np for personal defaults."
 	}
 	if m.page == notes {
 		if m.noteProvider != "" {
@@ -571,8 +599,8 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
-	case preferences:
-		return "r Agents  b Export  o Portable"
+	case personalDefaults:
+		return "a Add  r Use  x Change  f Off  ?"
 	case notes:
 		return "a Add  e Edit  v Suggest  s Share"
 	case home:
@@ -595,7 +623,7 @@ func (m *Model) smallFooter() string {
 		}
 		return "Space Toggle  Ctrl+S Review"
 	case settings:
-		return "o Obsidian  Enter Edit  r Reset"
+		return "p Defaults  o Obsidian  Enter"
 	case vaultPage:
 		if m.vault.changes != nil {
 			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
@@ -629,4 +657,35 @@ func (m *Model) rowHint(value, label string, width int) string {
 		return ansi.Truncate(hint, max(1, width-lipgloss.Width(label)-3), "…")
 	}
 	return hint
+}
+
+func (m *Model) settingsRows() []row {
+	var rows []row
+	for i, f := range m.prefs.Fields() {
+		value := cmp.Or(f.Value, "Default")
+		rows = append(rows, row{label: f.Key + "   " + value, hint: f.Scope + " · " + f.Source, index: i})
+	}
+	return rows
+}
+
+func (m *Model) preferenceFooter() string {
+	if group := m.foundRule(); group != nil {
+		if m.width < narrow {
+			if len(group.sources) > 1 {
+				return "Enter View g Source d Hide o p ?"
+			}
+			return "Enter View d Hide o Open p Def ?"
+		}
+		if len(group.sources) > 1 {
+			return "Enter Preview  g Source  d Hide  o Portable  p Defaults"
+		}
+		return "Enter Preview  d Hide  o Portable  p Defaults  Esc Back"
+	}
+	if len(m.rules.Items) == 0 {
+		return "o Portable  p Defaults  Esc Back"
+	}
+	if m.width < narrow {
+		return "r Agents b Export o Open p Def ?"
+	}
+	return "r Agents  b Export  o Portable  p Defaults  x Replace  e Edit  d Del  ?"
 }

@@ -78,18 +78,27 @@ func standingRule(prompt string, projectNote bool) string {
 }
 
 func validPreference(text string) bool {
-	if text == "" || len(text) > maxPreferenceBytes || !utf8.ValidString(text) || strings.TrimSpace(text) != text {
-		return false
-	}
-	for _, r := range text {
-		if !unicode.IsPrint(r) {
-			return false
-		}
-	}
+	return newPreferenceValidator()(text)
+}
+
+// Compile the privacy checks once per review, even for a catalog containing
+// different wording in many checkouts.
+func newPreferenceValidator() func(string) bool {
 	private := regexp.MustCompile(
 		`(?i)\b(?:password|passphrase|api[ _-]?key|secret|bearer|token|credential|sk-[a-z0-9_-]{12,})\b|\S+@\S+`,
 	)
-	return !private.MatchString(text) && !Sensitive(models.File{Data: []byte(text)})
+	sensitive := sensitiveContent()
+	return func(text string) bool {
+		if text == "" || len(text) > maxPreferenceBytes || !utf8.ValidString(text) || strings.TrimSpace(text) != text {
+			return false
+		}
+		for _, r := range text {
+			if !unicode.IsPrint(r) {
+				return false
+			}
+		}
+		return !private.MatchString(text) && !sensitive.MatchString(text)
+	}
 }
 
 // ProjectAgents lists clients supporting the shared skill and project preferences.
@@ -111,9 +120,13 @@ func (p *Preferences) Check() error {
 	if p.Revision < 0 || len(p.Items) > maxRules || (p.Revision == 0 && len(p.Items) > 0) {
 		return errors.New("invalid preference set")
 	}
+	if len(p.Items) == 0 {
+		return nil
+	}
+	validText := newPreferenceValidator()
 	seen := map[string]bool{}
 	for _, item := range p.Items {
-		if !models.ValidName(item.ID) || seen[item.ID] || !validPreference(item.Text) ||
+		if !models.ValidName(item.ID) || seen[item.ID] || !validText(item.Text) ||
 			!item.validOrigins() ||
 			(len(item.Targets) > 0 && !validTargets(item.Targets)) {
 			return errors.New("invalid project preference")

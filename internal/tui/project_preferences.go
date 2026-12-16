@@ -114,18 +114,7 @@ func (m *Model) reviewReplacement() tea.Cmd {
 		proposal.Text,
 	)
 	return m.decidePreference(prior.ID, "replace", proposal.ID, "Replace approved rule?",
-		detail+"\n\nOnly the new wording will be sent on startup. "+deliveryWarning(targets))
-}
-
-func deliveryWarning(target string) string {
-	warning := "Hosted agents may receive the rule."
-	if strings.Contains(target, codexName) {
-		warning += " Codex treats it as a developer instruction."
-	}
-	if strings.Contains(target, antigravityName) {
-		warning += " Antigravity workspace hooks can run in the CLI and App."
-	}
-	return warning
+		detail+"\n\nOnly the new wording will be sent on startup. "+cli.DeliveryWarning(targets))
 }
 
 func (m *Model) decidePreference(id, action, value, title, body string) tea.Cmd {
@@ -196,7 +185,7 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 		if key == keySave {
 			target = strings.Join(m.choices, ",")
 		}
-		warning := "This replaces the recipient list. " + deliveryWarning(target)
+		warning := "This replaces the recipient list. " + cli.DeliveryWarning(target)
 		return m.decidePreference(
 			item.ID,
 			"approve",

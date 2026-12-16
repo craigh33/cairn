@@ -78,6 +78,7 @@ type Model struct {
 	discoveryState
 	artwork
 
+	defaults     defaultsState
 	conflicts    []cli.MemoryConflict
 	rules        cli.PreferenceReview
 	foundRules   []foundRule
@@ -249,6 +250,7 @@ func (m *Model) goTo(page string) {
 	if page == home || page == notes {
 		m.vault = vaultState{}
 		m.switcher = switchState{}
+		m.defaults = defaultsState{}
 		m.conflicts = nil
 		m.rules = cli.PreferenceReview{}
 		m.foundRules = nil
@@ -422,10 +424,7 @@ func (m *Model) keys(key string) tea.Cmd {
 			return m.accept()
 		}
 	case "?":
-		if m.page == home || m.page == notes || m.page == library || m.page == scan || m.page == settings ||
-			m.page == providers {
-			m.show(shortcuts, helpText)
-		}
+		m.showShortcuts()
 	default:
 		return m.shortcut(key)
 	}
@@ -495,9 +494,16 @@ func (m *Model) actionKey(key string) tea.Cmd {
 		return m.conflictKey(key)
 	case portablePreferences:
 		return m.copyKey(key)
+	case personalDefaults:
+		return m.defaultKey(key)
+	case defaultAgents:
+		return m.defaultAgentKey(key)
 	case recipients:
 		return m.recipientKey(key)
 	case preferences:
+		if key == "p" {
+			return m.openDefaults()
+		}
 		return m.preferenceKey(key)
 	case switchAgent:
 		return m.switchKey(key)
@@ -517,12 +523,7 @@ func (m *Model) actionKey(key string) tea.Cmd {
 	case vaultPage:
 		return m.vaultKey(key)
 	case settings:
-		if key == "o" {
-			return m.openVault()
-		}
-		if key == "r" {
-			return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
-		}
+		return m.settingsKey(key)
 	case review:
 		if key == "d" && m.plan.HasDuplicates() {
 			w := m.workspace
@@ -581,12 +582,8 @@ func (m *Model) enter() tea.Cmd {
 	switch m.page {
 	case importGroups:
 		return m.importKey(keyEnter)
-	case conflictPage:
-		return m.conflictKey(keyEnter)
-	case portablePreferences:
-		return m.copyKey(keyEnter)
-	case recipients:
-		return m.recipientKey(keyEnter)
+	case conflictPage, portablePreferences, personalDefaults, defaultAgents, recipients:
+		return m.actionKey(keyEnter)
 	case replaceRule:
 		return m.reviewReplacement()
 	case preferences:
@@ -693,6 +690,10 @@ func (m *Model) escape() tea.Cmd {
 			return m.reload()
 		}
 		m.goTo(settings)
+	case personalDefaults:
+		return m.leaveDefaults()
+	case defaultAgents:
+		m.page, m.pos, m.status = personalDefaults, m.sharePos, ""
 	case recipients, replaceRule, portablePreferences:
 		m.page, m.pos, m.status = preferences, m.sharePos, ""
 	case destinations:
@@ -717,4 +718,27 @@ func (m *Model) escape() tea.Cmd {
 		m.goTo(home)
 	}
 	return nil
+}
+
+func (m *Model) settingsKey(key string) tea.Cmd {
+	switch key {
+	case "o":
+		return m.openVault()
+	case "p":
+		return m.openDefaults()
+	case "r":
+		return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
+	}
+	return nil
+}
+
+func (m *Model) showShortcuts() {
+	switch m.page {
+	case preferences:
+		m.show(shortcuts, preferenceHelp)
+	case personalDefaults:
+		m.show(shortcuts, defaultHelp)
+	case home, notes, library, scan, settings, providers:
+		m.show(shortcuts, helpText)
+	}
 }
