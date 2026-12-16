@@ -1,4 +1,4 @@
-"""Check skill discovery and explicit Cairn calls using isolated profiles and loopback responses."""
+"""Check skill discovery, preference delivery and explicit calls in disposable loopback sessions."""
 
 import argparse
 import json
@@ -103,12 +103,31 @@ def tool_result(tool, request):
     raise RuntimeError(f"{tool} did not return a Cairn result. Check shell access and sandbox support.")
 
 
-def requests(binary, tool, env, repo, prompt, command=None, save=False, flags=(), verb=None):
+def codex_hook_fixture(repo, approved):
+    # Native approvals from reviewing Cairn's two exact commands with Codex CLI 0.177.4.
+    # Never derive trust from the files under test. A changed command needs a new review.
+    reviewed = {
+        "session_start": "67bcea2d39dd7222e2542a5ce8b36b422a0e22f3c17056b78db6220805ddadde",
+        "user_prompt_submit": "0ef67f7a57f7220f21a35776d56f36722cb6d7a3f149ed3f44607a5432c09411",
+    }
+    with (repo.parent / ".codex/config.toml").open("a") as config:
+        config.write(f'\n[projects.{json.dumps(str(repo))}]\ntrust_level="trusted"\n')
+        if not approved:
+            return
+        for event, digest in reviewed.items():
+            key = json.dumps(f"{repo}/.codex/hooks.json:{event}:0:0")
+            config.write(f'[hooks.state.{key}]\ntrusted_hash="sha256:{digest}"\n')
+
+
+def requests(binary, tool, env, repo, prompt, command=None, save=False, flags=(), verb=None,
+             reviewed_hooks=None):
     with HTTPServer(("127.0.0.1", 0), Fixture) as server:
         server.requests = []
         server.command = command
         env = env.copy()
         args = client(tool, repo.parent, f"http://127.0.0.1:{server.server_port}", env, save, verb)
+        if tool == "codex" and reviewed_hooks is not None:
+            codex_hook_fixture(repo, reviewed_hooks)
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -171,9 +190,87 @@ def setup(options, base, name):
                NO_PROXY="127.0.0.1", TERM="dumb")
     subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
 
-    def run(*args):
-        return subprocess.check_output([options.cairn, *args], cwd=repo, env=env, text=True)
+    def run(*args, cwd=repo):
+        return subprocess.check_output([options.cairn, *args], cwd=cwd, env=env, text=True)
     return repo, env, run
+
+
+def preferences(options, source, target, base):
+    repo, env, run = setup(options, base, "preferences")
+    run("settings", "set", "providers", "claude,codex")
+    run("sync")
+    for tool in (source, target):
+        run("switch", tool, "--capture", "--apply")
+    note, handoff, other_note = (secrets.token_hex(6) for _ in range(3))
+    run("agent", "remember", "Private decision " + note)
+    run("agent", "wrap-up", "0", "Private summary " + handoff)
+    loch, glen = "Loch" + secrets.token_hex(6), "Glen" + secrets.token_hex(6)
+    original = f"always include test results under {loch} in PR descriptions."
+    revised = f"always list test commands and outcomes under {glen} in PR descriptions."
+    prompt = "Draft the PR description for this change."
+
+    def fresh(tool, stage, active=None, *, suggest=None, cwd=repo, reviewed=True):
+        question = "For this repo, " + suggest if suggest else prompt
+        calls = requests(getattr(options, tool), tool, env, cwd, question, reviewed_hooks=reviewed)
+        initial = json.dumps(calls[0])
+        if len(calls) != 1 or question not in initial:
+            raise RuntimeError(f"{tool} {stage}: expected one first request with the fixture prompt")
+        if any(marker in initial for marker in (note, handoff, other_note)):
+            raise RuntimeError(f"{tool} {stage}: private content reached the endpoint")
+        # A notice proves the hook ran even when there should be no preference.
+        if ("Cairn has project memories" in initial) != reviewed:
+            raise RuntimeError(f"{tool} {stage}: unexpected startup hook status")
+        if ("A Cairn project handoff is available" in initial) != (reviewed and cwd == repo):
+            raise RuntimeError(f"{tool} {stage}: unexpected handoff notice")
+        for rule, marker in ((original, loch), (revised, glen)):
+            if initial.count(marker) != int(rule in (active, suggest)):
+                raise RuntimeError(f"{tool} {stage}: unexpected preference visibility")
+        if active:
+            field, role = ("input", "developer") if tool == "codex" else ("messages", "system")
+            if not any(item.get("role") == role and active in json.dumps(item) for item in calls[0][field]):
+                raise RuntimeError(f"{tool} {stage}: preference missing from startup context")
+
+    def review():
+        return json.loads(run("preferences", "list"))
+
+    fresh(source, "capture", suggest=original)
+    pending = review()
+    rule, = pending["items"]
+    if rule["source"] != source or rule["text"] != original or rule.get("targets"):
+        raise RuntimeError("Expected a private suggestion from the source client")
+    fresh(target, "pending")
+    run("preferences", "approve", rule["id"], str(pending["revision"]), target)
+    if target == "codex":
+        fresh(target, "without native approval", reviewed=False)
+    fresh(target, "approved", original)
+    fresh(source, "excluded recipient")
+
+    # Enable a real second checkout in the same home, then return to the original.
+    other = repo.parent / "unrelated"
+    subprocess.run(["git", "init", "-q", other], cwd=repo.parent, env=env, check=True)
+    run("switch", target, "--capture", "--apply", cwd=other)
+    run("agent", "remember", "Other decision " + other_note, cwd=other)
+    fresh(target, "unrelated checkout", cwd=other)
+    run("switch", target, "--capture", "--apply")
+
+    fresh(target, "suggest correction", original, suggest=revised)
+    correction = review()
+    suggestion, = [item for item in correction["items"] if item["id"] != rule["id"]]
+    if suggestion["source"] != target or suggestion["text"] != revised or suggestion.get("targets"):
+        raise RuntimeError("Expected a private correction from the receiving client")
+    fresh(target, "correction pending", original)
+    run("preferences", "replace", rule["id"], str(correction["revision"]), suggestion["id"])
+    updated = review()
+    if (updated["revision"] != correction["revision"] + 1 or
+            updated["items"] != [dict(rule, text=revised, corrected_by=target, targets=[target])]):
+        raise RuntimeError("Correction lost the source, identity, recipients or revision")
+    fresh(target, "corrected", revised)
+    run("preferences", "remove", rule["id"], str(updated["revision"]))
+    fresh(target, "withdrawn")
+    if review()["items"]:
+        raise RuntimeError("Preference remained in review after withdrawal")
+    print(source, "to", target, "verified approval, scope, correction and withdrawal on fresh requests",
+          flush=True)
 
 
 def native_topic(options, base):
@@ -277,18 +374,26 @@ if __name__ == "__main__":
     parser.add_argument("--cairn", type=Path, default=Path("bin/cairn"))
     parser.add_argument("--claude", type=Path, required=True)
     parser.add_argument("--codex", type=Path, required=True)
-    parser.add_argument("--discovery-only", action="store_true", help="Inspect initial requests without tool calls")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--discovery-only", action="store_true", help="Inspect skill discovery without tool calls")
+    mode.add_argument("--preferences-only", action="store_true", help="Check fresh sessions with project hooks")
     options = parser.parse_args()
     for name in ("cairn", "claude", "codex"):
         setattr(options, name, getattr(options, name).resolve(strict=True))
-    with tempfile.TemporaryDirectory() as tmp:
-        discovery(options, Path(tmp).resolve())
+    directions = [("claude", "codex"), ("codex", "claude")]
+    if not options.preferences_only:
+        with tempfile.TemporaryDirectory() as tmp:
+            discovery(options, Path(tmp).resolve())
     if not options.discovery_only:
+        for source, target in directions:
+            with tempfile.TemporaryDirectory() as tmp:
+                preferences(options, source, target, Path(tmp).resolve())
+    if not (options.discovery_only or options.preferences_only):
         with tempfile.TemporaryDirectory() as tmp:
             native_topic(options, Path(tmp).resolve())
         with tempfile.TemporaryDirectory() as tmp:
             vault_recall(options, Path(tmp).resolve())
-        for source, target in [("claude", "codex"), ("codex", "claude")]:
+        for source, target in directions:
             with tempfile.TemporaryDirectory() as tmp:
                 exercise(options, source, target, Path(tmp).resolve())
             with tempfile.TemporaryDirectory() as tmp:

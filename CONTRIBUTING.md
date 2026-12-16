@@ -24,6 +24,7 @@ Install both hook stages before contributing. The hooks check whitespace, final 
 
 - Use synthetic fixtures. Keep private memories, credentials and personal dotfiles out of the repository and logs.
 - Add tests beside the implementation. Document changes to public Go APIs, CLI behaviour and provider support.
+- For user-facing changes, update the relevant [task in the guide](docs/usage.md). Verify the steps from a fresh profile. Say what changes, who can read it and how to undo it. Link to [provider details](docs/providers/README.md) for client-specific limits.
 - Describe the change, its compatibility impact and how you verified it. Resolve review threads, check CI and squash merge with a Conventional Commit title.
 
 ## Maintainers
