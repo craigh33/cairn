@@ -36,7 +36,17 @@ In isolated Linux profiles on 15 December 2026, Claude Code 2.1.346 and Codex CL
 
 Choose **c** to include local checks for explicit requests to remember a project preference. [Review the wording and choose recipients](../usage.md#project-preferences) before a suggestion becomes active. Antigravity checks the first model invocation through [PreInvocation](antigravity.md#project-memory-and-hooks). Claude Code and Codex use UserPromptSubmit and accept events up to 64 KiB for the current directory.
 
-In isolated Linux profiles on 15 December 2026 the same clients sent synthetic project rules to the local capture command. A local endpoint saw no pending Claude rule in a fresh Codex request. After approval, Codex included it in a developer message. A Codex rule approved for Claude appeared in the next Claude request and disappeared after removal. These checks measure delivery. They leave adherence by a live model untested.
+On 16 December 2026 we used Claude Code 2.1.346 and Codex CLI 0.177.4 on Linux. Each client suggested a project preference for the other. The [loopback test](#repeat-the-client-test) started a fresh client process for each request in a disposable profile per direction. To check delivery we asked only “Draft the PR description for this change.”
+
+| State | What reached the local endpoint |
+| --- | --- |
+| Awaiting approval | No preference |
+| Approved for the other client | The receiving client sent the exact rule. Codex used a developer message and Claude Code used a system message. The source client omitted it. |
+| A second project with startup enabled | Its own search hint and no rule from the first project |
+| Correction suggested by the receiving client | The original rule until review, then only the replacement |
+| Withdrawn | No rule in the next session |
+
+Private note and handoff text stayed out of every request in the preference test. Codex needed native hook approval even in a trusted project. Existing sessions can retain earlier text. These checks establish first-request visibility. They cannot tell us whether a model follows the preference, whether it is relevant to another task or how other clients behave.
 
 ## Asking about a past decision
 
@@ -81,8 +91,8 @@ make build
 python3 -B docs/providers/check_recall.py --claude /path/to/claude --codex /path/to/codex
 ```
 
-Add `--discovery-only` to inspect the initial requests for a plain question with no tool calls. The local endpoint supplies the response, so this check cannot measure a live model’s selection rate.
+Add `--discovery-only` to inspect skill discovery or `--preferences-only` to repeat the [project preference checks](#project-preferences) without shell tool calls. Both use a scripted response. The preference test installs Cairn’s hooks in disposable checkouts. It reproduces the two native Codex command approvals from the pinned client in the temporary profile only. Review the commands in your client’s `/hooks` screen before using them in a real checkout.
 
-The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running this check. First, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed. Separate checks save a temporary wrap-up in each client, read it explicitly in the other and verify clearing it.
+The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running the full check. After discovery and preference delivery, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed. Separate checks save a temporary wrap-up in each client, read it explicitly in the other and verify clearing it.
 
 Codex searches with a read-only sandbox. Saving uses workspace write access plus the temporary Cairn state directory. The test supplies no account credentials. Machine-wide client policies may still apply. The check measures explicit invocation and tool results. A model's choice to invoke a skill automatically needs separate evaluation.
