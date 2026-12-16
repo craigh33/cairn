@@ -3,6 +3,7 @@ package tui_test
 import (
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,8 +18,9 @@ func TestMemorySuggestionReview(t *testing.T) {
 	}
 	t.Chdir(repo)
 	key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(repo, "-")
+	const topic = "---\nname: tests\ndescription: Private metadata\ntype: feedback\n---\n\nAlways run tests.\n"
 	for _, name := range []string{"one", "two"} {
-		fixture(t, home, ".claude/projects/"+key+"/memory/"+name+".md", "Always run tests.\n")
+		fixture(t, home, ".claude/projects/"+key+"/memory/"+name+".md", topic)
 	}
 	s.complete(s.model.Init())
 	s.complete(s.press('w'))
@@ -36,6 +38,9 @@ func TestMemorySuggestionReview(t *testing.T) {
 	s.show("Suggest project preference?")
 	s.show("claude · memory")
 	s.show("No agent receives")
+	if strings.Contains(s.model.View().Content, "Private metadata") {
+		t.Fatal("included the topic header in the rule")
+	}
 	s.press(tea.KeyEsc)
 	s.show("Memories")
 	s.complete(s.press('v'))

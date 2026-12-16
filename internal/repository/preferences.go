@@ -42,7 +42,7 @@ func (s *Notes) SavePreferences(ctx context.Context, binding string, p service.P
 }
 
 // SaveMemorySuggestion checks the reviewed memory and preference revisions
-// together. A changed or deleted note cannot create a pending suggestion.
+// in one transaction. The suggestion keeps that snapshot across later edits.
 func (s *Notes) SaveMemorySuggestion(
 	ctx context.Context,
 	binding string,

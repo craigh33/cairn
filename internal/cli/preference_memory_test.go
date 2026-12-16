@@ -9,6 +9,7 @@ import (
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func previewSuggestion(t *testing.T) (cli.MemorySuggestion, models.Memory) {
@@ -105,5 +106,42 @@ func TestMemorySuggestionStaleReview(t *testing.T) {
 				t.Fatal("saved stale suggestion")
 			}
 		})
+	}
+}
+
+func TestMemorySuggestionChecksTheWholeTopic(t *testing.T) {
+	switchHome(t)
+	runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := switchStore(t.Context(), prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	const text = "---\ntype: feedback\ndescription: password=synthetic\n---\nAlways run tests."
+	note, err := service.NewMemories(db).Add(t.Context(), models.Scope{Project: "garden"}, text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note.Source = models.Origin{Tool: "claude", Format: "auto-memory"}
+	note.Revision++
+	if err = db.Save(t.Context(), []service.Change{{Memory: note, Expected: note.Revision - 1}}); err != nil {
+		t.Fatal(err)
+	}
+	note, err = db.Get(t.Context(), note.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.SuggestFromMemory(
+		t.Context(),
+		switchStore,
+		prefs,
+		note,
+	); err == nil ||
+		!strings.Contains(err.Error(), "unrestricted") {
+		t.Fatal("missed sensitive metadata", err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/mappers/claude"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -72,7 +73,7 @@ func SuggestFromMemory(
 	if err != nil {
 		return MemorySuggestion{}, err
 	}
-	added, err := rules.SuggestMemory(w.Project, current)
+	added, err := suggestRule(w.Project, current, &rules)
 	if err != nil {
 		return MemorySuggestion{}, err
 	}
@@ -80,6 +81,21 @@ func SuggestFromMemory(
 		return MemorySuggestion{}, errors.New("already in Project preferences")
 	}
 	return MemorySuggestion{note: current, prefs: prefs, key: key, repo: repo, next: rules}, nil
+}
+
+func suggestRule(project string, note models.Memory, rules *service.Preferences) (bool, error) {
+	if note.Source.Tool == claudeTool && note.Source.Format == "auto-memory" {
+		// Check the whole source before excluding metadata from the proposal.
+		if !eligibleMemory(note, models.Scope{Project: project}) {
+			return false, errors.New("choose an unrestricted memory from the current project")
+		}
+		body, err := claude.FeedbackBody(note.Content)
+		if err != nil {
+			return false, err
+		}
+		note.Content = body
+	}
+	return rules.SuggestMemory(project, note)
 }
 
 // On Windows Stat on the open directory captures its ID before it can move.

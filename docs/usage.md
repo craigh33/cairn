@@ -201,6 +201,8 @@ Inspect the current handoff with `cairn agent handoff`. Use its revision in `cai
 
 ### Project preferences
 
+**Start from a memory.** In **Memories**, press **g** if you need to expand a group. Highlight one unrestricted note from the approved project, such as “Always include test results in PR descriptions.” Press **v** to preview and **y** to save a private suggestion. Press **r** to choose agents with startup enabled. Editing or deleting the note later leaves the preference unchanged.
+
 Tell one agent how you want pull requests written and decide which agents should receive the preference.
 
 1. In the project, open Cairn and press **w**. Choose the client that should capture suggestions. Press **c**, then **Enter** to review and **y** to apply. This includes the skill and startup refresh. Repeat for each receiving client, using **s** for startup alone or **c** for capture too. Review each client's `/hooks` screen. Codex requires explicit hook trust.
