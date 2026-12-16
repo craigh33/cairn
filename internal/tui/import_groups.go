@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -11,16 +12,64 @@ import (
 	"github.com/craigh33/cairn/internal/cli"
 )
 
-const importGroups = "Review imports"
-const groupPreview = "Approve one import"
+const (
+	importGroups       = "Review imports"
+	groupPreview       = "Approve one import"
+	privateDestination = "Private Memories"
+	libraryDestination = "Portable Library"
+)
+
+type importCounts struct {
+	saved, unchanged, skipped  int
+	pending, conflicts, failed int
+}
+
+func (c importCounts) plus(other importCounts) importCounts {
+	c.saved += other.saved
+	c.unchanged += other.unchanged
+	c.skipped += other.skipped
+	c.pending += other.pending
+	c.conflicts += other.conflicts
+	c.failed += other.failed
+	return c
+}
 
 type importSelection struct {
-	group                                        cli.ImportGroup
-	tool                                         string
-	private                                      bool
-	count                                        int
-	saved, unchanged, skipped, conflicts, failed int
-	done                                         bool
+	group   cli.ImportGroup
+	tool    string
+	private bool
+	count   int
+	counts  importCounts
+	done    bool
+}
+
+func (m *Model) importTotals() string {
+	byDestination := make(map[string]importCounts)
+	maps.Copy(byDestination, m.completedImports)
+	for _, g := range m.groups {
+		if !g.done {
+			destination := g.destination()
+			byDestination[destination] = byDestination[destination].plus(g.counts)
+		}
+	}
+	var sections []string
+	for _, destination := range []string{libraryDestination, privateDestination} {
+		if c, ok := byDestination[destination]; ok {
+			total := c.saved + c.unchanged + c.skipped + c.pending + c.conflicts + c.failed
+			sections = append(sections, fmt.Sprintf(
+				"%s · %s\n%d saved · %d unchanged\n%d skipped · %d pending\n%s · %d failed",
+				destination,
+				countLabel(total, "item"),
+				c.saved,
+				c.unchanged,
+				c.skipped,
+				c.pending,
+				countLabel(c.conflicts, "conflict"),
+				c.failed,
+			))
+		}
+	}
+	return strings.Join(sections, "\n\n")
 }
 
 func (m *Model) queueSelection(open bool) tea.Cmd {
@@ -40,7 +89,10 @@ func (m *Model) queueSelection(open bool) tea.Cmd {
 		m.status = err.Error()
 		return nil
 	}
-	selection := importSelection{group: group, tool: m.workspace.Tool, private: src.path != "", count: len(ids)}
+	selection := importSelection{
+		group: group, tool: m.workspace.Tool, private: src.path != "", count: len(ids),
+		counts: importCounts{pending: len(ids)},
+	}
 	m.groups = append(m.groups, selection)
 	slices.SortStableFunc(m.groups, func(a, b importSelection) int {
 		return strings.Compare(a.destination(), b.destination())
@@ -67,19 +119,20 @@ func (m *Model) openGroups() {
 
 func (g importSelection) destination() string {
 	if g.private {
-		return "Private Memories"
+		return privateDestination
 	}
-	return "Portable Library"
+	return libraryDestination
 }
 
 func (g importSelection) outcome() string {
+	c := g.counts
 	switch {
 	case g.done:
-		return fmt.Sprintf("%d saved · %d unchanged · %d skipped", g.saved, g.unchanged, g.skipped)
-	case g.conflicts > 0:
-		return countLabel(g.conflicts, "conflict") + " · Enter to retry"
-	case g.failed > 0:
-		return fmt.Sprintf("%d failed · Enter to retry", g.failed)
+		return fmt.Sprintf("%d saved · %d unchanged · %d skipped", c.saved, c.unchanged, c.skipped)
+	case c.conflicts > 0:
+		return countLabel(c.conflicts, "conflict") + " · Enter to retry"
+	case c.failed > 0:
+		return fmt.Sprintf("%d failed · Enter to retry", c.failed)
 	default:
 		return countLabel(g.count, "item") + " · Review"
 	}
@@ -107,6 +160,9 @@ func (m *Model) pendingImports() bool {
 func (m *Model) importKey(key string) tea.Cmd {
 	g := m.groups[m.pos]
 	switch key {
+	case "t":
+		m.status = ""
+		m.show("Import totals", m.importTotals())
 	case "x":
 		m.groups = slices.Delete(m.groups, m.pos, m.pos+1)
 		if len(m.groups) == 0 {
@@ -141,6 +197,7 @@ func (m *Model) previewGroup(keep bool) tea.Cmd {
 		return result{discard: plan.Portable.Release, apply: func(ui *Model) {
 			ui.groupPreview.Portable.Release()
 			ui.status = ""
+			ui.groups[ui.pos].counts = importCounts{pending: g.count}
 			ui.groupPreview = plan
 			ui.page = groupPreview
 			ui.detail = groupDetail(g, plan)
@@ -192,17 +249,34 @@ func (m *Model) backToGroups() {
 
 func (m *Model) finishGroup(plan cli.GroupReview) {
 	g := &m.groups[m.pos]
-	g.saved, g.unchanged, g.skipped = plan.New, plan.Unchanged, plan.Skipped
+	g.counts = importCounts{saved: plan.New, unchanged: plan.Unchanged, skipped: plan.Skipped}
 	g.done = true
 	g.group = cli.ImportGroup{}
+	// Removing a completed row cannot undo its approved outcome.
+	if m.completedImports == nil {
+		m.completedImports = make(map[string]importCounts)
+	}
+	dest := g.destination()
+	m.completedImports[dest] = m.completedImports[dest].plus(g.counts)
 	m.backToGroups()
 }
 
 func groupFailed(g importSelection, plan cli.GroupReview, err error) result {
 	return result{apply: func(ui *Model) {
 		ui.backToGroups()
-		g.conflicts = plan.Conflicts
-		g.failed = g.count - g.conflicts
+		// A conflict blocks approval for the rest of the group. When a
+		// save fails, only items that needed a write count as failed.
+		if plan.Conflicts > 0 {
+			g.counts = importCounts{
+				conflicts: plan.Conflicts,
+				unchanged: plan.Unchanged,
+				pending:   g.count - plan.Conflicts - plan.Unchanged,
+			}
+		} else {
+			g.counts = importCounts{
+				unchanged: plan.Unchanged, skipped: plan.Skipped, failed: g.count - plan.Unchanged - plan.Skipped,
+			}
+		}
 		ui.groups[ui.pos] = g
 		ui.status = err.Error()
 	}}
@@ -276,7 +350,7 @@ func (m *Model) importStatus(status string) string {
 		if m.width >= narrow {
 			return "Each group needs approval · No agent files change"
 		}
-		return m.groups[m.pos].outcome()
+		return strings.ReplaceAll(m.groups[m.pos].outcome(), " · ", "  ")
 	}
 	return status
 }
@@ -290,16 +364,21 @@ func (m *Model) importFooter() string {
 		return "y Save  Esc Back  ↑↓ Scroll"
 	case importGroups:
 		g := m.groups[m.pos]
-		if g.done && m.pendingImports() {
-			return "↑↓ Next  x Remove  Esc Back"
+		action := "Enter Review"
+		switch {
+		case g.done && m.pendingImports():
+			action = "↑↓ Next"
+		case g.done && g.private:
+			action = "Enter Memories"
+		case g.done:
+			action = "Enter Library"
+		case g.counts.failed > 0 || g.counts.conflicts > 0:
+			action = "Enter Retry"
 		}
-		if g.done && g.private {
-			return "Enter Memories  x Remove  Esc"
+		if m.width < narrow {
+			return action + "  t Totals  x  Esc"
 		}
-		if g.done {
-			return "Enter Library  x Remove  Esc"
-		}
-		return "Enter Review  x Remove  Esc"
+		return action + "  t Totals  x Remove  Esc Back"
 	case scan:
 		if m.width < narrow {
 			if m.sourceNote.path != "" {

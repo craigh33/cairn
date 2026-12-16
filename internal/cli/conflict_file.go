@@ -15,6 +15,13 @@ import (
 // ErrPrivateEditKept means the reviewed file has not changed since the private edit.
 var ErrPrivateEditKept = errors.New("source unchanged, kept your private edit")
 
+var (
+	errReviewedPath = errors.New(
+		"a different file has this memory ID, use the original path or rename the new file",
+	)
+	errReviewedDeletion = errors.New("deleted locally, review with cairn conflicts using the same source flags")
+)
+
 func reviewedHistory(file string, n models.Memory) (repository.History, error) {
 	name, err := filepath.Abs(file)
 	if err != nil {
@@ -40,9 +47,7 @@ func fileHistory(ctx context.Context, db *repository.Notes, file string, n model
 			return known, nil
 		}
 	}
-	return repository.History{}, errors.New(
-		"a different file has this memory ID, use the original path or rename the new file",
-	)
+	return repository.History{}, errReviewedPath
 }
 
 // PrepareSelection checks the same file identity and deletion marker for
@@ -78,7 +83,7 @@ func (w Workspace) PrepareSelection(
 		return NoteReview{}, explainFileConflict(ctx, db, h, n, err)
 	}
 	if len(plan.Notes) > 0 {
-		return NoteReview{}, errors.New("deleted locally, review with cairn conflicts using the same source flags")
+		return NoteReview{}, errReviewedDeletion
 	}
 	return plan, nil
 }
