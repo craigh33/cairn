@@ -46,7 +46,7 @@ func (o transfer) preparePortable(
 		return r, nil
 	}
 	if err = r.describeSelection(selected, diagnostics); err != nil {
-		return Review{}, err
+		return Review{PreviewOnly: true, decisions: decisions}, err
 	}
 
 	ids = slices.Clone(ids)

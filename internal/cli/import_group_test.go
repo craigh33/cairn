@@ -1,0 +1,131 @@
+package cli_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+)
+
+func TestGroupBindsReviewedFileAndSettings(t *testing.T) {
+	home := privateHome(t)
+	path := noteFile(t, home, "decision.md", "Keep the original text")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	w := cli.Workspace{Root: prefs.Config.Root, Tool: "codex"}
+	items, err := w.ReviewedFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{items[0].ID}
+	if _, err = w.GroupImport(prefs, items, ids, "", false); err == nil {
+		t.Fatal("accepted private note as configuration")
+	}
+	if _, err = w.GroupImport(prefs, items, append([]string{ids[0]}, ids...), path, false); err == nil {
+		t.Fatal("accepted ambiguous selection")
+	}
+	group, err := w.GroupImport(prefs, items, ids, path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items[0].Files[0].Data[0] = 'X'
+	ids[0] = "changed"
+	group.Items()[0].Files[0].Data[0] = 'X'
+	plan, err := group.Preview(ctx, testStore, false)
+	if err != nil || plan.New != 1 || plan.Action(items[0].ID) != "new" {
+		t.Fatal("selection changed", err)
+	}
+	aborted, cancel := context.WithCancel(ctx)
+	cancel()
+	if !errors.Is(plan.Save(aborted, testStore), context.Canceled) {
+		t.Fatal("ignored cancellation")
+	}
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude']\n")
+	if err = plan.Save(ctx, testStore); err == nil {
+		t.Fatal("approved a disconnected provider")
+	}
+	if _, err = os.Stat(prefs.Config.Database); !os.IsNotExist(err) {
+		t.Fatal("created private store during preview or cancellation")
+	}
+}
+
+func TestGroupLimitsClaudeTopics(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "memory")
+	write(t, dir, "a.md", "Reviewed decision")
+	write(t, dir, "b.md", "Other decision")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = prefs.Change(config.ProjectKey, "demo="+t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err = prefs.Save(config.ProjectKey); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	w := cli.Workspace{Root: prefs.Config.Root, Project: "demo", Repo: prefs.Machine.Repository, Tool: "claude"}
+	items, err := w.Topics(ctx, dir, io.Discard)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("expected two topics, got %d, err %v", len(items), err)
+	}
+	group, err := w.GroupImport(prefs, items, []string{items[0].ID}, dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := group.Preview(ctx, testStore, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "c.md", "Late arrival")
+	if err = plan.Save(ctx, testStore); err != nil {
+		t.Fatal(err)
+	}
+	db, err := testStore(ctx, prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	notes, err := db.ListAll(ctx)
+	if err != nil || len(notes) != 1 || notes[0].ID != items[0].ID || notes[0].Scope.Project != "demo" {
+		t.Fatal("import included a sibling or lost scope", err)
+	}
+	if _, err = os.Stat(filepath.Join(w.Root, "cairn.json")); !os.IsNotExist(err) {
+		t.Fatal("private save touched the library")
+	}
+}
+
+func TestGroupRejectsNewSensitiveData(t *testing.T) {
+	home := privateHome(t)
+	write(t, home, ".claude/rules/check.md", "Use go test")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := cli.Workspace{Root: prefs.Config.Root, Tool: "claude"}
+	items, err := w.Discover(t.Context(), io.Discard)
+	if err != nil || len(items) != 1 {
+		t.Fatal(err)
+	}
+	group, err := w.GroupImport(prefs, items, []string{items[0].ID}, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, ".claude/rules/check.md", "password=synthetic-private")
+	if _, err = group.Preview(t.Context(), nil, false); err == nil {
+		t.Fatal("updated sensitive source reached review")
+	}
+	items[0].Files[0].Data = []byte("password=synthetic-private")
+	if _, err = w.GroupImport(prefs, items, []string{items[0].ID}, "", false); err == nil {
+		t.Fatal("sensitive selection was accepted")
+	}
+}

@@ -19,10 +19,12 @@ const claudeName = "claude"
 const codexName = "codex"
 
 type discoveryState struct {
-	sources    []discovery.Provider
-	results    map[string]inventoryResult
-	sourcePos  int
-	sourceNote noteSource
+	groups       []importSelection
+	groupPreview cli.GroupReview
+	sources      []discovery.Provider
+	results      map[string]inventoryResult
+	sourcePos    int
+	sourceNote   noteSource
 }
 
 type inventoryResult struct {
@@ -106,6 +108,9 @@ func countLabel(count int, noun string) string {
 }
 
 func (m *Model) providerStatus() string {
+	if len(m.groups) > 0 {
+		return fmt.Sprintf("b Review imports (%d) · Esc clears selections", len(m.groups))
+	}
 	p := m.sources[m.pos]
 	if r, ok := m.results[p.Tool]; ok && r.err != nil {
 		return r.err.Error()
@@ -161,8 +166,14 @@ func (m *Model) providerDetails(lines []string, count int) []string {
 }
 
 func (m *Model) providerKey(key string) tea.Cmd {
+	if len(m.groups) > 0 && (key == "r" || key == "p") {
+		m.status = "b Review imports · Esc clears selections before changing scope"
+		return nil
+	}
 	tool := m.sources[m.pos].Tool
 	switch key {
+	case "b":
+		m.openGroups()
 	case keySpace, " ":
 		if m.selected[tool] {
 			delete(m.selected, tool)

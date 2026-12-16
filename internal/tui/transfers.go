@@ -67,6 +67,7 @@ func (m *Model) inventory() tea.Cmd {
 			ui.workspace = w
 			ui.diagnostics = ""
 			ui.goTo(library)
+			ui.discoveryState = discoveryState{}
 		}}
 	})
 }
