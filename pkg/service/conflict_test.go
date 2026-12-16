@@ -59,3 +59,62 @@ func TestLegacyMemoryAgreement(t *testing.T) {
 		t.Fatal("unsafe legacy import", err)
 	}
 }
+
+func TestEquivalentPortableAgreement(t *testing.T) {
+	t.Parallel()
+	source := syncNote()
+	source.Revision, source.Updated = 5, time.Now().UTC()
+	hash := fingerprint(t, source)
+	prior := service.Agreement{Base: source, Accepted: hash}
+	local := source
+	local.Revision++
+	repeat, err := service.CompareMemory(source, local, prior, hash)
+	if err != nil || repeat.Change != nil || repeat.Reason != "" || repeat.Next.Accepted != hash {
+		t.Fatal("repeat must preserve the ahead private revision", err)
+	}
+
+	stale := source
+	stale.Revision = 1
+	rollback, err := service.CompareMemory(stale, local, prior, hash)
+	if err != nil || rollback.Reason == "" || rollback.Change != nil || rollback.Next.Accepted != hash {
+		t.Fatal("an older matching checkout rewound the accepted revision", err)
+	}
+	if _, err = service.ComparePull(stale, []models.Memory{local}, prior, hash); err == nil {
+		t.Fatal("pull silently accepted an older matching checkout")
+	}
+	stale.Revision++
+	stale.Content = "historical edit"
+	if _, err = service.ComparePull(stale, []models.Memory{local}, rollback.Next, hash); err == nil {
+		t.Fatal("an older edit could replace the later decision")
+	}
+}
+
+func TestRepairLaggingPrivateRevision(t *testing.T) {
+	t.Parallel()
+	source := syncNote()
+	source.Revision, source.Updated = 3, time.Now().UTC()
+	prior := service.Agreement{Base: source, Accepted: fingerprint(t, source)}
+	local := source
+	local.Revision = 1
+	c, err := service.CompareMemory(source, local, prior, prior.Accepted)
+	if err != nil || c.Change == nil || c.Change.Expected != 1 || c.Change.Memory.Revision != 3 {
+		t.Fatal("did not reconcile a matching note behind an existing agreement", err)
+	}
+}
+
+func TestLegacyPortableRevision(t *testing.T) {
+	t.Parallel()
+	local := syncNote()
+	local.Revision, local.Updated = 5, time.Now().UTC()
+	incoming := local
+	incoming.Revision = 1
+	if _, err := service.ComparePull(
+		incoming, []models.Memory{local}, service.Agreement{}, fingerprint(t, local),
+	); err == nil {
+		t.Fatal("an older matching checkout replaced a legacy baseline")
+	}
+	c, err := service.ComparePull(incoming, []models.Memory{local}, service.Agreement{}, fingerprint(t, incoming))
+	if err != nil || c.Change != nil || c.Next.Base.Revision != incoming.Revision {
+		t.Fatal("a matching accepted source should upgrade the legacy baseline", err)
+	}
+}

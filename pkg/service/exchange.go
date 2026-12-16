@@ -40,37 +40,50 @@ func CompareNote(source, current models.Memory, baseline string) (bool, error) {
 	if next == old {
 		return false, nil
 	}
-	if old != baseline || source.Revision <= current.Revision || source.ID != current.ID ||
-		source.Scope != current.Scope ||
-		source.Path != current.Path ||
-		source.Source != current.Source {
+	if old != baseline || source.Revision <= current.Revision || !sameSyncIdentity(source.Entry, current.Entry) {
 		return false, errors.New("note conflict, compare both versions before retrying")
 	}
 	return true, nil
 }
 
+// ComparePull plans an explicit transfer against the private copies that
+// could share the note's ID or portable path.
+func ComparePull(note models.Memory, notes []models.Memory, prior Agreement, baseline string) (Comparison, error) {
+	if _, err := Fingerprint(note); err != nil {
+		return Comparison{}, err
+	}
+	var local models.Memory
+	for _, current := range notes {
+		if current.ID == note.ID {
+			local = current
+		} else if current.Path == note.Path {
+			return Comparison{}, errors.New("path belongs to another memory")
+		}
+	}
+	c, err := CompareMemory(note, local, prior, baseline)
+	if err != nil {
+		return Comparison{}, err
+	}
+	// Sync quietly preserves private edits and deletions when the source is
+	// unchanged. An explicit pull must tell the user it could not restore it.
+	if local.ID == "" && c.Change == nil {
+		return Comparison{}, errors.New("local note was deleted, review before restoring")
+	}
+	if c.Reason != "" || (c.Change == nil && !equivalent(note, local)) {
+		return Comparison{}, errors.New("note conflict, compare both versions before retrying")
+	}
+	return c, nil
+}
+
 // Pull restores one selected reviewed note without affecting any other record.
 func (s Memories) Pull(ctx context.Context, note models.Memory, baseline string) error {
-	if _, err := Fingerprint(note); err != nil {
-		return err
-	}
 	notes, err := s.store.List(ctx, note.Scope)
 	if err != nil {
 		return err
 	}
-	change := Change{Memory: note}
-	for _, current := range notes {
-		if current.ID != note.ID {
-			continue
-		}
-		changed, err := CompareNote(note, current, baseline)
-		if err != nil || !changed {
-			return err
-		}
-		change.Expected = current.Revision
+	c, err := ComparePull(note, notes, Agreement{}, baseline)
+	if err != nil || c.Change == nil {
+		return err
 	}
-	if change.Expected == 0 && baseline != "" {
-		return errors.New("local note was deleted, review before restoring")
-	}
-	return s.store.Save(ctx, []Change{change})
+	return s.store.Save(ctx, []Change{*c.Change})
 }

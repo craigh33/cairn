@@ -76,6 +76,34 @@ func TestNoteExchange(t *testing.T) {
 	}
 }
 
+func TestPullAfterConflict(t *testing.T) {
+	home, _ := switchHome(t)
+	root := filepath.Join(home, ".cairn")
+	send := machine(t)
+	id := strings.Fields(send(0, "add", "first"))[0]
+	send(0, "push", "--root", root, id)
+	runProject(t, 0, "memory", "pull", id)
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "private edit")
+	runProject(t, 1, "memory", "pull", id)
+	send(0, "update", "--revision", "1", id, "remote edit")
+	send(0, "push", "--root", root, id)
+	m := pendingMemory(t)
+	runProject(t, 0, approvalArgs(t, m.Key, "--keep", "incoming")...)
+	runProject(t, 0, "memory", "pull", id)
+	if n := privateVersion(t, id); n.Revision != 3 || n.Content != "remote edit" {
+		t.Fatal("repeat pull changed the resolved revision")
+	}
+	send(0, "update", "--revision", "2", id, "next change")
+	send(0, "push", "--root", root, id)
+	runProject(t, 0, "memory", "pull", id)
+	if n := privateVersion(t, id); n.Revision != 4 || n.Content != "next change" {
+		t.Fatal("pull compared source revision against the private clock")
+	}
+	runProject(t, 0, "memory", "delete", "--revision", "4", id)
+	runProject(t, 1, "memory", "pull", id)
+	runProject(t, 1, "memory", "show", id)
+}
+
 func TestMixedCheckout(t *testing.T) {
 	t.Parallel()
 	root, repo := t.TempDir(), t.TempDir()
@@ -101,5 +129,104 @@ func TestMixedCheckout(t *testing.T) {
 	secret := strings.Fields(a(0, "add", "password=synthetic-private-value"))[0]
 	if a(1, "push", "--root", root, "--dry-run", secret) != "" {
 		t.Fatal("leaked note")
+	}
+}
+
+func TestPullRollback(t *testing.T) {
+	t.Parallel()
+	ctx, root := t.Context(), t.TempDir()
+	send := machine(t)
+	id := strings.Fields(send(0, "add", "initial"))[0]
+	send(0, "push", "--root", root, id)
+	file := filepath.Join(t.TempDir(), "receiver.sqlite")
+	open := func(ctx context.Context, _ config.Config) (*repository.Notes, error) {
+		return sqlite.Open(ctx, file)
+	}
+	db, err := open(ctx, config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.DB.Close() })
+	pull := func(want int) {
+		t.Helper()
+		var out, diag bytes.Buffer
+		args := []string{"memory", "pull", "--root", root, id}
+		if got := cli.Execute(ctx, args, "dev", &out, &diag, open); got != want {
+			t.Fatalf("pull exit %d, want %d: %s", got, want, diag.String())
+		}
+	}
+	write(t, root, "personal/notes/"+id+".md", "password=synthetic-private-value")
+	pull(1)
+	if notes, e := db.ListAll(ctx); e != nil || len(notes) != 0 {
+		t.Fatal("sensitive note reached the private store", e)
+	}
+	write(t, root, "personal/notes/"+id+".md", "initial")
+	pull(0)
+	send(0, "update", "--revision", "1", id, "next")
+	send(0, "push", "--root", root, id)
+	// Fail the final write after the history and private note have been staged.
+	if _, err = db.DB.ExecContext(ctx, `CREATE TRIGGER stop_transfer BEFORE UPDATE ON cairn_note_baselines
+ BEGIN SELECT RAISE(ABORT, 'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	pull(1)
+	checkPull(t, db, root, id, "initial", 1)
+	if _, err = db.DB.ExecContext(ctx, "DROP TRIGGER stop_transfer"); err != nil {
+		t.Fatal(err)
+	}
+	pull(0)
+	pull(0)
+	checkPull(t, db, root, id, "next", 2)
+}
+
+func checkPull(t *testing.T, db *repository.Notes, root, id, body string, revision int64) {
+	t.Helper()
+	ctx := t.Context()
+	note, err := db.Get(ctx, id)
+	if err != nil || note.Revision != revision || note.Content != body {
+		t.Fatal("private note out of step with agreement", err)
+	}
+	histories, err := db.SourceHistories(ctx, repository.PortableSource, id)
+	if err != nil || len(histories) != 1 || histories[0].Version != revision ||
+		histories[0].Agreement.Base.Content != body {
+		t.Fatal("incorrect transfer history", err)
+	}
+	hash, err := db.Baseline(ctx, root, id)
+	if err != nil || hash == "" || hash != histories[0].Agreement.Accepted {
+		t.Fatal("transfer fingerprint does not match history", err)
+	}
+}
+
+func TestEquivalentPortableRevision(t *testing.T) {
+	for _, action := range []string{"pull", "sync"} {
+		t.Run(action, func(t *testing.T) {
+			home, _ := switchHome(t)
+			root := filepath.Join(home, ".cairn")
+			send := machine(t)
+			id := strings.Fields(send(0, "add", "original"))[0]
+			send(0, "push", "--root", root, id)
+			runProject(t, 0, "memory", "pull", id)
+			// While the receiver is offline the sender edits and reverts.
+			send(0, "update", "--revision", "1", id, "temporary")
+			send(0, "update", "--revision", "2", id, "original")
+			send(0, "push", "--root", root, id)
+			if action == "sync" {
+				runRefresh(t)
+			} else {
+				runProject(t, 0, "memory", "pull", id)
+			}
+			if n := privateVersion(t, id); n.Revision != 3 || n.Content != "original" {
+				t.Fatalf("newer identical checkout left private revision at %d", n.Revision)
+			}
+			if r := runRefresh(t); r.Unchanged != 1 || r.Updated != 0 {
+				t.Fatal("identical repeat changed the private note", r)
+			}
+			runProject(t, 0, "memory", "update", "--revision", "3", id, "legitimate edit")
+			runProject(t, 0, "memory", "push", id)
+			send(0, "pull", "--root", root, id)
+			if !strings.Contains(send(0, "show", id), "r4  legitimate edit") {
+				t.Fatal("receiver could not share the next edit")
+			}
+		})
 	}
 }
