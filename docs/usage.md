@@ -114,6 +114,7 @@ Press **t** in **Review imports** for totals by destination. Use the arrow keys 
 **x** removes a row from the review. Completed items still count towards the totals for this session in Providers. For a failed group, correct the problem and press **Enter** for a fresh preview. If you changed a source, remove that row, return to Providers with **Esc** and scan it again. Leaving Providers clears pending selections. This flow never installs a skill, changes an agent file or pushes to Git.
 
 ## Switch agents
+**Check existing access.** Press **i** in Switch agent or run `cairn agent status` in the checkout. Add `--json` for scripts. Cairn checks local approvals and installed files. Check hook trust in the client. Preview options start unchecked even if you already have access.
 
 Use **Switch agent** to install compatible project skills and optionally let a client look up decisions in Cairn. Antigravity, Claude Code and Codex can receive the memory skill. For Cursor and Kiro, use [reviewed imports](#bring-in-existing-memories) and search in Cairn. [Sharing a note as guidance](#share-a-memory) is a separate action that makes the text active in the destination.
 
