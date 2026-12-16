@@ -90,7 +90,9 @@ Choose your providers on first launch or in **Settings → Providers**. Press **
 4. Press **Space** to select or deselect a note. Filtering keeps your selections. The hidden count tells you how many selected notes are outside the filter. Press **r** to review the whole selection, including hidden notes. Cairn flags repeated text in the same scope or selection.
 5. Press **Esc** to change the selection or **y** to save to **Private Memories**. Cairn opens **Memories** with the first saved note highlighted. Press **Enter** to read it. Notes stay inactive and the **Portable Library** stays unchanged.
 
-For instructions, rules and skills, press **Enter** on a provider or select several with **Space** and press **s**. Confirm the scan with **y**, then open the results. Select items with **Space** and press **r** to review the portable import.
+For instructions, rules and skills, press **Enter** on a provider or select several with **Space** and press **s**. Confirm with **y** to compare the files with your **Portable Library**. Press **/** to filter by file, kind, provider, scope or estimated action (`new`, `duplicate`, `unchanged`, `conflict` or `blocked`). **Enter** explains an item. Blocked items cannot be selected.
+
+Select with **Space**. **r** recalculates the plan for your full selection, including hidden items. Check the final actions and file changes before confirming. To update estimates after changing a source, press **Esc** and scan again with **s**.
 
 In your repository, `cairn detect --repo . --project demo` checks [supported sources](providers/detection.md). To list Claude topics, run `cairn scan --from claude --memory --repo . --project demo`. Both checks are read-only.
 
