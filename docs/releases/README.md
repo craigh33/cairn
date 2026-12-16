@@ -1,5 +1,9 @@
 # Cairn
 
+Run Cairn in your project to [import a decision](#first-launch), find it later and choose when to share it. If you have a trusted [portable library](https://github.com/craigh33/cairn/blob/main/docs/usage.md#restore-on-another-machine), restore it as `~/.cairn` before the first launch.
+
+**Upgrading?** [Back up your database](https://github.com/craigh33/cairn/blob/main/docs/architecture/storage.md#upgrades-and-concurrent-edits) before opening a newer version. Launch can upgrade the schema and prevent an older binary from opening it.
+
 ## Homebrew
 
 After [installing with Homebrew](https://github.com/craigh33/cairn/blob/main/docs/releases/homebrew.md), run `cairn`. Use Homebrew for upgrades and removal. `cairn install` refuses to copy a Homebrew-managed executable or install alongside a Homebrew copy on your PATH, even with `--replace`.
@@ -23,17 +27,13 @@ The installer prints the full path. Run `cairn` if the directory is on your PATH
 
 ## First launch
 
-Choose providers with **Space** and save with **Enter**. Cairn remembers your choices and refreshes supported memories automatically. Leave all providers unchecked to start with just your library. From Overview in a repository, press **w** to [switch agents](https://github.com/craigh33/cairn/blob/main/docs/usage.md#switch-from-claude-code-to-codex), **/** to search memories or **a** to review existing skills and configuration.
+Choose your providers with **Space** and save with **Enter**. Leave all unchecked for a standalone library. Cairn refreshes portable notes and, when enabled, Claude Code memory topics on launch.
 
-In Switch agent, press **m** to include project memory access. After you review and approve, adapt the sample prompt in a fresh session with `$cairn` in Codex or `/cairn` in Claude Code or Antigravity. For Antigravity, open the repository root and check `/skills` and `/hooks` after review.
+1. **Bring in a decision.** Press **p** on Overview to set a project and repository. Cursor requires a project. Press **i**, highlight a provider and press **f** to open a reviewed Markdown file by absolute path. Select with **Space**, review with **r** and save with **y**. To write a new note, open **Memories** and press **a**, then **Ctrl+S** and **y**.
+2. **Find it.** Return to Overview with **Esc**. Press **/** and search for a phrase from the note. Notes stay in the configured private database. To take one to another machine, press **s** on the note and review a copy in **.cairn**.
+3. **Use it in another agent.** Run `cairn` from the Git checkout with the executable on PATH. Press **w**, choose [Antigravity, Claude Code or Codex](https://github.com/craigh33/cairn/blob/main/docs/usage.md#switch-agents) and press **m** for project memory access. Press **Enter** to review before confirming with **y**. Any local process in that checkout can then search and change eligible project notes, and a hosted model may receive results. For Antigravity, open the project root as the only workspace and check `/skills`. Try the suggested prompt in a fresh session. Revoke access with `cairn agent disconnect` in the same checkout.
 
-For optional [project preferences](https://github.com/craigh33/cairn/blob/main/docs/usage.md#project-preferences), use **c** in Switch agent to capture suggestions, then **v** on Overview to review recipients. Back up your database before upgrading if you may need to return to schema 5.
-
-Open **Memories**, press **a**, write a note and press **Ctrl+S** to review. Press **y** to save or **Esc** to cancel. From Overview, press **i** to find existing agent context, **?** for help or **q** to quit.
-
-If sync flags conflicting memories, press **x** on Overview to [compare versions](https://github.com/craigh33/cairn/blob/main/docs/usage.md#review-a-memory-conflict). Use `cairn conflicts` for agent and portable sources. Resolving these conflicts changes your private memory only.
-
-For optional [Obsidian notes](https://github.com/craigh33/cairn/blob/main/docs/providers/obsidian.md), press **s** then **o** from Overview or preview a folder with `cairn vault connect FOLDER`. To publish one memory, use **Memories → s → Obsidian** or preview with `cairn vault publish ID`. After `cairn sync`, use `cairn vault review` to resolve conflicting edits or review a move.
+Press **a** on Overview to review skills and configuration, **x** to [compare conflicts](https://github.com/craigh33/cairn/blob/main/docs/usage.md#review-a-memory-conflict) or **?** for help. [Project preferences](https://github.com/craigh33/cairn/blob/main/docs/usage.md#project-preferences) and [Obsidian sync](https://github.com/craigh33/cairn/blob/main/docs/providers/obsidian.md) are optional.
 
 ## Update or remove a manual installation
 

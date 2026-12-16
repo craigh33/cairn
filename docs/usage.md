@@ -1,12 +1,18 @@
 # Using Cairn
 
+[Import a memory](#bring-in-existing-memories) · [Switch agents](#switch-agents) · [Restore a library](#restore-on-another-machine) · [Everyday tasks](#everyday-tasks)
+
+Start with one decision you want to remember. Cairn can save a reviewed Markdown excerpt from [any supported agent](providers/README.md) in your private database. Search with **/** on Overview, then decide whether to give an agent access or keep a portable copy in `.cairn`.
+
 ## Choose an installation
 
 Use the [stable Homebrew release](../README.md#stable-release) for everyday use. Homebrew manages upgrades. Run `cairn` directly after installation. For Windows or a standalone binary, follow the [manual download and verification steps](releases/README.md#choose-a-download).
 
 ### Try a release candidate
 
-Choose one Homebrew channel. If you already have the stable formula, follow the [channel switching guide](releases/homebrew.md#switch-channels) first.
+Check `cairn --version`. If you use 0.1.0, see the [guide for that release](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md). For the [Cursor to Antigravity example](#try-a-cursor-decision-in-antigravity), use v0.2.0-rc.9 or later. Check [GitHub Releases](https://github.com/craigh33/cairn/releases) if the Homebrew formula is still catching up.
+
+[Back up your database](architecture/storage.md#upgrades-and-concurrent-edits) before upgrading. An older version may reject the upgraded database. Choose one Homebrew channel. If you already have the stable formula, follow the [channel switching guide](releases/homebrew.md#switch-channels) first.
 
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
@@ -44,10 +50,11 @@ Run `cairn --help` for scripts. Without an interactive input and output terminal
 
 | I want to… | Start on Overview |
 | --- | --- |
+| Bring in an existing decision | Press **i**, highlight a provider and press **f** to [review a Markdown file](#review-a-file-or-select-specific-topics). |
 | Find a decision from a previous session | Press **/** and search for a word from the note. |
 | Keep a memory on another machine | Open **Memories**, highlight a note and press **s** to [review a portable copy](#share-a-memory) in **.cairn**. |
-| Use the same project memories in another agent | Press **w** in a Git checkout and [enable the memory skill](#switch-from-claude-code-to-codex). A hosted agent can receive matching excerpts. |
-| Pick up tomorrow where I left off | [Enable the skill in both agents](#wrap-up-and-resume), then finish with `/cairn wrap-up` in Claude Code and continue with `$cairn resume` in Codex. |
+| Use the same project memories in another agent | Press **w** in a Git checkout and [enable the memory skill](#switch-agents). A hosted agent can receive matching excerpts. |
+| Pick up tomorrow where I left off | [Save a short handoff](#wrap-up-and-resume) and ask the next agent to resume in the same checkout. |
 | Share a project preference with another agent | Press **v** to [review suggestions and choose recipients](#project-preferences). |
 | Check changes at the end of the day | Press **r** to sync, then **x** to [compare versions](#review-a-memory-conflict). |
 | Include notes from Obsidian | Press **s** then **o** to [choose a folder and select notes](#connect-an-optional-obsidian-folder). |
@@ -59,19 +66,81 @@ Run `cairn --help` for scripts. Without an interactive input and output terminal
 | --- | --- |
 | New agents and no previous Cairn setup | Choose the providers you want to use, even if they have no configuration yet. Open **Memories** and press **a** to write your first note. No provider files are created on launch. |
 | Existing Cairn library | Cairn reuses your settings and private store. Restoring only `.cairn` on a different machine brings back the portable copies. Existing agent guidance stays in place. |
-| Existing agents and no previous Cairn setup | Confirm your providers. Claude topics appear in **Memories** if enabled. Overview counts skills and other eligible files separately from memory results. Approving project items remembers the repository locally. Shared project instructions appear once. For Codex, press **i**, select Codex and press **f** to choose a reviewed Markdown excerpt. Press **a** on Overview to review skills, instructions and rules. |
+| Existing agents and no previous Cairn setup | Confirm your providers. Press **p** to choose a project, then **i** to [import reviewed memories](#bring-in-existing-memories). Enabled Claude Code topics refresh automatically. Press **a** on Overview to review skills, instructions and rules separately. |
 
-Use `.cairn` to keep the configuration you want to carry between machines. A private note becomes portable when you share it to **.cairn**. Changes to provider files require a separate reviewed action. Adopted configuration remembers the source provider as its first destination.
+To keep a note on another machine, [share a portable copy](#share-a-memory) in **.cairn**. Changes to provider files require a separate review. Adopted configuration remembers the source provider as its first destination.
 
-## Switch from Claude Code to Codex
+## Bring in existing memories
 
-1. Run `cairn` inside the Git repository. Enable Claude and Codex. Cairn refreshes supported Claude Code topics into private storage. Press **/** to check a decision and its project.
-2. From Overview, press **w** and choose **Use with Codex**. Check the project name. If you restored `.cairn` on a new machine, press **p** to choose the old project. Confirm that it belongs to this checkout.
-3. Press **m** to include the optional Cairn memory skill. Press **Enter** to review the access, skill files, activation and skipped items. Press **y** to apply or **Esc** to cancel. For individual bundle selection, use **Adopt configuration** and **Managed files** instead.
-4. With memory enabled, Cairn shows the number of searchable notes and a sample prompt. Start a fresh Codex session in the same repository. Adapt `$cairn What did we decide about migrations?` to your project. If there are no notes, ask it to remember your first decision. To switch back, repeat with Claude and use `/cairn`. Both skills use the same private store.
-5. Use `$skill-name` for a transferred Codex skill. For plain-language questions, see [how the clients discover Cairn](providers/switching.md#asking-about-a-past-decision).
+Choose your providers on first launch or in **Settings → Providers**. Press **/** on Overview to look for a phrase across personal and project notes. For a missing decision, save a short excerpt as a Markdown file outside the provider’s generated memory directories. [Review the file](#review-a-file-or-select-specific-topics) before adding it.
 
-Cairn saves compatible skills, companion files and destination choices in `.cairn`. It remembers the active repository on this machine. To carry a decision to another machine, select it in **Memories**, press **s** and review a portable copy in **.cairn**. Private notes and access approvals stay local. A restored project requires fresh approval on the new machine.
+| Provider | First import | If a note is missing |
+| --- | --- | --- |
+| [Claude Code](providers/claude.md) | Enable Claude for automatic project topics, including topics missing from the index. | Check **Settings → Providers**, then press **r** on Overview. For a custom directory, use **m** on the Claude row in Providers. |
+| [Codex](providers/codex.md) | Use **f** on the Codex row to import a reviewed Markdown excerpt. | Save the excerpt outside the generated memory directories. Detecting Codex does not import its summary or chat history. |
+| [Cursor](providers/cursor.md) | Choose a project with **p** and open a reviewed Markdown file with **f**. | Check the project name. Personal Cursor notes are unsupported. |
+| [Kiro](providers/kiro.md) | Select a reviewed Markdown file with **f**. | Internal memory and JSONL exports are unsupported. |
+| [Antigravity](providers/antigravity.md) | Select a reviewed Markdown file with **f**. | Look for approved rules and skills from `/learn` under configuration, separate from private notes. |
+
+### Review a file or select specific topics
+
+1. Press **i** on Overview. Cairn checks installed commands and known paths without reading note contents. Press **p** to set the project name and repository. Confirm with **y**. Leave the name blank for personal notes. Cursor requires a project.
+2. Highlight the provider, press **f**, enter the file’s absolute path or `~/` path and press **Enter**. To select Claude Code topics instead, press **m** on its row in project scope. Check or edit the proposed directory before pressing **Enter**.
+3. Narrow terminals show just the filename in memory scan results. Press **Enter** to inspect the path and contents and **Esc** to return. Select notes with **Space**, then press **r** to review the text and duplicate warnings. Press **y** to save or **Esc** to cancel. Search the saved note with **/** in **Memories**. It stays private and inactive, outside the portable library.
+
+For instructions, rules and skills, press **Enter** on a provider or select several with **Space** and press **s**. Confirm the scan with **y**, then open the results. Select items with **Space** and press **r** to review the portable import.
+
+In your repository, `cairn detect --repo . --project demo` checks [supported sources](providers/detection.md). To list Claude topics, run `cairn scan --from claude --memory --repo . --project demo`. Both checks are read-only.
+
+If a file cannot be read, check its location and read permissions, then reopen it with **f**. If Cairn reports a conflict, compare the existing note with the source before retrying. A repeated import of the same note saves nothing.
+
+For scripts, use [`import --private`](#import-private-memories-from-a-script) to save to Memories. Plain `import` targets the portable library. For a complete example, [take a Cursor decision to Antigravity](#try-a-cursor-decision-in-antigravity).
+
+## Switch agents
+
+Use **Switch agent** to install compatible project skills and optionally let a client look up decisions in Cairn. Antigravity, Claude Code and Codex can receive the memory skill. For Cursor and Kiro, use [reviewed imports](#bring-in-existing-memories) and search in Cairn. [Sharing a note as guidance](#share-a-memory) is a separate action that makes the text active in the destination.
+
+1. Run `cairn` in the Git checkout. Enable the destination in **Settings → Providers**. Press **/** on Overview and check the project on the decision you want to carry over.
+2. Return to Overview, press **w** and choose the destination. Check the project name. Press **p** to cycle through restored projects. Confirm the name belongs to this checkout.
+3. Press **m** for [project memory access](#project-memory-access). Leave it unchecked to transfer skills only. Press **Enter** to review access, files, activation and skipped items. Press **y** to apply or **Esc** to cancel. Use **Adopt configuration** and **Managed files** for individual skills.
+4. With memory enabled, check the searchable note count. Start a fresh session in the same repository and adapt the suggested prompt. Use `/cairn` in Antigravity or Claude Code and `$cairn` in Codex.
+
+Cairn saves compatible skills, companion files and destination choices in `.cairn`. It remembers the active repository locally. Run `cairn agent disconnect` in that checkout to revoke access for all agents there.
+
+### Try a Cursor decision in Antigravity
+
+Suppose you agreed on a migration policy in Cursor. Save just the decision in a new file at `~/decision.md` outside the repository. Cursor requires project scope. Try this sample decision.
+
+> Use additive migrations so older clients can still read invoices.
+
+Enable Cursor and Antigravity in Cairn. On a fresh profile, `cairn settings set providers cursor,antigravity` sets both at once. It replaces the provider list. Run the commands below in a new Git checkout. Replace `demo` throughout if that name already belongs to another project.
+
+```sh
+cairn import --private --from cursor --project demo --file "$HOME/decision.md" --dry-run
+cairn import --private --from cursor --project demo --file "$HOME/decision.md"
+cairn memory search --project demo migrations
+```
+
+Expect one note containing the decision. Repeating the import reports one unchanged note. The original stays in place. Preview the setup to see how many notes the skill could search.
+
+```sh
+cairn switch antigravity --project demo --with-memory
+```
+
+Check the project name and proposed `.agents/skills/cairn/SKILL.md`. Any local process here could use Cairn to search and change eligible project notes, including future ones. A hosted model may receive results. If you approve, install the skill and test its lookup from the same shell.
+
+```sh
+cairn switch antigravity --project demo --with-memory --apply
+cairn agent search -- migrations
+```
+
+Look for `"source":"cursor"` and the original wording. For an optional check in a signed-in Antigravity CLI, open just the repository root, check `/skills` and ask `/cairn What did we decide about migrations?` [Client verification](providers/antigravity.md#project-memory-and-hooks) is still pending.
+
+To finish, run `cairn agent disconnect` in the same checkout. The agent search now fails and `cairn memory search --project demo migrations` still finds the note.
+
+### Switch from Claude Code to Codex
+
+Enable Claude Code and Codex. Refresh with **r** and check the imported [Claude topics](providers/claude.md#learned-memory). Follow [Switch agents](#switch-agents) for **Use with Codex** and include memory access. Try `$cairn What did we decide about migrations?` in Codex or `$skill-name` for a transferred skill. To switch back, repeat with Claude Code and try `/cairn`. See [how the clients discover Cairn](providers/switching.md#asking-about-a-past-decision) for plain-language questions.
 
 ### Use Antigravity
 
@@ -85,17 +154,23 @@ Enable Antigravity in Settings. Open Cairn in the repository, press **w** and ch
 
 For a scripted install, repeat the preview with `--apply`. Check compatible skills in the preview. Antigravity and Codex share `.agents/skills/`. The Antigravity CLI and App can both run `.agents/hooks.json`. Keep this file local unless you intend to share its commands. Existing custom hooks stay untouched. Choose **m** alone if they conflict.
 
-Start Antigravity CLI in the repository root as the only workspace. Review `/skills` and `/hooks`. Try `/cairn resume` after a Claude Code or Codex wrap-up. Use `/cairn wrap-up` to hand work back. Approved preferences travel separately. With capture enabled, check **v** in Cairn for suggestions. Antigravity capture is silent and checks only the first model invocation with the required session fields. See [client requirements and test coverage](providers/antigravity.md#project-memory-and-hooks).
+Start Antigravity CLI in the repository root as the only workspace. Review `/skills` and `/hooks`. Try `/cairn resume` after a previous wrap-up. Use `/cairn wrap-up` to hand work back. Approved preferences travel separately. With capture enabled, check **v** in Cairn for suggestions. Antigravity capture is silent and checks only the first model invocation with the required session fields. See [client requirements and test coverage](providers/antigravity.md#project-memory-and-hooks).
 
 ### Wrap up and resume
 
-In the same Git checkout, open **w** and select Claude Code. Press **m** for the memory skill, **Enter** to preview and **y** to apply. Repeat for Codex. For automatic refresh, press **s** in Switch agent instead of **m** for each receiving client. This includes the skill. Review the hook in the client’s `/hooks` screen and approve it only in a trusted project.
+[Enable the memory skill](#switch-agents) for each client in the same Git checkout. For automatic refresh, choose **s** in Switch agent for the receiving client. This includes the skill. Check the command in the client’s `/hooks` screen and approve it only in a trusted project.
 
-1. Finish a Claude Code session with `/cairn wrap-up`. The skill asks the agent to summarise progress, an agreed decision and the next step. Check the summary before approving the command. Cairn stores a single private line of up to 2,048 bytes. It never reads the transcript.
-2. Open a fresh Codex session in that checkout. With startup enabled, ask to continue where you left off. The hook tells the agent a handoff exists. The agent can read it when asked. Use `$cairn resume` for explicit recall. In reverse, use `$cairn wrap-up` and `/cairn resume`.
+| Client | Finish a session | Continue in a new session | File to review for automatic refresh |
+| --- | --- | --- | --- |
+| Antigravity | `/cairn wrap-up` | `/cairn resume` | `.agents/hooks.json` |
+| Claude Code | `/cairn wrap-up` | `/cairn resume` | `.claude/settings.local.json` |
+| Codex | `$cairn wrap-up` | `$cairn resume` | `.codex/hooks.json` |
+
+1. Use the finishing prompt in the current client. Check the summary of progress, a decision and the next step before approving the command. Cairn stores a private line of up to 2,048 bytes. It never reads the transcript.
+2. Open a fresh session in that checkout and use the receiving client’s resume prompt. With startup enabled, the hook tells the agent when a handoff exists. The agent can read it when asked.
 3. Replace the summary at the next wrap-up or explicitly ask the skill to clear it. A checkout has one handoff across branches. Check the current branch and files before continuing. Save lasting decisions separately with a remember request.
 
-For a scripted setup, preview `cairn switch codex --on-start` and repeat with `--apply`. Use `claude` for the other direction. The command also previews compatible skills. Keep a trusted `cairn` executable on PATH. The hook runs an external command with the client’s hook permissions. Review `.codex/hooks.json` or `.claude/settings.local.json` before sharing any checkout changes. Cairn refuses to replace customised settings. In that case choose **m** only or use `--with-memory` and run `cairn sync` manually.
+For a scripted setup, preview `cairn switch antigravity --on-start` and repeat with `--apply`. Other targets are `claude` and `codex`. Keep a trusted `cairn` executable on PATH. The hook runs an external command with the client’s hook permissions. Review the file before sharing checkout changes. If custom hooks prevent installation, choose **m** alone or use `--with-memory` and run `cairn sync` manually.
 
 Startup checks the active project’s portable notes and enabled Claude topics. The agent receives approved preferences, a handoff notice if one is available, and a search hint when it can look up project memories. Note text and the handoff summary stay private until requested. Model behaviour and permission prompts depend on the client.
 
@@ -105,12 +180,12 @@ Inspect the current handoff with `cairn agent handoff`. Use its revision in `cai
 
 ### Project preferences
 
-Tell Claude Code once how you want PRs written and use that preference in Codex.
+Tell one agent how you want pull requests written and decide which agents should receive the preference.
 
-1. In the project, open Cairn and press **w**. Choose Claude Code, press **c** for prompt capture, then **Enter** to review and **y** to apply. This includes the skill and startup refresh. Choose Codex the same way, using **s** for startup alone or **c** to capture in both directions. Review the commands in each client's `/hooks` screen. Codex requires explicit hook trust.
-2. In a fresh Claude session, say “For this repo, always include test results in PR descriptions.” Cairn checks submitted prompts locally and saves the suggested wording and source agent in the configured database. It reads no transcript. A remote PostgreSQL database will receive matching suggestions.
-3. From Overview, press **v**. Inspect the exact wording with **Enter**, then **Esc** to return. Press **r** to choose agents with startup enabled. Toggle each with **Space** and review with **Enter**. Shortcuts are **1** for Claude, **2** for Codex, **3** for Claude and Codex together and **4** for Antigravity. Confirm with **y**. This replaces the recipient list. **e** edits and pauses delivery until you approve again. **d** removes a rule.
-4. Start a new Codex session in this checkout. Ask “Draft the PR description.” The approved preference reaches the client automatically. A hosted model can receive it and Codex can treat it as a developer instruction. Review the result. Existing sessions keep earlier context.
+1. In the project, open Cairn and press **w**. Choose the client that should capture suggestions. Press **c**, then **Enter** to review and **y** to apply. This includes the skill and startup refresh. Repeat for each receiving client, using **s** for startup alone or **c** for capture too. Review each client's `/hooks` screen. Codex requires explicit hook trust.
+2. Start a fresh session with capture enabled. Say “For this repo, always include test results in PR descriptions.” Cairn checks prompts locally and stores suggestions and their source agent in the configured database. It reads no transcript. A remote PostgreSQL server will receive matching suggestions. See [Antigravity’s capture limits](providers/antigravity.md#project-memory-and-hooks).
+3. From Overview, press **v**. Inspect the wording with **Enter**, then **Esc** to return. Press **r** to choose agents with startup enabled. Toggle each with **Space** and review with **Enter**. Shortcuts are **1** for Claude, **2** for Codex, **3** for Claude and Codex together and **4** for Antigravity. Confirm with **y**. This replaces the recipient list. **e** edits and pauses delivery until you approve again. **d** removes a rule.
+4. Open a fresh session with an approved recipient in this checkout. Ask “Draft the PR description.” Check whether the result follows your preference. A hosted model can receive the wording. Codex can treat it as a developer instruction. Existing sessions keep earlier context.
 
 Capture recognises short, single-line English requests with an explicit project scope and wording such as “always”, “never” or “prefer”. It skips questions, common one-off requests, exact duplicates and likely secrets. Detection is best effort. Keep private details out of preferences. Cairn keeps up to 64 entries per checkout, each up to 320 bytes, with a 2 KiB budget for each agent's approved preference block. Older decisions stay searchable on demand.
 
@@ -122,16 +197,19 @@ To stop capture and keep startup, apply **s** alone or `--on-start` for that age
 
 Keep `cairn` on the agent's PATH. Your agent needs permission to run it. The skill uses the CLI on demand. **Any process able to run these commands in the active, approved checkout can search, add and correct eligible project memories, including future ones. It can also read, replace or clear the current handoff.** Personal notes, directory-specific notes, target restrictions and detected secrets are excluded. Secret detection is best effort. A hosted model may receive queries and returned text. Review project content and agent permissions first. These checks scope the `agent` commands. They provide no isolation from other commands available to a local shell.
 
-Cairn leaves generated memory stores and instruction files alone. It can read supported Claude topics, but Codex's [experimental memory importer](providers/codex.md#claude-code-memory-import) is separate. Codex decisions saved through the skill can be recalled in Claude. Codex's own generated memories remain outside this workflow. See [settings and skill compatibility](providers/switching.md).
+The skill reads decisions from Cairn. Switching leaves generated memory stores and instruction files alone. See [what carries across](providers/switching.md) and the separate [Codex memory import experiment](providers/codex.md#claude-code-memory-import).
 
 ### Switch from the command line
 
-Run these in the repository. Set providers once if you have yet to choose them. Refresh before switching to bring in the latest Claude topics and portable notes.
+Run `cairn sync` to refresh portable notes and enabled sources before switching. From your repository, preview a switch for an enabled destination. This example uses `codex`. Substitute `antigravity` or `claude` for another client.
 
 ```sh
-cairn settings set providers claude,codex
-cairn sync
 cairn switch codex --with-memory
+```
+
+After reviewing the plan, approve and try a lookup.
+
+```sh
 cairn switch codex --with-memory --apply
 cairn agent search -- 'migrations'
 ```
@@ -154,13 +232,17 @@ Cairn can translate compatible Claude and Codex guidance and skills. Antigravity
 
 ### Restore on another machine
 
-Open Cairn with the trusted `~/.cairn` folder in place. Portable settings, guidance and skills are available immediately. Portable notes rebuild the private index. Machine paths, private-only notes, backups and approvals stay on the original computer. Use **m**, select a row and press **r**. Confirm the local repository when prompted, then review the actual files separately. Cairn remembers one active project directory at a time. Run the same review again to check for outstanding changes.
+1. If you still have the original machine, [save a portable copy](#share-a-memory) of each note you want to keep. Press **Enter** on a memory to check that it matches the copy in **.cairn**.
+2. On the new machine, restore the trusted `~/.cairn` directory and run `cairn`. The library supplies settings, guidance, skills and portable notes. Press **/** and search for a phrase to verify the import. You can do this without the original agent installed.
+3. To [switch agents](#switch-agents), open Cairn in the new checkout, press **w** and use **p** to select the restored project before approving access. To review managed files, press **m** on Overview, select a row and press **r**. Confirm the local repository when prompted and review each change.
+
+Cairn remembers one active project directory at a time. Private-only notes, handoffs, captured preferences, machine paths, backups and approvals stay on the original computer. See [storage and recovery](architecture/storage.md#transfer-and-recovery) for a separate backup of private notes.
 
 ## Automatic memory sync
 
-Open Cairn or press **r** on Overview to refresh. For scripts, set your providers once with e.g. `cairn settings set providers claude,codex`. Use `cairn settings set providers none` for a library without connected providers. This saves `providers = []`, which Cairn 0.1.0 rejects. To downgrade, choose at least one provider first. An absent key prompts for selection on interactive launch. In both cases scripts refresh portable notes and any explicitly connected Obsidian selection. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. In JSON, `conflicts` lists all conflicting IDs. When Obsidian contributes conflicts, `vault_conflicts` counts those entries. Help, detection and ordinary subcommands do not run this refresh.
+Open Cairn or press **r** on Overview to refresh. For scripts, set your provider list once, for example `cairn settings set providers kiro,cursor,antigravity`. Use `cairn settings set providers none` for a library without connected providers. This saves `providers = []`, which Cairn 0.1.0 rejects. To downgrade, choose at least one provider first. An absent key prompts for selection on interactive launch. In both cases scripts refresh portable notes and any explicitly connected Obsidian selection. Run `cairn sync` or `cairn sync --json`. The summary counts new, updated, unchanged and skipped inputs and protected conflicts. In JSON, `conflicts` lists all conflicting IDs. When Obsidian contributes conflicts, `vault_conflicts` counts those entries. Help, detection and ordinary subcommands do not run this refresh.
 
-- Cairn reads inactive notes from the trusted `.cairn/cairn.json` manifest across all projects and providers. Restoring that folder on another machine brings those notes and preferences back on launch.
+- Cairn reads inactive notes from the trusted `.cairn/cairn.json` manifest across all projects and providers. Restoring that folder on another machine brings those notes and portable settings back on launch.
 - When Claude is enabled, Cairn reads [local Claude topics](providers/claude.md#learned-memory) across projects. It gives each store a stable project label with a short digest. The selected project sets the scope for new notes and manual scans. Memories shows all scopes.
 - Codex, Cursor, Kiro and Antigravity support reviewed Markdown excerpts. Their internal memory stores, conversations and generated files stay outside the scan. Instructions, rules and skills have their own review flow.
 - Only the configured private database receives newly discovered content. The default SQLite file stays outside `.cairn`. If you selected PostgreSQL, that server receives the memories. No files are sent to agents or Git on launch.
@@ -235,37 +317,6 @@ Other tools may also read project `AGENTS.md`. Cursor's rule requests always-on 
 
 Cairn keeps the private original inactive and never writes to a generated memory store. It backs up changed files and preserves unrelated text. Sharing again updates the marked block. If you edit that block in the provider or change a file during review, Cairn stops. Changes in Cairn only reach providers when you repeat the share action.
 
-## Bring in existing memories
-
-On first launch, choose your providers and press **Enter**. From Overview, press **/** and search for a phrase from a Claude topic. The list covers personal and project notes.
-
-| Provider | First import | If a note is missing |
-| --- | --- | --- |
-| Claude Code | Enable Claude for automatic project topics, including topics missing from the index. | Check **Settings → Providers**, then press **r** on Overview. For a custom directory, use **m** on the Claude row in Providers. |
-| Codex | Use **f** on the Codex row to import a reviewed Markdown excerpt. | Save the excerpt outside the generated memory directories. Detecting Codex does not import its summary or chat history. |
-| Cursor | Choose a project with **p** before opening a reviewed Markdown file. | Check the project name. Personal Cursor notes are unsupported. |
-| Kiro | Select a reviewed Markdown file with **f**. | Internal memory and JSONL exports are unsupported. |
-| Antigravity | Select a reviewed Markdown file with **f**. | Look for approved rules and skills from `/learn` under configuration, separate from private notes. |
-
-### Review a file or select specific topics
-
-1. Press **i** from Overview. Cairn checks installed commands and known paths without reading note contents. Use **p** to choose a project or return to personal scope.
-2. Highlight Claude and press **m** to find its project topics. Check or edit the proposed directory before pressing **Enter**. For any provider, **f** opens a reviewed Markdown file by absolute path or `~/` path. Cursor requires a project.
-3. Narrow terminals show just the filename in memory scan results. Press **Enter** to inspect the path and contents and **Esc** to return. Select notes with **Space**, then press **r** to review the text and duplicate warnings. Press **y** to save or **Esc** to cancel. Find saved notes in **Memories**. They stay private and inactive, outside the portable library.
-
-For instructions, rules and skills, press **Enter** on a provider or select several with **Space** and press **s**. Confirm the scan with **y**, then open the results. Select items with **Space** and press **r** to review the portable import.
-
-To check [supported sources](providers/detection.md) or list Claude topics from a shell, run these read-only commands from your repository.
-
-```sh
-cairn detect --repo . --project demo
-cairn scan --from claude --memory --repo . --project demo
-```
-
-If a file cannot be read, check its location and read permissions, then reopen it with **f**. If Cairn reports a conflict, compare the existing note with the source before retrying. A repeated import of the same note saves nothing.
-
-For scripts, use [`import --private`](#import-private-memories-from-a-script) to save to Memories. Plain `import` targets the portable library.
-
 ## Try it offline
 
 ```sh
@@ -285,18 +336,18 @@ See [storage and recovery](architecture/storage.md) for PostgreSQL, private path
 
 ```sh
 cairn settings set theme heather
-cairn settings set providers codex,claude
+cairn settings set providers kiro,cursor,antigravity
 cairn settings get theme
 cairn settings list --json
 cairn settings reset theme
 ```
 
-The first two commands update the portable `.cairn/settings.toml` like this one.
+The first two commands update `.cairn/settings.toml` in your portable library.
 
 ```toml
 version = 1
 theme = "heather"
-providers = ["codex", "claude"]
+providers = ["kiro", "cursor", "antigravity"]
 ```
 
 Choose `auto`, `heather`, `ocean` or `plain`. The first provider appears first in the menu. A portable library cannot select a database or Git remote. Unsupported keys and versions stop settings changes. Saving rewrites the selected TOML file and backs up its previous contents locally.
@@ -307,15 +358,15 @@ Cairn creates the library under `~/.cairn` automatically. For a different existi
 
 ## Import private memories from a script
 
-For one reviewed Markdown file, give Cairn its path and provider. No ID or repository is needed for a personal Codex note. Keep the excerpt outside generated memory directories.
+For one reviewed Markdown file, give Cairn its path and provider. A personal note needs no ID or repository. This example assumes a Kiro excerpt containing the word “review”. Keep it outside generated memory directories.
 
 ```sh
-cairn import --private --from codex --file review.md --dry-run --json
-cairn import --private --from codex --file review.md --json
+cairn import --private --from kiro --file review.md --dry-run --json
+cairn import --private --from kiro --file review.md --json
 cairn memory search "review"
 ```
 
-Use the same commands with `claude`, `kiro` or `antigravity`. Add `--project demo` for a project note. Cursor requires a project. To import selected Claude topics as a batch, replace the IDs with those from the scan.
+Use the same commands with `claude`, `codex` or `antigravity`. Add `--project demo` for a project note. Cursor requires a project. To import selected Claude topics as a batch, replace the IDs with those from the scan.
 
 ```sh
 cairn scan --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo
@@ -329,46 +380,45 @@ Cairn skips matching content under a different ID in the same scope unless you a
 
 ## Import instructions, skills and reviewed notes
 
-Run these from a project that has a `.claude/skills/` directory. Replace ID with a candidate from the scan.
+Run a scan from the project root. To keep a Kiro skill from `.kiro/skills/`, replace `ID` with its ID from the scan and preview the import.
 
 ```sh
-cairn scan --from claude --repo . --project demo
-cairn import --from claude --repo . --project demo --dry-run ID
-cairn import --from claude --repo . --project demo ID
+cairn scan --from kiro --repo . --project demo
+cairn import --from kiro --repo . --project demo --dry-run ID
 ```
 
-Scans include Claude guidance and rules. Use `--from codex` for AGENTS files and `.agents/skills/`. Add `--directory services/api` to inspect guidance at a nested working directory. Omit both project flags to select your home directory. Use `--file review.md` instead of a provider to bring in an explicitly reviewed note. Add `--project demo` to keep that note project-specific.
+After reviewing the proposed changes, save the selected bundle with `cairn import --from kiro --repo . --project demo ID`. For a personal scan, omit both project flags. For a reviewed note, start with `cairn scan --file review.md`. Add `--project demo` to keep it project-specific.
 
 ### Reviewing imports
 
 A plain `cairn import` targets the portable library. Scan and dry run are read-only. A portable dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Existing skill directories must match the complete bundle, including executable bits. Check additions and removals before retrying. Original manifests are backed up under `~/.local/state/cairn/backups`.
 
-See the [Claude topic workflow](providers/claude.md#cairn-reader) and [Codex excerpt workflow](providers/codex.md#cairn-reader) for memory import and limitations.
-
 ### Additional providers
 
-```sh
-cairn scan --from cursor --repo . --project demo
-cairn scan --from kiro --repo . --project demo
-cairn scan --from antigravity --client cli --repo . --project demo
-```
+Use the same provider and scope flags with `scan` and `import`. Include the selected IDs when importing. Check [provider support](providers/README.md) before trying to render an item for another client.
 
-Use the same options with `import` and one or more IDs. Kiro uses native skills by default. Add `--client cli-3.7.1+` for shared Kiro CLI roots. Use [`--agent NAME`](providers/kiro.md#check-a-custom-agent) to check a Kiro agent’s resource declarations without changing its configuration. Choose `--client app` for Antigravity App. Cursor requires a project. A reviewed note can use `--from cursor --file excerpt.md --project demo`. Unresolved controls stay restricted. These readers use synthetic fixtures and their output is excluded from cross-client rendering.
+| Provider | Example project scan | Scope and options |
+| --- | --- | --- |
+| Antigravity | `cairn scan --from antigravity --client cli --repo . --project demo` | Use `--client app` for App. |
+| Claude Code | `cairn scan --from claude --repo . --project demo` | Includes guidance, rules and skills. |
+| Codex | `cairn scan --from codex --repo . --project demo` | Includes AGENTS files and shared skills. Add `--directory services/api` for a nested directory. |
+| Cursor | `cairn scan --from cursor --repo . --project demo` | Requires project scope. For [a reviewed note](#try-a-cursor-decision-in-antigravity), replace `--repo .` with `--file excerpt.md`. |
+| Kiro | `cairn scan --from kiro --repo . --project demo` | Native skills by default. Add `--client cli-3.7.1+` for shared CLI roots. [Inspect a custom agent](providers/kiro.md#check-a-custom-agent) with `--agent NAME`. |
 
 ## Restore into a staging directory
 
-Use a separate empty directory for each project or personal profile. Choose IDs from the inventory. Replace ID below with an instruction or skill ID.
+Use a separate empty directory for each project or personal profile. To stage the Kiro skill from the [import example](#import-instructions-skills-and-reviewed-notes), replace `ID` with its inventory ID.
 
 ```sh
 cairn init
 cairn inventory
 stage=$(mktemp -d)
-cairn diff --project demo --to codex --output "$stage" ID
-cairn apply --project demo --to codex --output "$stage" ID
-cairn diff --project demo --to codex --output "$stage" ID
+cairn diff --project demo --to kiro --client v3 --output "$stage" ID
+cairn apply --project demo --to kiro --client v3 --output "$stage" ID
+cairn diff --project demo --to kiro --client v3 --output "$stage" ID
 ```
 
-For personal records omit `--project`. Use `--to claude` for the other direction. The final diff should be empty. Review the staged files before moving them to a client. Staging checks files in the selected directory only. Shared paths can expose a skill or guidance to multiple clients.
+For personal records omit `--project`. For another destination, use the [target flags](#native-staging-limits) for that client. The final diff should be empty. Review the staged files before moving them to a client. Staging checks files in the selected directory only. Shared paths can expose a skill or guidance to multiple clients.
 
 `init` creates the manifest if needed and rebuilds private metadata and checksums from the library. Rerun it to refresh that snapshot after changes. Inventory, diff and apply use the library directly. Use the explicit transfer commands below to exchange a database note. A note cannot become guidance through apply.
 
