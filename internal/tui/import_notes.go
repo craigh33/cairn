@@ -21,6 +21,7 @@ const topicKey = "claude-topics"
 type noteSource struct {
 	path   string
 	topics bool
+	states map[string]service.PrivateNoteStatus
 }
 
 func (m *Model) findTopics() tea.Cmd {
@@ -75,19 +76,51 @@ func (m *Model) chooseNote(w cli.Workspace, label, path string, topics bool) tea
 			m.status = "Enter an absolute path or use ~/"
 			return nil
 		}
-		src := noteSource{path: filepath.Clean(value), topics: topics}
-		return m.run("Reading memory sources", false, func(ctx context.Context) result {
-			r := src.read(ctx, w)
-			if r.err != nil {
-				return result{err: r.err}
+		return m.scanNotes(w, noteSource{path: filepath.Clean(value), topics: topics})
+	})
+}
+
+func (m *Model) scanNotes(w cli.Workspace, src noteSource) tea.Cmd {
+	cfg, open := m.prefs.Config, m.open
+	cfg.ReadOnly = true
+	return m.run("Reading memory sources", false, func(ctx context.Context) result {
+		r := src.read(ctx, w)
+		if r.err != nil {
+			return result{err: r.err}
+		}
+		db, err := open(ctx, cfg)
+		if err != nil {
+			return result{err: err}
+		}
+		defer db.DB.Close()
+		if src.topics {
+			scope := models.Scope{Project: w.Project}
+			src.states, err = service.NewMemories(db).InspectNotes(ctx, scope, r.items)
+		} else {
+			id := r.items[0].ID
+			plan, check := w.PrepareSelection(ctx, db, r.items, []string{id}, src.path)
+			state := service.NoteNew
+			switch {
+			case errors.Is(check, cli.ErrPrivateEditKept):
+				state = service.NoteUnchanged
+				r.warnings = check.Error()
+			case check != nil:
+				// A file may need to go through the existing history review.
+				state = service.NoteConflict
+				r.warnings = check.Error()
+			case plan.Unchanged > 0:
+				state = service.NoteUnchanged
+			case plan.PossibleDuplicates > 0:
+				state = service.NoteDuplicate
 			}
-			return result{apply: func(ui *Model) {
-				if topics {
-					ui.results[topicKey] = r
-				}
-				ui.openInventory(w, r, src)
-			}}
-		})
+			src.states = map[string]service.PrivateNoteStatus{id: state}
+		}
+		return result{err: err, apply: func(ui *Model) {
+			if src.topics {
+				ui.results[topicKey] = r
+			}
+			ui.openInventory(w, r, src)
+		}}
 	})
 }
 
@@ -104,6 +137,7 @@ func (src noteSource) read(ctx context.Context, w cli.Workspace) inventoryResult
 func (m *Model) previewNotes() tea.Cmd {
 	w, items, src := m.workspace, m.items, m.sourceNote
 	cfg, open := m.prefs.Config, m.open
+	cfg.ReadOnly = true
 	var ids []string
 	for _, item := range items {
 		if m.selected[item.ID] {
@@ -138,60 +172,57 @@ func (m *Model) reviewNotes(
 	items []models.Artifact,
 	ids []string,
 ) {
-	var detail strings.Builder
-	fmt.Fprintf(
-		&detail,
-		"%s · %s · Private Memories\n%d new · %d unchanged\n",
-		w.Tool,
-		m.scopeName(),
-		len(plan.Notes),
-		plan.Unchanged,
-	)
-	if plan.PossibleDuplicates > 0 {
-		fmt.Fprintf(
-			&detail,
-			"\n%d potential duplicates. Confirm to keep both or Esc to change selection.\n",
-			plan.PossibleDuplicates,
-		)
-	}
-	detail.WriteString("Notes stay inactive. No portable copy will be created.\n")
-	for _, note := range plan.Notes {
-		label := note.Extensions["native.path"]
-		if label == "" {
-			label = note.Path
-		}
-		fmt.Fprintf(&detail, "\n── %s ──\n%s\n", label, note.Content)
-	}
+	detail := m.noteReviewDetail(plan)
 	if len(plan.Notes) == 0 {
-		m.show("Already up to date", detail.String())
+		m.show("Already up to date", detail)
 		return
 	}
 	cfg, open := m.prefs.Config, m.open
-	m.ask("Save private memories?", detail.String(), func() tea.Cmd {
+	m.ask("Save private memories?", detail, func() tea.Cmd {
 		return m.run("Importing private memories", true, func(ctx context.Context) result {
 			if err := src.recheck(ctx, w, items, ids); err != nil {
-				return result{err: err}
+				return retryNotes(err)
 			}
 			db, err := open(ctx, cfg)
 			if err != nil {
 				return result{err: err}
 			}
 			defer db.DB.Close()
-			err = plan.SaveSelection(ctx, db, src.file(), true)
-			if err != nil {
-				return result{err: err}
+			if err = plan.SaveSelection(ctx, db, src.file(), true); err != nil {
+				return retryNotes(err)
 			}
 			list, err := db.ListAll(ctx)
 			if err != nil {
-				return result{err: errors.New("notes saved, reopen Memories to refresh")}
+				return result{apply: func(ui *Model) {
+					ui.goTo(home)
+					ui.status = "Notes saved · Open Memories to refresh"
+				}}
 			}
 			return result{apply: func(ui *Model) {
 				ui.goTo(notes)
 				ui.memories = list
+				ui.focusImported(plan.Notes[0])
 				ui.status = fmt.Sprintf("%d imported · %d unchanged", len(plan.Notes), plan.Unchanged)
 			}}
 		})
 	})
+}
+
+func retryNotes(err error) result {
+	return result{apply: func(ui *Model) {
+		ui.cancelPrompt()
+		ui.status = "s Rescan · " + err.Error()
+	}}
+}
+
+func (m *Model) focusImported(first models.Memory) {
+	for i, r := range m.noteRows() {
+		note := m.memories[r.index]
+		if note.ID == first.ID || (!m.expanded && note.Scope == first.Scope && note.Content == first.Content) {
+			m.pos = i
+			return
+		}
+	}
 }
 
 func (src noteSource) recheck(ctx context.Context, w cli.Workspace, items []models.Artifact, ids []string) error {
@@ -205,7 +236,7 @@ func (src noteSource) recheck(ctx context.Context, w cli.Workspace, items []mode
 	}
 	after, err := service.Select(r.items, ids)
 	if err != nil || !reflect.DeepEqual(before, after) {
-		return errors.New("source changed, cancel and scan again")
+		return errors.New("source changed, review again")
 	}
 	return nil
 }

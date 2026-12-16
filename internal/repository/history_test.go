@@ -19,6 +19,38 @@ func TestAgreementTransaction(t *testing.T) {
 		})
 	}
 }
+
+func TestPortablePullScope(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			ctx, db, root := t.Context(), open(t, driver), t.TempDir()
+			scope := models.Scope{Project: uuid.NewString(), Directory: "src"}
+			n, err := service.NewMemories(db).Add(ctx, scope, "local")
+			if err != nil {
+				t.Fatal(err)
+			}
+			samePath := n
+			samePath.ID, samePath.Scope.Directory = uuid.NewString(), "docs"
+			if db.PullPortable(ctx, root, samePath, "") == nil {
+				t.Fatal("accepted another ID at the same portable path")
+			}
+			sameID := n
+			sameID.Scope, sameID.Path = models.Scope{}, "personal/notes/alpha.md"
+			if db.PullPortable(ctx, root, sameID, "") == nil {
+				t.Fatal("accepted the same ID in another scope")
+			}
+			if err = db.PullPortable(ctx, root, n, ""); err != nil {
+				t.Fatal(err)
+			}
+			if h := sourceHistory(t, db, n.ID); h.Root != root || h.Version != 1 {
+				t.Fatal("missing agreement after convergence")
+			}
+		})
+	}
+}
+
 func checkAgreementTransaction(t *testing.T, db *repository.Notes) {
 	t.Helper()
 	ctx, root := t.Context(), t.TempDir()

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"os"
-	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -36,6 +35,7 @@ p             Choose a project
 Providers     Space select · s scan
               m Claude project topics
               f Markdown · r refresh
+Private notes / Filter by file or action · s Rescan
 s             Settings from Overview
               o Optional Obsidian folder
 Ctrl+S        Save edits or providers
@@ -80,6 +80,8 @@ func (m *Model) rows() []row {
 		return m.importRows()
 	case recipients:
 		return m.recipientRows()
+	case replaceRule:
+		return m.approvedRows()
 	case conflictPage:
 		return m.conflictRows()
 	case preferences:
@@ -95,6 +97,9 @@ func (m *Model) rows() []row {
 	case adopt:
 		return m.adoptionRows()
 	case library, scan:
+		if m.privateScan() {
+			return m.privateRows()
+		}
 		for i, item := range m.items {
 			label := fmt.Sprintf("%s%s  %s", mark(m.selected[item.ID]), item.Kind, artifactLabel(item))
 			hint := item.Source.Tool + " " + item.Activation
@@ -102,9 +107,6 @@ func (m *Model) rows() []row {
 				label = "Inactive " + label
 			}
 			if m.matches(label + " " + hint + " " + item.Scope.Project + " " + item.Scope.Directory) {
-				if m.width < narrow && m.page == scan && m.sourceNote.path != "" && item.Kind == "note" {
-					label = "Inactive " + mark(m.selected[item.ID]) + path.Base(artifactLabel(item))
-				}
 				rows = append(rows, row{label: label, hint: hint, index: i})
 			}
 		}
@@ -267,13 +269,12 @@ func (m *Model) contextFooter() string {
 		return "c Capture  s Startup  m Memory  Enter Preview  Esc"
 	case recipients:
 		return "Space Toggle  Enter Review  Esc Back"
+	case replaceRule:
+		return "Enter Compare  Esc Back"
 	case conflictPage:
-		if m.pos == len(m.conflicts) {
-			return "Enter Review Obsidian changes  Esc Back"
-		}
-		return "Enter Compare  m Mine  i Incoming  e Merge  Esc Defer"
+		return m.conflictFooter()
 	case preferences:
-		return "r Choose agents  Enter View  e Edit  d Remove  Esc"
+		return "r Agents  x Replace  Enter View  e Edit  d Remove  Esc"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
@@ -294,8 +295,8 @@ func (m *Model) contextFooter() string {
 		}
 		return "Enter Open  s Scan  m Topics  f File  p Project  r Refresh  ? Help"
 	}
-	if m.page == scan && m.sourceNote.path != "" {
-		return "Space Pick  r Review  f File  / Filter  Enter View  Esc Back"
+	if m.privateScan() {
+		return "Space Pick  r Review  / Filter  s Rescan  f File  Enter View  Esc"
 	}
 
 	return ""
@@ -394,6 +395,13 @@ func (m *Model) title() string {
 	case confirm, inspect, entry, edit:
 		return m.prompt
 	case scan:
+		if m.sourceNote.path != "" {
+			title := m.workspace.Tool + " · Private Memories"
+			if m.query != "" {
+				return title + " / " + m.query
+			}
+			return title + fmt.Sprintf(" (%d)", len(m.items))
+		}
 		return m.workspace.Tool + " · " + scan + fmt.Sprintf(" (%d)", len(m.items))
 	case library, notes:
 		if m.page == notes && m.query == "" {
@@ -418,9 +426,12 @@ func (m *Model) View() tea.View {
 	width := m.contentWidth()
 	rule := p.quiet.Render(strings.Repeat("─", width))
 	header := p.accent.Render("◆ CAIRN") + "  " + p.quiet.Render(m.version) + "   /   " + clean(m.scopeName())
-	status := m.status
+	status := cmp.Or(m.status, m.conflictStatus())
 	if status == "" && m.page == providers {
 		status = m.providerStatus()
+	}
+	if status == "" && m.privateScan() {
+		status = fmt.Sprintf("%d selected · %d hidden", len(m.selected), m.hiddenSelections())
 	}
 	if status == "" && m.page == vaultPage {
 		status = m.vaultStatus()
@@ -432,14 +443,7 @@ func (m *Model) View() tea.View {
 		status = "Storage  ·  " + m.prefs.Config.Driver
 	}
 	if status == "" && m.page == choose {
-		switch {
-		case len(m.choices) == 0:
-			status = "No providers · Library only"
-		case m.source == firstRun:
-			status = "Change providers in Settings"
-		default:
-			status = "Order  ·  " + strings.Join(m.choices, ", ")
-		}
+		status = m.choiceStatus()
 	}
 	lines := []string{header, rule, p.accent.Render(clean(m.title())), ""}
 	body := strings.Split(m.body(p), "\n")
@@ -463,6 +467,17 @@ func (m *Model) View() tea.View {
 	}
 	screen.SetContent(strings.Join(lines, "\n"))
 	return screen
+}
+
+func (m *Model) choiceStatus() string {
+	switch {
+	case len(m.choices) == 0:
+		return "No providers · Library only"
+	case m.source == firstRun:
+		return "Change providers in Settings"
+	default:
+		return "Order  ·  " + strings.Join(m.choices, ", ")
+	}
 }
 
 func (m *Model) providerRows() []row {
@@ -512,13 +527,8 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
-	case conflictPage:
-		if m.pos == len(m.conflicts) {
-			return "Enter Review  Esc Back"
-		}
-		return "m Mine i In e Merge Esc Defer"
 	case preferences:
-		return "r Agents  Enter View  e Edit  d Del"
+		return "r Agents  x Replace  Enter View"
 	case notes:
 		return "a Add  e Edit  d Del  s Share  /"
 	case home:
@@ -527,7 +537,7 @@ func (m *Model) smallFooter() string {
 		return "s Skills only  r Review  Esc"
 	case scan:
 		if m.sourceNote.path != "" {
-			return "Space Pick  r Review  Esc Back"
+			return "Space  /  s  r Review  Esc Back"
 		}
 		return "Space Pick  r Review  / Filter"
 	case library:

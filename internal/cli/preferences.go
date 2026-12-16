@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -103,6 +104,7 @@ type PreferenceReview struct {
 	Available []string `json:"available"`
 
 	binding string
+	storage string
 }
 
 func reviewProject() (config.Settings, Workspace, error) {
@@ -145,7 +147,9 @@ func ProjectPreferences(ctx context.Context, open OpenStore) (PreferenceReview, 
 	}
 	defer db.DB.Close()
 	p, err := db.Preferences(ctx, w.accessFile())
-	r := PreferenceReview{Project: w.Project, Preferences: p, binding: w.accessFile(), Available: []string{}}
+	r := PreferenceReview{
+		Project: w.Project, Preferences: p, binding: w.accessFile(), storage: prefs.StorageID(), Available: []string{},
+	}
 	for _, tool := range service.ProjectAgents() {
 		if w.hasStartup(prefs, tool, false) {
 			r.Available = append(r.Available, tool)
@@ -154,24 +158,22 @@ func ProjectPreferences(ctx context.Context, open OpenStore) (PreferenceReview, 
 	return r, err
 }
 
+func (r PreferenceReview) currentProject() (config.Settings, Workspace, error) {
+	prefs, w, err := reviewProject()
+	if err == nil && (w.accessFile() != r.binding || prefs.StorageID() != r.storage) {
+		err = errors.New("checkout or database changed, reopen preferences")
+	}
+	return prefs, w, err
+}
+
 // Decide rechecks the binding and revision before applying one user decision.
 func (r PreferenceReview) Decide(ctx context.Context, open OpenStore, id, action, value string) error {
-	prefs, w, err := reviewProject()
+	prefs, _, err := r.currentProject()
 	if err != nil {
 		return err
 	}
 	if open == nil {
 		return errors.New("private storage unavailable")
-	}
-	if w.accessFile() != r.binding {
-		return errors.New("checkout changed, reopen preferences")
-	}
-	if action == "approve" {
-		for tool := range strings.SplitSeq(value, ",") {
-			if !w.hasStartup(prefs, tool, false) {
-				return errors.New("enable startup for each receiving agent first")
-			}
-		}
 	}
 	db, err := open(ctx, prefs.Config)
 	if err != nil {
@@ -182,11 +184,23 @@ func (r PreferenceReview) Decide(ctx context.Context, open OpenStore, id, action
 	if err != nil {
 		return err
 	}
-	if rules.Revision != r.Revision {
+	if !reflect.DeepEqual(rules, r.Preferences) {
 		return errors.New("preferences changed, review the latest list")
 	}
 	if err = rules.Review(id, action, value); err != nil {
 		return err
+	}
+	if action == "approve" || action == "replace" {
+		prefs, w, checkErr := r.currentProject()
+		if checkErr != nil {
+			return checkErr
+		}
+		i := slices.IndexFunc(rules.Items, func(item service.Preference) bool { return item.ID == id })
+		for _, tool := range rules.Items[i].Targets {
+			if !w.hasStartup(prefs, tool, false) {
+				return errors.New("enable startup for each receiving agent first")
+			}
+		}
 	}
 	return db.SavePreferences(ctx, r.binding, rules)
 }
@@ -196,9 +210,15 @@ func preferenceCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Comman
 		Use:   "preferences",
 		Short: "Review suggested project preferences and choose receiving agents",
 	}
-	for _, use := range []string{"list", "approve ID REVISION TARGETS", "edit ID REVISION TEXT", "remove ID REVISION"} {
+	for _, use := range []string{
+		"list", "approve ID REVISION TARGETS", "edit ID REVISION TEXT", "remove ID REVISION",
+		"replace APPROVED_ID REVISION SUGGESTION_ID",
+	} {
 		words := strings.Fields(use)
 		sub := &cobra.Command{Use: use, Args: cobra.ExactArgs(len(words) - 1)}
+		if words[0] == "replace" {
+			sub.Short = "Approve a suggestion in place of a rule for the same recipients"
+		}
 		sub.RunE = func(cmd *cobra.Command, args []string) error {
 			err := decidePreference(cmd.Context(), open, words[0], args, out)
 			if err != nil {

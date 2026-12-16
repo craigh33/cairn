@@ -67,16 +67,9 @@ func (s Memories) PrepareImport(
 	p := PrivateImport{scope: scope}
 	now := time.Now().UTC()
 	for _, item := range selected {
-		if item.Scope != scope || item.Kind != models.Note || len(item.Files) != 1 || item.Files[0].Executable {
-			return PrivateImport{}, errors.New("select only inactive notes in the current scope")
-		}
-		note := models.Memory{Entry: cloneEntry(item.Entry), Content: string(item.Files[0].Data)}
-		if note.Revision == 0 && note.Updated.IsZero() {
-			note.Revision = 1
-			note.Updated = now
-		}
-		if _, err = Fingerprint(note); err != nil || strings.ContainsRune(note.Content, 0) {
-			return PrivateImport{}, errors.New("select a valid non-empty text note")
+		note, e := importCandidate(scope, item, now)
+		if e != nil {
+			return PrivateImport{}, e
 		}
 		p.candidates = append(p.candidates, note)
 	}
@@ -107,51 +100,151 @@ func checkSelection(items, selected []models.Artifact, ids []string) error {
 	return nil
 }
 
+func importCandidate(scope models.Scope, item models.Artifact, now time.Time) (models.Memory, error) {
+	if item.Scope != scope || item.Kind != models.Note || len(item.Files) != 1 || item.Files[0].Executable {
+		return models.Memory{}, errors.New("select only inactive notes in the current scope")
+	}
+	note := models.Memory{Entry: cloneEntry(item.Entry), Content: string(item.Files[0].Data)}
+	if note.Revision == 0 && note.Updated.IsZero() {
+		note.Revision = 1
+		note.Updated = now
+	}
+	if _, err := Fingerprint(note); err != nil || strings.ContainsRune(note.Content, 0) {
+		return models.Memory{}, errors.New("select a valid non-empty text note")
+	}
+	return note, nil
+}
+
+type noteIndex struct {
+	byID  map[string]models.Memory
+	paths map[string]string
+	seen  map[string]bool
+}
+
+func (s Memories) indexNotes(ctx context.Context, scope models.Scope) (noteIndex, error) {
+	current, err := s.store.List(ctx, scope)
+	if err != nil {
+		return noteIndex{}, err
+	}
+	idx := noteIndex{
+		byID:  make(map[string]models.Memory, len(current)),
+		paths: make(map[string]string, len(current)),
+		seen:  make(map[string]bool, len(current)),
+	}
+	for _, note := range current {
+		idx.byID[note.ID] = note
+		idx.paths[note.Path] = note.ID
+		idx.seen[note.Content] = true
+	}
+	return idx, nil
+}
+
+// A matching ID returns the stored fingerprint for the write-time check.
+// Native readers have no database clock, so compare against the stored revision.
+func (idx noteIndex) baseline(note models.Memory) (string, error) {
+	if id, ok := idx.paths[note.Path]; ok && id != note.ID {
+		return "", errors.New("note path conflict, review both records")
+	}
+	old, ok := idx.byID[note.ID]
+	if !ok {
+		return "", nil
+	}
+	note.Revision, note.Updated = old.Revision, old.Updated
+	baseline, err := Fingerprint(old)
+	if err != nil {
+		return "", err
+	}
+	candidate, err := Fingerprint(note)
+	if err != nil || candidate != baseline {
+		return "", errors.New(
+			"private note conflict, compare reviewed Markdown with cairn conflicts --from PROVIDER --file FILE",
+		)
+	}
+	return baseline, nil
+}
+
 func (s Memories) compareImport(ctx context.Context, p PrivateImport) (noteComparison, error) {
-	current, err := s.store.List(ctx, p.scope)
+	idx, err := s.indexNotes(ctx, p.scope)
 	if err != nil {
 		return noteComparison{}, err
-	}
-	byID := make(map[string]models.Memory, len(current))
-	paths := make(map[string]string, len(current))
-	seen := make(map[string]bool, len(current))
-	for _, note := range current {
-		byID[note.ID] = note
-		paths[note.Path] = note.ID
-		seen[note.Content] = true
 	}
 	result := noteComparison{unchanged: map[string]string{}, duplicates: map[string]bool{}}
 	for _, note := range p.candidates {
 		if err = ctx.Err(); err != nil {
 			return noteComparison{}, err
 		}
-		if id, ok := paths[note.Path]; ok && id != note.ID {
-			return noteComparison{}, errors.New("note path conflict, review both records")
+		baseline, e := idx.baseline(note)
+		if e != nil {
+			return noteComparison{}, e
 		}
-		if old, ok := byID[note.ID]; ok {
-			// Native readers have no database clock. Compare the content and metadata
-			// using the stored revision, retaining its fingerprint for the apply check.
-			note.Revision, note.Updated = old.Revision, old.Updated
-			baseline, err := Fingerprint(old)
-			if err != nil {
-				return noteComparison{}, err
-			}
-			candidate, err := Fingerprint(note)
-			if err != nil || candidate != baseline {
-				return noteComparison{}, errors.New(
-					"private note conflict, compare reviewed Markdown with cairn conflicts --from PROVIDER --file FILE",
-				)
-			}
+		if baseline != "" {
 			result.unchanged[note.ID] = baseline
 			continue
 		}
-		if seen[note.Content] {
+		if idx.seen[note.Content] {
 			result.duplicates[note.ID] = true
 		}
-		seen[note.Content] = true
+		idx.seen[note.Content] = true
 		result.newNotes = append(result.newNotes, note)
 	}
 	return result, nil
+}
+
+// PrivateNoteStatus describes one candidate before selection.
+type PrivateNoteStatus string
+
+const (
+	// NoteNew would create a new private note.
+	NoteNew PrivateNoteStatus = "New"
+	// NoteUnchanged is already stored with matching metadata.
+	NoteUnchanged PrivateNoteStatus = "Unchanged"
+	// NoteDuplicate repeats text already stored in this scope.
+	NoteDuplicate PrivateNoteStatus = "Duplicate"
+	// NoteConflict cannot replace a different private record.
+	NoteConflict PrivateNoteStatus = "Conflict"
+	// NoteBlocked is unsafe or invalid for private import.
+	NoteBlocked PrivateNoteStatus = "Blocked"
+)
+
+// InspectNotes checks independent candidates with one scope read. PrepareImport
+// rechecks the final selection, including duplicates within that selection.
+func (s Memories) InspectNotes(
+	ctx context.Context,
+	scope models.Scope,
+	items []models.Artifact,
+) (map[string]PrivateNoteStatus, error) {
+	idx, err := s.indexNotes(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	states := make(map[string]PrivateNoteStatus, len(items))
+	now := time.Now().UTC()
+	for _, item := range items {
+		if err = ctx.Err(); err != nil {
+			return nil, err
+		}
+		if _, repeated := states[item.ID]; repeated || slices.ContainsFunc(item.Files, Sensitive) {
+			states[item.ID] = NoteBlocked
+			continue
+		}
+		note, e := importCandidate(scope, item, now)
+		if e != nil {
+			states[item.ID] = NoteBlocked
+			continue
+		}
+		baseline, e := idx.baseline(note)
+		switch {
+		case e != nil:
+			states[item.ID] = NoteConflict
+		case baseline != "":
+			states[item.ID] = NoteUnchanged
+		case idx.seen[note.Content]:
+			states[item.ID] = NoteDuplicate
+		default:
+			states[item.ID] = NoteNew
+		}
+	}
+	return states, nil
 }
 
 // ApplyImport rechecks the review and atomically inserts new notes only.

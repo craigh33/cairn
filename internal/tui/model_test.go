@@ -78,7 +78,7 @@ func (s session) complete(cmd tea.Cmd) {
 	s.model.Update(msg)
 }
 
-func (s session) setup() {
+func (s session) setup(home string) {
 	s.t.Helper()
 	s.complete(s.model.Init())
 	s.show("Overview")
@@ -87,13 +87,79 @@ func (s session) setup() {
 	s.press(' ')
 	s.press('\x13')
 	s.show("Finish setup?")
-	s.show("settings.toml")
-	s.show("profile.toml")
+	// Keep the usual width and allow enough rows for long temporary paths.
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	screen := ansi.Strip(s.model.View().Content)
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	settings := filepath.Join(home, ".cairn", "settings.toml")
+	profile := filepath.Join(home, ".local", "state", "cairn", "profile.toml")
+	if !showsSetupPaths(screen, settings, profile) {
+		s.t.Fatalf("expected %q and %q in %s", settings, profile, screen)
+	}
+}
+
+// The two destinations form a paragraph. Remove only the screen margin
+// from each wrapped line, preserving spaces that belong to the paths.
+func showsSetupPaths(screen, settings, profile string) bool {
+	var path strings.Builder
+	var foundSettings bool
+	for row := range strings.SplitSeq(screen, "\n") {
+		line := strings.TrimPrefix(row, "  ")
+		if line == "" {
+			if foundSettings && path.String() == profile {
+				return true
+			}
+			path.Reset()
+			foundSettings = false
+			continue
+		}
+		path.WriteString(line)
+		if !foundSettings && path.String() == settings {
+			foundSettings = true
+			path.Reset()
+		}
+	}
+	return foundSettings && path.String() == profile
+}
+
+func TestSetupPaths(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ home, sep string }{
+		{"/tmp/a", "/"},
+		{"/Users/Example User/Library/Application Support/Cairn test", "/"},
+		{"C:\\Users\\Example User\\AppData\\Local\\Temp\\Cairn test", "\\"},
+	} {
+		settings := strings.Join([]string{tc.home, ".cairn", "settings.toml"}, tc.sep)
+		profile := strings.Join([]string{tc.home, ".local", "state", "cairn", "profile.toml"}, tc.sep)
+		for _, width := range []int{12, 32, 80} {
+			rows := ansi.Hardwrap(settings+"\n"+profile, width, true)
+			screen := "  \n  " + strings.ReplaceAll(rows, "\n", "\n  ") + "\n  "
+			if !showsSetupPaths(screen, settings, profile) {
+				t.Errorf("missing destinations at width %d in %q", width, screen)
+			}
+		}
+	}
+}
+
+func TestSetupPathsRejectWrongDestinations(t *testing.T) {
+	t.Parallel()
+	const settings, profile = "/test home/.cairn/settings.toml", "/test home/.local/state/cairn/profile.toml"
+	for _, screen := range []string{
+		settings, profile,
+		settings + ".bak\n" + profile,
+		settings + "\n" + profile + ".bak",
+		"/testhome/.cairn/settings.toml\n" + profile,
+		settings + "\n/other home/.local/state/cairn/profile.toml",
+	} {
+		if showsSetupPaths(screen, settings, profile) {
+			t.Errorf("accepted an incorrect or missing destination in %q", screen)
+		}
+	}
 }
 
 func TestSetupAndCancellation(t *testing.T) {
 	s, home := fresh(t)
-	s.setup()
+	s.setup(home)
 	s.press('?')
 	s.press(tea.KeyEsc)
 	s.show("Choose providers")
@@ -125,8 +191,8 @@ func TestSetupAndCancellation(t *testing.T) {
 }
 
 func TestPrivateNotes(t *testing.T) {
-	s, _ := fresh(t)
-	s.setup()
+	s, home := fresh(t)
+	s.setup(home)
 	s.complete(s.press('y'))
 	s.complete(s.press(tea.KeyEnter))
 	s.show("No notes")

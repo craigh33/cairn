@@ -44,7 +44,18 @@ func CompareMemory(source, local models.Memory, prior Agreement, legacy string) 
 		c.Blocked = true
 		return c, nil
 	}
+	// A checkout can move back to a matching version and then replay an
+	// obsolete edit. Check its revision before accepting matching content.
+	if c.staleRevision(key, legacy) {
+		c.Reason = "source revision did not advance"
+		return c, nil
+	}
 	if local.ID != "" && equivalent(source, local) {
+		// Keep the next private edit publishable even after a source revert.
+		// Native topics have no revision and private resolutions can be ahead.
+		if source.Revision > local.Revision {
+			c.Change = &Change{Memory: source, Expected: local.Revision}
+		}
 		c.Next = Agreement{Base: source, Accepted: key}
 		return c, nil
 	}
@@ -58,6 +69,18 @@ func CompareMemory(source, local models.Memory, prior Agreement, legacy string) 
 	return c.compareChanges(key, legacy)
 }
 
+func (c Comparison) staleRevision(key, legacy string) bool {
+	if c.Incoming.Revision == 0 {
+		return false
+	}
+	if c.History.Accepted != "" {
+		return key != c.History.Accepted && c.Incoming.Revision <= c.History.Base.Revision
+	}
+	// A legacy fingerprint identifies the accepted copy but has no clock.
+	// Keep the private revision guard unless that exact copy is still present.
+	return legacy != "" && key != legacy && c.Incoming.Revision < c.Local.Revision
+}
+
 func (c Comparison) compareChanges(key, baseline string) (Comparison, error) {
 	source, local, prior := c.Incoming, c.Local, c.History
 	var err error
@@ -67,8 +90,8 @@ func (c Comparison) compareChanges(key, baseline string) (Comparison, error) {
 	}
 	if prior.Accepted != "" {
 		if source.Revision > 0 {
-			if source.Revision <= prior.Base.Revision || local.Revision == math.MaxInt64 {
-				c.Reason = "source revision did not advance"
+			if local.Revision == math.MaxInt64 {
+				c.Reason = "memory revision limit reached"
 				return c, nil
 			}
 			source.Revision = max(source.Revision, local.Revision+1)

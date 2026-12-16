@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -154,21 +155,52 @@ func writeHistory(ctx context.Context, tx *sql.Tx, h History, next service.Agree
 // PortableSource identifies the portable checkout independently of a provider.
 const PortableSource = "portable"
 
-// ConfirmPortable binds a reviewed push or pull to its exact source copy.
-func (s *Notes) ConfirmPortable(ctx context.Context, root string, n models.Memory) error {
+func (s *Notes) portableHistory(ctx context.Context, root, id string) (History, error) {
 	dir, err := filepath.Abs(root)
 	if err != nil {
-		return errors.New("invalid source directory")
+		return History{}, errors.New("invalid source directory")
+	}
+	rows, err := s.readHistories(ctx, `SELECT channel,checkout,id,version,deleted,accepted,payload
+ FROM cairn_memory_history WHERE channel=$1 AND checkout=$2 AND id=$3`, PortableSource, dir, id)
+	if err != nil {
+		return History{}, err
+	}
+	if len(rows) == 0 {
+		return History{Channel: PortableSource, Root: dir, ID: id}, nil
+	}
+	return rows[0], nil
+}
+
+// PullPortable commits one reviewed note and its exact source agreement together.
+func (s *Notes) PullPortable(ctx context.Context, root string, n models.Memory, baseline string) error {
+	h, err := s.portableHistory(ctx, root, n.ID)
+	if err != nil {
+		return err
+	}
+	// IDs are global. Directory scopes within a project share its portable paths.
+	notes, err := s.list(ctx, "SELECT payload FROM cairn_notes WHERE id=$1 OR project=$2", n.ID, n.Scope.Project)
+	if err != nil {
+		return err
+	}
+	c, err := service.ComparePull(n, notes, h.Agreement, baseline)
+	if err != nil {
+		return err
+	}
+	if c.Change == nil && reflect.DeepEqual(c.Next, h.Agreement) && baseline == c.Next.Accepted {
+		return nil
+	}
+	return s.CommitComparison(ctx, h, c)
+}
+
+// ConfirmPortable binds a reviewed push to its exact source copy.
+func (s *Notes) ConfirmPortable(ctx context.Context, root string, n models.Memory) error {
+	h, err := s.portableHistory(ctx, root, n.ID)
+	if err != nil {
+		return err
 	}
 	c, err := service.CompareMemory(n, n, service.Agreement{}, "")
 	if err != nil {
 		return err
-	}
-	h := History{Channel: PortableSource, Root: dir, ID: n.ID}
-	err = s.DB.QueryRowContext(ctx, `SELECT version FROM cairn_memory_history
- WHERE channel=$1 AND checkout=$2 AND id=$3`, h.Channel, dir, n.ID).Scan(&h.Version)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return failure(ctx)
 	}
 	return s.CommitComparison(ctx, h, c)
 }

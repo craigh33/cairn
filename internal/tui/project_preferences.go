@@ -9,11 +9,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const (
 	preferences     = "Project preferences"
 	recipients      = "Choose receiving agents"
+	replaceRule     = "Choose a rule to replace"
 	antigravityName = "antigravity"
 )
 
@@ -44,6 +46,64 @@ func (m *Model) preferenceRows() []row {
 	return rows
 }
 
+func (m *Model) approvedRows() []row {
+	var rows []row
+	for i, rule := range m.rules.Items {
+		if len(rule.Targets) > 0 {
+			rows = append(rows, row{label: rule.Text, hint: strings.Join(rule.Targets, ", "), index: i})
+		}
+	}
+	return rows
+}
+
+func preferenceSource(rule service.Preference) string {
+	if rule.CorrectedBy != "" {
+		return rule.Source + " · Corrected by " + rule.CorrectedBy
+	}
+	return rule.Source
+}
+
+func (m *Model) reviewReplacement() tea.Cmd {
+	prior := m.rules.Items[m.approvedRows()[m.pos].index]
+	proposal := m.rules.Items[m.sharePos]
+	targets := strings.Join(prior.Targets, ", ")
+	detail := fmt.Sprintf(
+		"Project · %s\nRevision · %d\nKeep recipients · %s\n\nCurrent · %s\n%s\n\nSuggested · %s\n%s",
+		m.rules.Project,
+		m.rules.Revision,
+		targets,
+		preferenceSource(prior),
+		prior.Text,
+		preferenceSource(proposal),
+		proposal.Text,
+	)
+	return m.decidePreference(prior.ID, "replace", proposal.ID, "Replace approved rule?",
+		detail+"\n\nOnly the new wording will be sent on startup. "+deliveryWarning(targets))
+}
+
+func deliveryWarning(target string) string {
+	warning := "Hosted agents may receive the rule."
+	if strings.Contains(target, codexName) {
+		warning += " Codex treats it as a developer instruction."
+	}
+	if strings.Contains(target, antigravityName) {
+		warning += " Antigravity workspace hooks can run in the CLI and App."
+	}
+	return warning
+}
+
+func (m *Model) decidePreference(id, action, value, title, body string) tea.Cmd {
+	rules, open := m.rules, m.open
+	return m.ask(title, body, func() tea.Cmd {
+		return m.run("Updating preference", true, func(ctx context.Context) result {
+			if err := rules.Decide(ctx, open, id, action, value); err != nil {
+				return result{err: err}
+			}
+			return loadPreferences(ctx, open)
+		})
+	})
+}
+
 func (m *Model) preferenceKey(key string) tea.Cmd {
 	if key == keySave && m.page != recipients {
 		return nil
@@ -55,60 +115,64 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 	if index >= len(m.rules.Items) {
 		return nil
 	}
-	rules, open := m.rules, m.open
-	item := rules.Items[index]
+	item := m.rules.Items[index]
 	detail := fmt.Sprintf(
 		"Project · %s\nFrom · %s\nRevision · %d\n\n%s",
-		rules.Project,
-		item.Source,
-		rules.Revision,
+		m.rules.Project,
+		preferenceSource(item),
+		m.rules.Revision,
 		item.Text,
 	)
 	if len(item.Targets) > 0 {
 		detail += "\n\nCurrently shared with " + strings.Join(item.Targets, ", ")
 	}
-	decide := func(action, value, title, body string) tea.Cmd {
-		return m.ask(title, body, func() tea.Cmd {
-			return m.run("Updating preference", true, func(ctx context.Context) result {
-				if err := rules.Decide(ctx, open, item.ID, action, value); err != nil {
-					return result{err: err}
-				}
-				return loadPreferences(ctx, open)
-			})
-		})
-	}
 	switch key {
 	case "r":
 		m.chooseRecipients(item.Targets)
+	case "x":
+		switch {
+		case len(item.Targets) > 0:
+			m.status = "Choose a private suggestion first"
+		case len(m.approvedRows()) == 0:
+			m.status = "No approved rule to replace"
+		default:
+			m.sharePos, m.pos, m.page, m.status = m.pos, 0, replaceRule, ""
+		}
 	case keyEnter:
+		actions := "r Choose agents · e Edit · d Remove"
+		if len(item.Targets) == 0 {
+			actions += "\nx Replace an approved rule with this suggestion"
+		}
 		m.show(
 			"Project preference",
-			detail+"\n\nr Choose agents · e Edit · d Remove\n1 Claude · 2 Codex · 3 Claude and Codex · 4 Antigravity\nPress Esc before choosing an action.",
+			detail+"\n\n"+actions+"\n1 Claude · 2 Codex · 3 Claude and Codex · 4 Antigravity\nPress Esc before choosing an action.",
 		)
 	case "1", "2", "3", "4", keySave:
 		target := map[string]string{"1": claudeName, "2": codexName, "3": "claude,codex", "4": antigravityName}[key]
 		if key == keySave {
 			target = strings.Join(m.choices, ",")
 		}
-		warning := "This replaces the recipient list. Hosted agents may receive the rule."
-		if strings.Contains(target, codexName) {
-			warning += " Codex treats it as a developer instruction."
-		}
-		if strings.Contains(target, antigravityName) {
-			warning += " Antigravity workspace hooks can run in the CLI and App."
-		}
-		return decide(
+		warning := "This replaces the recipient list. " + deliveryWarning(target)
+		return m.decidePreference(
+			item.ID,
 			"approve",
 			target,
 			"Send to "+target+" on startup?",
 			detail+"\n\n"+warning,
 		)
 	case "d":
-		return decide("remove", "", "Remove preference?", detail+"\n\nThis stops delivery in new sessions.")
+		return m.decidePreference(
+			item.ID,
+			"remove",
+			"",
+			"Remove preference?",
+			detail+"\n\nThis stops delivery in new sessions.",
+		)
 	case "e":
 		return m.input("Edit preference", item.Text, func(value string) tea.Cmd {
 			m.page = preferences
-			return decide(
+			return m.decidePreference(
+				item.ID,
 				"edit",
 				value,
 				"Save for review?",

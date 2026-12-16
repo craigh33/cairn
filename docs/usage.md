@@ -86,13 +86,15 @@ Choose your providers on first launch or in **Settings → Providers**. Press **
 
 1. Press **i** on Overview. Cairn checks installed commands and known paths without reading note contents. Press **p** to set the project name and repository. Confirm with **y**. Leave the name blank for personal notes. Cursor requires a project.
 2. Highlight the provider, press **f**, enter the file’s absolute path or `~/` path and press **Enter**. To select Claude Code topics instead, press **m** on its row in project scope. Check or edit the proposed directory before pressing **Enter**.
-3. Narrow terminals show just the filename in memory scan results. Press **Enter** to inspect the path and contents and **Esc** to return. Select notes with **Space**, then press **r** to review the text and duplicate warnings. Press **y** to save or **Esc** to cancel. Search the saved note with **/** in **Memories**. It stays private and inactive, outside the portable library.
+3. Nothing starts selected. Press **Enter** to inspect a note’s path, scope, status and text, then **Esc** to return. Press **/** to filter by filename, provider, scope or status such as `new`, `duplicate` or `unchanged`. Narrow terminals show just the filename for selectable notes.
+4. Press **Space** to select or deselect a note. Filtering keeps your selections. The hidden count tells you how many selected notes are outside the filter. Press **r** to review the whole selection, including hidden notes. Cairn flags repeated text in the same scope or selection.
+5. Press **Esc** to change the selection or **y** to save to **Private Memories**. Cairn opens **Memories** with the first saved note highlighted. Press **Enter** to read it. Notes stay inactive and the **Portable Library** stays unchanged.
 
 For instructions, rules and skills, press **Enter** on a provider or select several with **Space** and press **s**. Confirm the scan with **y**, then open the results. Select items with **Space** and press **r** to review the portable import.
 
 In your repository, `cairn detect --repo . --project demo` checks [supported sources](providers/detection.md). To list Claude topics, run `cairn scan --from claude --memory --repo . --project demo`. Both checks are read-only.
 
-If a file cannot be read, check its location and read permissions, then reopen it with **f**. If Cairn reports a conflict, compare the existing note with the source before retrying. A repeated import of the same note saves nothing.
+If a file cannot be read, check its location and permissions, then reopen it with **f**. Cairn hides sensitive or invalid topics and blocks selection. Redact or fix the original, then press **s** in the results to rescan. Rescanning clears the filter and selection. Use it if a source changes during review. For a conflict, compare the existing note with the source before retrying. A repeated import of the same note saves nothing.
 
 For scripts, use [`import --private`](#import-private-memories-from-a-script) to save to Memories. Plain `import` targets the portable library. For a complete example, [take a Cursor decision to Antigravity](#try-a-cursor-decision-in-antigravity).
 
@@ -200,6 +202,10 @@ Tell one agent how you want pull requests written and decide which agents should
 
 Capture recognises short, single-line English requests with an explicit project scope and wording such as “always”, “never” or “prefer”. It skips questions, common one-off requests, exact duplicates and likely secrets. Detection is best effort. Keep private details out of preferences. Cairn keeps up to 64 entries per checkout, each up to 320 bytes, with a 2 KiB budget for each agent's approved preference block. Older decisions stay searchable on demand.
 
+**Correct a rule from another agent.** In a session with capture enabled, say “For this repo, always include test commands and results in PR descriptions.” In Cairn, press **v**, highlight the new suggestion and press **x**. Choose the approved rule it replaces and press **Enter**. Check both versions and the recipients. Press **y** to replace the rule or **Esc** to leave both entries alone. The rule keeps its ID, original source and recipients. Cairn records the most recent correcting agent and removes the suggestion in the same update. Fresh sessions get only the new wording.
+
+For scripts, run `cairn preferences list`. Check both entries and the approved rule's targets, then run `cairn preferences replace APPROVED_ID REVISION SUGGESTION_ID`. The list revision covers both entries. If the list changes or a recipient loses startup access, reopen preferences and review again.
+
 For scripts, preview `cairn switch claude --capture` and `cairn switch codex --on-start`, then repeat each with `--apply` after review. Use the ID and current revision from `cairn preferences list` with `cairn preferences approve ID REVISION codex`, `cairn preferences edit ID REVISION 'new wording'` or `cairn preferences remove ID REVISION`. For multiple recipients use comma-separated names, for example `cairn preferences approve ID REVISION codex,antigravity`. A stale review requires a fresh list. Any process with the same local access can use these commands. Protect the configured database and agent shell permissions.
 
 To stop capture and keep startup, apply **s** alone or `--on-start` for that agent. Cairn can replace its own exact hook templates and leaves customised files alone. To stop all access, use `cairn agent disconnect`. It leaves preferences in the database. Remove unwanted rules before re-enabling startup, which resumes approved delivery. These rules stay out of the portable library and note backups.
@@ -262,7 +268,9 @@ Identical text in the same scope appears together. Press **Enter** to see source
 
 ## Review a memory conflict
 
-Suppose you edited a migration decision in Cairn and Claude Code changed the same topic. Press **r** on Overview to refresh, then **x** to open **Needs review**. Press **Enter** to compare the last accepted source, your private copy and the incoming version. Check the project on each version. Press **Esc** to return to the list.
+If you edit a memory in Cairn and its source changes, press **r** on Overview to refresh, then **x** to open **Needs review**. Choose the row for your source and project.
+
+Press **Enter** to compare changed lines. Line numbers refer to **Base**, the last accepted source. **Mine** shows your private copy and **Incoming** shows the latest source. Press **Esc** to return to the list, then **f** to read all three versions in full. If a version is missing or the scope changed, **Enter** shows the available versions and explains the issue.
 
 | Key | Decision | Effect |
 | --- | --- | --- |
@@ -271,7 +279,9 @@ Suppose you edited a migration decision in Cairn and Claude Code changed the sam
 | **e** | Merge | Edit your private copy and press **Ctrl+S** to preview the result. |
 | **Esc** | Defer | Leave both versions untouched for later. |
 
-Press **y** to confirm a preview. A decision changes only the private database. Sharing to an agent or `.cairn` remains a separate action. If anything changes during review, open the comparison again. A new source edit can prompt again after keeping a private edit.
+Check the action and project in the preview. Press **y** to confirm or **Esc** to cancel and return to your draft or the list. If the editor cannot preserve the original formatting, use `--merge` from the command line.
+
+A decision changes only the private database. Sharing to an agent or `.cairn` remains a separate action. Cairn rechecks both versions before saving. If either changed, press **x** on Overview to refresh automatic sources. For a Markdown file you chose manually, open **Providers**, press **f** and select the file again. Keeping your private edit or deletion silences that source version across restarts. A new source edit can prompt again.
 
 If you connected Obsidian, **x** also checks your selected notes. Choose **Obsidian** in the list, or go straight to the vault changes when those are the only ones pending. [Review vault changes](providers/obsidian.md#review-changes-at-the-end-of-the-day) separately. Choosing **Local** there can write to the vault after confirmation.
 

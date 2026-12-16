@@ -95,7 +95,7 @@ func (o conflictOptions) review(ctx context.Context, open OpenStore, m MemoryCon
 			return "", err
 		}
 		merged = string(items[0].Files[0].Data)
-		o.choice = "merge"
+		o.choice = mergeChoice
 	}
 	if o.choice == "" && o.code == "" {
 		return m.Details(), nil
