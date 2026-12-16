@@ -20,6 +20,7 @@ import (
 
 // SwitchScopes identifies the explicitly selectable label for synced Claude topics.
 type SwitchScopes struct {
+	Setup    ProjectSetup
 	Projects []string
 	Synced   string
 }
@@ -57,6 +58,7 @@ func SwitchProjects(ctx context.Context, open OpenStore) (SwitchScopes, error) {
 	}
 	slices.Sort(names[firstPortable:])
 	choices.Projects = names
+	choices.Setup = projectSetup(prefs, w)
 	return choices, ctx.Err()
 }
 

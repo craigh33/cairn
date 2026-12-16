@@ -77,6 +77,7 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 
 func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	group := &cobra.Command{Use: "agent", Short: "Work only with memories of the approved repository"}
+	group.AddCommand(agentStatusCommand(out, diagnostics))
 	for _, use := range []string{
 		"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect",
 		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER",

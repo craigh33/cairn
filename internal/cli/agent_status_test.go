@@ -1,0 +1,112 @@
+package cli_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/craigh33/cairn/internal/cli"
+)
+
+func projectStatus(t *testing.T) cli.ProjectSetup {
+	t.Helper()
+	raw := runProject(t, 0, "agent", "status", "--json")
+	var report cli.ProjectSetup
+	if err := json.Unmarshal([]byte(raw), &report); err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func TestAgentStatus(t *testing.T) {
+	home, repo := switchHome(t)
+	before := projectStatus(t)
+	if before.Access || len(before.Agents) != 2 || before.Agents[0].Skill != "missing" || before.Agents[0].Startup {
+		t.Fatal(before)
+	}
+	for _, name := range []string{".agents", ".codex", ".claude", ".local"} {
+		if _, err := os.Stat(filepath.Join(repo, name)); !os.IsNotExist(err) {
+			t.Fatal("status wrote to checkout")
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".local/state/cairn")); !os.IsNotExist(err) {
+		t.Fatal("status initialised private storage")
+	}
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--capture", "--apply")
+	runProject(t, 0, "switch", "claude", "--on-start", "--apply")
+	runProject(t, 0, "agent", "remember", "Private garden decision")
+	check := projectStatus(t)
+	codex, claude := check.Agents[0], check.Agents[1]
+	if !check.Access || !codex.Capture || !codex.Startup || !claude.Startup || claude.Capture ||
+		codex.Skill != "current" || codex.Hook != "current" || claude.Skill != "current" || claude.Hook != "current" {
+		t.Fatal(check)
+	}
+	text := runProject(t, 0, "agent", "status")
+	if !strings.Contains(text, "/hooks") || strings.Contains(text, home) ||
+		strings.Contains(text, "Private garden decision") {
+		t.Fatal(text)
+	}
+	runProject(t, 0, "agent", "disconnect")
+	off := projectStatus(t)
+	if off.Access || off.Agents[0].Startup || off.Agents[0].Capture || off.Agents[0].Hook != "current" ||
+		off.Agents[0].Skill != "current" {
+		t.Fatal(off)
+	}
+}
+
+func TestAgentStatusChecksFilesWithoutExecutingThem(t *testing.T) {
+	home, repo := switchHome(t)
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	const marker = "Private metadata"
+	write(t, repo, ".codex/hooks.json", marker)
+	write(t, repo, ".agents/skills/cairn/SKILL.md", strings.Repeat(marker, 10000))
+	state := projectStatus(t)
+	if !state.Access || !state.Agents[0].Startup || state.Agents[0].Hook != "changed" ||
+		state.Agents[0].Skill != "unavailable" {
+		t.Fatal(state)
+	}
+	text := runProject(t, 0, "agent", "status")
+	if strings.Contains(text, marker) || !strings.Contains(text, "Check hook") {
+		t.Fatal(text)
+	}
+	if err := os.Remove(filepath.Join(repo, ".codex/hooks.json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := projectStatus(t).Agents[0].Hook; got != "missing" {
+		t.Fatal(got)
+	}
+	write(t, home, "other/.git/HEAD", "fixture")
+	t.Chdir(filepath.Join(home, "other"))
+	if other := projectStatus(t); other.Access || other.Agents[0].Startup || other.Project == state.Project {
+		t.Fatal(other)
+	}
+}
+
+func TestAgentStatusSharedSkillAndDisabledProvider(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "settings", "set", "providers", "codex,antigravity")
+	runRefresh(t)
+	runProject(t, 0, "switch", "antigravity", "--capture", "--apply")
+	status := projectStatus(t)
+	if !status.Access || len(status.Agents) != 2 || status.Agents[0].Skill != "current" || status.Agents[0].Startup ||
+		!status.Agents[1].Capture || status.Agents[1].Hook != "current" {
+		t.Fatal(status)
+	}
+	runProject(t, 0, "settings", "set", "providers", "none")
+	if status = projectStatus(t); status.Access || !status.Granted || len(status.Agents) > 0 {
+		t.Fatal(status)
+	}
+	if got := runProject(t, 0, "agent", "status"); !strings.Contains(got, "agent disconnect") {
+		t.Fatal(got)
+	}
+	runProject(t, 0, "agent", "disconnect")
+	if projectStatus(t).Granted {
+		t.Fatal("saved grant remains")
+	}
+	t.Chdir(home)
+	runProject(t, 1, "agent", "status")
+}

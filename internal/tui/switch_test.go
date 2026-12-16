@@ -44,6 +44,14 @@ func TestSwitchSelectSyncedProject(t *testing.T) {
 	s.press('p')
 	s.show("Project · garden-")
 	s.show("Synced Claude notes")
+	s.press('i')
+	s.show("Current checkout")
+	s.show("Project · garden")
+	if strings.Contains(s.model.View().Content, "garden-") {
+		t.Fatal("status displayed the unapproved project label")
+	}
+	s.press(tea.KeyEsc)
+	s.show("Project · garden-")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("memories · 1")
 	if strings.Contains(s.model.View().Content, "Private migration decision") {

@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"slices"
@@ -35,6 +37,15 @@ func NewPlan(root string) *Plan { return &Plan{root: root} }
 
 // Read reads a regular file without following links below the chosen root.
 func (p *Plan) Read(name string) ([]byte, bool, error) {
+	return p.ReadLimit(name, 0)
+}
+
+// ReadLimit confines reads like Read and rejects files over the given byte limit.
+// A zero limit keeps the original unrestricted read.
+func (p *Plan) ReadLimit(name string, limit int64) ([]byte, bool, error) {
+	if limit < 0 || limit == math.MaxInt64 {
+		return nil, false, errors.New("invalid read limit")
+	}
 	if !models.ValidPath(name) {
 		return nil, false, errors.New("unsafe relative path")
 	}
@@ -46,10 +57,14 @@ func (p *Plan) Read(name string) ([]byte, bool, error) {
 		return nil, false, errors.New("cannot open selected root")
 	}
 	defer root.Close()
-	return read(root, name)
+	return readLimit(root, name, limit)
 }
 
 func read(root *os.Root, name string) ([]byte, bool, error) {
+	return readLimit(root, name, 0)
+}
+
+func readLimit(root *os.Root, name string, limit int64) ([]byte, bool, error) {
 	if slices.Contains(strings.Split(name, "/"), ".git") {
 		return nil, false, errors.New("refusing Git metadata path")
 	}
@@ -65,12 +80,31 @@ func read(root *os.Root, name string) ([]byte, bool, error) {
 			return nil, false, errors.New("expected regular file")
 		}
 	}
-	data, err := root.ReadFile(name)
+	return readFile(root, name, limit)
+}
+
+func readFile(root *os.Root, name string, limit int64) ([]byte, bool, error) {
+	if limit == 0 {
+		data, err := root.ReadFile(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, errors.New("cannot read existing file")
+		}
+		return data, true, nil
+	}
+	f, err := root.Open(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, errors.New("cannot read existing file")
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, false, errors.New("cannot read existing file within size limit")
 	}
 	return data, true, nil
 }

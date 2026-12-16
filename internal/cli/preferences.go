@@ -25,7 +25,7 @@ func (w Workspace) hasStartup(prefs config.Settings, tool string, requireCapture
 	if !slices.Contains(service.ProjectAgents(), tool) || !slices.Contains(prefs.Portable.Providers, tool) {
 		return false
 	}
-	raw, ok, err := filesystem.NewPlan(prefs.PrivateDir).Read(w.startupFile(tool))
+	raw, ok, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(w.startupFile(tool), setupFileLimit)
 	return err == nil && ok &&
 		(bytes.Equal(raw, w.captureData()) || (!requireCapture && bytes.Equal(raw, w.accessData())))
 }
@@ -123,7 +123,7 @@ func (w Workspace) checkGrant(prefs config.Settings) error {
 	if err := checkPrivateState(prefs.PrivateDir); err != nil {
 		return err
 	}
-	raw, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(w.accessFile())
+	raw, found, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(w.accessFile(), setupFileLimit)
 	if err != nil || !found || !bytes.Equal(raw, w.accessData()) || prefs.Machine.Repository != w.Repo ||
 		prefs.Machine.Project != w.Project {
 		return errors.New("enable project access in Switch agent first")
