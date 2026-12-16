@@ -87,6 +87,7 @@ Cairn hides suspected secrets and blocks invalid topics. Fix or redact the origi
 If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves other new items pending. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to Providers. Scan again. Removing a completed row preserves its results and totals. Leaving Providers clears pending selections. Importing never installs a skill or pushes to Git.
 
 ## Switch agents
+**Check existing access.** Press **i** in Switch agent or run `cairn agent status` in the checkout. Add `--json` for scripts. Cairn checks local approvals and installed files. Check hook trust in the client. Preview options start unchecked even if you already have access.
 
 Use an existing project decision in another tool without copying it into a generated memory store. Antigravity, Claude Code and Codex support the Cairn skill. For Cursor and Kiro, search in Cairn or [share a decision as guidance](#share-a-memory).
 

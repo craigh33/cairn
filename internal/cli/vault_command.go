@@ -66,7 +66,7 @@ func vaultCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	for _, cmd := range []*cobra.Command{connect, disconnect} {
 		cmd.Flags().BoolVar(&o.apply, "apply", false, "confirm the change")
 	}
-	status = &cobra.Command{Use: "status", Short: "Check selection and access", Args: cobra.NoArgs, RunE: run}
+	status = &cobra.Command{Use: cmdStatus, Short: "Check selection and access", Args: cobra.NoArgs, RunE: run}
 	group.AddCommand(
 		connect,
 		disconnect,

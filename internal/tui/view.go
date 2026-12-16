@@ -161,6 +161,9 @@ func colours(theme string) palette {
 }
 
 func (m *Model) scopeName() string {
+	if m.page == inspect && m.prompt == currentCheckout {
+		return m.switcher.setup.Project
+	}
 	if len(m.switcher.projects) > 0 {
 		return m.switcher.projects[m.switcher.index]
 	}
@@ -269,7 +272,10 @@ func (m *Model) listView(p palette) string {
 func (m *Model) contextFooter() string {
 	switch m.page {
 	case switchAgent:
-		return "c Capture  s Startup  m Memory  Enter Preview  Esc"
+		if m.width < narrow {
+			return "m s c  i Status  p  Enter  Esc"
+		}
+		return "m Memory  s Startup  c Capture  i Status  p Project  Enter Preview"
 	case recipients:
 		return "Space Toggle  Enter Review  Esc Back"
 	case replaceRule:
@@ -414,6 +420,31 @@ func (m *Model) title() string {
 	return m.page
 }
 
+func (m *Model) pageStatus() string {
+	if status := cmp.Or(m.status, m.conflictStatus()); status != "" {
+		return status
+	}
+	switch m.page {
+	case switchAgent:
+		if m.width < narrow || m.bodyHeight() < 13 {
+			return m.switcher.previewStatus()
+		}
+	case providers:
+		return m.providerStatus()
+	case scan:
+		return fmt.Sprintf("%d selected · %d hidden", len(m.selected), m.hiddenSelections())
+	case vaultPage:
+		return m.vaultStatus()
+	case settings:
+		return "Portable → settings.toml    Local → profile.toml"
+	case home:
+		return "Storage  ·  " + m.prefs.Config.Driver
+	case choose:
+		return m.choiceStatus()
+	}
+	return ""
+}
+
 // View renders a size-bounded alternate screen with contextual shortcuts.
 func (m *Model) View() tea.View {
 	screen := tea.NewView("")
@@ -426,25 +457,7 @@ func (m *Model) View() tea.View {
 	width := m.contentWidth()
 	rule := p.quiet.Render(strings.Repeat("─", width))
 	header := p.accent.Render("◆ CAIRN") + "  " + p.quiet.Render(m.version) + "   /   " + clean(m.scopeName())
-	status := cmp.Or(m.status, m.conflictStatus())
-	if status == "" && m.page == providers {
-		status = m.providerStatus()
-	}
-	if status == "" && m.page == scan {
-		status = fmt.Sprintf("%d selected · %d hidden", len(m.selected), m.hiddenSelections())
-	}
-	if status == "" && m.page == vaultPage {
-		status = m.vaultStatus()
-	}
-	if status == "" && m.page == settings {
-		status = "Portable → settings.toml    Local → profile.toml"
-	}
-	if status == "" && m.page == home {
-		status = "Storage  ·  " + m.prefs.Config.Driver
-	}
-	if status == "" && m.page == choose {
-		status = m.choiceStatus()
-	}
+	status := m.pageStatus()
 	lines := []string{header, rule, p.accent.Render(clean(m.title())), ""}
 	body := strings.Split(m.body(p), "\n")
 	for i := range m.bodyHeight() {

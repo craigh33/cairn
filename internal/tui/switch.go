@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,7 +13,10 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
-const switchAgent = "Switch agent"
+const (
+	switchAgent     = "Switch agent"
+	currentCheckout = "Current checkout"
+)
 
 type switchState struct {
 	projects []string
@@ -21,26 +25,26 @@ type switchState struct {
 	recall   bool
 	onStart  bool
 	capture  bool
-	tools    []string
+	setup    cli.ProjectSetup
 }
 
 func (m *Model) chooseAgent() tea.Cmd {
-	var tools []string
-	for _, tool := range service.ProjectAgents() {
-		if slices.Contains(m.prefs.Portable.Providers, tool) {
-			tools = append(tools, tool)
-		}
-	}
-	if len(tools) == 0 {
+	if !slices.ContainsFunc(
+		service.ProjectAgents(),
+		func(tool string) bool { return slices.Contains(m.prefs.Portable.Providers, tool) },
+	) {
 		m.status = "Enable Claude, Codex or Antigravity in Settings"
 		return nil
 	}
 	open := m.open
 	return m.run("Finding project memories and skills", false, func(ctx context.Context) result {
 		choices, err := cli.SwitchProjects(ctx, open)
+		if err == nil && len(choices.Setup.Agents) == 0 {
+			return result{err: errors.New("providers changed, reopen Cairn")}
+		}
 		return result{err: err, apply: func(ui *Model) {
 			ui.goTo(switchAgent)
-			ui.switcher = switchState{projects: choices.Projects, synced: choices.Synced, tools: tools}
+			ui.switcher = switchState{projects: choices.Projects, synced: choices.Synced, setup: choices.Setup}
 		}}
 	})
 }
@@ -57,8 +61,12 @@ func switchLabel(tool string) string {
 
 func (m *Model) switchRows() []row {
 	var rows []row
-	for _, tool := range m.switcher.tools {
-		rows = append(rows, row{label: "Use with " + switchLabel(tool), hint: "Preview project skills"})
+	for _, agent := range m.switcher.setup.Agents {
+		hint := agent.Label()
+		if m.switcher.index != 0 {
+			hint = "Preview a different project"
+		}
+		rows = append(rows, row{label: "Use with " + switchLabel(agent.Tool), hint: hint})
 	}
 	return rows
 }
@@ -73,23 +81,48 @@ func (m *Model) switchDetails(lines []string) []string {
 			lines = append(lines, "p  Cycle to synced Claude notes · "+s.synced)
 		}
 	}
-	lines = append(lines, mark(s.recall)+"Cairn memory skill")
+	if s.index == 0 {
+		agent := s.setup.Agents[m.pos]
+		access := "off"
+		if s.setup.Access {
+			access = "approved"
+		}
+		lines = append(lines, "Now · memory access "+access+" · skill file "+agent.Skill)
+		if m.width < narrow {
+			lines = append(lines, agent.Label())
+		}
+	} else {
+		lines = append(lines, "Previewing another project")
+	}
+	lines = append(lines, "", "Include in preview", mark(s.recall)+"Cairn memory skill")
 	lines = append(lines, mark(s.onStart)+"Refresh at session start")
 	lines = append(lines, mark(s.capture)+"Suggest project preferences")
 	if len(s.projects) > 1 {
 		lines = append(lines, fmt.Sprintf("p  Change project (%d of %d)", s.index+1, len(s.projects)))
 	}
-	return append(
-		lines,
-		"",
-		"Review all compatible skills together.",
-		"The optional skill can search and save",
-		"project notes through the Cairn CLI.",
-	)
+	if s.onStart && !s.capture && s.setup.Agents[m.pos].Capture {
+		return append(lines, "", "Startup alone replaces the capture hook.")
+	}
+	return append(lines, "", "Press i to check existing access and files.")
+}
+
+func (s switchState) previewStatus() string {
+	switch {
+	case s.capture:
+		return "Preview · memory+startup+capture"
+	case s.onStart:
+		return "Preview · memory+startup"
+	case s.recall:
+		return "Preview · skills and memory"
+	default:
+		return "Preview · skills only"
+	}
 }
 
 func (m *Model) switchKey(key string) tea.Cmd {
 	switch key {
+	case "i":
+		m.show(currentCheckout, m.switcher.setup.Summary())
 	case "p":
 		m.switcher.index = (m.switcher.index + 1) % len(m.switcher.projects)
 	case "c":
@@ -119,7 +152,7 @@ func (m *Model) switchKey(key string) tea.Cmd {
 func (m *Model) previewSwitch() tea.Cmd {
 	s, open := m.switcher, m.open
 	opts := cli.SwitchOptions{
-		Tool:    s.tools[m.pos],
+		Tool:    s.setup.Agents[m.pos].Tool,
 		Project: s.projects[s.index],
 		Synced:  s.projects[s.index] == s.synced,
 		Recall:  s.recall,
