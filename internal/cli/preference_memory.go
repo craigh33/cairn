@@ -20,6 +20,7 @@ type MemorySuggestion struct {
 	key   string
 	repo  os.FileInfo
 	next  service.Preferences
+	found bool
 }
 
 // Proposal returns the proposed preference without its source note contents.
@@ -52,9 +53,7 @@ func SuggestFromMemory(
 	if err != nil {
 		return MemorySuggestion{}, errors.New("cannot verify the project directory")
 	}
-	if !slices.ContainsFunc(service.ProjectAgents(), func(tool string) bool {
-		return slices.Contains(prefs.Portable.Providers, tool)
-	}) {
+	if !hasProjectAgent(prefs) {
 		return MemorySuggestion{}, errors.New("connect a project agent first")
 	}
 	cfg := prefs.Config
@@ -81,6 +80,12 @@ func SuggestFromMemory(
 		return MemorySuggestion{}, errors.New("already in Project preferences")
 	}
 	return MemorySuggestion{note: current, prefs: prefs, key: key, repo: repo, next: rules}, nil
+}
+
+func hasProjectAgent(prefs config.Settings) bool {
+	return slices.ContainsFunc(service.ProjectAgents(), func(tool string) bool {
+		return slices.Contains(prefs.Portable.Providers, tool)
+	})
 }
 
 func suggestRule(project string, note models.Memory, rules *service.Preferences) (bool, error) {
@@ -119,6 +124,19 @@ func (s MemorySuggestion) current() bool {
 
 // Save rechecks the approval and records only the reviewed pending suggestion.
 func (s MemorySuggestion) Save(ctx context.Context, open OpenStore) error {
+	return s.commit(ctx, open, false)
+}
+
+// Hide skips this wording in future discoveries for this checkout. An
+// explicit request from Memories can still create a private suggestion.
+func (s MemorySuggestion) Hide(ctx context.Context, open OpenStore) error {
+	if !s.found {
+		return errors.New("choose a discovered preference")
+	}
+	return s.commit(ctx, open, true)
+}
+
+func (s MemorySuggestion) commit(ctx context.Context, open OpenStore, hide bool) error {
 	if open == nil || !s.current() {
 		return errors.New("project access or settings changed, reopen Memories")
 	}
@@ -127,13 +145,11 @@ func (s MemorySuggestion) Save(ctx context.Context, open OpenStore) error {
 		return err
 	}
 	defer db.DB.Close()
-	before, err := db.Preferences(ctx, s.key)
-	if err != nil || before.Revision != s.next.Revision-1 ||
-		!reflect.DeepEqual(before.Items, s.next.Items[:len(s.next.Items)-1]) {
-		return errors.New("preferences changed, review the latest list")
-	}
 	if !s.current() {
 		return errors.New("project access or settings changed, reopen Memories")
+	}
+	if s.found {
+		return db.ReviewFoundPreference(ctx, s.key, s.next, s.note, hide)
 	}
 	return db.SaveMemorySuggestion(ctx, s.key, s.next, s.note)
 }

@@ -80,6 +80,7 @@ type Model struct {
 
 	conflicts    []cli.MemoryConflict
 	rules        cli.PreferenceReview
+	foundRules   []foundRule
 	switcher     switchState
 	weather      hillWeather
 	adoption     cli.Adoption
@@ -249,6 +250,7 @@ func (m *Model) goTo(page string) {
 		m.switcher = switchState{}
 		m.conflicts = nil
 		m.rules = cli.PreferenceReview{}
+		m.foundRules = nil
 		m.adoption = cli.Adoption{}
 		m.items = nil
 		m.diagnostics = ""
@@ -434,7 +436,7 @@ func (m *Model) move(delta int) {
 		return
 	}
 	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
-	if m.page == importGroups || m.page == providers {
+	if m.page == importGroups || m.page == providers || m.page == preferences {
 		m.status = ""
 	}
 }
