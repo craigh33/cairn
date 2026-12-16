@@ -76,8 +76,11 @@ func Sensitive(file models.File) bool {
 		strings.HasPrefix(path.Base(name), ".env") {
 		return true
 	}
-	pattern := regexp.MustCompile(
+	return sensitiveContent().Match(file.Data)
+}
+
+func sensitiveContent() *regexp.Regexp {
+	return regexp.MustCompile(
 		`(?i)(-----BEGIN [A-Z ]*PRIVATE KEY|(?:api[_-]?key|password|token|secret)\s*[:=]\s*\S+|gh[pousr]_[a-zA-Z0-9]{20,}|/Users/[^/\s]+/|/home/[^/\s]+/|[A-Z]:\\Users\\|https?://[^/\s]+:[^/\s]+@)`,
 	)
-	return pattern.Match(file.Data)
 }

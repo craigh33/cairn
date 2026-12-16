@@ -16,6 +16,12 @@ The private database holds the accepted source text, identity, fingerprint and r
 
 After conflict review, the private revision may be ahead of the checkout revision. Cairn compares incoming revisions with the last accepted checkout revision. An older checkout requires review even if the text matches. If the text matches and the checkout revision is newer than the private revision, Cairn brings the private revision up to date so the next edit can be pushed.
 
+## Personal defaults
+
+Personal defaults, checkout exceptions and recipients share a revisioned record in `cairn_preferences` in the configured database. A random ID in `~/.local/state/cairn/defaults/` selects the record for that storage profile. Keep this directory private. Copying only `.cairn` or connecting a new machine to the same database leaves defaults behind. Switching back to the original profile restores access.
+
+Each approval includes the project, library, checkout path and directory identity. A replacement checkout needs fresh approval. Disconnecting pauses delivery. Reconnecting startup resumes it unless you turn the default off in that checkout.
+
 ## Project preferences
 
 Schema 6 adds a revisioned list per checkout, project and library binding in SQLite and PostgreSQL. The first writable open upgrades the database, including a normal launch with refresh. **Back up the database before upgrading** if you may need to return to an earlier binary. Older binaries reject the new schema. Read-only previews of schema 5 report an empty list.

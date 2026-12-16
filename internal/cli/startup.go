@@ -165,9 +165,12 @@ func (w Workspace) refreshSession(
 	if err != nil {
 		return report, "", err
 	}
-	rules, err := db.Preferences(ctx, w.accessFile())
+	rules, overflow, err := w.startupPreferences(ctx, prefs, db, tool)
 	if err != nil {
 		return report, "", err
+	}
+	if overflow {
+		report.Skipped++
 	}
 	if refreshErr != nil {
 		report.Skipped++
@@ -181,7 +184,7 @@ func (w Workspace) refreshSession(
 			notes = nil
 		}
 	}
-	return report, sessionContext(rules.Context(tool), notes, w.Project, h.Text != ""), nil
+	return report, sessionContext(rules, notes, w.Project, h.Text != ""), nil
 }
 
 func (w Workspace) sessionNotes(

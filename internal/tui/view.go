@@ -39,6 +39,7 @@ Scan results  / Filter by file or action · b Add · r Review
 Private notes s Rescan
 s             Settings from Overview
               o Optional Obsidian folder
+              p Personal defaults
 Ctrl+S        Save edits or providers
 Ctrl+C        Cancel a read or quit
 
@@ -79,6 +80,8 @@ func (m *Model) rows() []row {
 		return m.sourceRows()
 	case importGroups:
 		return m.importRows()
+	case personalDefaults, defaultAgents:
+		return m.defaultRows()
 	case recipients:
 		return m.recipientRows()
 	case replaceRule:
@@ -163,6 +166,9 @@ func colours(theme string) palette {
 func (m *Model) scopeName() string {
 	if m.page == inspect && m.prompt == currentCheckout {
 		return m.switcher.setup.Project
+	}
+	if m.page == personalDefaults || m.page == defaultAgents {
+		return cmp.Or(m.defaults.Project, "Personal")
 	}
 	if len(m.switcher.projects) > 0 {
 		return m.switcher.projects[m.switcher.index]
@@ -276,14 +282,16 @@ func (m *Model) contextFooter() string {
 			return "m s c  i Status  p  Enter  Esc"
 		}
 		return "m Memory  s Startup  c Capture  i Status  p Project  Enter Preview"
-	case recipients:
+	case personalDefaults:
+		return "a Add  r Use here  x Override  f Off here  e Edit  d Remove  Enter View"
+	case recipients, defaultAgents:
 		return "Space Toggle  Enter Review  Esc Back"
 	case replaceRule:
 		return "Enter Compare  Esc Back"
 	case conflictPage:
 		return m.conflictFooter()
 	case preferences:
-		return "r Agents  x Replace  Enter View  e Edit  d Remove  Esc"
+		return "r Agents  x Replace  p Defaults  e Edit  d Remove  Enter View"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
@@ -374,7 +382,7 @@ func (m *Model) footer() string {
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
-		return "Enter Edit   o Obsidian   r Reset   Esc Back"
+		return "Enter Edit   p Defaults   o Obsidian   r Reset   Esc Back"
 	case vaultPage:
 		if m.vault.changes != nil {
 			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
@@ -435,6 +443,10 @@ func (m *Model) pageStatus() string {
 		return fmt.Sprintf("%d selected · %d hidden", len(m.selected), m.hiddenSelections())
 	case vaultPage:
 		return m.vaultStatus()
+	case defaultAgents:
+		return cmp.Or(m.defaults.override, m.defaults.Items[m.sharePos].Text)
+	case personalDefaults:
+		return "Edit or remove affects all projects"
 	case settings:
 		return "Portable → settings.toml    Local → profile.toml"
 	case home:
@@ -526,6 +538,9 @@ func (m *Model) emptyList() string {
 	if m.query != "" {
 		return "No matches. Press / to change the filter."
 	}
+	if m.page == personalDefaults {
+		return "No personal defaults yet.\nPress a to add one. Choose agents\nseparately for each project."
+	}
 	if m.page == preferences {
 		return "No preferences yet. Use w then c for capture."
 	}
@@ -543,8 +558,10 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
+	case personalDefaults:
+		return "a Add  r Use  x Override  f Off"
 	case preferences:
-		return "r Agents  x Replace  Enter View"
+		return "r Agents  p Defaults  Enter View"
 	case notes:
 		return "a Add  e Edit  v Suggest  s Share"
 	case home:
@@ -567,7 +584,7 @@ func (m *Model) smallFooter() string {
 		}
 		return "Space Toggle  Ctrl+S Review"
 	case settings:
-		return "o Obsidian  Enter Edit  r Reset"
+		return "p Defaults  o Obsidian  Enter"
 	case vaultPage:
 		if m.vault.changes != nil {
 			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"

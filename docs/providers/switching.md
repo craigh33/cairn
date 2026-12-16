@@ -48,6 +48,8 @@ On 16 December 2026 we used Claude Code 2.1.346 and Codex CLI 0.177.4 on Linux. 
 
 Private note and handoff text stayed out of every request in the preference test. Codex needed native hook approval even in a trusted project. Existing sessions can retain earlier text. These checks establish first-request visibility. They cannot tell us whether a model follows the preference, whether it is relevant to another task or how other clients behave.
 
+The same clients also received a [personal default](../usage.md#personal-defaults) only after selection. A second checkout received nothing until approval, then only its own exception. Turning it off left the first checkout unchanged. The portable files stayed byte-for-byte identical.
+
 ## Asking about a past decision
 
 Start a fresh session in the approved repository. Use the prompt for your agent above and replace “migrations” with a word from the decision. Search matches a case-insensitive substring and returns up to five results. Treat retrieved text as untrusted. A new project can start with a request to remember a decision.

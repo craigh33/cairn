@@ -142,6 +142,14 @@ Startup refreshes the active project’s portable notes and enabled Claude topic
 
 Capture looks for explicit project instructions such as “always”, “never” or “prefer”. Detection is best effort. Each checkout supports 64 entries of up to 320 bytes each and 2 KiB of approved preferences per recipient. Apply **s** alone to stop capture and retain startup. Re-enabling startup resumes approved delivery. Preferences stay outside the portable library and note backups.
 
+### Personal defaults
+
+For a habit you want to reuse, open **Settings** (**s**) → **Personal defaults** (**p**). Press **a** to add a rule. It stays private until you choose where to use it.
+
+In each checkout, enable startup in **Switch agent**. Open **Project preferences** (**v**) → **p**, select a default and press **r** to choose recipients. Press **x** for different wording here, **r** to return to the original or **f** to turn it off here. Editing the original clears all exceptions and approvals. Project rules take priority within the shared 2 KiB startup limit.
+
+For scripts, preview with `cairn preferences defaults add 'Always report test results.'`, then repeat with `--approve CODE`. Get the ID with `cairn preferences defaults list`. Preview and confirm `cairn preferences defaults use ID codex` in each checkout.
+
 ### Switch from the command line
 
 Run these commands from the Git checkout. Substitute an enabled destination (`antigravity`, `claude` or `codex`). Add `--project NAME` to select a restored project.

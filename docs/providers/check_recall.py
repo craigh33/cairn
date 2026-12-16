@@ -207,6 +207,10 @@ def preferences(options, source, target, base):
     loch, glen = "Loch" + secrets.token_hex(6), "Glen" + secrets.token_hex(6)
     original = f"always include test results under {loch} in PR descriptions."
     revised = f"always list test commands and outcomes under {glen} in PR descriptions."
+    hill, ridge = "Hill" + secrets.token_hex(6), "Ridge" + secrets.token_hex(6)
+    personal = f"Summarise changes under {hill} in PR descriptions."
+    exception = f"Summarise changes under {ridge} in PR descriptions."
+    markers = ((original, loch), (revised, glen), (personal, hill), (exception, ridge))
     prompt = "Draft the PR description for this change."
 
     def fresh(tool, stage, active=None, *, suggest=None, cwd=repo, reviewed=True):
@@ -222,7 +226,7 @@ def preferences(options, source, target, base):
             raise RuntimeError(f"{tool} {stage}: unexpected startup hook status")
         if ("A Cairn project handoff is available" in initial) != (reviewed and cwd == repo):
             raise RuntimeError(f"{tool} {stage}: unexpected handoff notice")
-        for rule, marker in ((original, loch), (revised, glen)):
+        for rule, marker in markers:
             if initial.count(marker) != int(rule in (active, suggest)):
                 raise RuntimeError(f"{tool} {stage}: unexpected preference visibility")
         if active:
@@ -271,6 +275,38 @@ def preferences(options, source, target, base):
         raise RuntimeError("Preference remained in review after withdrawal")
     print(source, "to", target, "verified approval, scope, correction and withdrawal on fresh requests",
           flush=True)
+
+    def confirm(*args, cwd=repo):
+        preview = run("preferences", "defaults", *args, cwd=cwd)
+        code = re.search(r"Repeat with --approve ([0-9a-f]{64})$", preview)
+        if not code or personal not in preview or any(value not in preview for value in args[2:]):
+            raise RuntimeError("Expected a reviewable personal default")
+        run("preferences", "defaults", *args, "--approve", code[1], cwd=cwd)
+
+    def portable():
+        return {p: p.read_bytes() for p in (repo.parent / ".cairn").rglob("*") if p.is_file()}
+
+    before = portable()
+    confirm("add", personal)
+    default, = json.loads(run("preferences", "defaults", "list"))["items"]
+    key = default["id"]
+    fresh(target, "private default")
+    confirm("use", key, target)
+    fresh(target, "opted in", personal)
+    fresh(source, "excluded from default")
+    run("switch", target, "--capture", "--apply", cwd=other)
+    fresh(target, "other checkout without opt-in", cwd=other)
+    confirm("use", key, target, exception, cwd=other)
+    fresh(target, "checkout exception", exception, cwd=other)
+    if not before or portable() != before:
+        raise RuntimeError("Using a personal default changed portable dotfiles")
+    confirm("off", key, cwd=other)
+    fresh(target, "checkout default off", cwd=other)
+    run("switch", target, "--capture", "--apply")
+    fresh(target, "original checkout still opted in", personal)
+    if portable() != before:
+        raise RuntimeError("Turning off a personal default changed portable dotfiles")
+    print(target, "verified private defaults, checkout exceptions and opt-out", flush=True)
 
 
 def native_topic(options, base):
