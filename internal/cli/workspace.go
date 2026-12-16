@@ -86,6 +86,7 @@ func (r Review) ApplyContext(ctx context.Context) error {
 }
 
 // Prepare plans an import, or a native transfer when a staging path is supplied.
+// Release the review after applying or discarding it.
 func (w Workspace) Prepare(
 	ctx context.Context,
 	items []models.Artifact,

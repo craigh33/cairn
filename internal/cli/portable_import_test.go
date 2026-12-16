@@ -93,6 +93,7 @@ func TestPortableReviewRechecksSelection(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+		t.Cleanup(r.Release)
 		return r
 	}
 	if err = prepare(items[0].ID).Apply(); err != nil {
@@ -133,6 +134,7 @@ func prepareCheckout(t *testing.T, root string) cli.Review {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(r.Release)
 	return r
 }
 
@@ -211,5 +213,23 @@ func TestPortableReportRespectsScopeAndUntrackedFiles(t *testing.T) {
 	write(t, dir, file, "password=synthetic-private-value")
 	if text := transfer(t, 1, report...); text != "" {
 		t.Fatal("sensitive content should be rejected before any report")
+	}
+}
+
+func TestPortableReviewRejectsRecreatedDirectory(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	r := prepareCheckout(t, root)
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if r.Apply() == nil {
+		t.Fatal("recreated directory inherited approval")
+	}
+	if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
+		t.Fatal("wrote to recreated directory", err)
 	}
 }

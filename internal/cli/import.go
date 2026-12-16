@@ -123,6 +123,7 @@ func (o transfer) portableCommand(ctx context.Context, command string, ids []str
 	if err != nil {
 		return report(errOut, err)
 	}
+	defer review.Release()
 	if o.inspect {
 		if err = review.reportImport(out, o.json); err != nil {
 			return report(errOut, err)
