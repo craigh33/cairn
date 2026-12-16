@@ -9,6 +9,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func (s session) reviewFile(path string) {
@@ -270,13 +272,146 @@ func TestPrivateTopicConflictAndDuplicate(t *testing.T) {
 	s.press('j')
 	s.press(' ')
 	s.complete(s.press('r'))
-	s.show("1 new · 0 unchanged")
-	s.show("Possible duplicate")
+	s.show("0 new · 0 unchanged · 1 skipped")
+	s.show("skip duplicate")
+	s.show("d Include duplicates")
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Existing source")
+}
+
+func duplicateReview(t *testing.T) (session, string) {
+	t.Helper()
+	s, home := fresh(t)
+	fixture(t, home, "first.md", "Same decision")
+	fixture(t, home, "second.md", "Same decision")
+	s.startDiscovery()
+	s.reviewFile(filepath.Join(home, "first.md"))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	s.reviewFile(filepath.Join(home, "second.md"))
+	return s, home
+}
+
+func TestPrivateDuplicateChoices(t *testing.T) {
+	s, home := duplicateReview(t)
+	s.show("0 new · 0 unchanged · 1 skipped")
+	s.complete(s.press('d'))
+	s.show("1 new · 0 unchanged · 0 skipped")
+	s.show("keep duplicate")
+	s.show("d Skip duplicates")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('r'))
+	s.show("skip duplicate")
+	s.complete(s.press('d'))
+	s.complete(s.press('d'))
+	if s.press('y') != nil {
+		t.Fatal("scheduled a write with no new notes")
+	}
+	s.show("0 imported · 0 unchanged · 1 skipped")
+	checkPrivateCount(t, 1)
+	s.complete(s.press('r'))
+	s.complete(s.press('d'))
+	s.complete(s.press('y'))
+	s.show("1 imported · 0 unchanged · 0 skipped")
+	s.show("2 sources")
+	checkPrivateCount(t, 2)
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	fixture(t, home, "second.md", "Second source changed")
+	s.reviewFile(filepath.Join(home, "second.md"))
+	s.show("reviewed file changed")
+}
+
+func checkPrivateCount(t *testing.T, want int) {
+	t.Helper()
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sqlite.Preview(t.Context(), prefs.Config.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	notes, err := db.ListAll(t.Context())
+	if err != nil || len(notes) != want {
+		t.Fatalf("private count %d, want %d, err %v", len(notes), want, err)
+	}
+}
+
+func TestPrivateMixedDuplicatesFocus(t *testing.T) {
+	s, dir, _ := topicSession(t)
+	fixture(t, dir, "original.md", "Existing decision")
+	s.openTopics()
+	s.press(' ')
+	s.complete(s.press('r'))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	fixture(t, dir, "a.md", "Existing decision")
+	fixture(t, dir, "b.md", "Fresh decision")
+	fixture(t, dir, "c.md", "Fresh decision")
+	s.openTopics()
+	for range 4 {
+		s.press(' ')
+		s.press('j')
+	}
+	s.complete(s.press('r'))
+	s.show("1 new · 1 unchanged · 2 skipped")
+	s.complete(s.press('y'))
+	s.show("1 imported · 1 unchanged · 2 skipped")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Fresh decision")
+	checkPrivateCount(t, 2)
+}
+
+func TestPrivateDuplicateStaleReview(t *testing.T) {
+	s, home := duplicateReview(t)
+	s.complete(s.press('d'))
+	s.show("keep duplicate")
+	fixture(t, home, "second.md", "Different source")
+	s.complete(s.press('y'))
+	s.show("source changed")
+	checkPrivateCount(t, 1)
+}
+
+func TestPrivateDuplicateDisconnectedProvider(t *testing.T) {
+	s, home := duplicateReview(t)
+	s.complete(s.press('d'))
+	fixture(t, home, ".cairn/settings.toml", "version=1\nproviders=[]\n")
+	s.complete(s.press('y'))
+	s.show("settings changed")
+	checkPrivateCount(t, 1)
+}
+
+func TestPrivateDuplicateChangedStore(t *testing.T) {
+	s, _ := duplicateReview(t)
+	s.complete(s.press('d'))
+	s.show("keep duplicate")
+
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sqlite.Open(t.Context(), prefs.Config.Database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	notes, err := db.ListAll(t.Context())
+	if err != nil || len(notes) != 1 {
+		t.Fatal("expected one private source", err)
+	}
+	if _, err = service.NewMemories(db).Update(t.Context(), notes[0].ID, 1, "Private edit"); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('y'))
+	s.show("private notes changed")
+	checkPrivateCount(t, 1)
 }
 
 func TestPrivateImportFocusesNewlySavedNote(t *testing.T) {
@@ -293,4 +428,26 @@ func TestPrivateImportFocusesNewlySavedNote(t *testing.T) {
 	s.show("1 imported")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("New decision")
+}
+
+func TestPrivateConflictRechecksProvider(t *testing.T) {
+	s, home := fresh(t)
+	path := filepath.Join(home, "excerpt.md")
+	fixture(t, home, "excerpt.md", "Reviewed excerpt")
+	s.startDiscovery()
+	s.reviewFile(path)
+	s.complete(s.press('y'))
+	s.press('d')
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('i'))
+	s.press('f')
+	s.model.Update(tea.PasteMsg{Content: path})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("deleted locally")
+	s.press(' ')
+	fixture(t, home, ".cairn/settings.toml", "version=1\nproviders=[]\n")
+	s.complete(s.press('r'))
+	s.show("settings changed")
+	checkPrivateCount(t, 0)
 }
