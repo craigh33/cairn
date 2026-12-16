@@ -533,6 +533,8 @@ func (m *Model) enter() tea.Cmd {
 		return m.conflictKey(keyEnter)
 	case recipients:
 		return m.recipientKey(keyEnter)
+	case replaceRule:
+		return m.reviewReplacement()
 	case preferences:
 		return m.preferenceKey(keyEnter)
 	case switchAgent:
@@ -631,7 +633,7 @@ func (m *Model) escape() tea.Cmd {
 			return m.reload()
 		}
 		m.goTo(settings)
-	case recipients:
+	case recipients, replaceRule:
 		m.page, m.pos, m.status = preferences, m.sharePos, ""
 	case destinations:
 		m.page, m.pos, m.status = managed, m.sharePos, ""

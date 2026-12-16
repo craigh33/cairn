@@ -77,6 +77,8 @@ func (m *Model) rows() []row {
 		return m.sourceRows()
 	case recipients:
 		return m.recipientRows()
+	case replaceRule:
+		return m.approvedRows()
 	case conflictPage:
 		return m.conflictRows()
 	case preferences:
@@ -264,13 +266,15 @@ func (m *Model) contextFooter() string {
 		return "c Capture  s Startup  m Memory  Enter Preview  Esc"
 	case recipients:
 		return "Space Toggle  Enter Review  Esc Back"
+	case replaceRule:
+		return "Enter Compare  Esc Back"
 	case conflictPage:
 		if m.pos == len(m.conflicts) {
 			return "Enter Review Obsidian changes  Esc Back"
 		}
 		return "Enter Compare  m Mine  i Incoming  e Merge  Esc Defer"
 	case preferences:
-		return "r Choose agents  Enter View  e Edit  d Remove  Esc"
+		return "r Agents  x Replace  Enter View  e Edit  d Remove  Esc"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
@@ -504,7 +508,7 @@ func (m *Model) smallFooter() string {
 		}
 		return "m Mine i In e Merge Esc Defer"
 	case preferences:
-		return "r Agents  Enter View  e Edit  d Del"
+		return "r Agents  x Replace  Enter View"
 	case notes:
 		return "a Add  e Edit  d Del  s Share  /"
 	case home:

@@ -28,6 +28,7 @@ Usage: cairn [--help | --version]
        cairn switch claude|codex|antigravity [--project NAME] [--with-memory] [--on-start | --capture] [--apply]
        cairn preferences list
        cairn preferences approve ID REVISION AGENTS (comma-separated)
+       cairn preferences replace APPROVED_ID REVISION SUGGESTION_ID
        cairn preferences edit ID REVISION TEXT | remove ID REVISION
        cairn agent search QUERY | remember TEXT | correct ID REVISION TEXT | disconnect
        cairn agent handoff | wrap-up REVISION TEXT | clear-handoff REVISION

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +13,84 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 )
+
+func TestSwitchPreferenceCorrection(t *testing.T) {
+	for _, pair := range [][2]string{{"claude", "codex"}, {"codex", "claude"}} {
+		t.Run(pair[0], func(t *testing.T) {
+			_, repo := switchHome(t)
+			runRefresh(t)
+			for _, tool := range pair {
+				runProject(t, 0, "switch", tool, "--capture", "--apply")
+			}
+			const old = "always list test results."
+			const next = "always list commands and results."
+			submitPrompt(t, pair[0], repo, "For this repo, "+old)
+			id := suggestions(t).Items[0].ID
+			runProject(t, 0, "preferences", "approve", id, "1", "claude,codex")
+			submitPrompt(t, pair[1], repo, "For this repo, "+next)
+			correction := suggestions(t).Items[1].ID
+			check := func(want, absent string) {
+				t.Helper()
+				for _, tool := range pair {
+					out := runProject(t, 0, "agent", "session-start", tool)
+					if !strings.Contains(out, want) || strings.Contains(out, absent) {
+						t.Fatal(tool, out)
+					}
+				}
+			}
+			check(old, next)
+			runProject(t, 0, "preferences", "replace", id, "3", correction)
+			r := suggestions(t)
+			if len(r.Items) != 1 || r.Revision != 4 || r.Items[0].Source != pair[0] ||
+				r.Items[0].CorrectedBy != pair[1] || r.Items[0].ID != id ||
+				!slices.Equal(r.Items[0].Targets, []string{"claude", "codex"}) {
+				t.Fatal(r)
+			}
+			check(next, old)
+			runProject(t, 0, "preferences", "remove", id, "4")
+			runProject(t, 1, "preferences", "replace", id, "3", correction)
+			submitPrompt(t, pair[0], repo, "For this repo, "+old)
+			check("{}", old)
+		})
+	}
+}
+
+func TestPreferenceCorrectionChangedDuringReview(t *testing.T) {
+	home, repo := switchHome(t)
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--capture", "--apply")
+	runProject(t, 0, "switch", "claude", "--capture", "--apply")
+	submitPrompt(t, "claude", repo, "For this project always include test results.")
+	id := suggestions(t).Items[0].ID
+	runProject(t, 0, "preferences", "approve", id, "1", "claude")
+	submitPrompt(t, "codex", repo, "For this project always include the test commands.")
+	r, err := cli.ProjectPreferences(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	correction := r.Items[1].ID
+	replace := func() error { return r.Decide(t.Context(), switchStore, id, "replace", correction) }
+	t.Setenv("CAIRN_DATABASE", filepath.Join(home, "other.sqlite"))
+	if err = replace(); err == nil || !strings.Contains(err.Error(), "database changed") {
+		t.Fatal("changed database", err)
+	}
+	t.Setenv("CAIRN_DATABASE", "")
+	runProject(t, 0, "settings", "set", "providers", "codex")
+	if err = replace(); err == nil {
+		t.Fatal("approved a correction for a disabled recipient")
+	}
+	runProject(t, 0, "settings", "set", "providers", "claude,codex")
+	runProject(t, 0, "preferences", "edit", correction, "3", "another proposal")
+	if err = replace(); err == nil {
+		t.Fatal("used a changed suggestion")
+	}
+	runProject(t, 1, "preferences", "replace", id, "3", correction)
+	runProject(t, 0, "preferences", "remove", id, "4")
+	runProject(t, 1, "preferences", "replace", id, "5", correction)
+	if p := suggestions(t); len(p.Items) != 1 || len(p.Items[0].Targets) != 0 || p.Items[0].ID != correction {
+		t.Fatal(p)
+	}
+}
 
 func submitPrompt(t *testing.T, tool, cwd, prompt string) string {
 	t.Helper()
