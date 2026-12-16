@@ -50,8 +50,7 @@ func (w Workspace) AdoptionScope() (Workspace, error) {
 			return w, nil
 		}
 		// Use the same stable label as a standard Claude memory directory.
-		key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(w.Repo, "-")
-		w.Project = topicProject("", filepath.Join("projects", key, "memory"))
+		w.Project = topicProject("", checkoutTopics(w.Repo))
 	}
 	if !models.ValidName(w.Project) || !filepath.IsAbs(w.Repo) || filepath.Dir(w.Repo) == w.Repo ||
 		checkNotePath(w.Repo) != nil {
@@ -65,6 +64,11 @@ func (w Workspace) AdoptionScope() (Workspace, error) {
 		return Workspace{}, err
 	}
 	return w, nil
+}
+
+func checkoutTopics(repo string) string {
+	key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(repo, "-")
+	return filepath.Join("projects", key, "memory")
 }
 
 func nearestRepository(home string) string {

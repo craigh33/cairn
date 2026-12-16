@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,7 +117,8 @@ func TestSwitchProjectRoundTrip(t *testing.T) {
 	}
 	t.Setenv("CAIRN_ROOT", filepath.Join(other, ".cairn", "restored"))
 	runRefresh(t)
-	names, err := cli.SwitchProjects()
+	choices, err := cli.SwitchProjects(t.Context(), switchStore)
+	names := choices.Projects
 	if err != nil || len(names) != 2 {
 		t.Fatal(names, err)
 	}
@@ -241,6 +243,90 @@ func TestProjectMemoryAccess(t *testing.T) {
 	t.Chdir(repo)
 	runProject(t, 0, "agent", "disconnect")
 	runProject(t, 1, "agent", "search", "migration")
+}
+
+func boundTopics(t *testing.T) (string, string, string) {
+	t.Helper()
+	home, repo := switchHome(t)
+	t.Setenv("CLAUDE_CODE_PROJECT_DIR_NAME", "")
+	for dir, note := range map[string]string{repo: "Migration uses cedar", filepath.Join(home, "other", "garden"): "Migration uses oak"} {
+		key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(dir, "-")
+		write(t, home, ".claude/projects/"+key+"/memory/decision.md", note)
+	}
+	if r := runRefresh(t); r.ClaudeTopics != 2 {
+		t.Fatal(r)
+	}
+	w, err := (cli.Workspace{}).AdoptionScope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "settings", "set", "project", "garden="+repo)
+	return home, repo, w.Project
+}
+
+func TestSwitchBoundProject(t *testing.T) {
+	_, repo, label := boundTopics(t)
+	choices, err := cli.SwitchProjects(t.Context(), switchStore)
+	if err != nil || choices.Synced != label || !slices.Equal(choices.Projects, []string{"garden", label}) {
+		t.Fatal(choices, err)
+	}
+	preview := runProject(t, 0, "switch", "codex", "--with-memory")
+	if !strings.Contains(preview, "memories · 0") || !strings.Contains(preview, "--project "+label) ||
+		strings.Contains(preview, "Migration uses") {
+		t.Fatal("expected only the verified label and current count", preview)
+	}
+	runProject(t, 1, "agent", "search", "migration")
+	if _, err := os.Stat(filepath.Join(repo, ".agents")); !os.IsNotExist(err) {
+		t.Fatal("preview wrote agent files")
+	}
+	runProject(t, 0, "switch", "codex", "--with-memory", "--apply")
+	if out := runProject(t, 0, "agent", "search", "migration"); !strings.Contains(out, `"notes":[]`) {
+		t.Fatal("default approval widened scope", out)
+	}
+	runProject(t, 0, "agent", "remember", "Migration uses elm")
+	if out := runProject(t, 0, "switch", "codex", "--with-memory"); strings.Contains(out, label) {
+		t.Fatal("unexpected alternate hint for a populated project")
+	}
+	runProject(t, 0, "switch", "codex", "--with-memory", "--project", label, "--apply")
+	out := runProject(t, 0, "agent", "search", "migration")
+	if !strings.Contains(out, "cedar") || strings.Contains(out, "oak") || strings.Contains(out, "elm") {
+		t.Fatal("project contents mixed", out)
+	}
+	runProject(t, 0, "agent", "disconnect")
+	runProject(t, 1, "agent", "search", "migration")
+	if out := runProject(t, 0, "memory", "search", "--project", "garden", "migration"); !strings.Contains(out, "elm") {
+		t.Fatal("old project note lost")
+	}
+}
+
+func TestSwitchSyncedScopeRechecked(t *testing.T) {
+	home, repo, label := boundTopics(t)
+	opts := cli.SwitchOptions{Tool: "codex", Project: label, Recall: true, Synced: true}
+	plan, err := cli.PrepareSwitch(t.Context(), opts, switchStore)
+	if err != nil || plan.Memories != 1 {
+		t.Fatal("missing synced topic", err)
+	}
+	noSuggestion := func() {
+		t.Helper()
+		choices, err := cli.SwitchProjects(t.Context(), switchStore)
+		if err != nil || choices.Synced != "" || !slices.Equal(choices.Projects, []string{"garden"}) {
+			t.Fatal("suggested an unverified project", choices, err)
+		}
+		if out := runProject(t, 0, "switch", "codex", "--with-memory"); strings.Contains(out, label) {
+			t.Fatal("suggested an unverified label")
+		}
+		if plan.Apply() == nil {
+			t.Fatal("accepted stale scope")
+		}
+	}
+	write(t, home, ".claude/settings.json", `{"autoMemoryDirectory":"~/other"}`)
+	noSuggestion()
+	write(t, home, ".claude/settings.json", "{}")
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	noSuggestion()
+	if _, err := os.Stat(filepath.Join(repo, ".agents")); !os.IsNotExist(err) {
+		t.Fatal("stale approval wrote files")
+	}
 }
 
 func TestSwitchReservedSkill(t *testing.T) {
