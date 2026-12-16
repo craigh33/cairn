@@ -6,6 +6,13 @@
   />
 </p>
 
+<p align="center">
+  <a href="https://github.com/craigh33/cairn/releases/latest"><img alt="Latest stable release" height="24" src="https://img.shields.io/github/v/release/craigh33/cairn?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;label=release&amp;labelColor=10364a&amp;color=0e7774" /></a>
+  <a href="https://github.com/craigh33/cairn/actions/workflows/ci-release.yaml?query=branch%3Amain"><img alt="Build status on main" height="24" src="https://img.shields.io/github/actions/workflow/status/craigh33/cairn/ci-release.yaml?branch=main&amp;style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=build&amp;labelColor=10364a" /></a>
+  <a href="go.mod"><img alt="Minimum Go version" height="24" src="https://img.shields.io/github/go-mod/go-version/craigh33/cairn?style=for-the-badge&amp;logo=go&amp;logoColor=white&amp;label=go&amp;labelColor=10364a&amp;color=087c9b" /></a>
+  <a href="LICENSE"><img alt="Apache 2.0 licence" height="24" src="https://img.shields.io/github/license/craigh33/cairn?style=for-the-badge&amp;logo=apache&amp;logoColor=white&amp;label=licence&amp;labelColor=10364a&amp;color=b64e17" /></a>
+</p>
+
 # Cairn
 
 > … shared<br>with those who went before<br>and shall come after.
@@ -15,10 +22,6 @@
 On a Scottish hill, a cairn helps the next walker find their way. A note about why you chose a particular design can do the same for the next person to open your project. Sometimes that’s you, six months later, using a different tool.
 
 Cairn keeps your coding agents’ memories and skills in one local library. Find a past decision, then choose what to share when you switch tools.
-
-[![Latest stable release](https://img.shields.io/github/v/release/craigh33/cairn?label=stable&color=006b69)](https://github.com/craigh33/cairn/releases/latest)
-[![Build status on main](https://img.shields.io/github/actions/workflow/status/craigh33/cairn/ci-release.yaml?branch=main&label=build)](https://github.com/craigh33/cairn/actions/workflows/ci-release.yaml?query=branch%3Amain)
-[![Apache 2.0 licence](https://img.shields.io/github/license/craigh33/cairn?label=licence&color=006b69)](LICENSE)
 
 ## Get started
 
