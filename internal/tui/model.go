@@ -57,6 +57,7 @@ func Launch(ctx context.Context, version string, open cli.OpenStore) int {
 	}
 	m := New(ctx, version, open)
 	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	m.plan.Release()
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "cairn: terminal session ended unexpectedly")
 		return 1
@@ -65,8 +66,9 @@ func Launch(ctx context.Context, version string, open cli.OpenStore) int {
 }
 
 type result struct {
-	apply func(*Model)
-	err   error
+	discard func()
+	apply   func(*Model)
+	err     error
 }
 type task func(context.Context) result
 
@@ -249,6 +251,7 @@ func (m *Model) goTo(page string) {
 	m.cancelPrompt = nil
 	m.accept = nil
 	m.submit = nil
+	m.plan.Release()
 	m.plan = cli.Review{}
 	m.detail = ""
 	m.pos = 0
@@ -260,6 +263,9 @@ func (m *Model) goTo(page string) {
 
 func (m *Model) finish(done finished) {
 	if done.id != m.generation {
+		if done.discard != nil {
+			done.discard()
+		}
 		return
 	}
 	m.cancel = nil
@@ -655,6 +661,9 @@ func (m *Model) escape() tea.Cmd {
 	case share:
 		m.page, m.pos, m.status = notes, m.sharePos, ""
 	case inspect, review, targets:
+		if m.page == review {
+			m.plan.Release()
+		}
 		if m.page == targets {
 			m.pos = 0
 		}

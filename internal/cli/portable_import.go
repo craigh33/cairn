@@ -46,6 +46,7 @@ func (o transfer) preparePortable(
 		return r, nil
 	}
 	if err = r.describeSelection(selected, diagnostics); err != nil {
+		plan.Release()
 		return Review{PreviewOnly: true, decisions: decisions}, err
 	}
 
@@ -61,10 +62,11 @@ func (o transfer) preparePortable(
 		if err := plan.CheckRoot(); err != nil {
 			return err
 		}
-		_, current, err := dotfiles.ReviewImport(ctx, o.root, selected, o.keep)
+		latest, current, err := dotfiles.ReviewImport(ctx, o.root, selected, o.keep)
 		if err != nil {
 			return err
 		}
+		defer latest.Release()
 		if !slices.Equal(decisions, current) {
 			return errors.New("library changed, review the selection again")
 		}
@@ -72,6 +74,9 @@ func (o transfer) preparePortable(
 	}
 	return r, nil
 }
+
+// Release drops the checkout handle when a review is finished or cancelled.
+func (r Review) Release() { r.plan.Release() }
 
 // HasDuplicates reports whether this review offers a choice to keep both copies.
 func (r Review) HasDuplicates() bool {

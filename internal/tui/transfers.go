@@ -154,7 +154,8 @@ func (m *Model) prepare(w cli.Workspace, output, from string) tea.Cmd {
 		if len(files) == 0 && !plan.HasDuplicates() {
 			body.WriteString("\nAlready up to date. No files to write.")
 		}
-		return result{apply: func(ui *Model) {
+		return result{discard: plan.Release, apply: func(ui *Model) {
+			ui.plan.Release()
 			ui.plan = plan
 			ui.fileCount = len(files)
 			ui.page, ui.back, ui.prompt, ui.detail = review, from, review, body.String()

@@ -13,6 +13,7 @@ import (
 
 // ReviewImport classifies the entire selection before staging any changes.
 // A conflict leaves the plan empty so the caller can present all decisions.
+// The caller must release the returned plan when finished.
 func ReviewImport(
 	ctx context.Context,
 	dir string,
@@ -23,19 +24,34 @@ func ReviewImport(
 	if err := plan.BindRoot(); err != nil {
 		return nil, nil, err
 	}
+	decisions, err := planSelection(ctx, dir, plan, selected, keep)
+	if err != nil {
+		plan.Release()
+		return nil, nil, err
+	}
+	return plan, decisions, nil
+}
+
+func planSelection(
+	ctx context.Context,
+	dir string,
+	plan *filesystem.Plan,
+	selected []models.Artifact,
+	keep bool,
+) ([]service.PortableDecision, error) {
 	m, baseline, err := Load(plan)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	stored, err := importCandidates(ctx, dir, plan, m.Entries, selected)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	decisions := service.ComparePortable(stored, selected)
 	var items []models.Artifact
 	for i, d := range decisions {
 		if d.Action == service.PortableConflict {
-			return plan, decisions, nil
+			return decisions, nil
 		}
 		if d.Action != service.PortableDuplicate || keep {
 			items = append(items, selected[i])
@@ -43,10 +59,10 @@ func ReviewImport(
 	}
 	if len(items) > 0 {
 		if err = stageImport(plan, items, m, baseline); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	return plan, decisions, ctx.Err()
+	return decisions, ctx.Err()
 }
 
 func importCandidates(

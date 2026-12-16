@@ -115,6 +115,7 @@ func checkFirstUseDirectory(t *testing.T, changed string) {
 	if err := p.BindRoot(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(p.Release)
 	if err := p.Add(models.File{Path: "note.md", Data: []byte("first")}, nil); err != nil {
 		t.Fatal(err)
 	}
