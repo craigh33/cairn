@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"maps"
 	"path"
 	"slices"
 	"time"
 
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const manifestName = "cairn.json"
@@ -39,10 +39,14 @@ func Import(plan *filesystem.Plan, items []models.Artifact) error {
 	if err != nil {
 		return err
 	}
+	return stageImport(plan, items, m, baseline)
+}
+
+func stageImport(plan *filesystem.Plan, items []models.Artifact, m models.Manifest, baseline []byte) error {
 	original := len(m.Entries)
 	for _, item := range items {
 		idx := slices.IndexFunc(m.Entries, func(e models.Entry) bool { return e.ID == item.ID })
-		if idx >= 0 && !samePolicy(m.Entries[idx], item.Entry) {
+		if idx >= 0 && !service.SamePortablePolicy(m.Entries[idx], item.Entry) {
 			return errors.New("identity or activation conflict, review both copies")
 		}
 		if idx < 0 {
@@ -93,14 +97,6 @@ func stage(plan *filesystem.Plan, item models.Artifact, existing bool) error {
 		}
 	}
 	return nil
-}
-
-func samePolicy(old, current models.Entry) bool {
-	return old.Path == current.Path && old.Scope == current.Scope && old.Kind == current.Kind &&
-		old.Source == current.Source &&
-		old.Activation == current.Activation &&
-		slices.Equal(old.Targets, current.Targets) &&
-		maps.Equal(old.Extensions, current.Extensions)
 }
 
 // StageSkills adds new bundles and records approved destinations in one manifest change.

@@ -15,7 +15,6 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
-	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/provider/antigravity"
 	"github.com/craigh33/cairn/pkg/provider/claude"
@@ -33,7 +32,7 @@ const codexTool = "codex"
 
 type transfer struct {
 	root, from, repo, project, file, directory, memory, client, agent string
-	preview, json, cursorCandidates, topics                           bool
+	preview, json, cursorCandidates, topics, inspect, keep            bool
 	antigravityUser                                                   string
 }
 
@@ -73,10 +72,11 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	registerTransferFlags(flags, &opts)
-	var private, keep bool
+	var private bool
 	if command != cmdScan {
 		flags.BoolVar(&private, "private", false, "save inactive notes to the configured private store")
-		flags.BoolVar(&keep, "keep-duplicates", false, "include identical private notes under different IDs")
+		flags.BoolVar(&opts.keep, "keep-duplicates", false, "include identical entries under different IDs")
+		flags.BoolVar(&opts.inspect, "report", false, "explain portable import decisions without writing files")
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -88,10 +88,10 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 		return report(errOut, errors.New("--cursor-skill-candidates is for scan only"))
 	}
 	if private {
-		return opts.privateCommand(ctx, cfg, open, flags, keep, out, errOut)
-	}
-	if keep {
-		return report(errOut, errors.New("--keep-duplicates requires --private"))
+		if opts.inspect {
+			return report(errOut, errors.New("--report is for portable imports only"))
+		}
+		return opts.privateCommand(ctx, cfg, open, flags, opts.keep, out, errOut)
 	}
 	return opts.portableCommand(ctx, command, flags.Args(), out, errOut)
 }
@@ -119,21 +119,29 @@ func (o transfer) portableCommand(ctx context.Context, command string, ids []str
 	if err := profile().CheckPath(o.root); err != nil {
 		return report(errOut, err)
 	}
-	plan := filesystem.NewPlan(o.root)
-	if err := dotfiles.Import(plan, items); err != nil {
+	review, err := o.preparePortable(ctx, items, ids, errOut)
+	if err != nil {
 		return report(errOut, err)
 	}
-	if err := showPlan(out, plan, o); err != nil {
+	defer review.Release()
+	if o.inspect {
+		if err = review.reportImport(out, o.json); err != nil {
+			return report(errOut, err)
+		}
+		return 0
+	}
+	if review.HasDuplicates() && !o.keep {
+		if _, err = fmt.Fprintln(errOut, "Use --keep-duplicates to include these entries."); err != nil {
+			return report(errOut, errors.New("cannot write import diagnostics"))
+		}
+	}
+	if err = showPlan(out, review.plan, o); err != nil {
 		return report(errOut, err)
 	}
 	if o.preview {
 		return 0
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return report(errOut, errors.New("missing home"))
-	}
-	if err := plan.Apply(filepath.Join(home, ".local", "state", "cairn", "backups")); err != nil {
+	if err = review.ApplyContext(ctx); err != nil {
 		return report(errOut, err)
 	}
 	return 0

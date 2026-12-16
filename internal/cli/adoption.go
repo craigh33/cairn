@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -313,23 +312,16 @@ func (a Adoption) Prepare(ctx context.Context, ids []string) (Review, error) {
 	if err != nil {
 		return Review{}, err
 	}
-	review, err := a.workspace.Prepare(ctx, a.Items, ids, "", io.Discard)
-	if err != nil {
+	if err = profile().CheckPath(a.workspace.Root); err != nil {
 		return Review{}, err
 	}
-	for i := range selected {
-		item := &selected[i]
-		item.Extensions = maps.Clone(item.Extensions)
-		item.Tags = slices.Clone(item.Tags)
-		item.Targets = slices.Clone(item.Targets)
-		item.Warnings = slices.Clone(item.Warnings)
-		item.Files = slices.Clone(item.Files)
-		for j := range item.Files {
-			item.Files[j].Data = bytes.Clone(item.Files[j].Data)
-		}
+	review := Review{plan: filesystem.NewPlan(a.workspace.Root), Destination: a.workspace.Root}
+	if err = dotfiles.Import(review.plan, selected); err != nil {
+		return Review{}, err
 	}
-	review.check = func() error {
-		fresh, scanErr := a.workspace.Adoption(context.WithoutCancel(ctx), a.enabled)
+	selected = cloneSelection(selected)
+	review.check = func(ctx context.Context) error {
+		fresh, scanErr := a.workspace.Adoption(ctx, a.enabled)
 		if scanErr != nil {
 			return fmt.Errorf("cannot recheck adoption: %w", scanErr)
 		}

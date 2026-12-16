@@ -63,7 +63,7 @@ func (o transfer) privateCommand(
 	}
 	summary := plan.summary(selected, o.preview, keep)
 	if !o.preview {
-		if err = o.checkPrivateSource(ctx, selected, ids); err != nil {
+		if err = o.checkSelectedSource(ctx, selected, ids); err != nil {
 			return report(diagnostics, err)
 		}
 		err = plan.SaveSelection(ctx, db, o.file, keep)
@@ -78,7 +78,7 @@ func (o transfer) privateCommand(
 	return 0
 }
 
-func (o transfer) checkPrivateSource(ctx context.Context, selected []models.Artifact, ids []string) error {
+func (o transfer) checkSelectedSource(ctx context.Context, selected []models.Artifact, ids []string) error {
 	items, err := o.discover(ctx, io.Discard)
 	if err != nil {
 		return err

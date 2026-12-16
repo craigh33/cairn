@@ -45,15 +45,15 @@ func (w Workspace) ChangeConfiguration(
 	if index < 0 || !reflect.DeepEqual(item.Entry, manifest.Entries[index]) {
 		return Review{}, errors.New("reopen the changed library")
 	}
-	check := func() error {
-		all, readErr := w.Inventory(context.WithoutCancel(ctx))
+	check := func(ctx context.Context) error {
+		all, readErr := w.Inventory(ctx)
 		if readErr != nil ||
 			!slices.ContainsFunc(all, func(current models.Artifact) bool { return reflect.DeepEqual(current, item) }) {
 			return errors.New("portable source changed, review again")
 		}
 		return nil
 	}
-	if err = check(); err != nil {
+	if err = check(ctx); err != nil {
 		return Review{}, err
 	}
 	entry := &manifest.Entries[index]

@@ -21,6 +21,7 @@ import (
 // Workspace exposes the same discovery and staging checks to both front ends.
 type Workspace struct {
 	Root, Project, Repo, Tool, Client string
+	KeepDuplicates                    bool
 }
 
 // Init creates an empty manifest or reindexes a reviewed checkout.
@@ -38,35 +39,54 @@ func (w Workspace) Inventory(ctx context.Context) ([]models.Artifact, error) {
 
 // Discover scans one provider and scope without writing to the checkout.
 func (w Workspace) Discover(ctx context.Context, diagnostics io.Writer) ([]models.Artifact, error) {
-	o := transfer{from: w.Tool, client: w.Client, project: w.Project, repo: w.Repo}
-	return o.discover(ctx, diagnostics)
+	return w.transfer().discover(ctx, diagnostics)
+}
+
+func (w Workspace) transfer() transfer {
+	return transfer{
+		from:    w.Tool,
+		client:  w.Client,
+		project: w.Project,
+		repo:    w.Repo,
+		root:    w.Root,
+		keep:    w.KeepDuplicates,
+	}
 }
 
 // Review holds the exact changes the user was shown.
 type Review struct {
-	plan        *filesystem.Plan
-	check       func() error
-	Destination string
-	PreviewOnly bool
+	plan           *filesystem.Plan
+	check          func(context.Context) error
+	Destination    string
+	PreviewOnly    bool
+	KeepDuplicates bool
+	decisions      []service.PortableDecision
 }
 
 // Files returns the proposed contents for review.
 func (r Review) Files() []models.File { return r.plan.Preview() }
 
 // Apply verifies baselines and refuses preview-only destinations.
-func (r Review) Apply() error {
+func (r Review) Apply() error { return r.ApplyContext(context.Background()) }
+
+// ApplyContext rechecks a review under the current write operation.
+func (r Review) ApplyContext(ctx context.Context) error {
 	if r.PreviewOnly {
 		return errors.New("preview only")
 	}
 	if r.check != nil {
-		if err := r.check(); err != nil {
+		if err := r.check(ctx); err != nil {
 			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return applyPlan(r.plan)
 }
 
 // Prepare plans an import, or a native transfer when a staging path is supplied.
+// Release the review after applying or discarding it.
 func (w Workspace) Prepare(
 	ctx context.Context,
 	items []models.Artifact,
@@ -82,11 +102,7 @@ func (w Workspace) Prepare(
 		return Review{}, err
 	}
 	if output == "" {
-		plan := filesystem.NewPlan(w.Root)
-		if err = dotfiles.Import(plan, selected); err != nil {
-			return Review{}, err
-		}
-		return Review{plan: plan, Destination: w.Root}, nil
+		return w.transfer().preparePortable(ctx, selected, ids, diagnostics)
 	}
 	o := restoreOptions{
 		to:       w.Tool,
