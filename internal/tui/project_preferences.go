@@ -57,10 +57,17 @@ func (m *Model) approvedRows() []row {
 }
 
 func preferenceSource(rule service.Preference) string {
-	if rule.CorrectedBy != "" {
-		return rule.Source + " · Corrected by " + rule.CorrectedBy
+	from := func(source string, note *service.PreferenceMemory) string {
+		if note != nil {
+			return fmt.Sprintf("%s · memory %s · revision %d", source, note.ID, note.Revision)
+		}
+		return source
 	}
-	return rule.Source
+	source := from(rule.Source, rule.Memory)
+	if rule.CorrectedBy != "" {
+		return source + " · Corrected by " + from(rule.CorrectedBy, rule.Correction)
+	}
+	return source
 }
 
 func (m *Model) reviewReplacement() tea.Cmd {
