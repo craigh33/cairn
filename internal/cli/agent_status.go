@@ -72,6 +72,16 @@ func projectSetup(prefs config.Settings, w Workspace) ProjectSetup {
 	return setup
 }
 
+func (p ProjectSetup) startupAgents() []string {
+	available := []string{}
+	for _, agent := range p.Agents {
+		if agent.Startup {
+			available = append(available, agent.Tool)
+		}
+	}
+	return available
+}
+
 func setupFile(plan *filesystem.Plan, name string, expected ...[]byte) string {
 	data, found, err := plan.ReadLimit(name, setupFileLimit)
 	switch {
@@ -112,7 +122,7 @@ func (p ProjectSetup) Summary() string {
 		if a.Startup || a.Hook != fileMissing {
 			fmt.Fprintf(&b, "  %s · %s\n", hookPath(a.Tool), a.Hook)
 		}
-		if a.Startup && a.Hook != fileCurrent {
+		if a.Startup && !a.HookCurrent() {
 			flag := "--on-start"
 			if a.Capture {
 				flag = "--capture"
@@ -128,10 +138,15 @@ func (p ProjectSetup) Summary() string {
 	return b.String()
 }
 
+// HookCurrent reports whether the local file matches the expected Cairn hook.
+func (a AgentSetup) HookCurrent() bool {
+	return a.Hook == fileCurrent
+}
+
 // Label shows Cairn's local approvals, never a claim that a client ran the hook.
 func (a AgentSetup) Label() string {
 	switch {
-	case a.Startup && a.Hook != fileCurrent:
+	case a.Startup && !a.HookCurrent():
 		if a.Capture {
 			return "Check hook · capture approved"
 		}

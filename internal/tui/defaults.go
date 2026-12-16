@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -52,19 +51,10 @@ func (m *Model) leaveDefaults() tea.Cmd {
 
 func (m *Model) defaultRows() []row {
 	var rows []row
-	if m.page == defaultAgents {
-		for _, tool := range m.defaults.Available {
-			rows = append(
-				rows,
-				row{label: mark(slices.Contains(m.choices, tool)) + switchLabel(tool), hint: "Startup enabled"},
-			)
-		}
-		return rows
-	}
 	for _, item := range m.defaults.Items {
 		label := "Off here"
 		if len(item.Targets) > 0 {
-			label = m.defaultRecipients(item)
+			label = recipientLabels(m.defaults.Setup, item.Targets)
 			if item.Override != "" {
 				label += " · Exception"
 			}
@@ -72,16 +62,6 @@ func (m *Model) defaultRows() []row {
 		rows = append(rows, row{label: label + " · " + cmp.Or(item.Override, item.Text)})
 	}
 	return rows
-}
-
-func (m *Model) defaultRecipients(item cli.PersonalRule) string {
-	labels := slices.Clone(item.Targets)
-	for i, tool := range labels {
-		if !slices.Contains(m.defaults.Available, tool) {
-			labels[i] += " (paused)"
-		}
-	}
-	return strings.Join(labels, ", ")
 }
 
 func (m *Model) defaultKey(key string) tea.Cmd {
@@ -99,7 +79,7 @@ func (m *Model) defaultKey(key string) tea.Cmd {
 			detail += fmt.Sprintf(
 				"\n\n%s · %s\n%s",
 				m.defaults.Project,
-				m.defaultRecipients(item),
+				recipientLabels(m.defaults.Setup, item.Targets),
 				cmp.Or(item.Override, item.Text),
 			)
 		} else {
@@ -110,7 +90,8 @@ func (m *Model) defaultKey(key string) tea.Cmd {
 			detail+"\n\nr  Choose agents and use the default\nx  Use other wording in this project\nf  Turn off here\ne  Edit for all projects\nd  Remove everywhere",
 		)
 	case "r":
-		return m.chooseDefaultAgents(item, "")
+		m.defaults.override = ""
+		m.chooseRecipients(defaultAgents, item.Targets)
 	case "x", "e":
 		return m.defaultInput(item, key)
 	case "f":
@@ -136,40 +117,12 @@ func (m *Model) defaultInput(item cli.PersonalRule, action string) tea.Cmd {
 				m.status = "Enter project wording or use r for the default"
 				return nil
 			}
-			return m.chooseDefaultAgents(item, text)
+			m.defaults.override = text
+			m.chooseRecipients(defaultAgents, item.Targets)
+			return nil
 		}
 		return m.reviewDefault(action, item.ID, text, nil)
 	})
-}
-
-func (m *Model) chooseDefaultAgents(item cli.PersonalRule, wording string) tea.Cmd {
-	if len(m.defaults.Available) == 0 {
-		m.status = "Enable startup in Switch agent first"
-		return nil
-	}
-	m.defaults.override = wording
-	m.choices = nil
-	for _, tool := range m.defaults.Available {
-		if slices.Contains(item.Targets, tool) {
-			m.choices = append(m.choices, tool)
-		}
-	}
-	m.page, m.pos, m.sharePos, m.status = defaultAgents, 0, m.pos, ""
-	return nil
-}
-
-func (m *Model) defaultAgentKey(key string) tea.Cmd {
-	switch key {
-	case " ", keySpace:
-		m.toggleChoice(m.defaults.Available[m.pos])
-	case keyEnter, keySave:
-		if len(m.choices) == 0 {
-			m.status = "Select at least one agent"
-			return nil
-		}
-		return m.reviewDefault("use", m.defaults.Items[m.sharePos].ID, m.defaults.override, m.choices)
-	}
-	return nil
 }
 
 func (m *Model) reviewDefault(action, id, text string, targets []string) tea.Cmd {
@@ -185,7 +138,8 @@ func (m *Model) reviewDefault(action, id, text string, targets []string) tea.Cmd
 	if action == "add" {
 		pos = len(m.defaults.Items)
 	}
-	return m.ask("Save personal default changes?", change.Summary, func() tea.Cmd {
+	summary := hookWarning(m.defaults.Setup, targets) + change.Summary
+	return m.ask("Save personal default changes?", summary, func() tea.Cmd {
 		return m.run("Updating personal defaults", true, func(ctx context.Context) result {
 			if err := change.Apply(ctx, open); err != nil {
 				return result{err: err}

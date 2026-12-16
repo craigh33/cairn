@@ -103,9 +103,9 @@ func (m *Model) rows() []row {
 		return m.importRows()
 	case portablePreferences:
 		return m.copyRows()
-	case personalDefaults, defaultAgents:
+	case personalDefaults:
 		return m.defaultRows()
-	case recipients:
+	case recipients, defaultAgents:
 		return m.recipientRows()
 	case replaceRule:
 		return m.approvedRows()
@@ -308,6 +308,9 @@ func (m *Model) contextFooter() string {
 	case personalDefaults:
 		return "a Add  r Use here  x Override  f Off here  e Edit  d Remove  Enter View"
 	case recipients, defaultAgents:
+		if m.width < narrow {
+			return "Space Pick  Enter Review  Esc"
+		}
 		return "Space Toggle  Enter Review  Esc Back"
 	case replaceRule:
 		return "Enter Compare  Esc Back"
@@ -481,8 +484,8 @@ func (m *Model) pageStatus() string {
 		return fmt.Sprintf("%d selected · %d hidden", len(m.selected), m.hiddenSelections())
 	case vaultPage:
 		return m.vaultStatus()
-	case defaultAgents:
-		return cmp.Or(m.defaults.override, m.defaults.Items[m.sharePos].Text)
+	case recipients, defaultAgents:
+		return m.recipientStatus()
 	case personalDefaults:
 		return "Editing or removing a default affects all projects"
 	case settings:

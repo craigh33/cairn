@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -54,7 +53,7 @@ func (m *Model) preferenceRows() []row {
 	for i, r := range m.rules.Items {
 		status := "Review"
 		if len(r.Targets) > 0 {
-			status = strings.Join(r.Targets, ", ")
+			status = recipientLabels(m.rules.Setup, r.Targets)
 		}
 		rows = append(rows, row{label: status + " · " + r.Text, hint: r.Source, index: i})
 	}
@@ -73,7 +72,7 @@ func (m *Model) approvedRows() []row {
 	var rows []row
 	for i, rule := range m.rules.Items {
 		if len(rule.Targets) > 0 {
-			rows = append(rows, row{label: rule.Text, hint: strings.Join(rule.Targets, ", "), index: i})
+			rows = append(rows, row{label: rule.Text, hint: recipientLabels(m.rules.Setup, rule.Targets), index: i})
 		}
 	}
 	return rows
@@ -102,7 +101,7 @@ func preferenceSource(rule service.Preference) string {
 func (m *Model) reviewReplacement() tea.Cmd {
 	prior := m.rules.Items[m.approvedRows()[m.pos].index]
 	proposal := m.rules.Items[m.sharePos]
-	targets := strings.Join(prior.Targets, ", ")
+	targets := recipientLabels(m.rules.Setup, prior.Targets)
 	detail := fmt.Sprintf(
 		"Project · %s\nRevision · %d\nKeep recipients · %s\n\nCurrent · %s\n%s\n\nSuggested · %s\n%s",
 		m.rules.Project,
@@ -114,7 +113,7 @@ func (m *Model) reviewReplacement() tea.Cmd {
 		proposal.Text,
 	)
 	return m.decidePreference(prior.ID, "replace", proposal.ID, "Replace approved rule?",
-		detail+"\n\nOnly the new wording will be sent on startup. "+cli.DeliveryWarning(targets))
+		detail+"\n\nThe new wording replaces the current rule. "+cli.DeliveryWarning(targets))
 }
 
 func (m *Model) decidePreference(id, action, value, title, body string) tea.Cmd {
@@ -155,13 +154,13 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 		item.Text,
 	)
 	if len(item.Targets) > 0 {
-		detail += "\n\nCurrently shared with " + strings.Join(item.Targets, ", ")
+		detail += "\n\nApproved recipients · " + recipientLabels(m.rules.Setup, item.Targets)
 	}
 	switch key {
 	case "b":
 		return m.openPortableRules(item.ID)
 	case "r":
-		m.chooseRecipients(item.Targets)
+		m.chooseRecipients(recipients, item.Targets)
 	case "x":
 		switch {
 		case len(item.Targets) > 0:
@@ -185,14 +184,7 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 		if key == keySave {
 			target = strings.Join(m.choices, ",")
 		}
-		warning := "This replaces the recipient list. " + cli.DeliveryWarning(target)
-		return m.decidePreference(
-			item.ID,
-			"approve",
-			target,
-			"Send to "+target+" on startup?",
-			detail+"\n\n"+warning,
-		)
+		return m.approveRecipients(item.ID, target, detail)
 	case "d":
 		return m.decidePreference(
 			item.ID,
@@ -214,43 +206,4 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 		})
 	}
 	return nil
-}
-
-func (m *Model) recipientRows() []row {
-	var rows []row
-	for _, name := range m.rules.Available {
-		rows = append(
-			rows,
-			row{label: mark(slices.Contains(m.choices, name)) + switchLabel(name), hint: "Startup enabled"},
-		)
-	}
-	return rows
-}
-
-func (m *Model) recipientKey(key string) tea.Cmd {
-	switch key {
-	case keySpace, " ":
-		m.toggleChoice(m.rules.Available[m.pos])
-	case keyEnter, keySave:
-		if len(m.choices) == 0 {
-			m.status = "Select at least one agent"
-			return nil
-		}
-		return m.preferenceKey(keySave)
-	}
-	return nil
-}
-
-func (m *Model) chooseRecipients(targets []string) {
-	if len(m.rules.Available) == 0 {
-		m.status = "Enable startup in Switch agent first"
-		return
-	}
-	m.sharePos, m.pos, m.page = m.pos, 0, recipients
-	m.choices = nil
-	for _, tool := range m.rules.Available {
-		if slices.Contains(targets, tool) {
-			m.choices = append(m.choices, tool)
-		}
-	}
 }

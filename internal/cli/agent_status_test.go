@@ -110,3 +110,21 @@ func TestAgentStatusSharedSkillAndDisabledProvider(t *testing.T) {
 	t.Chdir(home)
 	runProject(t, 1, "agent", "status")
 }
+
+func TestPreferenceListsKeepStartupApprovalsSeparateFromHooks(t *testing.T) {
+	_, repo := switchHome(t)
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	write(t, repo, ".codex/hooks.json", "Changed hook")
+	for _, args := range [][]string{{"preferences", "list"}, {"preferences", "defaults", "list"}} {
+		raw := runProject(t, 0, args...)
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+			t.Fatal(err)
+		}
+		if len(fields) != 4 || fields["project"] == nil || fields["revision"] == nil || fields["items"] == nil ||
+			string(fields["available"]) != `["codex"]` {
+			t.Fatalf("unexpected review in %v: %s", args, raw)
+		}
+	}
+}
