@@ -107,7 +107,9 @@ For one source, use **r** in the scan results as usual. To bring in a note and a
 3. Press **Enter** on a group to check its source, scope and contents. **Private Memories** stores inactive notes in your database. **Portable Library** stores the selected configuration in `.cairn`. Possible duplicates are skipped unless you press **d** to include them.
 4. Press **y** to confirm just that group, or **Esc** to return without saving it. Each group has its own result. Once every group has been saved, skipped or removed, press **Enter** on a completed group to open Memories or the Library.
 
-**x** removes a row from the review. Previously saved items stay saved. For a failed group, correct the problem and press **Enter** for a fresh preview. If you changed a source, remove that row, return to Providers with **Esc** and scan it again. Leaving Providers clears pending selections. This flow never installs a skill, changes an agent file or pushes to Git.
+Press **t** in **Review imports** for totals by destination. Use the arrow keys or **PgUp** and **PgDn** to scroll, then **Esc** to return. A retry replaces the previous outcome for that group. If a conflict stops a group, the other new items stay pending.
+
+**x** removes a row from the review. Completed items still count towards the totals for this session in Providers. For a failed group, correct the problem and press **Enter** for a fresh preview. If you changed a source, remove that row, return to Providers with **Esc** and scan it again. Leaving Providers clears pending selections. This flow never installs a skill, changes an agent file or pushes to Git.
 
 ## Switch agents
 
