@@ -143,6 +143,11 @@ func TestReviewedFilePrivateEdit(t *testing.T) {
 	s.complete(s.press('i'))
 	s.reviewFile(path)
 	s.show("source unchanged, kept your private edit")
+	s.show("Unchanged · Personal")
+
+	fixture(t, home, "excerpt.md", "Edited upstream")
+	s.complete(s.press('s'))
+	s.show("Conflict · Personal")
 }
 
 func TestPrivateFilterKeepsOnlyExplicitSelections(t *testing.T) {

@@ -101,6 +101,9 @@ func (m *Model) scanNotes(w cli.Workspace, src noteSource) tea.Cmd {
 			plan, check := w.PrepareSelection(ctx, db, r.items, []string{id}, src.path)
 			state := service.NoteNew
 			switch {
+			case errors.Is(check, cli.ErrPrivateEditKept):
+				state = service.NoteUnchanged
+				r.warnings = check.Error()
 			case check != nil:
 				// A file may need to go through the existing history review.
 				state = service.NoteConflict

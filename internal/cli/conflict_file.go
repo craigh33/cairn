@@ -12,6 +12,9 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+// ErrPrivateEditKept means the reviewed file has not changed since the private edit.
+var ErrPrivateEditKept = errors.New("source unchanged, kept your private edit")
+
 func reviewedHistory(file string, n models.Memory) (repository.History, error) {
 	name, err := filepath.Abs(file)
 	if err != nil {
@@ -95,7 +98,7 @@ func explainFileConflict(
 	}
 	c, err := service.CompareMemory(n, local, h.Agreement, "")
 	if err == nil && c.Change == nil && c.Reason == "" {
-		return errors.New("source unchanged, kept your private edit")
+		return ErrPrivateEditKept
 	}
 	return cause
 }
