@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
@@ -161,7 +162,7 @@ func (t PreferenceTransfer) Apply(ctx context.Context, open OpenStore) error {
 	if err = t.file.Stage(plan, p.raw); err != nil {
 		return err
 	}
-	return applyPlan(plan)
+	return plan.ApplyExclusive(filepath.Join(prefs.PrivateDir, "backups"))
 }
 
 func (p PortableRules) transfer(action string, args []string) (PreferenceTransfer, error) {
