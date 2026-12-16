@@ -129,7 +129,9 @@ Startup refreshes the active project’s portable notes and enabled Claude topic
 
 ### Project preferences
 
-**Start from a memory.** In **Memories**, press **g** if you need to expand a group. Highlight one unrestricted note from the approved project, such as “Always include test results in PR descriptions.” Press **v** to preview and **y** to save a private suggestion. Press **r** to choose agents with startup enabled. Editing or deleting the note later leaves the preference unchanged.
+**Find rules in existing memories.** Press **v** on Overview. Cairn checks up to 128 notes in the approved project for short instructions such as “Always include test results in PR descriptions.” A **Found** row is a preview. Press **g** to cycle through matching sources, **Enter** to inspect one and **y** to save it for review. Press **r** to choose agents. To hide that wording in this checkout, press **d** on a **Found** row.
+
+**Pick a note yourself.** If a rule is missing or hidden, open **Memories**, expand a group with **g** and press **v** on an unrestricted project note. Preview and save with **y**. Later edits to the memory leave the saved rule unchanged.
 
 **Start from a prompt.**
 

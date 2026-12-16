@@ -24,6 +24,8 @@ A single conditional write checks the previous revision. An edit clears recipien
 
 An explicit export writes one inactive copy to `.cairn/projects/<project>/preferences.toml`. Each entry contains wording, source and optional correcting provider. The file accepts up to 64 rules and 64 KiB. It sits outside the note manifest, search and automatic imports. Restore creates a private suggestion without recipients. An existing match retains its original approvals. Removing a copy leaves local rules and Git history intact.
 
+Opening Project preferences checks up to 128 project notes in ID order. It skips oversized records and groups matching suggestions in memory. Saving or hiding a suggestion records a private digest of the wording for that checkout in `cairn_note_baselines`. This keeps a reviewed suggestion from resurfacing. Selecting a note in Memories still allows manual review.
+
 ## Private handoffs
 
 Schema 5 adds one revisioned handoff per project, repository and library binding in the configured database. Upgrading applies this change on the next writable open. Earlier binaries reject the newer schema. Back up the database before upgrading if you may need to downgrade. A clear removes the summary and preserves a revision to reject stale writes. The handoff stays out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read its contents.
