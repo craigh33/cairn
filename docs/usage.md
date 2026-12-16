@@ -98,6 +98,17 @@ If a file cannot be read, check its location and permissions, then reopen it wit
 
 For scripts, use [`import --private`](#import-private-memories-from-a-script) to save to Memories. Plain `import` targets the portable library. For a complete example, [take a Cursor decision to Antigravity](#try-a-cursor-decision-in-antigravity).
 
+### Review memories and skills together
+
+For one source, use **r** in the scan results as usual. To bring in a note and a skill in the same session, start on **Providers** with the project or personal scope you want.
+
+1. Choose a reviewed Markdown file with **f** or select Claude Code topics with **m**. Select notes with **Space** and press **b** to keep those selections and return to Providers. Nothing has been saved.
+2. Scan a provider with **s** and confirm with **y**. Select skills or rules with **Space**. Press **r** to add them and open **Review imports**. To collect more selections first, press **b** in the results. From Providers, **b** opens the list.
+3. Press **Enter** on a group to check its source, scope and contents. **Private Memories** stores inactive notes in your database. **Portable Library** stores the selected configuration in `.cairn`. Possible duplicates are skipped unless you press **d** to include them.
+4. Press **y** to confirm just that group, or **Esc** to return without saving it. Each group has its own result. Once every group has been saved, skipped or removed, press **Enter** on a completed group to open Memories or the Library.
+
+**x** removes a row from the review. Previously saved items stay saved. For a failed group, correct the problem and press **Enter** for a fresh preview. If you changed a source, remove that row, return to Providers with **Esc** and scan it again. Leaving Providers clears pending selections. This flow never installs a skill, changes an agent file or pushes to Git.
+
 ## Switch agents
 
 Use **Switch agent** to install compatible project skills and optionally let a client look up decisions in Cairn. Antigravity, Claude Code and Codex can receive the memory skill. For Cursor and Kiro, use [reviewed imports](#bring-in-existing-memories) and search in Cairn. [Sharing a note as guidance](#share-a-memory) is a separate action that makes the text active in the destination.
@@ -143,6 +154,8 @@ To finish, run `cairn agent disconnect` in the same checkout. The agent search n
 ### Switch from Claude Code to Codex
 
 Enable Claude Code and Codex. Refresh with **r** and check the imported [Claude topics](providers/claude.md#learned-memory). Follow [Switch agents](#switch-agents) for **Use with Codex** and include memory access. Try `$cairn What did we decide about migrations?` in Codex or `$skill-name` for a transferred skill. To switch back, repeat with Claude Code and try `/cairn`. See [how the clients discover Cairn](providers/switching.md#asking-about-a-past-decision) for plain-language questions.
+
+If the preview shows zero searchable notes, compare the project label in **Memories** with the one in the preview. Automatically synced Claude topics have a suffix such as `demo-0144815a`. In a new checkout, try `cairn switch codex --with-memory` from the repository root. Supplying `--project demo` selects a different scope. To select an existing scope explicitly, use the full label you verified for this checkout.
 
 ### Use Antigravity
 

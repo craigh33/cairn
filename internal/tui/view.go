@@ -21,6 +21,7 @@ Esc           Back or cancel
 /             Search memories or filter a list
 Space         Select an item
 r             Review selected changes
+b             Add picks from scan results · review them in Providers
 a             Adopt existing agent configuration
 w             Switch agent for this repository
 v             Review project preferences
@@ -75,6 +76,8 @@ func (m *Model) rows() []row {
 		}
 	case providers:
 		return m.sourceRows()
+	case importGroups:
+		return m.importRows()
 	case recipients:
 		return m.recipientRows()
 	case replaceRule:
@@ -124,7 +127,7 @@ func (m *Model) matches(value string) bool {
 
 func clean(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return ' '
 		}
 		return r
@@ -193,7 +196,7 @@ func (m *Model) body(p palette) string {
 		return m.field.View()
 	case edit:
 		return m.area.View()
-	case inspect, review, confirm:
+	case inspect, review, confirm, groupPreview:
 		lines := m.detailLines()
 		start := min(m.offset, max(0, len(lines)-m.bodyHeight()))
 		return strings.Join(lines[start:min(len(lines), start+m.bodyHeight())], "\n")
@@ -299,13 +302,24 @@ func (m *Model) contextFooter() string {
 	return ""
 }
 
-func (m *Model) footer() string {
+func (m *Model) pageFooter() string {
+	if footer := m.importFooter(); footer != "" {
+		return footer
+	}
 	if m.width < narrow {
 		if short := m.smallFooter(); short != "" {
 			return short
 		}
 	}
-	if footer := m.contextFooter(); footer != "" {
+	footer := m.contextFooter()
+	if m.page == scan {
+		return strings.Replace(footer, "Space Pick", "Space  b Add", 1)
+	}
+	return footer
+}
+
+func (m *Model) footer() string {
+	if footer := m.pageFooter(); footer != "" {
 		return footer
 	}
 	switch m.page {
@@ -445,7 +459,7 @@ func (m *Model) View() tea.View {
 	if m.cancel != nil && m.weather.visible {
 		status, footer = m.weatherLines(p)
 	} else {
-		status = p.alert.Render(clean(status))
+		status = p.alert.Render(clean(m.importStatus(status)))
 	}
 	lines = append(lines, "", status, rule, footer)
 	for i, line := range lines {

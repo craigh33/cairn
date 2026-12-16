@@ -58,6 +58,7 @@ func Launch(ctx context.Context, version string, open cli.OpenStore) int {
 	m := New(ctx, version, open)
 	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	m.plan.Release()
+	m.groupPreview.Portable.Release()
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "cairn: terminal session ended unexpectedly")
 		return 1
@@ -246,6 +247,7 @@ func (m *Model) goTo(page string) {
 		m.adoption = cli.Adoption{}
 		m.items = nil
 		m.diagnostics = ""
+		m.groupPreview.Portable.Release()
 		m.discoveryState = discoveryState{}
 	}
 	m.cancelPrompt = nil
@@ -381,6 +383,9 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 }
 
 func (m *Model) keys(key string) tea.Cmd {
+	if m.page == groupPreview && key != "q" {
+		return m.groupPreviewKey(key)
+	}
 	switch key {
 	case "q":
 		return tea.Quit
@@ -417,11 +422,14 @@ func (m *Model) keys(key string) tea.Cmd {
 }
 
 func (m *Model) move(delta int) {
-	if m.page == inspect || m.page == review || m.page == confirm {
+	if m.page == inspect || m.page == review || m.page == confirm || m.page == groupPreview {
 		m.offset = min(max(0, m.offset+delta), m.maxOffset())
 		return
 	}
 	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
+	if m.page == importGroups {
+		m.status = ""
+	}
 }
 
 func (m *Model) show(title, body string) {
@@ -430,20 +438,24 @@ func (m *Model) show(title, body string) {
 }
 
 func (m *Model) shortcut(key string) tea.Cmd {
-	if m.page == providers {
+	switch m.page {
+	case importGroups:
+		return m.importKey(key)
+	case scan:
+		if key == "b" || (key == "r" && len(m.groups) > 0) {
+			return m.queueSelection(key == "r")
+		}
+	case providers:
 		return m.providerKey(key)
-	}
-	if m.page == managed {
+	case managed:
 		return m.managedKey(key)
-	}
-	if m.page == destinations {
+	case destinations:
 		return m.pickKey(key)
+	case adopt:
+		return m.adoptionKey(key)
 	}
 	if key == "m" && m.page == home {
 		return m.managedFiles()
-	}
-	if m.page == adopt {
-		return m.adoptionKey(key)
 	}
 	if key == "a" && m.page == home {
 		return m.discoverConfig()
@@ -551,6 +563,8 @@ func (m *Model) homeKey(key string) tea.Cmd {
 
 func (m *Model) enter() tea.Cmd {
 	switch m.page {
+	case importGroups:
+		return m.importKey(keyEnter)
 	case conflictPage:
 		return m.conflictKey(keyEnter)
 	case recipients:
@@ -673,7 +687,7 @@ func (m *Model) escape() tea.Cmd {
 		m.status = ""
 	case vaultPage:
 		m.leaveVault()
-	case scan:
+	case scan, importGroups:
 		m.returnToProviders()
 	default:
 		m.goTo(home)
