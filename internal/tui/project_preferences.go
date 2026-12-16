@@ -28,9 +28,24 @@ func (m *Model) openPreferences() tea.Cmd {
 
 func loadPreferences(ctx context.Context, open cli.OpenStore) result {
 	rules, err := cli.ProjectPreferences(ctx, open)
-	return result{err: err, apply: func(ui *Model) {
+	if err != nil {
+		return result{err: err}
+	}
+	found, partial, discoveryErr := rules.DiscoverPreferences(ctx, open)
+	return result{apply: func(ui *Model) {
 		ui.goTo(preferences)
 		ui.rules = rules
+		ui.foundRules = nil
+		for _, group := range found {
+			ui.foundRules = append(ui.foundRules, foundRule{sources: group.Sources})
+		}
+		switch {
+		case discoveryErr != nil:
+			ui.status = "Could not check project memories"
+		case partial:
+			ui.status = "Some notes skipped · v in Memories to suggest one"
+		}
+		ui.copies = cli.PortableRules{}
 	}}
 }
 
@@ -42,6 +57,14 @@ func (m *Model) preferenceRows() []row {
 			status = strings.Join(r.Targets, ", ")
 		}
 		rows = append(rows, row{label: status + " · " + r.Text, hint: r.Source, index: i})
+	}
+	for _, group := range m.foundRules {
+		r := group.selected().Proposal()
+		hint := r.Source
+		if len(group.sources) > 1 {
+			hint = fmt.Sprintf("%s · %d/%d", r.Source, group.index+1, len(group.sources))
+		}
+		rows = append(rows, row{label: "Found · " + r.Text, hint: hint, index: len(rows)})
 	}
 	return rows
 }
@@ -64,8 +87,14 @@ func preferenceSource(rule service.Preference) string {
 		return source
 	}
 	source := from(rule.Source, rule.Memory)
+	if rule.Portable {
+		source += " · portable"
+	}
 	if rule.CorrectedBy != "" {
-		return source + " · Corrected by " + from(rule.CorrectedBy, rule.Correction)
+		source += " · Corrected by " + from(rule.CorrectedBy, rule.Correction)
+		if rule.PortableCorrection {
+			source += " · portable"
+		}
 	}
 	return source
 }
@@ -101,6 +130,12 @@ func (m *Model) decidePreference(id, action, value, title, body string) tea.Cmd 
 }
 
 func (m *Model) preferenceKey(key string) tea.Cmd {
+	if key == "o" {
+		return m.openPortableRules("")
+	}
+	if group := m.foundRule(); group != nil {
+		return m.foundRuleKey(group, key)
+	}
 	if key == keySave && m.page != recipients {
 		return nil
 	}
@@ -123,6 +158,8 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 		detail += "\n\nCurrently shared with " + strings.Join(item.Targets, ", ")
 	}
 	switch key {
+	case "b":
+		return m.openPortableRules(item.ID)
 	case "r":
 		m.chooseRecipients(item.Targets)
 	case "x":
@@ -135,7 +172,7 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 			m.sharePos, m.pos, m.page, m.status = m.pos, 0, replaceRule, ""
 		}
 	case keyEnter:
-		actions := "r Choose agents · e Edit · d Remove"
+		actions := "r Choose agents · e Edit · d Remove\nb Export to .cairn · o Portable copies"
 		if len(item.Targets) == 0 {
 			actions += "\nx Replace an approved rule with this suggestion"
 		}
@@ -162,7 +199,7 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 			"remove",
 			"",
 			"Remove preference?",
-			detail+"\n\nThis stops delivery in new sessions.",
+			detail+"\n\nThis stops delivery in new sessions and hides this wording from memory suggestions.",
 		)
 	case "e":
 		return m.input("Edit preference", item.Text, func(value string) tea.Cmd {

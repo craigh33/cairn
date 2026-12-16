@@ -8,14 +8,14 @@ on:
       - docs/providers/check_recall.py
       - internal/cli/skills/cairn/SKILL.md
       - internal/cli/agent.go
-      - internal/cli/defaults.go
-      - internal/cli/preferences.go
+      - internal/cli/defaults*.go
+      - internal/cli/preference*.go
       - internal/cli/startup.go
       - internal/cli/switch*.go
       - internal/repository/defaults.go
-      - internal/repository/preferences.go
+      - internal/repository/preference*.go
       - pkg/service/defaults.go
-      - pkg/service/preferences.go
+      - pkg/service/preference*.go
 
 permissions:
   contents: read

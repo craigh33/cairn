@@ -44,6 +44,7 @@ Use the arrows or **j** and **k** to move, **Enter** to open, **?** for help and
 | See what came from one tool | Press **i** for Providers, highlight a tool and press **n**. The saved count covers the current scope, excluding subdirectories. **Not scanned** refers to configuration. |
 | Finish the day | Press **r** to refresh and **x** to review differences. [Save a handoff](#wrap-up-and-resume) for unfinished work. |
 | Take a decision elsewhere | Press **s** on a note to [share a copy](#share-a-memory), or **w** on Overview to [switch agents](#switch-agents). |
+| Reuse a habit | Press **v** to [find project rules](#project-preferences) in memories. For a rule you want in several projects, use **s** → **p** for [personal defaults](#personal-defaults). |
 | Manage skills and rules | Press **a** to adopt configuration and **m** to [review destinations](#update-providers-from-cairn). |
 | Connect an Obsidian folder | Press **s**, then **o** to [choose notes from a vault](#connect-an-optional-obsidian-folder). |
 | Change providers | Press **s** on Overview for **Settings → Providers**. Toggle with **Space**, review with **Ctrl+S** and confirm with **y**. Saving refreshes memories. |
@@ -129,26 +130,27 @@ Startup refreshes the active project’s portable notes and enabled Claude topic
 
 ### Project preferences
 
-**Start from a memory.** In **Memories**, press **g** if you need to expand a group. Highlight one unrestricted note from the approved project, such as “Always include test results in PR descriptions.” Press **v** to preview and **y** to save a private suggestion. Press **r** to choose agents with startup enabled. Editing or deleting the note later leaves the preference unchanged.
+Open **Switch agent** (**w**) to enable startup for each receiving agent. Choose how to find a rule.
 
-**Start from a prompt.**
+| Starting point | What to do |
+| --- | --- |
+| Existing memories | Press **v** on Overview. Cairn checks up to 128 project notes for short instructions. On a **Found** row, press **g** to cycle through sources, **Enter** to preview and **y** to save. **d** hides this wording in the checkout. |
+| Missing or hidden rule | Open **Memories**, expand a group with **g** and press **v** on an unrestricted project note. Confirm with **y**. Editing the note later leaves the saved rule alone. |
+| New prompt | Enable **c** in **Switch agent** on the sending client. In a new session, say “For this repo, always include test results in PR descriptions.” Cairn checks short, single-line English prompts locally and saves matches in your configured database. |
 
-1. Choose **c** in **Switch agent** for the client that should capture suggestions. Enable **s** or **c** on each recipient. Review and approve each hook.
-2. In a new session say “For this repo, always include test results in PR descriptions.” Cairn checks short, single-line English prompts locally. Matching suggestions go to your configured database, including a remote PostgreSQL server if selected. Keep sensitive details out.
-3. Press **v** on Overview. Inspect the wording with **Enter**, then **Esc**. Press **r**, select recipients with **Space**, review with **Enter** and confirm with **y**. This replaces the recipient list.
-4. In a fresh recipient session, ask for a PR description. A hosted model can receive the approved wording. Codex can treat it as a developer instruction. Existing sessions retain earlier context.
+**Choose recipients.** Press **v** on Overview. Select a saved suggestion, press **r**, toggle agents with **Space**, review with **Enter** and confirm with **y**. This replaces the recipient list. In a new session, ask for a PR description. A hosted model can receive the approved text. Codex can treat it as a developer instruction.
 
-**Correct a rule.** Highlight a new suggestion and press **x**. Choose the approved rule it replaces, press **Enter** and check both versions and recipients. **y** keeps the rule’s ID, original source and recipients, records the correcting agent and removes the suggestion. **Esc** leaves both alone. Editing with **e** pauses delivery until reapproved. **d** removes a rule.
+**Correct a rule.** On a suggestion, press **x** and select the approved rule it replaces. Compare both with **Enter**. Press **y** to keep the original ID, source and recipients, record the correction and remove the suggestion. **e** edits a rule and clears recipients. **d** removes it. Existing sessions retain earlier context.
 
-Capture looks for explicit project instructions such as “always”, “never” or “prefer”. Detection is best effort. Each checkout supports 64 entries of up to 320 bytes each and 2 KiB of approved preferences per recipient. Apply **s** alone to stop capture and retain startup. Re-enabling startup resumes approved delivery. Preferences stay outside the portable library and note backups.
+Detection looks for “always”, “never” or “prefer” and can miss rules. Keep sensitive details out. A configured PostgreSQL server receives saved suggestions. Each checkout supports 64 rules of up to 320 bytes each. Apply **s** in **Switch agent** to stop capture and retain startup. Re-enabling startup resumes delivery. Memory backups omit preferences. [Save a portable copy](#take-a-preference-to-another-machine) to reuse a rule elsewhere.
 
 ### Personal defaults
 
-For a habit you want to reuse, open **Settings** (**s**) → **Personal defaults** (**p**). Press **a** to add a rule. It stays private until you choose where to use it.
+Open **Settings** (**s**) → **Personal defaults** (**p**). Press **a** to add a habit you want to reuse. No agent receives it yet.
 
-In each checkout, enable startup in **Switch agent**. Open **Project preferences** (**v**) → **p**, select a default and press **r** to choose recipients. Press **x** for different wording here, **r** to return to the original or **f** to turn it off here. Editing the original clears all exceptions and approvals. Project rules take priority within the shared 2 KiB startup limit.
+In each checkout, enable startup in **Switch agent**. Open **Project preferences** (**v**) → **p**, select a default and press **r** to choose recipients. Use **x** for different wording here, **r** to return to the original or **f** to turn it off here. Editing the original clears all exceptions and approvals. Project rules take priority within the shared 2 KiB startup limit per agent.
 
-For scripts, preview with `cairn preferences defaults add 'Always report test results.'`, then repeat with `--approve CODE`. Get the ID with `cairn preferences defaults list`. Preview and confirm `cairn preferences defaults use ID codex` in each checkout.
+For scripts, preview `cairn preferences defaults add 'Always report test results.'` and repeat with `--approve CODE`. Find the ID with `cairn preferences defaults list`. Preview and confirm `cairn preferences defaults use ID codex` in each checkout.
 
 ### Switch from the command line
 
@@ -278,7 +280,15 @@ For 0.1.0, follow the [stable restore steps](https://github.com/craigh33/cairn/b
 2. Restore the trusted `~/.cairn` directory on the new machine. Run `cairn` and use **/** to verify a decision. The original agent can be absent.
 3. In the new Git checkout, press **w** and select the project with **p** before granting access. Use **m** on Overview to review [managed files](#update-providers-from-cairn) and establish local approvals.
 
-Portable settings, notes, rules and skills travel in `.cairn`. Private-only notes, handoffs, project preferences, machine paths, backups and approvals stay behind. Use a [separate backup](architecture/storage.md#transfer-and-recovery) for private notes. Cairn leaves Git operations to you.
+Portable settings, notes, rules, skills and selected preferences travel in `.cairn`. Handoffs, machine paths and approvals stay behind. Use a [separate backup](architecture/storage.md#transfer-and-recovery) for private notes. Cairn leaves Git operations to you.
+
+### Take a preference to another machine
+
+1. Press **v** on Overview. Select a saved project preference and press **b**. Check the wording and source for private details before confirming with **y**. Anyone with the file can read it.
+2. [Restore your dotfiles](#restore-on-another-machine) and connect the matching project in **Switch agent**. Press **v** → **o** on Overview. Choose a copy with **Enter** and confirm with **y**. It returns as a private suggestion.
+3. Press **r** to choose agents with startup enabled. Future edits stay local. To remove a portable copy, press **d** in **Portable preferences**. Local rules, other checkouts and Git history remain.
+
+For scripts, preview `cairn preferences export ID REVISION`. Use `cairn preferences portable` to find a key for `cairn preferences restore KEY` or `cairn preferences revoke KEY`. Repeat each change with `--approve CODE` after review.
 
 ## Connect an optional Obsidian folder
 

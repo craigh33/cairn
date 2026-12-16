@@ -25,6 +25,7 @@ b             Add picks from scan results · review them in Providers
 a             Adopt existing agent configuration
 w             Switch agent for this repository
 v             Review project preferences
+Preferences   r Agents · b Export · o Portable copies · p Personal defaults
 x             Compare conflicting memories
 m             Review managed files by scope
 i             Import existing context
@@ -45,6 +46,32 @@ Ctrl+C        Cancel a read or quit
 
 Memories refresh on launch. Use s on a memory to review a portable copy or active provider guidance. The library holds portable rules, guidance, skills and selected notes. Use Providers to scan a source. Select items with Space and press r to review the destination before writing.`
 
+const preferenceHelp = `Project preferences
+o      Open portable copies
+p      Personal defaults
+
+Found in memories
+Enter  Preview before saving
+g      Next matching source
+d      Hide this wording here
+
+Saved preferences
+Enter  Show wording and source
+r      Choose receiving agents
+b      Export a portable copy
+x      Replace an approved rule
+e      Edit and clear recipients
+d      Remove the saved rule`
+
+const defaultHelp = `Personal defaults
+a      Add a private rule
+Enter  Show wording and agents
+r      Use original wording here
+x      Change wording here
+f      Turn off here
+e      Edit and clear approvals
+d      Remove from all projects`
+
 type row struct {
 	label, hint   string
 	index, copies int
@@ -64,22 +91,18 @@ func (m *Model) rows() []row {
 			{label: adopt, hint: review},
 			{label: managed, hint: "m  Update agent files"},
 			{label: switchAgent, hint: "w  Project skills and memories"},
-			{label: preferences, hint: "v  Review captured rules"},
+			{label: preferences, hint: "v  Find rules in memories"},
 		}
 	case vaultPage:
 		return m.vaultRows()
 	case settings:
-		for i, f := range m.prefs.Fields() {
-			value := f.Value
-			if value == "" {
-				value = "Default"
-			}
-			rows = append(rows, row{label: f.Key + "   " + value, hint: f.Scope + " · " + f.Source, index: i})
-		}
+		return m.settingsRows()
 	case providers:
 		return m.sourceRows()
 	case importGroups:
 		return m.importRows()
+	case portablePreferences:
+		return m.copyRows()
 	case personalDefaults, defaultAgents:
 		return m.defaultRows()
 	case recipients:
@@ -290,8 +313,8 @@ func (m *Model) contextFooter() string {
 		return "Enter Compare  Esc Back"
 	case conflictPage:
 		return m.conflictFooter()
-	case preferences:
-		return "r Agents  x Replace  p Defaults  e Edit  d Remove  Enter View"
+	case portablePreferences:
+		return "Enter Restore  d Revoke  Esc Back"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
@@ -320,6 +343,9 @@ func (m *Model) contextFooter() string {
 }
 
 func (m *Model) pageFooter() string {
+	if m.page == preferences {
+		return m.preferenceFooter()
+	}
 	if m.page == notes && m.noteProvider != "" {
 		if m.width < narrow {
 			return "v Suggest  s Share  e Edit  /"
@@ -433,6 +459,18 @@ func (m *Model) pageStatus() string {
 		return status
 	}
 	switch m.page {
+	case preferences:
+		if group := m.foundRule(); group != nil {
+			if len(group.sources) > 1 {
+				return fmt.Sprintf(
+					"Unsaved · %s · Source %d/%d",
+					group.selected().Proposal().Source,
+					group.index+1,
+					len(group.sources),
+				)
+			}
+			return "Found in project memories · Unsaved"
+		}
 	case switchAgent:
 		if m.width < narrow || m.bodyHeight() < 13 {
 			return m.switcher.previewStatus()
@@ -446,7 +484,7 @@ func (m *Model) pageStatus() string {
 	case defaultAgents:
 		return cmp.Or(m.defaults.override, m.defaults.Items[m.sharePos].Text)
 	case personalDefaults:
-		return "Edit or remove affects all projects"
+		return "Editing or removing a default affects all projects"
 	case settings:
 		return "Portable → settings.toml    Local → profile.toml"
 	case home:
@@ -538,11 +576,14 @@ func (m *Model) emptyList() string {
 	if m.query != "" {
 		return "No matches. Press / to change the filter."
 	}
+	if m.page == portablePreferences {
+		return "No portable copies here.\nPress Esc, then b on a saved\nproject preference."
+	}
 	if m.page == personalDefaults {
 		return "No personal defaults yet.\nPress a to add one. Choose agents\nseparately for each project."
 	}
 	if m.page == preferences {
-		return "No preferences yet. Use w then c for capture."
+		return "No preferences yet.\nPress o for portable copies or\np for personal defaults."
 	}
 	if m.page == notes {
 		if m.noteProvider != "" {
@@ -559,9 +600,7 @@ func (m *Model) emptyList() string {
 func (m *Model) smallFooter() string {
 	switch m.page {
 	case personalDefaults:
-		return "a Add  r Use  x Override  f Off"
-	case preferences:
-		return "r Agents  p Defaults  Enter View"
+		return "a Add  r Use  x Change  f Off  ?"
 	case notes:
 		return "a Add  e Edit  v Suggest  s Share"
 	case home:
@@ -618,4 +657,35 @@ func (m *Model) rowHint(value, label string, width int) string {
 		return ansi.Truncate(hint, max(1, width-lipgloss.Width(label)-3), "…")
 	}
 	return hint
+}
+
+func (m *Model) settingsRows() []row {
+	var rows []row
+	for i, f := range m.prefs.Fields() {
+		value := cmp.Or(f.Value, "Default")
+		rows = append(rows, row{label: f.Key + "   " + value, hint: f.Scope + " · " + f.Source, index: i})
+	}
+	return rows
+}
+
+func (m *Model) preferenceFooter() string {
+	if group := m.foundRule(); group != nil {
+		if m.width < narrow {
+			if len(group.sources) > 1 {
+				return "Enter View g Source d Hide o p ?"
+			}
+			return "Enter View d Hide o Open p Def ?"
+		}
+		if len(group.sources) > 1 {
+			return "Enter Preview  g Source  d Hide  o Portable  p Defaults"
+		}
+		return "Enter Preview  d Hide  o Portable  p Defaults  Esc Back"
+	}
+	if len(m.rules.Items) == 0 {
+		return "o Portable  p Defaults  Esc Back"
+	}
+	if m.width < narrow {
+		return "r Agents b Export o Open p Def ?"
+	}
+	return "r Agents  b Export  o Portable  p Defaults  x Replace  e Edit  d Del  ?"
 }

@@ -1,8 +1,11 @@
 package tui_test
 
 import (
+	"io"
 	"path/filepath"
 	"testing"
+
+	"github.com/craigh33/cairn/internal/cli"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -68,4 +71,39 @@ func TestPersonalDefaults(t *testing.T) {
 	s.show("No personal defaults yet")
 	s.complete(s.press(tea.KeyEsc))
 	s.show("Project preferences")
+}
+
+func TestPausedDefaultCanBeRevoked(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "garden/.git/HEAD", "fixture")
+	t.Chdir(filepath.Join(home, "garden"))
+	s.complete(s.model.Init())
+	s.complete(s.press('w'))
+	s.press('s')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.press('s')
+	s.complete(s.press('p'))
+	s.press('a')
+	for _, letter := range "Always run tests." {
+		s.press(letter)
+	}
+	s.press(tea.KeyEnter)
+	s.complete(s.press('y'))
+	s.press('r')
+	s.press(' ')
+	s.press(tea.KeyEnter)
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	cmd := cli.Command("test", io.Discard, io.Discard, nil, nil)
+	cmd.SetArgs([]string{"agent", "disconnect"})
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('p'))
+	s.show("codex (paused)")
+	s.press('f')
+	s.complete(s.press('y'))
+	s.show("Off here")
 }

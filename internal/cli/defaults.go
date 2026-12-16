@@ -131,11 +131,8 @@ func PersonalDefaults(ctx context.Context, open OpenStore) (DefaultReview, error
 			return DefaultReview{}, err
 		}
 	}
-	if w, e := currentProject(
-		prefs,
-		"",
-	); e == nil && prefs.Machine.Repository == w.Repo &&
-		prefs.Machine.Project == w.Project {
+	w, projectErr := currentProject(prefs, "")
+	if projectErr == nil && prefs.Machine.Repository == w.Repo && prefs.Machine.Project == w.Project {
 		if err = r.loadProject(ctx, prefs, w, db); err != nil {
 			return DefaultReview{}, err
 		}
@@ -213,10 +210,10 @@ func (r *DefaultReview) Plan(action, id, text string, targets []string) (Default
 	}
 	text = strings.TrimSpace(text)
 	preview := r.summary(previous, action, text, targets)
-	// Bind script confirmation to the reviewed inputs, before assigning any new random ID.
 	if r.settings.Config.Driver != config.SQLite {
 		preview += "\n\nThe configured PostgreSQL server stores your defaults and project choices."
 	}
+	// Bind confirmation to the reviewed inputs without the new random ID.
 	data, err := json.Marshal(
 		[]any{
 			r.settings.StorageID(),
@@ -240,7 +237,7 @@ func (r *DefaultReview) Plan(action, id, text string, targets []string) (Default
 func (r *DefaultReview) summary(item PersonalRule, action, text string, targets []string) string {
 	switch action {
 	case cmdAdd:
-		return "New personal default\n" + text + "\n\nStored privately. Choose a project and agents separately."
+		return "New personal default\n" + text + "\n\nChoose a project and agents separately."
 	case removeDefault:
 		return "Personal default\n" + item.Text + "\n\nRemove from every project, including all local exceptions."
 	case editDefault:

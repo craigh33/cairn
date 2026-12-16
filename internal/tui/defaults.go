@@ -64,7 +64,7 @@ func (m *Model) defaultRows() []row {
 	for _, item := range m.defaults.Items {
 		label := "Off here"
 		if len(item.Targets) > 0 {
-			label = strings.Join(item.Targets, ", ")
+			label = m.defaultRecipients(item)
 			if item.Override != "" {
 				label += " · Exception"
 			}
@@ -72,6 +72,16 @@ func (m *Model) defaultRows() []row {
 		rows = append(rows, row{label: label + " · " + cmp.Or(item.Override, item.Text)})
 	}
 	return rows
+}
+
+func (m *Model) defaultRecipients(item cli.PersonalRule) string {
+	labels := slices.Clone(item.Targets)
+	for i, tool := range labels {
+		if !slices.Contains(m.defaults.Available, tool) {
+			labels[i] += " (paused)"
+		}
+	}
+	return strings.Join(labels, ", ")
 }
 
 func (m *Model) defaultKey(key string) tea.Cmd {
@@ -89,7 +99,7 @@ func (m *Model) defaultKey(key string) tea.Cmd {
 			detail += fmt.Sprintf(
 				"\n\n%s · %s\n%s",
 				m.defaults.Project,
-				strings.Join(item.Targets, ", "),
+				m.defaultRecipients(item),
 				cmp.Or(item.Override, item.Text),
 			)
 		} else {

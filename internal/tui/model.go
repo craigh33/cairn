@@ -81,6 +81,8 @@ type Model struct {
 	defaults     defaultsState
 	conflicts    []cli.MemoryConflict
 	rules        cli.PreferenceReview
+	foundRules   []foundRule
+	copies       cli.PortableRules
 	switcher     switchState
 	weather      hillWeather
 	adoption     cli.Adoption
@@ -251,6 +253,8 @@ func (m *Model) goTo(page string) {
 		m.defaults = defaultsState{}
 		m.conflicts = nil
 		m.rules = cli.PreferenceReview{}
+		m.foundRules = nil
+		m.copies = cli.PortableRules{}
 		m.adoption = cli.Adoption{}
 		m.items = nil
 		m.diagnostics = ""
@@ -420,10 +424,7 @@ func (m *Model) keys(key string) tea.Cmd {
 			return m.accept()
 		}
 	case "?":
-		if m.page == home || m.page == notes || m.page == library || m.page == scan || m.page == settings ||
-			m.page == providers {
-			m.show(shortcuts, helpText)
-		}
+		m.showShortcuts()
 	default:
 		return m.shortcut(key)
 	}
@@ -436,7 +437,7 @@ func (m *Model) move(delta int) {
 		return
 	}
 	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
-	if m.page == importGroups || m.page == providers {
+	if m.page == importGroups || m.page == providers || m.page == preferences {
 		m.status = ""
 	}
 }
@@ -491,6 +492,8 @@ func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
 	case conflictPage:
 		return m.conflictKey(key)
+	case portablePreferences:
+		return m.copyKey(key)
 	case personalDefaults:
 		return m.defaultKey(key)
 	case defaultAgents:
@@ -579,14 +582,8 @@ func (m *Model) enter() tea.Cmd {
 	switch m.page {
 	case importGroups:
 		return m.importKey(keyEnter)
-	case conflictPage:
-		return m.conflictKey(keyEnter)
-	case personalDefaults:
-		return m.defaultKey(keyEnter)
-	case defaultAgents:
-		return m.defaultAgentKey(keyEnter)
-	case recipients:
-		return m.recipientKey(keyEnter)
+	case conflictPage, portablePreferences, personalDefaults, defaultAgents, recipients:
+		return m.actionKey(keyEnter)
 	case replaceRule:
 		return m.reviewReplacement()
 	case preferences:
@@ -697,7 +694,7 @@ func (m *Model) escape() tea.Cmd {
 		return m.leaveDefaults()
 	case defaultAgents:
 		m.page, m.pos, m.status = personalDefaults, m.sharePos, ""
-	case recipients, replaceRule:
+	case recipients, replaceRule, portablePreferences:
 		m.page, m.pos, m.status = preferences, m.sharePos, ""
 	case destinations:
 		m.page, m.pos, m.status = managed, m.sharePos, ""
@@ -733,4 +730,15 @@ func (m *Model) settingsKey(key string) tea.Cmd {
 		return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
 	}
 	return nil
+}
+
+func (m *Model) showShortcuts() {
+	switch m.page {
+	case preferences:
+		m.show(shortcuts, preferenceHelp)
+	case personalDefaults:
+		m.show(shortcuts, defaultHelp)
+	case home, notes, library, scan, settings, providers:
+		m.show(shortcuts, helpText)
+	}
 }

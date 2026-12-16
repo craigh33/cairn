@@ -20,6 +20,7 @@ import (
 )
 
 const capture = "capture"
+const replacePreference = "replace"
 
 func (w Workspace) hasStartup(prefs config.Settings, tool string, requireCapture bool) bool {
 	if !slices.Contains(service.ProjectAgents(), tool) || !slices.Contains(prefs.Portable.Providers, tool) {
@@ -190,7 +191,7 @@ func (r PreferenceReview) Decide(ctx context.Context, open OpenStore, id, action
 	if err = rules.Review(id, action, value); err != nil {
 		return err
 	}
-	if action == "approve" || action == "replace" {
+	if action == "approve" || action == replacePreference {
 		prefs, w, checkErr := r.currentProject()
 		if checkErr != nil {
 			return checkErr
@@ -201,6 +202,9 @@ func (r PreferenceReview) Decide(ctx context.Context, open OpenStore, id, action
 				return errors.New("enable startup for each receiving agent first")
 			}
 		}
+	}
+	if action == "remove" || action == "edit" || action == replacePreference {
+		return db.SavePreferenceEdit(ctx, r.binding, r.Preferences, rules, id)
 	}
 	return db.SavePreferences(ctx, r.binding, rules)
 }
@@ -217,7 +221,7 @@ func preferenceCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Comman
 	} {
 		words := strings.Fields(use)
 		sub := &cobra.Command{Use: use, Args: cobra.ExactArgs(len(words) - 1)}
-		if words[0] == "replace" {
+		if words[0] == replacePreference {
 			sub.Short = "Approve a suggestion in place of a rule for the same recipients"
 		}
 		sub.RunE = func(cmd *cobra.Command, args []string) error {
@@ -229,6 +233,7 @@ func preferenceCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Comman
 		}
 		group.AddCommand(sub)
 	}
+	addPreferenceTransfers(group, out, diagnostics, open)
 	return group
 }
 
