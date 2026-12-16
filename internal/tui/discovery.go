@@ -21,11 +21,12 @@ const codexName = "codex"
 type discoveryState struct {
 	groups           []importSelection
 	completedImports map[string]importCounts
-	groupPreview     cli.GroupReview
-	sources          []discovery.Provider
-	results          map[string]inventoryResult
-	sourcePos        int
-	sourceNote       noteSource
+
+	groupPreview cli.GroupReview
+	sources      []discovery.Provider
+	results      map[string]inventoryResult
+	sourcePos    int
+	sourceNote   noteSource
 }
 
 type inventoryResult struct {

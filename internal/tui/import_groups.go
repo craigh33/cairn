@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -35,11 +36,12 @@ func (c importCounts) plus(other importCounts) importCounts {
 }
 
 type importSelection struct {
+	importCounts
+
 	group   cli.ImportGroup
 	tool    string
 	private bool
 	count   int
-	counts  importCounts
 	done    bool
 }
 
@@ -49,7 +51,7 @@ func (m *Model) importTotals() string {
 	for _, g := range m.groups {
 		if !g.done {
 			destination := g.destination()
-			byDestination[destination] = byDestination[destination].plus(g.counts)
+			byDestination[destination] = byDestination[destination].plus(g.importCounts)
 		}
 	}
 	var sections []string
@@ -91,7 +93,7 @@ func (m *Model) queueSelection(open bool) tea.Cmd {
 	}
 	selection := importSelection{
 		group: group, tool: m.workspace.Tool, private: src.path != "", count: len(ids),
-		counts: importCounts{pending: len(ids)},
+		importCounts: importCounts{pending: len(ids)},
 	}
 	m.groups = append(m.groups, selection)
 	slices.SortStableFunc(m.groups, func(a, b importSelection) int {
@@ -125,14 +127,13 @@ func (g importSelection) destination() string {
 }
 
 func (g importSelection) outcome() string {
-	c := g.counts
 	switch {
 	case g.done:
-		return fmt.Sprintf("%d saved · %d unchanged · %d skipped", c.saved, c.unchanged, c.skipped)
-	case c.conflicts > 0:
-		return countLabel(c.conflicts, "conflict") + " · Enter to retry"
-	case c.failed > 0:
-		return fmt.Sprintf("%d failed · Enter to retry", c.failed)
+		return fmt.Sprintf("%d saved · %d unchanged · %d skipped", g.saved, g.unchanged, g.skipped)
+	case g.conflicts > 0:
+		return countLabel(g.conflicts, "conflict") + " · Enter to retry"
+	case g.failed > 0:
+		return fmt.Sprintf("%d failed · Enter to retry", g.failed)
 	default:
 		return countLabel(g.count, "item") + " · Review"
 	}
@@ -191,13 +192,15 @@ func (m *Model) previewGroup(keep bool) tea.Cmd {
 	g, open := m.groups[m.pos], m.open
 	return m.run("Checking selected items", false, func(ctx context.Context) result {
 		plan, err := g.group.Preview(ctx, open, keep)
-		if err != nil {
+		// The direct import reports a retained edit on its scan screen.
+		// Here it is an unchanged item in the group's read-only preview.
+		if err != nil && !errors.Is(err, cli.ErrPrivateEditKept) {
 			return groupFailed(g, plan, err)
 		}
 		return result{discard: plan.Portable.Release, apply: func(ui *Model) {
 			ui.groupPreview.Portable.Release()
 			ui.status = ""
-			ui.groups[ui.pos].counts = importCounts{pending: g.count}
+			ui.groups[ui.pos].importCounts = importCounts{pending: g.count}
 			ui.groupPreview = plan
 			ui.page = groupPreview
 			ui.detail = groupDetail(g, plan)
@@ -249,15 +252,16 @@ func (m *Model) backToGroups() {
 
 func (m *Model) finishGroup(plan cli.GroupReview) {
 	g := &m.groups[m.pos]
-	g.counts = importCounts{saved: plan.New, unchanged: plan.Unchanged, skipped: plan.Skipped}
+	g.saved, g.unchanged, g.skipped = plan.New, plan.Unchanged, plan.Skipped
 	g.done = true
 	g.group = cli.ImportGroup{}
+	g.pending, g.conflicts, g.failed = 0, 0, 0
 	// Removing a completed row cannot undo its approved outcome.
 	if m.completedImports == nil {
 		m.completedImports = make(map[string]importCounts)
 	}
 	dest := g.destination()
-	m.completedImports[dest] = m.completedImports[dest].plus(g.counts)
+	m.completedImports[dest] = m.completedImports[dest].plus(g.importCounts)
 	m.backToGroups()
 }
 
@@ -267,13 +271,13 @@ func groupFailed(g importSelection, plan cli.GroupReview, err error) result {
 		// A conflict blocks approval for the rest of the group. When a
 		// save fails, only items that needed a write count as failed.
 		if plan.Conflicts > 0 {
-			g.counts = importCounts{
+			g.importCounts = importCounts{
 				conflicts: plan.Conflicts,
 				unchanged: plan.Unchanged,
 				pending:   g.count - plan.Conflicts - plan.Unchanged,
 			}
 		} else {
-			g.counts = importCounts{
+			g.importCounts = importCounts{
 				unchanged: plan.Unchanged, skipped: plan.Skipped, failed: g.count - plan.Unchanged - plan.Skipped,
 			}
 		}
@@ -372,7 +376,7 @@ func (m *Model) importFooter() string {
 			action = "Enter Memories"
 		case g.done:
 			action = "Enter Library"
-		case g.counts.failed > 0 || g.counts.conflicts > 0:
+		case g.failed > 0 || g.conflicts > 0:
 			action = "Enter Retry"
 		}
 		if m.width < narrow {

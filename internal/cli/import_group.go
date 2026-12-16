@@ -120,7 +120,7 @@ func (g ImportGroup) Preview(ctx context.Context, open OpenStore, keep bool) (Gr
 	case errors.Is(err, ErrPrivateEditKept):
 		r.Unchanged = 1
 		r.actions[g.ids[0]] = "keep private edit"
-		return r, nil
+		return r, err
 	case errors.Is(err, errReviewedPath), errors.Is(err, errReviewedDeletion):
 		r.Conflicts = 1
 		return r, err

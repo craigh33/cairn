@@ -402,3 +402,33 @@ func importStore(t *testing.T) *repository.Notes {
 	t.Cleanup(func() { _ = db.DB.Close() })
 	return db
 }
+
+func TestGroupKeepsPrivateEdit(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "decision.md", "Original choice")
+	s.startDiscovery()
+	s.addFile("decision.md")
+	s.press('b')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	db := importStore(t)
+	notes, err := db.ListAll(t.Context())
+	if err != nil || len(notes) != 1 {
+		t.Fatal("expected one saved note", err)
+	}
+	if _, err = service.NewMemories(db).Update(t.Context(), notes[0].ID, 1, "My change"); err != nil {
+		t.Fatal(err)
+	}
+	s.addFile("decision.md")
+	s.press('b')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("keep private edit")
+	s.show("0 new · 1 unchanged")
+	if s.press('y') != nil {
+		t.Fatal("no change should require a write")
+	}
+	s.totals("1 saved · 1 unchanged", "0 conflicts · 0 failed")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("My change")
+}

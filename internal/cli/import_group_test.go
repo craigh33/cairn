@@ -210,7 +210,7 @@ func TestGroupReviewedFileOutcomes(t *testing.T) {
 		ctx,
 		testStore,
 		false,
-	); e != nil || r.Unchanged != 1 ||
+	); !errors.Is(e, cli.ErrPrivateEditKept) || r.Unchanged != 1 ||
 		r.Action(id) != "keep private edit" {
 		t.Fatal("kept edit counted as a write or failure", e)
 	}
