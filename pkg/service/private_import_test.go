@@ -121,3 +121,45 @@ func TestPrivateImportCancel(t *testing.T) {
 		t.Fatalf("prepare: %v", err)
 	}
 }
+
+func TestPrivateImportInspectNotes(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := &importStore{}
+	svc := service.NewMemories(db)
+	a, b := noteCandidate("a"), noteCandidate("b")
+	plan, err := svc.PrepareImport(ctx, models.Scope{}, []models.Artifact{a, b}, []string{"a", "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.notes = plan.Notes()
+	b.Files[0].Data = []byte("changed")
+	conflict := noteCandidate("collision")
+	conflict.Path = a.Path
+	fresh := noteCandidate("fresh")
+	fresh.Files[0].Data = []byte("different")
+	invalid := noteCandidate("invalid")
+	invalid.Activation = "always"
+	secret := noteCandidate("sensitive")
+	secret.Files[0].Data = []byte("password: example")
+	repeated := noteCandidate("repeated")
+	items := []models.Artifact{a, b, conflict, fresh, noteCandidate("copy"), invalid, secret, repeated, repeated}
+	statuses, err := svc.InspectNotes(ctx, models.Scope{}, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]service.PrivateNoteStatus{
+		"a":         service.NoteUnchanged,
+		"b":         service.NoteConflict,
+		"collision": service.NoteConflict,
+		"fresh":     service.NoteNew,
+		"copy":      service.NoteDuplicate,
+		"invalid":   service.NoteBlocked,
+		"sensitive": service.NoteBlocked,
+		"repeated":  service.NoteBlocked,
+	} {
+		if got := statuses[id]; got != want {
+			t.Errorf("%s classified as %q, want %q", id, got, want)
+		}
+	}
+}

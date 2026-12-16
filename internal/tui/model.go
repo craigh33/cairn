@@ -448,6 +448,9 @@ func (m *Model) shortcut(key string) tea.Cmd {
 	if key == "i" && (m.page == home || m.page == notes) {
 		return m.detect()
 	}
+	if key == "s" && m.privateScan() {
+		return m.scanNotes(m.workspace, m.sourceNote)
+	}
 	if key == "f" && m.page == scan {
 		return m.reviewedFile()
 	}
@@ -494,14 +497,22 @@ func (m *Model) actionKey(key string) tea.Cmd {
 		return m.homeKey(key)
 	}
 	if key == "/" && (m.page == notes || m.page == library || m.page == scan) {
-		return m.input("Filter by text, kind or provider", m.query, func(v string) tea.Cmd {
-			m.page = m.back
-			m.query = strings.TrimSpace(v)
-			m.pos = 0
-			return nil
-		})
+		return m.filterItems()
 	}
 	return nil
+}
+
+func (m *Model) filterItems() tea.Cmd {
+	label := "Filter by text, kind or provider"
+	if m.privateScan() {
+		label = "Filter by file, action, scope or provider"
+	}
+	return m.input(label, m.query, func(v string) tea.Cmd {
+		m.page = m.back
+		m.query = strings.TrimSpace(v)
+		m.pos = 0
+		return nil
+	})
 }
 
 func (m *Model) homeKey(key string) tea.Cmd {

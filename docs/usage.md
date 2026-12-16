@@ -86,13 +86,15 @@ Choose your providers on first launch or in **Settings → Providers**. Press **
 
 1. Press **i** on Overview. Cairn checks installed commands and known paths without reading note contents. Press **p** to set the project name and repository. Confirm with **y**. Leave the name blank for personal notes. Cursor requires a project.
 2. Highlight the provider, press **f**, enter the file’s absolute path or `~/` path and press **Enter**. To select Claude Code topics instead, press **m** on its row in project scope. Check or edit the proposed directory before pressing **Enter**.
-3. Narrow terminals show just the filename in memory scan results. Press **Enter** to inspect the path and contents and **Esc** to return. Select notes with **Space**, then press **r** to review the text and duplicate warnings. Press **y** to save or **Esc** to cancel. Search the saved note with **/** in **Memories**. It stays private and inactive, outside the portable library.
+3. Nothing starts selected. Press **Enter** to inspect a note’s path, scope, status and text, then **Esc** to return. Press **/** to filter by filename, provider, scope or status such as `new`, `duplicate` or `unchanged`. Narrow terminals show just the filename for selectable notes.
+4. Press **Space** to select or deselect a note. Filtering keeps your selections. The hidden count tells you how many selected notes are outside the filter. Press **r** to review the whole selection, including hidden notes. Cairn flags repeated text in the same scope or selection.
+5. Press **Esc** to change the selection or **y** to save to **Private Memories**. Cairn opens **Memories** with the first saved note highlighted. Press **Enter** to read it. Notes stay inactive and the **Portable Library** stays unchanged.
 
 For instructions, rules and skills, press **Enter** on a provider or select several with **Space** and press **s**. Confirm the scan with **y**, then open the results. Select items with **Space** and press **r** to review the portable import.
 
 In your repository, `cairn detect --repo . --project demo` checks [supported sources](providers/detection.md). To list Claude topics, run `cairn scan --from claude --memory --repo . --project demo`. Both checks are read-only.
 
-If a file cannot be read, check its location and read permissions, then reopen it with **f**. If Cairn reports a conflict, compare the existing note with the source before retrying. A repeated import of the same note saves nothing.
+If a file cannot be read, check its location and permissions, then reopen it with **f**. Cairn hides sensitive or invalid topics and blocks selection. Redact or fix the original, then press **s** in the results to rescan. Rescanning clears the filter and selection. Use it if a source changes during review. For a conflict, compare the existing note with the source before retrying. A repeated import of the same note saves nothing.
 
 For scripts, use [`import --private`](#import-private-memories-from-a-script) to save to Memories. Plain `import` targets the portable library. For a complete example, [take a Cursor decision to Antigravity](#try-a-cursor-decision-in-antigravity).
 
