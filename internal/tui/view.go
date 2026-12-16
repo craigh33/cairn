@@ -32,7 +32,7 @@ c             Customise library and providers
 r             Refresh memories from Overview
 Memories      s Share · g Group or expand identical notes
 p             Choose a project
-Providers     Space select · s scan
+Providers     Space select · s scan · n Saved notes
               m Claude project topics
               f Markdown · r refresh
 Private notes / Filter by file or action · s Rescan
@@ -291,9 +291,9 @@ func (m *Model) contextFooter() string {
 
 	if m.page == providers {
 		if m.width < narrow {
-			return "Enter Open  s Scan  f File  ?"
+			return "s Scan  f File  n Notes  ?"
 		}
-		return "Enter Open  s Scan  m Topics  f File  p Project  r Refresh  ? Help"
+		return "Enter Open  s Scan  n Notes  m Topics  f File  p Project  r Refresh  ?"
 	}
 	if m.privateScan() {
 		return "Space Pick  r Review  / Filter  s Rescan  f File  Enter View  Esc"
@@ -303,6 +303,12 @@ func (m *Model) contextFooter() string {
 }
 
 func (m *Model) pageFooter() string {
+	if m.page == notes && m.noteProvider != "" {
+		if m.width < narrow {
+			return "e Edit  d Del  s Share  /  Esc"
+		}
+		return "e Edit  d Delete  s Share  g Group  / Filter  Enter View  i Providers"
+	}
 	if footer := m.importFooter(); footer != "" {
 		return footer
 	}
@@ -404,12 +410,7 @@ func (m *Model) title() string {
 		}
 		return m.workspace.Tool + " · " + scan + fmt.Sprintf(" (%d)", len(m.items))
 	case library, notes:
-		if m.page == notes && m.query == "" {
-			return "Memories · All projects and personal"
-		}
-		if m.query != "" {
-			return m.page + " / " + m.query
-		}
+		return m.libraryTitle()
 	}
 	return m.page
 }
@@ -517,6 +518,9 @@ func (m *Model) emptyList() string {
 		return "No preferences yet. Use w then c for capture."
 	}
 	if m.page == notes {
+		if m.noteProvider != "" {
+			return "No saved notes here. Press i for Providers."
+		}
 		return "No notes yet. Press a to add or i to import.\n\n" + strings.Join(m.overview, "\n")
 	}
 	if m.page == library {
