@@ -139,11 +139,18 @@ func (m *Model) prepare(w cli.Workspace, output, from string) tea.Cmd {
 		}
 		var body strings.Builder
 		fmt.Fprintf(&body, "Destination   %s\n%s", plan.Destination, diagnostics.String()+warnings.String())
+		if plan.HasDuplicates() {
+			if plan.KeepDuplicates {
+				body.WriteString("Possible duplicates included · d to skip\n")
+			} else {
+				body.WriteString("Press d to include possible duplicates.\n")
+			}
+		}
 		files := plan.Files()
 		for _, file := range files {
 			appendChange(&body, plan, file)
 		}
-		if len(files) == 0 {
+		if len(files) == 0 && !plan.HasDuplicates() {
 			body.WriteString("\nAlready up to date. No files to write.")
 		}
 		return result{apply: func(ui *Model) {
@@ -164,8 +171,8 @@ func (m *Model) applyReview() tea.Cmd {
 		"Write the reviewed files?",
 		fmt.Sprintf("%d files → %s", m.fileCount, plan.Destination),
 		func() tea.Cmd {
-			return m.run("Writing reviewed files", true, func(_ context.Context) result {
-				return result{err: plan.Apply(), apply: func(ui *Model) {
+			return m.run("Writing reviewed files", true, func(ctx context.Context) result {
+				return result{err: plan.ApplyContext(ctx), apply: func(ui *Model) {
 					ui.goTo(home)
 					ui.status = "Saved to " + plan.Destination
 				}}

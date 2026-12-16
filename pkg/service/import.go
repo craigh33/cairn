@@ -29,13 +29,14 @@ func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 	}
 	byID := make(map[string]models.Artifact)
 	for _, item := range items {
-		if prior, ok := byID[item.ID]; ok && !sameFiles(prior.Files, item.Files) {
+		if prior, ok := byID[item.ID]; ok &&
+			(!sameFiles(prior.Files, item.Files) || !SamePortablePolicy(prior.Entry, item.Entry)) {
 			return nil, errors.New("ambiguous candidate ID")
 		}
 		byID[item.ID] = item
 	}
 	selected := make([]models.Artifact, 0, len(ids))
-	paths := make(map[string]models.Artifact)
+	paths := make(map[string]string)
 	for _, id := range ids {
 		item, ok := byID[id]
 		if !ok {
@@ -48,8 +49,7 @@ func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 			return nil, errors.New("repository personal overrides are scan-only")
 		}
 		if old, found := paths[item.Path]; found {
-			if !sameFiles(old.Files, item.Files) || old.Activation != item.Activation || old.Scope != item.Scope ||
-				!slices.Equal(old.Targets, item.Targets) {
+			if old != item.ID {
 				return nil, errors.New("conflicting candidates for the same path")
 			}
 			continue
@@ -58,7 +58,7 @@ func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 			return nil, errors.New("potentially private content, redact the source before import")
 		}
 		selected = append(selected, item)
-		paths[item.Path] = item
+		paths[item.Path] = item.ID
 	}
 	return selected, nil
 }

@@ -52,8 +52,8 @@ func (w Workspace) Pending(ctx context.Context) (Updates, error) {
 		return Updates{}, err
 	}
 	snapshot := p
-	p.check = func() error {
-		now, readErr := w.pending(context.WithoutCancel(ctx))
+	p.check = func(ctx context.Context) error {
+		now, readErr := w.pending(ctx)
 		if readErr != nil || !reflect.DeepEqual(snapshot, now) {
 			return errors.New("configuration or destination changed, review again")
 		}

@@ -391,7 +391,15 @@ After reviewing the proposed changes, save the selected bundle with `cairn impor
 
 ### Reviewing imports
 
-A plain `cairn import` targets the portable library. Scan and dry run are read-only. A portable dry run shows text as quoted strings, while JSON mode lists planned paths. Review private content and scripts before importing. The credential check catches common patterns only. Cairn never runs the scripts or stages changes in Git. Divergent reimports require manual reconciliation. Existing skill directories must match the complete bundle, including executable bits. Check additions and removals before retrying. Original manifests are backed up under `~/.local/state/cairn/backups`.
+A plain `cairn import` targets the portable library. Use `--report` for a read-only explanation of each selected ID. Add `--json` for a machine-readable report. A dry run without `--report` shows quoted text or, with `--json`, the list of paths Cairn would write.
+
+```sh
+cairn import --from kiro --repo . --project demo --report ID
+```
+
+Cairn leaves unchanged entries alone. It skips possible duplicates with matching content, kind, scope and restrictions, including later copies in the same selection. To keep both, add `--keep-duplicates` before the IDs or press **d** in the terminal review. A skill counts as one bundle, including its assets and executable bits.
+
+A conflict stops the import. Deselect the conflicting entry or resolve the differences and scan again. Cairn rechecks the source and library before writing. Review private content and scripts yourself, as the credential check catches common patterns only. Cairn never runs imported scripts or stages changes in Git. It backs up original manifests under `~/.local/state/cairn/backups`.
 
 ### Additional providers
 

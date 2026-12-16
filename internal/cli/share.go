@@ -63,7 +63,7 @@ func (w Workspace) ShareMemory(ctx context.Context, note models.Memory) (Review,
 	if err = plan.Add(file, previous); err != nil {
 		return Review{}, "", err
 	}
-	review := Review{plan: plan, Destination: base, check: func() error { return check(context.WithoutCancel(ctx)) }}
+	review := Review{plan: plan, Destination: base, check: check}
 	return review, target.warning, nil
 }
 

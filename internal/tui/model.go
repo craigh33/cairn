@@ -487,6 +487,11 @@ func (m *Model) actionKey(key string) tea.Cmd {
 			return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
 		}
 	case review:
+		if key == "d" && m.plan.HasDuplicates() {
+			w := m.workspace
+			w.KeepDuplicates = !m.plan.KeepDuplicates
+			return m.prepare(w, "", scan)
+		}
 		if key == "a" {
 			return m.applyReview()
 		}
