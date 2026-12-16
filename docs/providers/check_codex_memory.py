@@ -26,8 +26,9 @@ def project(home, name, with_session=True):
 
 
 class Client:
-    def __init__(self, process):
+    def __init__(self, process, timeout=15):
         self.process = process
+        self.timeout = timeout
         self.messages = queue.Queue()
         self.sequence = 0
         threading.Thread(target=self.read, daemon=True).start()
@@ -44,9 +45,12 @@ class Client:
         self.process.stdin.flush()
 
     def receive(self, match):
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + self.timeout
         while time.monotonic() < deadline:
-            response = self.messages.get(timeout=max(0, deadline - time.monotonic()))
+            try:
+                response = self.messages.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty:
+                break
             if "error" in response:
                 raise RuntimeError("Codex rejected the fixture request")
             if match(response):
