@@ -44,7 +44,30 @@ The [skills guide](https://developers.openai.com/codex/skills/) places personal 
 
 OpenAI's [local memories guide](https://developers.openai.com/codex/memories/) describes `$CODEX_HOME/memories/` and `$CODEX_HOME/memories_v2/` as generated state. An existing store, version selection and dual writing can affect which directories are present. Both may contain supporting evidence from chats. Their existence alone cannot identify a portable or authoritative memory record.
 
-An explicitly supplied note should retain its source and logical project scope. Review and redact it before copying into dotfiles. Do not include raw evidence, source home paths or private repository URLs. If the user later promotes it to guidance, preview that as a separate change.
+To keep an older decision, [import a reviewed excerpt](#cairn-reader). Leave out other projects, raw evidence, home paths and private repository URLs. Choose the project explicitly. Review a portable copy or active guidance separately before sharing.
+
+### Can Cairn read the Codex summary directly?
+
+**Keep the reviewed Markdown path.** Starting an empty thread in an existing Codex profile can run configured tools before you see any summary. The summary can also mix unrelated projects. Cairn leaves this experimental route out of startup, sync and interactive import.
+
+On 16 December 2026 we checked two Linux x86-64 builds with disposable profiles, a dummy local model provider and memory generation disabled. The [experimental protocol](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server/README.md#thread-memory-summary-experimental) needs a loaded thread. The probe sends `initialize` over stdio with `experimentalApi`, sends `initialized`, then requests `thread/start` with `ephemeral` enabled, the read-only sandbox and an empty working directory. It never resumes a thread or starts a model turn.
+
+| Check | Result |
+| --- | --- |
+| [0.114.0](https://github.com/openai/codex/releases/tag/rust-v0.114.0) and [0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4) | Only 0.177.4 advertised `thread/memory/read` in its generated experimental schema. Both launched a configured MCP command during thread startup. Disabling that server kept its marker absent on 0.177.4. |
+| Read with the new thread ID on 0.177.4 | Both v1 and v2 returned the selected version’s two project markers in one string. A test-only thread override selected v2 over a v1 profile. No JSONL session files appeared. |
+| Memory use or the feature disabled, or the selected summary missing, blank or unreadable | Returned `null` with the other version populated. Treat this as unavailable. Preserve the user's settings and never try a different version to obtain content. |
+| Stalled request | The fixture client timed out against a silent test double. A timeout or unsupported method should leave the user on the reviewed excerpt path. |
+| Simulated review | Selecting and redacting one decision, then importing it privately under an explicit project, created one inactive note. Repeating the import saved nothing. A later conflict preserved the private edit for review. |
+
+Any future integration needs a way to avoid starting user tools, followed by a private preview, redaction and explicit scope selection. A thread’s working directory cannot establish ownership of the returned text. Never log summary text, thread IDs or local paths. These checks cover synthetic Linux profiles only. They do not establish behaviour on macOS or in a managed account.
+
+To reproduce, use a disposable Linux x86-64 environment with no personal or managed client integrations. The [probe](check_codex_summary.py) verifies the unpacked musl binaries against pinned hashes and creates temporary homes. Its startup test deliberately configures `/usr/bin/touch` to make a marker inside the temporary home. A temporary home alone cannot isolate machine-wide configuration. Omit `--older` to check only 0.177.4.
+
+```sh
+make build
+python3 -B docs/providers/check_codex_summary.py --codex /path/to/codex-0.177.4 --older /path/to/codex-0.114.0
+```
 
 ## Claude Code memory import
 
@@ -65,7 +88,7 @@ python3 docs/providers/check_codex_memory.py --codex /path/to/codex
 | Send only the first project in a `MEMORY` migration | Codex reported success and stored the selected topic with its working directory. No instruction or session files appeared in the target profile. |
 | Detect again, then change the original topic | The unchanged project disappeared and returned after the edit |
 
-This verifies input to Codex’s [memory pipeline](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/memories/README.md). Later consolidation, model recall, isolation between sessions and reverse migration remain unverified.
+This verifies input to Codex’s [memory pipeline](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/memories/README.md). Later consolidation, model recall, isolation between sessions and a round trip back to the original project remain unverified.
 
 ## Reproducible checks
 
@@ -99,12 +122,11 @@ Cairn tests local profiles with synthetic data. Personal discovery uses `CODEX_H
 Generated `memories` and `memories_v2` directories are checked by name only. Cairn does not support writing native memories. Prepare a separate, reviewed Markdown excerpt outside both trees. Use [private import](../usage.md#import-private-memories-from-a-script) to keep the note out of your dotfiles. Supply a logical project to keep the note project-specific.
 
 ```sh
-cairn scan --from codex --file reviewed.md --project demo
-cairn import --from codex --file reviewed.md --project demo --dry-run ID
-cairn import --from codex --file reviewed.md --project demo ID
+cairn import --private --from codex --file reviewed.md --project demo --dry-run
+cairn import --private --from codex --file reviewed.md --project demo
 ```
 
-Replace ID with the selected candidate. This creates an inactive note. Never point Cairn at raw session evidence.
+Replace `demo` with your project name. The second command saves an inactive note in the configured database. Plain `import` targets the portable library. Never point Cairn at raw session evidence.
 
 ## Staging output
 
