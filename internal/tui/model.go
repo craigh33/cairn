@@ -430,26 +430,24 @@ func (m *Model) show(title, body string) {
 }
 
 func (m *Model) shortcut(key string) tea.Cmd {
-	if m.page == importGroups {
+	switch m.page {
+	case importGroups:
 		return m.importKey(key)
-	}
-	if m.page == scan && (key == "b" || (key == "r" && len(m.groups) > 0)) {
-		return m.queueSelection(key == "r")
-	}
-	if m.page == providers {
+	case scan:
+		if key == "b" || (key == "r" && len(m.groups) > 0) {
+			return m.queueSelection(key == "r")
+		}
+	case providers:
 		return m.providerKey(key)
-	}
-	if m.page == managed {
+	case managed:
 		return m.managedKey(key)
-	}
-	if m.page == destinations {
+	case destinations:
 		return m.pickKey(key)
+	case adopt:
+		return m.adoptionKey(key)
 	}
 	if key == "m" && m.page == home {
 		return m.managedFiles()
-	}
-	if m.page == adopt {
-		return m.adoptionKey(key)
 	}
 	if key == "a" && m.page == home {
 		return m.discoverConfig()
