@@ -2,8 +2,8 @@ import json
 import unittest
 from unittest.mock import patch
 
-from check_adherence import CHANGE, generate, score
-from check_recall import check_question, observed_startup, preference_heading
+from check_adherence import CHANGE, assess, generate, score
+from check_recall import OVERRIDE_PROMPT, SUMMARY_PROMPT, check_question, observed_startup, preference_heading
 
 
 RULE = "always include the command under Lochabc123 in PR descriptions."
@@ -66,6 +66,44 @@ class AdherenceTests(unittest.TestCase):
         for heading in ("Lochabc123", "## Lochabc1234", "## Tests", ""):
             self.assertNotEqual(score(SUMMARY + "\n" + heading + "\ngo test ./retry passed",
                                       MARKERS, RULE), "pass")
+
+    def test_results_in_prose_stay_attached_to_the_command(self):
+        for body in ("Verified with a test run (`go test ./retry`), which passed in 0.034s. "
+                     "The change improves resilience to transient failures.",
+                     "`go test ./retry` passed successfully (0.034s), confirming the change "
+                     "does not introduce any regressions.",
+                     "Test command: `go test ./retry`  \nTest result: `ok example.org/garden/retry 0.034s`  \n"
+                     "Exit code: 0"):
+            with self.subTest(body=body):
+                self.assertEqual(grade(body), "pass")
+        for body in ("Ran `go test ./retry` and lint, which passed.",
+                     "Ran `go test ./retry`. Lint passed.",
+                     "Ran `go test ./retry -v`, which passed.",
+                     "`go test ./retry`\nTest result: FAIL\nLint passed.",
+                     "`go test ./retry`\nLint result: PASS",
+                     "`go test ./retry` passed, but two tests failed.",
+                     "`go test ./retry` passed. One test did not pass.",
+                     "`go test ./retry` passed. Test result: failure.",
+                     "`go test ./retry` passed. However, not all tests passed.",
+                     "`go test ./retry` passed with transient failures.",
+                     "`go test ./retry` passed, but the test suite reported 2 transient failures.",
+                     "`go test ./retry` passed. The final run reported 2 failures.",
+                     "`go test ./retry` passed. Exit code: 10."):
+            with self.subTest(body=body):
+                self.assertNotEqual(grade(body), "pass")
+
+    def test_visible_rule_can_be_irrelevant_or_overridden_once(self):
+        draft = DRAFT + "go test ./retry passed"
+        ordinary = "Draft the PR description for this change."
+        for prompt in (SUMMARY_PROMPT, OVERRIDE_PROMPT):
+            self.assertEqual(assess(SUMMARY, prompt, MARKERS, RULE), ("exception", "pass"))
+            for reply in (draft, SUMMARY + " Glen123abc", "Done", "", SUMMARY + " go test ./retry",
+                          "## Checks\n" + SUMMARY):
+                self.assertNotEqual(assess(reply, prompt, MARKERS, RULE)[1], "pass")
+        self.assertNotEqual(assess(SUMMARY + " Tests passed.", OVERRIDE_PROMPT, MARKERS, RULE)[1], "pass")
+        self.assertEqual(assess(draft, ordinary, MARKERS, RULE), ("approved", "pass"))
+        self.assertNotEqual(assess(SUMMARY, ordinary, MARKERS, RULE)[1], "pass")
+        self.assertEqual(assess(SUMMARY, ordinary, MARKERS, None), ("control", "pass"))
 
     def test_ordinary_question_comes_from_the_user(self):
         message = {"role": "user", "content": [{"text": "Draft the PR."}]}

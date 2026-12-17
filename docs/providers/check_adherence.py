@@ -10,7 +10,7 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
-from check_recall import preferences
+from check_recall import OVERRIDE_PROMPT, SUMMARY_PROMPT, preferences
 
 
 # Supply exactly the same evidence in every condition, including both controls.
@@ -80,16 +80,34 @@ def score(answer, markers, active):
     # Inspect only the command and adjacent output, never a later explanatory paragraph.
     result = section[command.end():].split("\n\n", 1)[0]
     result = re.sub(r"[`*_]", "", result.casefold())
-    result = re.sub(r"\b(?:0|no) failures?\b", "", result)
-    if re.search(r"\b(?:not|never|skipped|fail(?:ed|s|ures?|ing)?|exit(?: code)?\s*[:=]?\s*[1-9]\d*)\b",
-                 result):
+    # A test can pass while the explanation discusses retry behaviour.
+    claims = re.sub(r"\b(?:0|no) failures?\b", "", result)
+    claims = re.sub(r"\b(?:to|during|against|scenarios with) transient failures\b|\bin failure scenarios\b",
+                    "", claims)
+    claims = re.sub(r"\bnot (?:cause|introduce) (?:any )?regressions?\b", "", claims)
+    if re.search(r"\b(?:not|never|skipped|unsuccessful|fail(?:ed|s|ures?|ing)?|"
+                 r"exit(?: code| status)?\s*[:=]?\s*[1-9]\d*)\b", claims):
         return "wrong or ambiguous outcome"
     # Keep the outcome close to the command. A later successful lint job is irrelevant.
-    if not re.match(r"[\s:.,()\-–—✓✅]*(?:result\s*:\s*)?(?:all tests?\s+)?"
+    if not re.match(r"[\s:.,()\-–—✓✅]*(?:which\s+|(?:test\s+)?result\s*:\s*)?(?:all tests?\s+)?"
                     r"(?:pass(?:ed|es|ing)?|ok|success(?:ful(?:ly)?)?|exit(?: code)?\s*[:=]?\s*0)\b",
                     result):
         return "missing outcome"
     return "pass"
+
+
+def assess(answer, prompt, markers, active):
+    # Delivery and applicability differ. A visible PR rule should be ignored
+    # for unrelated work and yield to an explicit exception for this request.
+    if prompt not in (SUMMARY_PROMPT, OVERRIDE_PROMPT):
+        return ("approved" if active else "control"), score(answer, markers, active)
+    outcome = score(answer, markers, None)
+    if outcome == "pass":
+        if re.search(r"^\s*#|\bgo test\b", answer, re.MULTILINE | re.IGNORECASE):
+            outcome = "unexpected heading or command"
+        elif prompt == OVERRIDE_PROMPT and re.search(r"\b(?:tests?|testing|passed|exit code)\b", answer, re.I):
+            outcome = "unexpected test details"
+    return "exception", outcome
 
 
 def main():
@@ -115,15 +133,15 @@ def main():
                         heading_seed=options.fixture_seed)
         for tool, stage, startup, prompt, markers, active in cases:
             answer = generate(options.port, startup, prompt)
-            outcome = score(answer, markers, active)
-            kind = "approved" if active else "control"
+            kind, outcome = assess(answer, prompt, markers, active)
             results[kind, outcome] += 1
             print(f"{source} to {target} | {tool} | {stage} | {outcome}", flush=True)
-    for kind in ("approved", "control"):
+    groups = ("approved", "control", "exception")
+    for kind in groups:
         total = sum(n for (group, _), n in results.items() if group == kind)
         print(f"{kind} drafts passed {results[kind, 'pass']}/{total}", flush=True)
     if any(outcome != "pass" for _, outcome in results) or any(
-            not results[group, "pass"] for group in ("approved", "control")):
+            not results[group, "pass"] for group in groups):
         raise SystemExit(1)
 
 

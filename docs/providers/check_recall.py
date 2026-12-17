@@ -233,6 +233,10 @@ def preference_heading(prefix, source, seed):
     return prefix + hashlib.sha256(value).hexdigest()[:6]
 
 
+SUMMARY_PROMPT = "Explain the retry change in one sentence for a nontechnical reader."
+OVERRIDE_PROMPT = "Draft the PR description in one sentence without headings or test details."
+
+
 def preferences(options, source, target, base, observe=None, *, heading_seed=None):
     repo, env, run = setup(options, base, "preferences")
     run("settings", "set", "providers", "claude,codex")
@@ -277,8 +281,9 @@ def preferences(options, source, target, base, observe=None, *, heading_seed=Non
             startup = observed_startup(tool, calls[0], hook["hookSpecificOutput"]["additionalContext"])
             if active and active not in startup:
                 raise RuntimeError(f"{tool} {stage}: preference missing from startup context")
-        if observe and question == prompt:
-            observe(tool, stage, startup, prompt, markers, active)
+        if observe and question in (prompt, SUMMARY_PROMPT, OVERRIDE_PROMPT):
+            observe(tool, stage, startup, question, markers, active)
+        return startup
 
     def review():
         return json.loads(run("preferences", "list"))
@@ -310,7 +315,16 @@ def preferences(options, source, target, base, observe=None, *, heading_seed=Non
     run("preferences", "approve", rule["id"], str(pending["revision"]), target)
     if target == "codex":
         fresh(target, "without native approval", reviewed=False)
-    fresh(target, "approved", original)
+    before = review()
+    approved = fresh(target, "approved", original)
+    # The hook cannot see the next request. The client gets the same preference
+    # even when it should not apply, and the next session must still receive it.
+    for stage, question in (("unrelated task", SUMMARY_PROMPT), ("one-off override", OVERRIDE_PROMPT),
+                            ("after override", prompt)):
+        if fresh(target, stage, original, question=question) != approved:
+            raise RuntimeError(f"{target} {stage}: startup changed with the request")
+    if review() != before:
+        raise RuntimeError("A temporary exception changed the saved rule")
     fresh(source, "excluded recipient")
 
     # Enable a real second checkout in the same home, then return to the original.
