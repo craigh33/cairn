@@ -54,7 +54,11 @@ func (m *Model) defaultRows() []row {
 	for _, item := range m.defaults.Items {
 		label := "Off here"
 		if len(item.Targets) > 0 {
-			label = recipientLabels(m.defaults.Setup, item.Targets)
+			if len(item.OverBudget) > 0 {
+				label = "Skipped for " + strings.Join(item.OverBudget, ", ")
+			} else {
+				label = recipientLabels(m.defaults.Setup, item.Targets)
+			}
 			if item.Override != "" {
 				label += " · Exception"
 			}
@@ -75,6 +79,10 @@ func (m *Model) defaultKey(key string) tea.Cmd {
 	switch key {
 	case keyEnter:
 		detail := "Personal default\n" + item.Text
+		if len(item.OverBudget) > 0 {
+			detail = "Skipped for " + strings.Join(item.OverBudget, ", ") +
+				" · 2 KiB limit. Press Esc then x to shorten this default here, or free space in Project preferences.\n\n" + detail
+		}
 		if len(item.Targets) > 0 {
 			detail += fmt.Sprintf(
 				"\n\n%s · %s\n%s",

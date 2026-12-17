@@ -92,7 +92,7 @@ func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 				ctx, cancel = context.WithTimeout(ctx, timeout)
 				defer cancel()
 			}
-			if err := runAgent(ctx, words[0], args, cmd.InOrStdin(), out, open); err != nil {
+			if err := runAgent(ctx, words[0], args, cmd.InOrStdin(), out, diagnostics, open); err != nil {
 				return exitError(report(diagnostics, err))
 			}
 			return nil
@@ -102,9 +102,16 @@ func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	return group
 }
 
-func runAgent(ctx context.Context, action string, args []string, input io.Reader, out io.Writer, open OpenStore) error {
+func runAgent(
+	ctx context.Context,
+	action string,
+	args []string,
+	input io.Reader,
+	out, diagnostics io.Writer,
+	open OpenStore,
+) error {
 	if (action == sessionStart || action == capture) && args[0] == antigravityTool {
-		return antigravityHook(ctx, action, input, out, open)
+		return antigravityHook(ctx, action, input, out, diagnostics, open)
 	}
 	prefs, w, err := reviewProject()
 	if err != nil {
@@ -126,7 +133,7 @@ func runAgent(ctx context.Context, action string, args []string, input io.Reader
 		if !w.hasStartup(prefs, args[0], false) {
 			return nil
 		}
-		return w.startSession(ctx, prefs, args[0], open, out)
+		return w.startSession(ctx, prefs, args[0], open, out, diagnostics)
 	}
 	if !slices.ContainsFunc(
 		service.ProjectAgents(),

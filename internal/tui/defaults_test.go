@@ -3,6 +3,8 @@ package tui_test
 import (
 	"io"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/cli"
@@ -71,6 +73,46 @@ func TestPersonalDefaults(t *testing.T) {
 	s.show("No personal defaults yet")
 	s.complete(s.press(tea.KeyEsc))
 	s.show("Project preferences")
+}
+
+func TestDefaultSkippedAfterProjectApprovals(t *testing.T) {
+	s, home := recipientSession(t)
+	s.press('s')
+	s.complete(s.press('p'))
+	s.press('a')
+	for _, letter := range strings.Repeat("Include details. ", 14) + "Always." {
+		s.press(letter)
+	}
+	s.press(tea.KeyEnter)
+	s.complete(s.press('y'))
+	s.press('r')
+	s.press(' ')
+	s.press(tea.KeyEnter)
+	s.complete(s.press('y'))
+	s.show("codex · Include details.")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	for i := range 6 {
+		capturePreference(
+			t,
+			home,
+			"For this repo always include "+strconv.Itoa(i)+" "+strings.Repeat("more ", 53)+"checks.",
+		)
+	}
+	s.complete(s.press('v'))
+	// The first row is the short suggestion created by recipientSession.
+	for i := range 6 {
+		for range i + 1 {
+			s.press('j')
+		}
+		s.press('2')
+		s.complete(s.press('y'))
+	}
+	s.complete(s.press('p'))
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("Skipped for codex")
+	s.press(tea.KeyEnter)
+	s.show("2 KiB limit")
 }
 
 func TestPausedDefaultCanBeRevoked(t *testing.T) {
