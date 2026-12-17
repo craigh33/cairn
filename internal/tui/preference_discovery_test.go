@@ -77,12 +77,16 @@ func TestPreferenceDiscovery(t *testing.T) {
 	s.complete(s.press('y'))
 	s.show("Saved for review")
 	s.show("Review · Always")
+	s.press('2')
+	s.complete(s.press('y'))
+	s.press('x')
+	s.show("No saved suggestion")
 	s.press('j')
 	s.show("Unsaved")
 	s.press('d')
 	s.show("Hide from discovery?")
 	s.complete(s.press('y'))
-	s.show("Review · Always")
+	s.show("codex · Always")
 	if strings.Contains(s.model.View().Content, "Found ·") {
 		t.Fatal("hidden entry reappeared")
 	}

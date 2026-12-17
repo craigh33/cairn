@@ -60,6 +60,8 @@ Enter  Show wording and source
 r      Choose receiving agents
 b      Export a portable copy
 x      Replace an approved rule
+       Start with the rule or a
+       saved suggestion
 e      Edit and clear recipients
 d      Remove the saved rule`
 
@@ -108,7 +110,7 @@ func (m *Model) rows() []row {
 	case recipients, defaultAgents:
 		return m.recipientRows()
 	case replaceRule:
-		return m.approvedRows()
+		return m.replacementRows(m.sharePos)
 	case conflictPage:
 		return m.conflictRows()
 	case preferences:
@@ -210,7 +212,7 @@ func (m *Model) detailLines() []string {
 		parts[i] = clean(line)
 	}
 	body := strings.Join(parts, "\n")
-	if m.illustrated() {
+	if m.illustrated() || (m.page == confirm && m.prompt == confirmReplacement) {
 		body = ansi.Wrap(body, m.bodyWidth(), "")
 	}
 	return strings.Split(ansi.Hardwrap(body, m.bodyWidth(), true), "\n")
@@ -370,6 +372,16 @@ func (m *Model) pageFooter() string {
 	return footer
 }
 
+func (m *Model) confirmFooter() string {
+	if m.toggleDuplicates != nil {
+		return "y Confirm  d Duplicates  Esc"
+	}
+	if m.width < narrow {
+		return "y Confirm  Esc Cancel  ↑↓ Scroll"
+	}
+	return "y  Confirm    Esc  Cancel    ↑↓  Scroll"
+}
+
 func (m *Model) footer() string {
 	if footer := m.pageFooter(); footer != "" {
 		return footer
@@ -387,10 +399,7 @@ func (m *Model) footer() string {
 	case edit:
 		return "Ctrl+S  Review    Esc  Cancel"
 	case confirm:
-		if m.toggleDuplicates != nil {
-			return "y Confirm  d Duplicates  Esc"
-		}
-		return "y  Confirm    Esc  Cancel    ↑↓  Scroll"
+		return m.confirmFooter()
 	case choose:
 		return "Space Toggle  Ctrl+S Review  Esc Back"
 	case review:
@@ -438,6 +447,10 @@ func (m *Model) title() string {
 	case home:
 		if m.pending.Count > 0 {
 			return home + " · v " + countLabel(m.pending.Count, "suggestion")
+		}
+	case replaceRule:
+		if len(m.rules.Items[m.sharePos].Targets) > 0 {
+			return "Choose a saved suggestion"
 		}
 	case share:
 		if m.shareVault.CanPublish(m.shareNote) {
@@ -692,7 +705,7 @@ func (m *Model) preferenceFooter() string {
 		return "o Portable  p Defaults  Esc Back"
 	}
 	if m.width < narrow {
-		return "r Agents b Export o Open p Def ?"
+		return "r Agents  x Replace  b Export  ?"
 	}
 	return "r Agents  b Export  o Portable  p Defaults  x Replace  e Edit  d Del  ?"
 }

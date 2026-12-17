@@ -44,39 +44,6 @@ const (
 	contextBudget      = 2048
 )
 
-// SuggestedPreference recognises a single explicit repository-wide statement.
-// Ignore uncertain intent instead of retaining the surrounding conversation.
-func SuggestedPreference(prompt string) string {
-	return standingRule(prompt, false)
-}
-
-func standingRule(prompt string, projectNote bool) string {
-	if len(prompt) > maxPreferenceBytes || strings.ContainsAny(prompt, "?!;\n\r") {
-		return ""
-	}
-	prompt = strings.TrimSpace(prompt)
-	const scope = `(?:for|in) this (?:repo|repository|project|codebase)`
-	const rule = `((?:please +)?(?:always|never|prefer|i prefer|we prefer|from now on,?) +.+)`
-	match := regexp.MustCompile(`(?i)^` + scope + `[,:]? +` + rule + `$`).FindStringSubmatch(prompt)
-	if match == nil {
-		match = regexp.MustCompile(`(?i)^` + rule + ` +` + scope + `[.]?$`).FindStringSubmatch(prompt)
-	}
-	if match == nil && projectNote {
-		match = regexp.MustCompile(`(?i)^` + rule + `$`).FindStringSubmatch(prompt)
-	}
-	if match == nil {
-		return ""
-	}
-	text := strings.TrimSpace(match[1])
-	transient := regexp.MustCompile(
-		`(?i)\b(?:this (?:time|once|one|task|session|branch|change|pr|pull request)|for now|just once|only today|today|temporarily|until|instead|except)\b|[.] +|https?://`,
-	)
-	if transient.MatchString(text) || !validPreference(text) {
-		return ""
-	}
-	return text
-}
-
 func validPreference(text string) bool {
 	return newPreferenceValidator()(text)
 }

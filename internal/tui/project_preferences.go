@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	preferences     = "Project preferences"
-	recipients      = "Choose receiving agents"
-	replaceRule     = "Choose a rule to replace"
-	antigravityName = "antigravity"
+	preferences        = "Project preferences"
+	recipients         = "Choose receiving agents"
+	replaceRule        = "Choose a rule to replace"
+	confirmReplacement = "Replace approved rule?"
+	antigravityName    = "antigravity"
 )
 
 // Some screens return directly to Overview. Check the grant on return and after a refresh, never in View.
@@ -77,12 +78,19 @@ func (m *Model) preferenceRows() []row {
 	return rows
 }
 
-func (m *Model) approvedRows() []row {
+// Pair a saved suggestion with an approved rule, whichever the user chose first.
+func (m *Model) replacementRows(start int) []row {
+	fromRule := len(m.rules.Items[start].Targets) > 0
 	var rows []row
 	for i, rule := range m.rules.Items {
-		if len(rule.Targets) > 0 {
-			rows = append(rows, row{label: rule.Text, hint: recipientLabels(m.rules.Setup, rule.Targets), index: i})
+		if (len(rule.Targets) > 0) == fromRule {
+			continue
 		}
+		hint := rule.Source
+		if !fromRule {
+			hint = recipientLabels(m.rules.Setup, rule.Targets)
+		}
+		rows = append(rows, row{label: rule.Text, hint: hint, index: i})
 	}
 	return rows
 }
@@ -108,21 +116,24 @@ func preferenceSource(rule service.Preference) string {
 }
 
 func (m *Model) reviewReplacement() tea.Cmd {
-	prior := m.rules.Items[m.approvedRows()[m.pos].index]
+	prior := m.rules.Items[m.replacementRows(m.sharePos)[m.pos].index]
 	proposal := m.rules.Items[m.sharePos]
+	if len(prior.Targets) == 0 {
+		prior, proposal = proposal, prior
+	}
 	targets := recipientLabels(m.rules.Setup, prior.Targets)
 	detail := fmt.Sprintf(
-		"Project · %s\nRevision · %d\nKeep recipients · %s\n\nCurrent · %s\n%s\n\nSuggested · %s\n%s",
-		m.rules.Project,
-		m.rules.Revision,
+		"Keep recipients · %s\nSuggested · %s\n%s\n\nCurrent · %s\n%s\n\nProject · %s\nRevision · %d",
 		targets,
-		preferenceSource(prior),
-		prior.Text,
 		preferenceSource(proposal),
 		proposal.Text,
+		preferenceSource(prior),
+		prior.Text,
+		m.rules.Project,
+		m.rules.Revision,
 	)
-	return m.decidePreference(prior.ID, "replace", proposal.ID, "Replace approved rule?",
-		detail+"\n\nThe new wording replaces the current rule. "+cli.DeliveryWarning(targets))
+	return m.decidePreference(prior.ID, "replace", proposal.ID, confirmReplacement,
+		detail+"\n\n"+cli.DeliveryWarning(targets))
 }
 
 // A write can succeed even if reloading the list fails. Only a fresh review can restore the count.
@@ -177,18 +188,20 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 	case "r":
 		m.chooseRecipients(recipients, item.Targets)
 	case "x":
-		switch {
-		case len(item.Targets) > 0:
-			m.status = "Choose a private suggestion first"
-		case len(m.approvedRows()) == 0:
+		if len(m.replacementRows(index)) == 0 {
 			m.status = "No approved rule to replace"
-		default:
-			m.sharePos, m.pos, m.page, m.status = m.pos, 0, replaceRule, ""
+			if len(item.Targets) > 0 {
+				m.status = "No saved suggestion to use"
+			}
+			return nil
 		}
+		m.sharePos, m.pos, m.page, m.status = index, 0, replaceRule, ""
 	case keyEnter:
 		actions := "r Choose agents · e Edit · d Remove\nb Export to .cairn · o Portable copies"
 		if len(item.Targets) == 0 {
 			actions += "\nx Replace an approved rule with this suggestion"
+		} else {
+			actions += "\nx Replace this rule with a saved suggestion"
 		}
 		m.show(
 			"Project preference",

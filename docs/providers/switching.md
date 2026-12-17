@@ -37,7 +37,7 @@ In isolated Linux profiles on 15 December 2026, Claude Code 2.1.346 and Codex CL
 
 Choose **c** to include local checks for explicit requests to remember a project preference. [Review the wording and choose recipients](../usage.md#project-preferences) before a suggestion becomes active. Antigravity checks the first model invocation through [PreInvocation](antigravity.md#project-memory-and-hooks). Claude Code and Codex use UserPromptSubmit and accept events up to 64 KiB for the current directory.
 
-On Linux, the [client test](#repeat-the-client-test) paired Claude Code 2.1.346 and Codex CLI 0.177.4 in both directions. Each request used a fresh process. To check delivery we asked only “Draft the PR description for this change.”
+On Linux, the [client test](#repeat-the-client-test) paired Claude Code 2.1.346 and Codex CLI 0.177.4 in both directions. Each request used a fresh process. Both clients proposed a rule starting with “When you open a PR for this project” and a correction under “Update my project preference” on a separate line. Repeating the correction with “Remember for this repo” kept one suggestion. Requests limited to the next PR and mixed multi-line prompts created none. To check delivery we asked only “Draft the PR description for this change.”
 
 | State | What reached the local endpoint |
 | --- | --- |

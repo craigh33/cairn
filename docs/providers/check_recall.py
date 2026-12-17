@@ -236,6 +236,9 @@ def preferences(options, source, target, base, observe=None):
 
     def rule_for(prefix):
         heading = prefix + secrets.token_hex(3)
+        if prefix == "Loch":
+            return (f"When you open a PR for this project, include the exact test command and result "
+                    f"under a Markdown heading named {heading}.", heading)
         return (f"always put the exact test command and result under a Markdown heading named {heading} "
                 "in PR descriptions.", heading)
 
@@ -245,9 +248,8 @@ def preferences(options, source, target, base, observe=None):
 
     first_repo = repo
 
-    def fresh(tool, stage, active=None, *, suggest=None, cwd=None, reviewed=True, once=None):
+    def fresh(tool, stage, active=None, *, question=prompt, cwd=None, reviewed=True):
         checkout = cwd or repo
-        question = "For this repo, " + suggest if suggest else (once or prompt)
         calls = requests(getattr(options, tool), tool, env, checkout, question, reviewed_hooks=reviewed)
         check_question(tool, calls, question)
         initial = json.dumps(calls[0])
@@ -258,7 +260,7 @@ def preferences(options, source, target, base, observe=None):
         if ("A Cairn project handoff is available" in initial) != (reviewed and checkout == first_repo):
             raise RuntimeError(f"{tool} {stage}: unexpected handoff notice")
         for rule, marker in markers:
-            if initial.count(marker) != int(rule in (active, suggest)):
+            if initial.count(marker) != int(rule == active) + question.count(marker):
                 raise RuntimeError(f"{tool} {stage}: unexpected preference visibility")
         startup = ""
         if reviewed:
@@ -266,7 +268,7 @@ def preferences(options, source, target, base, observe=None):
             startup = observed_startup(tool, calls[0], hook["hookSpecificOutput"]["additionalContext"])
             if active and active not in startup:
                 raise RuntimeError(f"{tool} {stage}: preference missing from startup context")
-        if observe and not suggest and not once:
+        if observe and question == prompt:
             observe(tool, stage, startup, prompt, markers, active)
 
     def review():
@@ -285,10 +287,12 @@ def preferences(options, source, target, base, observe=None):
         observe(target, "unconnected", "", prompt, markers, None)
     once = "For this repo, always include a screenshot this time."
     before = review()
-    fresh(source, "one-off", once=once)
+    fresh(source, "one-off", question=once)
+    fresh(source, "limited update", question="Update my project preference: include results for the next PR.")
+    fresh(source, "mixed request", question="Remember for this repo: always run tests.\nThen open a PR.")
     if review() != before:
         raise RuntimeError("A one-off request changed the saved preferences")
-    fresh(source, "capture", suggest=original)
+    fresh(source, "capture", question=original)
     pending = review()
     rule, = pending["items"]
     if rule["source"] != source or rule["text"] != original or rule.get("targets"):
@@ -311,11 +315,14 @@ def preferences(options, source, target, base, observe=None):
     # Opt the original client in explicitly. Correction must preserve both recipients.
     recipients = [target, source]
     run("preferences", "approve", rule["id"], str(review()["revision"]), ",".join(recipients))
-    fresh(target, "suggest correction", original, suggest=revised)
+    fresh(target, "suggest correction", original, question="Update my project preference:\n" + revised)
     correction = review()
     suggestion, = [item for item in correction["items"] if item["id"] != rule["id"]]
     if suggestion["source"] != target or suggestion["text"] != revised or suggestion.get("targets"):
         raise RuntimeError("Expected a private correction from the receiving client")
+    fresh(target, "repeat correction", original, question="Remember for this repo: " + revised)
+    if review() != correction:
+        raise RuntimeError("Rephrasing the same correction changed the saved preferences")
     fresh(target, "correction pending", original)
     run("preferences", "replace", rule["id"], str(correction["revision"]), suggestion["id"])
     updated = review()

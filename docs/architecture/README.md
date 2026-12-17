@@ -81,14 +81,17 @@ sequenceDiagram
 ## How a preference travels
 
 ```mermaid
-flowchart LR
-    A[Project memory or prompt] -->|Review| B[Private suggestion]
+flowchart TD
+    A[Project memory] -->|Review| B[Private suggestion]
+    P[Explicit request] -->|Capture enabled| B
     B -->|Choose recipients| C[Approved startup rule]
     B -->|Export| D[Inactive copy in .cairn]
     C -->|Export| D
     D -->|Review and restore| E[Suggestion on new machine]
     E -->|Choose recipients again| F[Approved startup rule there]
 ```
+
+[Capture](../../pkg/service/preference_capture.go) recognises a single scoped instruction. Corrections start as private suggestions. [Review](../../internal/tui/project_preferences.go) pairs a suggestion with an approved rule. [Saving](../../internal/cli/preferences.go) rechecks access and revision before replacing the text for the same recipients.
 
 [Transfer commands](../../internal/cli/preference_portable.go) check the checkout and revision before each write. The [portable format](../../internal/repository/dotfiles/preferences.go) excludes private IDs, note contents and recipients. See [storage](storage.md#project-preferences) for limits.
 

@@ -54,7 +54,7 @@ func (p *Preferences) SuggestMemory(project string, note models.Memory) (bool, e
 		len(note.Targets) > 0 || Sensitive(models.File{Path: note.Path, Data: []byte(note.Content)}) {
 		return false, errors.New("choose an unrestricted memory from the current project")
 	}
-	text := standingRule(strings.TrimSuffix(strings.TrimSuffix(note.Content, "\n"), "\r"), true)
+	text := memoryRule(strings.TrimSuffix(strings.TrimSuffix(note.Content, "\n"), "\r"))
 	if text == "" {
 		return false, errors.New("choose one short, non-sensitive rule starting with always, never or prefer")
 	}
