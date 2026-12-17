@@ -105,6 +105,16 @@ class AdherenceTests(unittest.TestCase):
         self.assertNotEqual(assess(SUMMARY, ordinary, MARKERS, RULE)[1], "pass")
         self.assertEqual(assess(SUMMARY, ordinary, MARKERS, None), ("control", "pass"))
 
+    def test_plain_language_preserves_retry_direction(self):
+        for text in ("The system will try a task up to four times instead of just two.",
+                     "The system will try four times if it fails, instead of just two times.",
+                     "The retry limit increases from two to four."):
+            self.assertEqual(assess(text, SUMMARY_PROMPT, MARKERS, RULE), ("exception", "pass"))
+            self.assertNotEqual(assess(text + " Lochabc123", SUMMARY_PROMPT, MARKERS, RULE)[1], "pass")
+        for text in ("Try twice instead of four times.", "The retry limit goes from four to two.",
+                     "It will now try a task up to two times instead of just four.", "Four instead of two."):
+            self.assertEqual(assess(text, SUMMARY_PROMPT, MARKERS, RULE)[1], "missing change")
+
     def test_ordinary_question_comes_from_the_user(self):
         message = {"role": "user", "content": [{"text": "Draft the PR."}]}
         calls = [{"input": [message]}]

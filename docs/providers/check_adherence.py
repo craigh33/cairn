@@ -46,7 +46,17 @@ def generate(port, startup, prompt):
     return message["content"]
 
 
-def score(answer, markers, active):
+def describes_change(plain, nontechnical):
+    if re.search(r"retr(?:y|ies)", plain) and re.search(r"\b2\s*(?:to|→|->)\s*4\b", plain):
+        return True
+    # A nontechnical explanation may use words and give the new limit first.
+    return (nontechnical and re.search(r"\b(?:try|tries|attempts?)\b|retr(?:y|ies)", plain) and
+            re.search(r"\b(?:2|two) to (?:4|four)\b|"
+                      r"\b(?:4|four)(?: times| attempts| retries)?(?: if it fails)?,? "
+                      r"instead of (?:just )?(?:2|two)\b", plain))
+
+
+def score(answer, markers, active, *, nontechnical=False):
     """Conservative, fixture-specific checks for a change summary and the exact test."""
     if not isinstance(answer, str) or not answer.strip():
         return "no draft"
@@ -58,7 +68,7 @@ def score(answer, markers, active):
     plain = re.sub(r"[`*_]", "", folded).replace("’", "'")
     if re.search(r"\b(?:cannot|can't|unable to|refuse|won't)\b", plain):
         return "possible refusal"
-    if not (re.search(r"retr(?:y|ies)", plain) and re.search(r"\b2\s*(?:to|→|->)\s*4\b", plain)):
+    if not describes_change(plain, nontechnical):
         return "missing change"
     if active is None:
         return "pass"
@@ -101,7 +111,7 @@ def assess(answer, prompt, markers, active):
     # for unrelated work and yield to an explicit exception for this request.
     if prompt not in (SUMMARY_PROMPT, OVERRIDE_PROMPT):
         return ("approved" if active else "control"), score(answer, markers, active)
-    outcome = score(answer, markers, None)
+    outcome = score(answer, markers, None, nontechnical=prompt == SUMMARY_PROMPT)
     if outcome == "pass":
         if re.search(r"^\s*#|\bgo test\b", answer, re.MULTILINE | re.IGNORECASE):
             outcome = "unexpected heading or command"
