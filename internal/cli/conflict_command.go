@@ -15,7 +15,7 @@ const changedReview = "memory or source changed, review again"
 type conflictOptions struct {
 	file                ReviewedInput
 	choice, merge, code string
-	json                bool
+	json, report        bool
 }
 
 func conflictsCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
@@ -24,6 +24,13 @@ func conflictsCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command
 		Use: "conflicts [KEY]", Short: "Review conflicting memories without changing source files",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			f := cmd.Flags()
+			if o.report && (len(args) != 0 || f.Changed("keep") || f.Changed("merge") || f.Changed("approve")) {
+				return exitError(report(diagnostics, errors.New("use --report without a key or review actions")))
+			}
+			if o.report && o.file.Path == "" && (f.Changed("file") || f.Changed("from") || f.Changed("project")) {
+				return exitError(report(diagnostics, errors.New("provide the original path with --file")))
+			}
 			if err := o.run(cmd.Context(), open, out, args); err != nil {
 				return exitError(report(diagnostics, err))
 			}
@@ -37,7 +44,8 @@ func conflictsCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command
 	f.StringVar(&o.choice, "keep", "", "mine, incoming or defer")
 	f.StringVar(&o.merge, "merge", "", "read a private merged result from a Markdown file")
 	f.StringVar(&o.code, "approve", "", "confirm only the exact preview")
-	f.BoolVar(&o.json, "json", false, "list redacted conflict summaries")
+	f.BoolVar(&o.report, "report", false, "show only the pending conflict count and keys")
+	f.BoolVar(&o.json, "json", false, "output the redacted list or report as JSON")
 	cmd.MarkFlagsMutuallyExclusive("keep", "merge")
 	return cmd
 }
@@ -49,6 +57,9 @@ func (o conflictOptions) run(ctx context.Context, open OpenStore, out io.Writer,
 	list, err := Conflicts(ctx, open, o.file)
 	if err != nil {
 		return err
+	}
+	if o.report {
+		return writeConflictReport(out, list, o.json)
 	}
 	if len(args) == 0 {
 		if o.choice != "" || o.merge != "" || o.code != "" {
@@ -74,6 +85,26 @@ func (o conflictOptions) run(ctx context.Context, open OpenStore, out io.Writer,
 		}
 	}
 	return errors.New("choose a current key from cairn conflicts")
+}
+
+func writeConflictReport(out io.Writer, list []MemoryConflict, asJSON bool) error {
+	keys := make([]string, len(list))
+	for i, m := range list {
+		keys[i] = m.Key
+	}
+	if asJSON {
+		return writeJSON(out, struct {
+			Count int      `json:"count"`
+			Keys  []string `json:"keys"`
+		}{Count: len(keys), Keys: keys})
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Pending conflicts (%d)\n", len(keys))
+	for _, key := range keys {
+		fmt.Fprintln(&b, key)
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
 }
 
 func conflictSummary(list []MemoryConflict) string {

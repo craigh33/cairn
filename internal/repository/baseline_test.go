@@ -1,11 +1,33 @@
 package repository_test
 
 import (
+	"context"
+	"errors"
+	"path/filepath"
 	"testing"
 
+	"github.com/craigh33/cairn/internal/repository/sqlite"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
+
+func TestBaselineEmptyPreview(t *testing.T) {
+	t.Parallel()
+	ctx, dir := t.Context(), t.TempDir()
+	db, err := sqlite.Preview(ctx, filepath.Join(dir, "missing.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	if got, err := db.Baseline(ctx, dir, "note"); err != nil || got != "" {
+		t.Fatal("expected no baseline before the first sync", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := db.Baseline(cancelled, dir, "note"); !errors.Is(err, context.Canceled) {
+		t.Fatal("ignored cancellation")
+	}
+}
 
 func TestSaveSyncedProtectsBaseline(t *testing.T) {
 	t.Parallel()
