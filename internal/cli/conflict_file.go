@@ -79,8 +79,11 @@ func (w Workspace) PrepareSelection(
 	if h.Version == 0 {
 		return plan, err
 	}
-	if err != nil {
+	if _, conflict := errors.AsType[*service.PrivateImportConflictError](err); conflict {
 		return NoteReview{}, explainFileConflict(ctx, db, h, n, err)
+	}
+	if err != nil {
+		return NoteReview{}, err
 	}
 	if len(plan.Notes) > 0 {
 		return NoteReview{}, errReviewedDeletion
@@ -99,10 +102,13 @@ func explainFileConflict(
 ) error {
 	local, err := db.Get(ctx, n.ID)
 	if err != nil {
-		return cause
+		return err
 	}
 	c, err := service.CompareMemory(n, local, h.Agreement, "")
-	if err == nil && c.Change == nil && c.Reason == "" {
+	if err != nil {
+		return err
+	}
+	if c.Change == nil && c.Reason == "" {
 		return ErrPrivateEditKept
 	}
 	return cause

@@ -348,13 +348,19 @@ The active project, library path and [database settings](architecture/storage.md
 
 Use `cairn --help` for syntax. Put flags before positional arguments. Bare `cairn` prints help outside an interactive terminal. Generate shell completions with `cairn completion bash`, `zsh`, `fish` or `powershell`.
 
-For an excerpt containing “review”, preview the import and check the JSON counts before saving.
+Check a Markdown excerpt before saving it. This example uses a file containing “review”.
 
 ```sh
-cairn import --private --from kiro --file review.md --dry-run --json
+cairn import --private --from kiro --file review.md --report --json
 cairn import --private --from kiro --file review.md --json
 cairn memory search review
 ```
+
+The report shows `id`, `kind`, `action` and `reason` in selection order. It omits paths and note text. Use `--dry-run --json` for counts and duplicate IDs. Neither preview creates or upgrades the database.
+
+- **new** adds a private note. **unchanged** keeps the stored copy. If Cairn kept a private edit, skip reimporting that file.
+- **duplicate** skips repeated text in this scope or selection. Add `--keep-duplicates` to save separate copies.
+- **conflict** blocks the whole selection. The report succeeds so scripts can inspect the affected IDs. [Review the changes](#review-from-the-command-line) or omit those IDs before importing.
 
 Use the same flags with another provider. Add `--project demo` for project notes. Cursor requires it. To select Claude topics as a batch, use IDs from a scan of the same directory.
 
@@ -364,7 +370,7 @@ cairn import --private --from claude --memory-dir "$REVIEWED_DIRECTORY" --projec
 cairn import --private --from claude --memory-dir "$REVIEWED_DIRECTORY" --project demo ID1 ID2
 ```
 
-Dry runs read the database without creating or upgrading it. JSON includes selected IDs, duplicate IDs and counts without text or paths. Each invocation reads the source again. A stale or conflicting selection stops the batch. [Review changed or deleted excerpts](#review-from-the-command-line) before retrying. Use `--keep-duplicates` only if you want separate copies.
+Every import reads the source again. A stale or conflicting selection stops the batch.
 
 ## Import instructions, skills and reviewed notes
 

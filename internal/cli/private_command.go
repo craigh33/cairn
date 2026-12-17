@@ -50,7 +50,7 @@ func (o transfer) privateCommand(
 	if open == nil {
 		return report(diagnostics, errors.New("private store unavailable"))
 	}
-	cfg.ReadOnly = o.preview
+	cfg.ReadOnly = o.preview || o.inspect
 	db, err := open(ctx, cfg)
 	if err != nil {
 		return report(diagnostics, err)
@@ -58,6 +58,16 @@ func (o transfer) privateCommand(
 	defer db.DB.Close()
 	w := Workspace{Project: o.project}
 	plan, err := w.PrepareSelection(ctx, db, items, ids, o.file)
+	if o.inspect {
+		rows, check := plan.decisions(selected, err, keep)
+		if check != nil {
+			return report(diagnostics, check)
+		}
+		if check = writePrivateReport(out, rows, o.json); check != nil {
+			return report(diagnostics, check)
+		}
+		return 0
+	}
 	if err != nil {
 		return report(diagnostics, err)
 	}

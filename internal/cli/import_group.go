@@ -103,7 +103,9 @@ func (g ImportGroup) Preview(ctx context.Context, open OpenStore, keep bool) (Gr
 	if g.source == "" {
 		w.KeepDuplicates = keep
 		r.Portable, err = w.Prepare(ctx, g.items, g.ids, "", io.Discard)
-		countPortable(&r)
+		for _, d := range r.Portable.decisions {
+			countAction(&r, d.ID, d.Action)
+		}
 		return r, err
 	}
 	if open == nil {
@@ -116,33 +118,21 @@ func (g ImportGroup) Preview(ctx context.Context, open OpenStore, keep bool) (Gr
 	}
 	defer db.DB.Close()
 	r.notes, err = w.PrepareSelection(ctx, db, g.items, g.ids, g.file())
-	switch {
-	case errors.Is(err, ErrPrivateEditKept):
-		r.Unchanged = 1
+	rows, check := r.notes.decisions(g.items, err, keep)
+	if check != nil {
+		return r, check
+	}
+	for _, d := range rows {
+		countAction(&r, d.ID, d.Action)
+	}
+	if errors.Is(err, ErrPrivateEditKept) {
 		r.actions[g.ids[0]] = "keep private edit"
-		return r, err
-	case errors.Is(err, errReviewedPath), errors.Is(err, errReviewedDeletion):
-		r.Conflicts = 1
-		return r, err
-	case err != nil:
-		// A single conflict stops the whole plan. Inspect the selected
-		// notes independently so untouched siblings stay pending.
-		states, checkErr := service.NewMemories(db).InspectNotes(ctx, models.Scope{Project: w.Project}, g.items)
-		if checkErr == nil {
-			countPrivateConflicts(&r, states)
-		}
-		return r, err
 	}
-	totals := r.notes.summary(g.items, true, keep)
-	r.New, r.Unchanged, r.Skipped = totals.New, totals.Unchanged, totals.Skipped
-	r.Duplicates = len(totals.DuplicateIDs)
-	for _, n := range r.notes.Notes {
-		r.actions[n.ID] = service.PortableNew
-		if r.notes.plan.Duplicate(n.ID) {
-			r.actions[n.ID] = service.PortableDuplicate
-		}
+	if r.Conflicts != 0 {
+		// No new or duplicate note can be processed while the group is blocked.
+		r.New, r.Skipped = 0, 0
 	}
-	return r, nil
+	return r, err
 }
 
 func (g ImportGroup) file() string {
@@ -152,34 +142,21 @@ func (g ImportGroup) file() string {
 	return g.source
 }
 
-func countPrivateConflicts(r *GroupReview, states map[string]service.PrivateNoteStatus) {
-	for _, status := range states {
-		if status == service.NoteConflict {
-			r.Conflicts++
-		}
-		if status == service.NoteUnchanged {
-			r.Unchanged++
-		}
-	}
-}
-
-func countPortable(r *GroupReview) {
-	for _, d := range r.Portable.decisions {
-		r.actions[d.ID] = d.Action
-		switch d.Action {
-		case service.PortableUnchanged:
-			r.Unchanged++
-		case service.PortableConflict:
-			r.Conflicts++
-		case service.PortableNew:
+func countAction(r *GroupReview, id, action string) {
+	r.actions[id] = action
+	switch action {
+	case service.PortableUnchanged:
+		r.Unchanged++
+	case service.PortableConflict:
+		r.Conflicts++
+	case service.PortableNew:
+		r.New++
+	case service.PortableDuplicate:
+		r.Duplicates++
+		if r.keep {
 			r.New++
-		case service.PortableDuplicate:
-			r.Duplicates++
-			if r.keep {
-				r.New++
-			} else {
-				r.Skipped++
-			}
+		} else {
+			r.Skipped++
 		}
 	}
 }
@@ -215,6 +192,9 @@ func (r GroupReview) Action(id string) string {
 	action := r.actions[id]
 	if action == "" {
 		return service.PortableUnchanged
+	}
+	if r.Conflicts > 0 && (action == service.PortableNew || action == service.PortableDuplicate) {
+		return "pending"
 	}
 	if action == service.PortableDuplicate {
 		if r.keep {

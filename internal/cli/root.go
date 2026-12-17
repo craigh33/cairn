@@ -53,8 +53,8 @@ Usage: cairn [--help | --version]
        cairn scan --from kiro [--agent NAME] [--client cli-3.7.1+] [--repo PATH --project NAME]
        cairn scan --from claude --memory-dir PATH --project NAME
        cairn scan --from claude --memory --repo PATH --project NAME
-       cairn import --private --from PROVIDER --file NOTE.md [--project NAME] [--dry-run] [--json]
-       cairn import --private --from claude --memory-dir PATH --project NAME [--dry-run] [--json] ID...
+       cairn import --private --from PROVIDER --file NOTE.md [--project NAME] [--report | --dry-run] [--json]
+       cairn import --private --from claude --memory-dir PATH --project NAME [--report | --dry-run] [--json] ID...
        cairn import [scan options] [--root PATH] [--report | --dry-run] [--keep-duplicates] ID...
 
        cairn inventory [--root PATH] [--json]

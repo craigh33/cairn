@@ -48,6 +48,8 @@ flowchart TD
 2. [observe](../../internal/cli/conflicts.go) calls [CompareMemory](../../pkg/service/conflict.go) with the incoming note, private version and last agreement for that source. An unchanged source adds no duplicate and preserves local edits. Divergent edits require [review](../usage.md#review-a-memory-conflict). A change of scope or restrictions blocks the write.
 3. [CommitComparison](../../internal/repository/history.go) saves the change and agreement in one transaction. A stale revision rolls it back. See the [comparison](../../pkg/service/conflict_test.go) and [transaction](../../internal/repository/history_test.go) tests.
 
+For manual imports, [PrepareImport](../../pkg/service/private_import.go) compares the selection in order. The [private report](../../internal/cli/private_report.go) and terminal share those decisions. A `PrivateImportConflictError` exposes each selected ID’s status and leaves the batch without a writable plan.
+
 [Push a note](../../internal/cli/exchange.go) to make it portable or [share a copy](../../internal/cli/share.go) as active provider guidance. The private original stays inactive. [Comparison history](storage.md#memory-comparisons) stays in the database.
 
 ## What an agent can see
