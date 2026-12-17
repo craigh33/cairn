@@ -163,12 +163,16 @@ func (s SwitchPlan) Summary() string {
 	if !s.Changed() {
 		b.WriteString("No eligible changes.\n")
 	}
+	return cleanSwitchText(b.String())
+}
+
+func cleanSwitchText(text string) string {
 	return strings.Map(func(r rune) rune {
 		if r != '\n' && unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}, b.String())
+	}, text)
 }
 
 func switchCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {

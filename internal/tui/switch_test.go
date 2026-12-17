@@ -12,7 +12,8 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 )
 
-func TestSwitchSelectSyncedProject(t *testing.T) {
+func syncedSwitch(t *testing.T) (session, string, string) {
+	t.Helper()
 	s, home := fresh(t)
 	fixture(t, home, "garden/.git/HEAD", "fixture")
 	repo, err := filepath.EvalSymlinks(filepath.Join(home, "garden"))
@@ -34,6 +35,11 @@ func TestSwitchSelectSyncedProject(t *testing.T) {
 	}
 	s.complete(s.model.Init())
 	s.complete(s.press('w'))
+	return s, home, repo
+}
+
+func TestSwitchSelectSyncedProject(t *testing.T) {
+	s, _, repo := syncedSwitch(t)
 	s.show("Project · garden")
 	s.show("p  Cycle to synced Claude notes · garden-")
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})

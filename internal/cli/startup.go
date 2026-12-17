@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,7 +60,7 @@ func hookFile(tool string, capture bool) models.File {
 
 func (w Workspace) startupFile(tool string) string { return w.accessFile() + "." + tool }
 
-func (s *switchSnapshot) enableStartup(capture bool) error {
+func (s *switchSnapshot) enableStartup(capture bool, fallback string) error {
 	w := s.workspace
 	file := hookFile(w.Tool, capture)
 	old, exists, err := s.plan.Read(file.Path)
@@ -68,8 +69,7 @@ func (s *switchSnapshot) enableStartup(capture bool) error {
 	}
 	if exists && !bytes.Equal(old, file.Data) && !bytes.Equal(old, hookFile(w.Tool, !capture).Data) {
 		return fmt.Errorf(
-			"existing %s left untouched, review your hooks or use --with-memory without --on-start",
-			file.Path,
+			"existing %s left untouched, review your hooks or use %s", file.Path, fallback,
 		)
 	}
 	if err = s.plan.Add(file, old); err != nil {
@@ -90,9 +90,24 @@ func (s *switchSnapshot) enableStartup(capture bool) error {
 	return nil
 }
 
-func (w Workspace) disableStartup(grants *filesystem.Plan, except string) error {
+// Rebinding a previously approved project can reactivate hooks even for
+// agents omitted from the selection. Include them in the reviewed snapshot.
+func (s *switchSnapshot) retainedHooks(replacing []string) {
 	for _, tool := range service.ProjectAgents() {
-		if tool == except {
+		if slices.Contains(replacing, tool) || !s.workspace.hasStartup(s.prefs, tool, false) {
+			continue
+		}
+		level := levelStartup
+		if s.workspace.hasStartup(s.prefs, tool, true) {
+			level = capture
+		}
+		s.Notices = append(s.Notices, fmt.Sprintf("Keep existing approval · %s · %s", tool, level))
+	}
+}
+
+func (w Workspace) disableStartup(grants *filesystem.Plan, except ...string) error {
+	for _, tool := range service.ProjectAgents() {
+		if slices.Contains(except, tool) {
 			continue
 		}
 		name := w.startupFile(tool)
