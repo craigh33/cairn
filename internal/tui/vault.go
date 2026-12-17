@@ -219,7 +219,7 @@ func reviewVaultSelection(ctx context.Context, open cli.OpenStore) (vaultState, 
 		return vaultState{}, err
 	}
 	pending, err := pendingVaultChanges(ctx, p, open)
-	return vaultState{plan: p, changes: pending, fromOverview: true}, err
+	return vaultState{plan: p, changes: pending}, err
 }
 
 func pendingVaultChanges(ctx context.Context, p cli.VaultPlan, open cli.OpenStore) ([]cli.VaultChange, error) {
@@ -268,6 +268,8 @@ func (m *Model) resolveVault(key string) tea.Cmd {
 
 func (m *Model) previewChoice(choice, name string) tea.Cmd {
 	c, open := m.vault.changes[m.pos], m.open
+	overview := m.vault.fromOverview
+	nextID := m.vault.changes[(m.pos+1)%len(m.vault.changes)].ID
 	return m.run("Preparing Obsidian review", false, func(ctx context.Context) result {
 		var r cli.VaultResolution
 		var err error
@@ -282,7 +284,14 @@ func (m *Model) previewChoice(choice, name string) tea.Cmd {
 					if err := r.Apply(ctx, open); err != nil {
 						return result{err: err}
 					}
-					return refreshed(ctx, "Obsidian change reviewed · x Check remaining changes", cli.SyncReport{})
+					if !overview {
+						return refreshed(ctx, "Obsidian change reviewed · x Check remaining changes", cli.SyncReport{})
+					}
+					return reviewQueue(
+						ctx,
+						open,
+						reviewCursor{nextVaultID: nextID, saved: "Obsidian change reviewed"},
+					)
 				})
 			})
 		}}

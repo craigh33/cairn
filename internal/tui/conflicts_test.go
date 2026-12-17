@@ -1,13 +1,23 @@
 package tui_test
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/internal/tui"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestConflictDiffNarrow(t *testing.T) {
@@ -106,4 +116,99 @@ func TestConflictInspectionAndRestore(t *testing.T) {
 	s.complete(s.press('y'))
 	s.complete(s.press(tea.KeyEnter))
 	s.show("later")
+}
+
+func TestConflictContinuesWithFreshSibling(t *testing.T) {
+	s, home := fresh(t)
+	const dir = ".claude/projects/hill/memory/"
+	fixture(t, home, dir+"a.md", "base a")
+	fixture(t, home, dir+"b.md", "base b")
+	s.complete(s.model.Init())
+	db := importStore(t)
+	ctx := t.Context()
+	notes, err := db.ListAll(ctx)
+	if err != nil || len(notes) != 2 {
+		t.Fatal("expected two private topics", err)
+	}
+	for _, note := range notes {
+		if _, err = service.NewMemories(db).Update(ctx, note.ID, note.Revision, "edited "+note.Content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fixture(t, home, dir+"a.md", "incoming a")
+	fixture(t, home, dir+"b.md", "incoming b")
+	s.complete(s.press('x'))
+	s.press('m')
+	first, second := "a", "b"
+	if strings.Contains(s.model.View().Content, "incoming b") {
+		first, second = second, first
+	}
+	s.show("incoming " + first)
+	fixture(t, home, dir+second+".md", "newer sibling")
+	fixture(t, home, dir+"new.md", "unrelated new memory")
+	s.complete(s.press('y'))
+	s.show("Needs review")
+	s.show("both changed")
+	for _, text := range []string{"newer sibling", "edited base", "incoming ", "unrelated new memory"} {
+		if strings.Contains(s.model.View().Content, text) {
+			t.Fatal("automatic selection exposed note text")
+		}
+	}
+	s.press(tea.KeyEnter)
+	s.show("newer sibling")
+	s.press(tea.KeyEsc)
+	s.press('i')
+	s.press(tea.KeyEsc)
+	s.show("Needs review")
+	s.press('i')
+	s.complete(s.press('y'))
+	s.show("Overview")
+	s.show("Memory reviewed")
+	saved, err := db.ListAll(ctx)
+	if err != nil || len(saved) != 2 {
+		t.Fatal("queue refresh imported another note", err)
+	}
+	if !slices.ContainsFunc(saved, func(n models.Memory) bool { return n.Content == "edited base "+first }) ||
+		!slices.ContainsFunc(saved, func(n models.Memory) bool { return n.Content == "newer sibling" }) {
+		t.Fatal("wrong decisions applied")
+	}
+}
+
+func TestConflictReloadFailureAfterSave(t *testing.T) {
+	s, home := fresh(t)
+	saving, saved := false, false
+	s.model = tui.New(t.Context(), "test", func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		if saved {
+			if !cfg.ReadOnly {
+				t.Fatal("opened another writable store after the decision")
+			}
+			return nil, errors.New("storage offline")
+		}
+		if cfg.ReadOnly {
+			return sqlite.Preview(ctx, cfg.Database)
+		}
+		saved = saving
+		return sqlite.Open(ctx, cfg.Database)
+	})
+	const topic = ".claude/projects/hill/memory/topic.md"
+	fixture(t, home, topic, "original")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.press('d')
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	fixture(t, home, topic, "incoming")
+	s.complete(s.press('x'))
+	s.press('i')
+	s.show("Restore from incoming")
+	saving = true
+	s.complete(s.press('y'))
+	s.show("Overview")
+	s.show("Saved · reload failed · x Retry")
+	if s.press('y') != nil {
+		t.Fatal("stale confirmation remained active")
+	}
+	saving, saved = false, false
+	s.complete(s.press('x'))
+	s.show("No pending memory conflicts")
 }
