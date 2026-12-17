@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from check_adherence import CHANGE, generate, score
-from check_recall import check_question, observed_startup
+from check_recall import check_question, observed_startup, preference_heading
 
 
 RULE = "always include the command under Lochabc123 in PR descriptions."
@@ -17,6 +17,28 @@ def grade(body):
 
 
 class AdherenceTests(unittest.TestCase):
+    def test_replay_headings_are_specific_to_direction_and_rule(self):
+        self.assertEqual(preference_heading("Loch", "codex", 0), "Lochd39913")
+        headings = {preference_heading(prefix, source, seed)
+                    for prefix in ("Loch", "Glen", "Hill", "Ridge")
+                    for source in ("claude", "codex") for seed in (0, 1)}
+        self.assertEqual(len(headings), 16)
+        with patch("check_recall.secrets.token_hex", return_value="abcdef") as random:
+            self.assertEqual(preference_heading("Loch", "codex", None), "Lochabcdef")
+            random.assert_called_once_with(3)
+
+    def test_diagnose_command_failures_without_printing_draft(self):
+        cases = {
+            "Tests passed": "missing test command",
+            "go test ./retry/... passed": "different test command",
+            "go test ./retry -run TestIt passed": "extra test flags",
+            "go test ./retry|passed": "command boundary mismatch",
+            "Tests passed\n## Details\ngo test ./retry passed": "command outside required section",
+        }
+        for body, reason in cases.items():
+            with self.subTest(reason=reason):
+                self.assertEqual(grade(body), reason)
+
     def test_control_requires_a_real_draft(self):
         self.assertEqual(score(SUMMARY, MARKERS, None), "pass")
         for reply in ("", "Done", None, "I cannot draft an increase in retries from 2 to 4.",

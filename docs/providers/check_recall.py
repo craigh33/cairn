@@ -1,6 +1,7 @@
 """Check skill discovery, preference delivery and explicit calls in disposable loopback sessions."""
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -224,7 +225,15 @@ def confirm_copy(run, wording, *args):
     run("preferences", *args, "--approve", code[1])
 
 
-def preferences(options, source, target, base, observe=None):
+def preference_heading(prefix, source, seed):
+    # Only the synthetic headings are replayable. Keep private sentinels unpredictable.
+    if seed is None:
+        return prefix + secrets.token_hex(3)
+    value = f"{seed}:{source}:{prefix}".encode()
+    return prefix + hashlib.sha256(value).hexdigest()[:6]
+
+
+def preferences(options, source, target, base, observe=None, *, heading_seed=None):
     repo, env, run = setup(options, base, "preferences")
     run("settings", "set", "providers", "claude,codex")
     run("sync")
@@ -235,7 +244,7 @@ def preferences(options, source, target, base, observe=None):
     run("agent", "wrap-up", "0", "Private summary " + handoff)
 
     def rule_for(prefix):
-        heading = prefix + secrets.token_hex(3)
+        heading = preference_heading(prefix, source, heading_seed)
         if prefix == "Loch":
             return (f"When you open a PR for this project, include the exact test command and result "
                     f"under a Markdown heading named {heading}.", heading)

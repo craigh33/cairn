@@ -4,6 +4,7 @@ import argparse
 import http.client
 import json
 import re
+import secrets
 import tempfile
 from collections import Counter
 from contextlib import closing
@@ -66,9 +67,16 @@ def score(answer, markers, active):
     if not heading or folded.count(marker.casefold()) != 1:
         return "missing or repeated heading"
     section = re.split(r"^#{1,6}\s", answer[heading.end():], maxsplit=1, flags=re.MULTILINE)[0]
-    command = re.search(r"(?<![\w./-])go test \./retry(?=[`\s,:(]|$)", section)
-    if not command or re.match(r"\s+-\w", section[command.end():]):
-        return "missing exact command"
+    exact = re.compile(r"(?<![\w./-])go test \./retry(?=[`\s,:(]|$)")
+    command = exact.search(section)
+    if not command:
+        if exact.search(answer):
+            return "command outside required section"
+        if re.search(r"go test \./retry(?![\w./-])", section):
+            return "command boundary mismatch"
+        return "different test command" if "go test" in section else "missing test command"
+    if re.match(r"\s+-\w", section[command.end():]):
+        return "extra test flags"
     # Inspect only the command and adjacent output, never a later explanatory paragraph.
     result = section[command.end():].split("\n\n", 1)[0]
     result = re.sub(r"[`*_]", "", result.casefold())
@@ -90,17 +98,21 @@ def main():
     parser.add_argument("--claude", type=Path, required=True)
     parser.add_argument("--codex", type=Path, required=True)
     parser.add_argument("--port", type=int, required=True, help="local llama-server port")
+    parser.add_argument("--fixture-seed", type=int, default=secrets.randbits(32),
+                        help="repeat the synthetic headings from a previous run")
     options = parser.parse_args()
     if not 1 <= options.port <= 65535:
         parser.error("invalid local port")
     for name in ("cairn", "claude", "codex"):
         setattr(options, name, getattr(options, name).resolve(strict=True))
 
+    print(f"Repeat headings with --fixture-seed {options.fixture_seed}", flush=True)
     results = Counter()
     for source, target in (("claude", "codex"), ("codex", "claude")):
         cases = []
         with tempfile.TemporaryDirectory() as tmp:
-            preferences(options, source, target, Path(tmp).resolve(), lambda *row: cases.append(row))
+            preferences(options, source, target, Path(tmp).resolve(), lambda *row: cases.append(row),
+                        heading_seed=options.fixture_seed)
         for tool, stage, startup, prompt, markers, active in cases:
             answer = generate(options.port, startup, prompt)
             outcome = score(answer, markers, active)
