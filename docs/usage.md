@@ -73,7 +73,7 @@ Save just the decision you want to keep in a Markdown file outside generated mem
 1. Press **i** on Overview. Check the scope with **p** and highlight the source provider.
 2. Press **f**, enter an absolute path or a path starting with `~/`, then press **Enter**. For Claude Code topics in a project, press **m** on the Claude row instead and confirm the directory.
 3. Press **Enter** to inspect the path, status, scope and text. **Esc** returns to the list. Use **/** to filter by filename, provider, scope or action. Start with nothing selected.
-4. Select with **Space** and press **r** to review. Selections hidden by the filter still count. Cairn skips repeated text in the same scope or selection by default. Press **d** to include duplicates or toggle back.
+4. Select with **Space** and press **r** to review. Selections hidden by the filter still count. Cairn skips repeated text only when the scope and sharing restrictions match. Press **d** to include duplicates or toggle back.
 5. Press **y** to confirm or **Esc** to revise. Cairn highlights the first saved note in **Memories**. An unchanged or fully skipped selection writes nothing. Notes stay private and inactive.
 
 Cairn hides suspected secrets and blocks invalid topics. Fix or redact the original and press **s** in the results to rescan. This clears the selection and filter. For an unreadable file, check permissions and reopen it with **f**. Automatic refresh leaves manual excerpts alone.
@@ -359,7 +359,7 @@ cairn memory search review
 The report shows `id`, `kind`, `action` and `reason` in selection order. It omits paths and note text. Use `--dry-run --json` for counts and duplicate IDs. Neither preview creates or upgrades the database.
 
 - **new** adds a private note. **unchanged** keeps the stored copy. If Cairn kept a private edit, skip reimporting that file.
-- **duplicate** skips repeated text in this scope or selection. Add `--keep-duplicates` to save separate copies.
+- **duplicate** skips notes with the same text, scope and sharing restrictions. A vault-only note and a separate unrestricted excerpt stay distinct. Use `--keep-duplicates` to retain matching copies.
 - **conflict** blocks the whole selection. The report succeeds so scripts can inspect the affected IDs. [Review the changes](#review-from-the-command-line) or omit those IDs before importing.
 
 Use the same flags with another provider. Add `--project demo` for project notes. Cursor requires it. To select Claude topics as a batch, use IDs from a scan of the same directory.

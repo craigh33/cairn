@@ -38,7 +38,7 @@ func (p PrivateImport) Notes() []models.Memory {
 // Unchanged counts identical notes already in the destination.
 func (p PrivateImport) Unchanged() int { return len(p.review.unchanged) }
 
-// PossibleDuplicates counts new IDs repeating content already seen in the scope or selection.
+// PossibleDuplicates counts new IDs repeating text and restrictions in this scope or selection.
 func (p PrivateImport) PossibleDuplicates() int {
 	return p.review.duplicates
 }
@@ -137,7 +137,7 @@ func importCandidate(scope models.Scope, item models.Artifact, now time.Time) (m
 type noteIndex struct {
 	byID  map[string]models.Memory
 	paths map[string]string
-	seen  map[string]bool
+	seen  map[string][]models.Entry
 }
 
 func (s Memories) indexNotes(ctx context.Context, scope models.Scope) (noteIndex, error) {
@@ -148,14 +148,22 @@ func (s Memories) indexNotes(ctx context.Context, scope models.Scope) (noteIndex
 	idx := noteIndex{
 		byID:  make(map[string]models.Memory, len(current)),
 		paths: make(map[string]string, len(current)),
-		seen:  make(map[string]bool, len(current)),
+		seen:  make(map[string][]models.Entry, len(current)),
 	}
 	for _, note := range current {
 		idx.byID[note.ID] = note
 		idx.paths[note.Path] = note.ID
-		idx.seen[note.Content] = true
+		idx.seen[note.Content] = append(idx.seen[note.Content], note.Entry)
 	}
 	return idx, nil
+}
+
+// Equal text can have different sharing restrictions, for example a selected
+// vault note and an unrestricted excerpt. Apply the same policy as portable imports.
+func (idx noteIndex) duplicate(note models.Memory) bool {
+	return slices.ContainsFunc(idx.seen[note.Content], func(e models.Entry) bool {
+		return sameRestrictions(e, note.Entry)
+	})
 }
 
 var (
@@ -215,11 +223,12 @@ func (s Memories) compareImport(ctx context.Context, p PrivateImport) (noteCompa
 			result.states[note.ID] = NoteUnchanged
 		default:
 			result.states[note.ID] = NoteNew
-			if idx.seen[note.Content] {
+			if idx.duplicate(note) {
 				result.states[note.ID] = NoteDuplicate
 				result.duplicates++
+			} else {
+				idx.seen[note.Content] = append(idx.seen[note.Content], note.Entry)
 			}
-			idx.seen[note.Content] = true
 			result.newNotes = append(result.newNotes, note)
 		}
 	}
@@ -237,7 +246,7 @@ const (
 	NoteNew PrivateNoteStatus = "New"
 	// NoteUnchanged is already stored with matching metadata.
 	NoteUnchanged PrivateNoteStatus = "Unchanged"
-	// NoteDuplicate repeats text in this scope or earlier in the same selection.
+	// NoteDuplicate repeats text and restrictions in this scope or selection.
 	NoteDuplicate PrivateNoteStatus = "Duplicate"
 	// NoteConflict cannot replace a different private record.
 	NoteConflict PrivateNoteStatus = "Conflict"
@@ -277,7 +286,7 @@ func (s Memories) InspectNotes(
 			states[item.ID] = NoteConflict
 		case baseline != "":
 			states[item.ID] = NoteUnchanged
-		case idx.seen[note.Content]:
+		case idx.duplicate(note):
 			states[item.ID] = NoteDuplicate
 		default:
 			states[item.ID] = NoteNew
@@ -318,7 +327,7 @@ func (s Memories) applySelection(ctx context.Context, p PrivateImport, keep bool
 	return s.store.Save(ctx, changes)
 }
 
-// Duplicate reports whether the selected ID repeats content from the same scope.
+// Duplicate reports whether the selected ID repeats text and restrictions in the same scope.
 func (p PrivateImport) Duplicate(id string) bool { return p.Status(id) == NoteDuplicate }
 
 // ApplyDistinct rechecks all reviewed candidates and omits possible duplicates.

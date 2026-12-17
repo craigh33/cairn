@@ -35,7 +35,7 @@ func (w Workspace) PrepareNotes(
 	}, nil
 }
 
-// Duplicate identifies a selected note with matching text in the same scope.
+// Duplicate identifies a selected note with matching text and restrictions in the same scope.
 func (r NoteReview) Duplicate(id string) bool { return r.plan.Duplicate(id) }
 
 // FirstPrivateNote returns the first note included by the reviewed duplicate
