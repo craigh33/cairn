@@ -4,7 +4,9 @@ Cairn ships binaries for macOS and Linux on arm64 and amd64. This repository als
 
 ## Install
 
-Choose one channel. Both provide the `cairn` command. Run `cairn` to open the app. Skip `cairn install`, which is only for manual downloads.
+Choose one channel. Both provide the `cairn` command. Skip `cairn install`, which is only for manual downloads.
+
+Before upgrading, [back up the full database](../architecture/storage.md#upgrades-and-concurrent-edits). On a new machine, [restore your trusted library](../usage.md#restore-on-another-machine) before running `cairn`.
 
 ### Stable release
 
@@ -41,25 +43,20 @@ brew "craigh33/cairn/cairn"
 
 ## Switch channels
 
-[Back up your library](../architecture/storage.md#transfer-and-recovery) before switching. Each channel follows its latest reviewed formula, so a new GitHub release may appear before the tap updates.
+[Back up the full database](../architecture/storage.md#upgrades-and-concurrent-edits) first. Both channels use the same data. The next launch can upgrade the database. Version 0.1.0 rejects newer schemas.
 
-To switch from a pre-release to stable, run the following commands. Reverse the package names to switch back.
+To switch from stable to a release candidate, run the following commands. The tap can lag GitHub releases.
 
 ```sh
 brew update
-brew uninstall craigh33/cairn/cairn-rc
-brew install craigh33/cairn/cairn
+brew uninstall craigh33/cairn/cairn
+brew install craigh33/cairn/cairn-rc
 cairn --version
 ```
 
 ## Roll back or remove
 
-To try an earlier release, [download and verify its archive](README.md#choose-a-download). From the extracted folder, run the older binary directly. Check compatibility with an isolated copy of your data before opening your main library. An older binary may reject a newer schema.
-
-```sh
-./cairn --version
-env -i HOME="$(mktemp -d)" TERM="$TERM" ./cairn
-```
+To return to stable, check its version and reverse the package names above. If it is older, [verify a restored copy of your data](../architecture/storage.md#rolling-back) before launching it. For a specific earlier version, [download and verify its archive](README.md#choose-a-download).
 
 To remove the candidate and tap, run the following commands. Your library and settings stay in your account. For stable, replace the package name with `craigh33/cairn/cairn`.
 

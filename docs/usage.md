@@ -6,11 +6,13 @@ Cairn keeps a searchable history of decisions you want to reuse. Start with a ph
 
 ## Choose an installation
 
-Check `cairn --version`. This guide follows `main`. For 0.1.0, use the [stable guide](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md). Install via [Homebrew](../README.md#stable-release) or [verify a manual download](releases/README.md#choose-a-download). Homebrew users can run `cairn` directly.
+Check `cairn --version`. This guide follows `main`. If you use 0.1.0, see the [versioned guide](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md). Install via [Homebrew](releases/homebrew.md#install) or [verify a manual download](releases/README.md#choose-a-download).
+
+**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database. Version 0.1.0 rejects newer schemas.
 
 ### Try a release candidate
 
-Use the latest [release candidate](https://github.com/craigh33/cairn/releases) for switching agents, handoffs and project preferences. [Back up your database](architecture/storage.md#upgrades-and-concurrent-edits) before upgrading. Older versions may reject the new schema. If you have the stable formula, [switch channels](releases/homebrew.md#switch-channels) first.
+Use the latest [release candidate](https://github.com/craigh33/cairn/releases) for switching agents, handoffs and project preferences. If you already have the stable formula, [switch channels](releases/homebrew.md#switch-channels) instead of installing both.
 
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
@@ -19,7 +21,7 @@ brew install craigh33/cairn/cairn-rc
 
 ## Open the terminal app
 
-1. [Restore any trusted library](#restore-on-another-machine) first. Run `cairn` in your project.
+1. On a new machine, [restore your trusted library](#restore-on-another-machine) first. Run `cairn` in your project. With a saved provider list, [refresh starts immediately](#automatic-memory-sync).
 2. If prompted, check the suggested providers. **Space** toggles each one. Leave all unchecked for a standalone library. **Enter** saves the list in `~/.cairn/settings.toml` and refreshes your memories. **Esc** quits without saving.
 3. For personal notes, leave the project blank. For a named project, press **p** on Overview, set the name and repository and confirm with **y**. Cairn remembers the choice on this machine.
 
@@ -293,7 +295,7 @@ Other clients may read project `AGENTS.md`. Cursor requests always-on attachment
 
 ### Restore on another machine
 
-For 0.1.0, follow the [stable restore steps](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md#restore-on-another-machine). The shortcuts below require a release candidate.
+If you use 0.1.0, follow its [restore steps](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md#restore-on-another-machine). Switch agent requires a newer version.
 
 1. Share each note you want to keep to **.cairn**. Press **Enter** on the note to check **Matches .cairn** for each source. Investigate missing, different or unverifiable copies before moving. This checks the local files only.
 2. Restore the trusted `~/.cairn` directory on the new machine. Run `cairn` and use **/** to verify a decision. The original agent can be absent.
@@ -347,7 +349,7 @@ Without `--project`, list, search and backup select personal notes. Use `cairn m
 | See effective settings | `cairn settings list --json` |
 | Set the theme | `cairn settings set theme heather` supports `auto`, `heather`, `ocean` or `plain`. |
 | Replace the provider list | `cairn settings set providers kiro,cursor,antigravity` |
-| Disconnect all providers | `cairn settings set providers none` writes an empty list. Choose a provider before downgrading to 0.1.0. |
+| Disconnect all providers | `cairn settings set providers none` writes an empty list. Version 0.1.0 rejects this setting. See [rollback guidance](architecture/storage.md#rolling-back). |
 | Set the active project locally | `cairn settings set project "demo=$HOME/src/demo"` |
 | Return to personal scope | `cairn settings reset project` |
 

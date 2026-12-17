@@ -26,14 +26,15 @@ Cairn keeps coding decisions in a private database. Search your memories, share 
 
 ## Get started
 
+Upgrading? [Back up the database](docs/architecture/storage.md#upgrades-and-concurrent-edits) first. Moving machines? [Restore your trusted `.cairn`](docs/usage.md#restore-on-another-machine) before launch.
+
 ### Stable release
 
-On macOS or Linux, install with [Homebrew](docs/releases/homebrew.md). Run `cairn` in your project.
+On macOS or Linux, install with [Homebrew](docs/releases/homebrew.md).
 
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
 brew install craigh33/cairn/cairn
-cairn
 ```
 
 ### Pre-release
@@ -46,6 +47,6 @@ On Windows or without Homebrew, [verify and run the binary](docs/releases/README
 
 ### First launch
 
-Already have `.cairn`? [Restore it before launch](docs/usage.md#restore-on-another-machine). Choose providers with **Space** and save with **Enter**. Open **Memories** and press **/** to find a decision. From Overview, press **i** to [import an existing memory](docs/usage.md#bring-in-existing-memories).
+Run `cairn` in your project. If prompted, choose providers with **Space** and save with **Enter**. Cairn reuses saved choices automatically. Open **Memories** and press **/** to search, or press **i** on Overview to [import a memory](docs/usage.md#bring-in-existing-memories).
 
 [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Architecture](docs/architecture/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
