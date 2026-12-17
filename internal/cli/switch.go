@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -56,6 +57,7 @@ type switchSnapshot struct {
 	pendingFiles
 
 	library                        *filesystem.Plan
+	grant                          projectGrant
 	bind, recall, onStart, capture bool
 	skills                         []string
 	memories                       int
@@ -138,6 +140,10 @@ func (o SwitchOptions) preview(ctx context.Context, stamp time.Time, open OpenSt
 	if err != nil {
 		return s, err
 	}
+	s.grant, err = w.grant(s.prefs)
+	if err != nil {
+		return s, err
+	}
 	s.library = filesystem.NewPlan(w.Root)
 	if err = profile().CheckPath(w.Root); err != nil {
 		return s, err
@@ -154,13 +160,13 @@ func (o SwitchOptions) preview(ctx context.Context, stamp time.Time, open OpenSt
 
 func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open OpenStore) (switchSnapshot, error) {
 	w, prefs := s.workspace, s.prefs
-	prior, _, err := s.receipts.Read(w.accessFile())
+	prior, _, err := s.receipts.ReadLimit(w.accessFile(), setupFileLimit)
 	if err != nil {
 		return s, err
 	}
 	o.OnStart = o.OnStart || o.Capture
 	if o.Recall || o.OnStart {
-		if err = s.enableRecall(ctx, open, prior); err != nil {
+		if err = s.enableRecall(ctx, open, prior, o.OnStart); err != nil {
 			return s, err
 		}
 	}
@@ -177,7 +183,7 @@ func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open Op
 	if s.bind && w.Repo == prefs.Machine.Repository {
 		s.Notices = append(s.Notices, "Changing the project keeps notes, preferences and handoffs separate.")
 	}
-	if !s.recall && string(prior) == string(w.accessData()) {
+	if !s.recall && bytes.Equal(prior, s.grant.access) {
 		s.Notices = append(
 			s.Notices,
 			"Existing project memory approval applies here. Revoke with cairn agent disconnect.",
@@ -186,10 +192,11 @@ func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open Op
 	return s, ctx.Err()
 }
 
-func (s *switchSnapshot) enableRecall(ctx context.Context, open OpenStore, old []byte) error {
+func (s *switchSnapshot) enableRecall(ctx context.Context, open OpenStore, old []byte, startup bool) error {
 	w := s.workspace
 	before := len(s.Matches)
-	if err := s.queueWithReceipt(ctx, w.recallSkill(), w.Tool, "builtin-cairn"); err != nil {
+	// A replacement checkout has no trusted file baseline for the built-in skill.
+	if err := s.queueWithReceipt(ctx, w.recallSkill(), w.Tool, "builtin-cairn-"+s.grant.checkout); err != nil {
 		return err
 	}
 	if len(s.Matches) == before {
@@ -222,7 +229,24 @@ func (s *switchSnapshot) enableRecall(ctx context.Context, open OpenStore, old [
 			s.synced = project
 		}
 	}
-	return s.receipts.Add(models.File{Path: w.accessFile(), Data: w.accessData()}, old)
+	return s.stageGrant(old, startup)
+}
+
+func (s *switchSnapshot) stageGrant(old []byte, startup bool) error {
+	if bytes.Equal(old, s.grant.access) {
+		return nil
+	}
+	// Drop stale hook approvals before reconnecting. Switching back to a
+	// previous checkout or database must not make those hooks active again.
+	w := s.workspace
+	var except string
+	if startup {
+		except = w.Tool
+	}
+	if err := w.disableStartup(s.receipts, except); err != nil {
+		return err
+	}
+	return s.receipts.Add(models.File{Path: w.accessFile(), Data: s.grant.access}, old)
 }
 
 func (s *switchSnapshot) loadSource(ctx context.Context) error {

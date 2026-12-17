@@ -59,8 +59,6 @@ func hookFile(tool string, capture bool) models.File {
 
 func (w Workspace) startupFile(tool string) string { return w.accessFile() + "." + tool }
 
-func (w Workspace) captureData() []byte { return append(w.accessData(), []byte("\x00capture")...) }
-
 func (s *switchSnapshot) enableStartup(capture bool) error {
 	w := s.workspace
 	file := hookFile(w.Tool, capture)
@@ -78,14 +76,11 @@ func (s *switchSnapshot) enableStartup(capture bool) error {
 		return err
 	}
 	name := w.startupFile(w.Tool)
-	prior, _, err := s.receipts.Read(name)
+	prior, _, err := s.receipts.ReadLimit(name, setupFileLimit)
 	if err != nil {
 		return err
 	}
-	data := w.accessData()
-	if capture {
-		data = w.captureData()
-	}
+	data := s.grant.hook(w.Tool, capture)
 	s.capture = capture
 	if err = s.receipts.Add(models.File{Path: name, Data: data}, prior); err != nil {
 		return err
@@ -95,10 +90,13 @@ func (s *switchSnapshot) enableStartup(capture bool) error {
 	return nil
 }
 
-func (w Workspace) disableStartup(grants *filesystem.Plan) error {
+func (w Workspace) disableStartup(grants *filesystem.Plan, except string) error {
 	for _, tool := range service.ProjectAgents() {
+		if tool == except {
+			continue
+		}
 		name := w.startupFile(tool)
-		prior, found, err := grants.Read(name)
+		prior, found, err := grants.ReadLimit(name, setupFileLimit)
 		if err != nil {
 			return err
 		}

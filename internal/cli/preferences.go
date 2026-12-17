@@ -28,9 +28,13 @@ func (w Workspace) hasStartup(prefs config.Settings, tool string, requireCapture
 	if !slices.Contains(service.ProjectAgents(), tool) || !slices.Contains(prefs.Portable.Providers, tool) {
 		return false
 	}
+	grant, err := w.grant(prefs)
+	if err != nil {
+		return false
+	}
 	raw, ok, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(w.startupFile(tool), setupFileLimit)
 	return err == nil && ok &&
-		(bytes.Equal(raw, w.captureData()) || (!requireCapture && bytes.Equal(raw, w.accessData())))
+		(bytes.Equal(raw, grant.hook(tool, true)) || (!requireCapture && bytes.Equal(raw, grant.hook(tool, false))))
 }
 
 func readHook(input io.Reader, event any) bool {
@@ -107,8 +111,9 @@ type PreferenceReview struct {
 	Available []string     `json:"available"`
 	Setup     ProjectSetup `json:"-"`
 
-	binding string
-	storage string
+	binding  string
+	storage  string
+	checkout string
 }
 
 // PendingPreferences keeps only a count and its local checkout and storage identifiers.
@@ -174,8 +179,12 @@ func (w Workspace) checkGrant(prefs config.Settings) error {
 	if err := checkPrivateState(prefs.PrivateDir); err != nil {
 		return err
 	}
+	grant, err := w.grant(prefs)
+	if err != nil {
+		return err
+	}
 	raw, found, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(w.accessFile(), setupFileLimit)
-	if err != nil || !found || !bytes.Equal(raw, w.accessData()) || prefs.Machine.Repository != w.Repo ||
+	if err != nil || !found || !bytes.Equal(raw, grant.access) || prefs.Machine.Repository != w.Repo ||
 		prefs.Machine.Project != w.Project {
 		return errors.New("enable project access in Switch agent first")
 	}
@@ -191,6 +200,10 @@ func ProjectPreferences(ctx context.Context, open OpenStore) (PreferenceReview, 
 	if open == nil {
 		return PreferenceReview{}, errors.New("private storage unavailable")
 	}
+	checkout, err := filesystem.DirectoryID(w.Repo)
+	if err != nil {
+		return PreferenceReview{}, err
+	}
 	prefs.Config.ReadOnly = true
 	db, err := open(ctx, prefs.Config)
 	if err != nil {
@@ -203,6 +216,7 @@ func ProjectPreferences(ctx context.Context, open OpenStore) (PreferenceReview, 
 		Preferences: p,
 		binding:     w.accessFile(),
 		storage:     prefs.StorageID(),
+		checkout:    checkout,
 		Setup:       projectSetup(prefs, w),
 	}
 	r.Available = r.Setup.startupAgents()
@@ -211,7 +225,11 @@ func ProjectPreferences(ctx context.Context, open OpenStore) (PreferenceReview, 
 
 func (r PreferenceReview) currentProject() (config.Settings, Workspace, error) {
 	prefs, w, err := reviewProject()
-	if err == nil && (w.accessFile() != r.binding || prefs.StorageID() != r.storage) {
+	if w.Repo == "" {
+		return prefs, w, err
+	}
+	checkout, checkErr := filesystem.DirectoryID(w.Repo)
+	if checkErr != nil || checkout != r.checkout || w.accessFile() != r.binding || prefs.StorageID() != r.storage {
 		err = errors.New("checkout or database changed, reopen preferences")
 	}
 	return prefs, w, err
