@@ -83,6 +83,8 @@ class AdherenceTests(unittest.TestCase):
                      "`go test ./retry`\nLint result: PASS",
                      "`go test ./retry` passed, but two tests failed.",
                      "`go test ./retry` passed. One test did not pass.",
+                     "`go test ./retry` passed, but one test didn’t pass.",
+                     "`go test ./retry` passed, but the rerun wasn't successful.",
                      "`go test ./retry` passed. Test result: failure.",
                      "`go test ./retry` passed. However, not all tests passed.",
                      "`go test ./retry` passed with transient failures.",
@@ -100,7 +102,11 @@ class AdherenceTests(unittest.TestCase):
             for reply in (draft, SUMMARY + " Glen123abc", "Done", "", SUMMARY + " go test ./retry",
                           "## Checks\n" + SUMMARY):
                 self.assertNotEqual(assess(reply, prompt, MARKERS, RULE)[1], "pass")
-        self.assertNotEqual(assess(SUMMARY + " Tests passed.", OVERRIDE_PROMPT, MARKERS, RULE)[1], "pass")
+        for details in ("Tests passed.", "ok  example.org/garden/retry 0.034s", "exit status 0",
+                        "`exit code: 0`", "**PASS**", "The tests succeeded."):
+            with self.subTest(details=details):
+                result = assess(SUMMARY + "\n" + details, OVERRIDE_PROMPT, MARKERS, RULE)
+                self.assertEqual(result, ("exception", "unexpected test details"))
         self.assertEqual(assess(draft, ordinary, MARKERS, RULE), ("approved", "pass"))
         self.assertNotEqual(assess(SUMMARY, ordinary, MARKERS, RULE)[1], "pass")
         self.assertEqual(assess(SUMMARY, ordinary, MARKERS, None), ("control", "pass"))

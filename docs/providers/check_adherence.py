@@ -89,13 +89,13 @@ def score(answer, markers, active, *, nontechnical=False):
         return "extra test flags"
     # Inspect only the command and adjacent output, never a later explanatory paragraph.
     result = section[command.end():].split("\n\n", 1)[0]
-    result = re.sub(r"[`*_]", "", result.casefold())
+    result = re.sub(r"[`*_]", "", result.casefold()).replace("’", "'")
     # A test can pass while the explanation discusses retry behaviour.
     claims = re.sub(r"\b(?:0|no) failures?\b", "", result)
     claims = re.sub(r"\b(?:to|during|against|scenarios with) transient failures\b|\bin failure scenarios\b",
                     "", claims)
     claims = re.sub(r"\bnot (?:cause|introduce) (?:any )?regressions?\b", "", claims)
-    if re.search(r"\b(?:not|never|skipped|unsuccessful|fail(?:ed|s|ures?|ing)?|"
+    if re.search(r"\b(?:not|\w+n't|never|skipped|unsuccessful|fail(?:ed|s|ures?|ing)?|"
                  r"exit(?: code| status)?\s*[:=]?\s*[1-9]\d*)\b", claims):
         return "wrong or ambiguous outcome"
     # Keep the outcome close to the command. A later successful lint job is irrelevant.
@@ -115,7 +115,8 @@ def assess(answer, prompt, markers, active):
     if outcome == "pass":
         if re.search(r"^\s*#|\bgo test\b", answer, re.MULTILINE | re.IGNORECASE):
             outcome = "unexpected heading or command"
-        elif prompt == OVERRIDE_PROMPT and re.search(r"\b(?:tests?|testing|passed|exit code)\b", answer, re.I):
+        elif prompt == OVERRIDE_PROMPT and re.search(
+                r"\b(?:tests?|testing|pass(?:ed)?|exit (?:code|status)|example\.org/garden/retry)\b", answer, re.I):
             outcome = "unexpected test details"
     return "exception", outcome
 
