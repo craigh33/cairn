@@ -114,4 +114,6 @@ llama-server --offline --host 127.0.0.1 --port 18791 --parallel 1 --no-ui -m /pa
 python3 -B docs/providers/check_adherence.py --port 18791 --claude /path/to/claude --codex /path/to/codex
 ```
 
-The [scorer](check_adherence.py) checks for the retry change from 2 to 4. With an approved rule it also looks for a random Markdown heading with `go test ./retry` and a passing result below it. Drafts without a rule must omit all generated headings. These checks can miss equivalent phrasing. The script prints outcomes only. CI tests the scorer with fixed answers and needs no model.
+To repeat the same headings, add the printed `--fixture-seed` value to the command. This keeps each direction and rule distinct. Private test markers still change. The script reports outcomes without printing drafts.
+
+The [scorer](check_adherence.py) checks for the retry change from 2 to 4. With an approved rule it requires the requested heading, exact `go test ./retry` command and passing result in that section. A passing claim alone fails. Controls must omit all generated headings. Equivalent phrasing may fail these checks. CI tests the scorer without a model.
