@@ -263,6 +263,8 @@ cairn conflicts KEY --keep incoming
 
 Use the key from the list. The list and `--json` omit private text and paths. Inspecting a key prints note text. Preview `--keep mine`, `--keep incoming`, `--keep defer` or `--merge merged.md`. To confirm a change, repeat the preview with `--approve CODE` using the code it returned.
 
+For scripts, `cairn conflicts --report --json` returns only the pending count and sorted conflict keys. It leaves the library and sources unchanged. An empty report is `{"count":0,"keys":[]}`. Review a key separately with `cairn conflicts KEY`.
+
 For a manual excerpt append `--from codex --file decision.md` to each command, substituting the original provider, path and `--project NAME` if applicable. For Obsidian, run `cairn vault review` separately.
 
 ## Share a memory

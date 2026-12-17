@@ -53,7 +53,6 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 	}
 	key := sourceKey{channel, dir, n.ID}
 	set := r.comparisons
-	set.seen[key] = true
 	h, known := set.history[key]
 	var legacy string
 	if !known {
@@ -67,14 +66,18 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 	// the exact, previously accepted portable export stays at the old path.
 	if channel == repository.PortableSource &&
 		unchangedVaultExport(n, r.byID[n.ID], cmp.Or(h.Agreement.Accepted, legacy)) {
+		set.seen[key] = true
 		r.Unchanged++
 		return nil
 	}
 	c, err := service.CompareMemory(n, r.byID[n.ID], h.Agreement, legacy)
 	if err != nil {
+		// Leave excluded versions unseen. reportMissing can flag a prior
+		// agreement without exposing the rejected source in the review.
 		r.Skipped++
 		return ctx.Err()
 	}
+	set.seen[key] = true
 	if id := r.paths[n.Path]; id != "" && id != n.ID {
 		c.Reason = "path belongs to another memory"
 		c.Blocked = true

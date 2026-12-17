@@ -14,6 +14,9 @@ import (
 
 // Baseline identifies the last agreed private note for a particular source directory.
 func (s *Notes) Baseline(ctx context.Context, root, id string) (string, error) {
+	if s.empty {
+		return "", ctx.Err()
+	}
 	dir, err := filepath.Abs(root)
 	if err != nil {
 		return "", errors.New("invalid checkout path")
