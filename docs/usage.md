@@ -91,7 +91,7 @@ If a group fails, correct the problem and press **Enter** to retry. The new outc
 
 ## Switch agents
 
-The default preview covers skills only. To let another agent look up a project decision through Cairn, enable memory access.
+To connect several agents at once, [set up project memory](#set-up-several-agents). To bring over compatible skills as well, choose a single agent. Its default preview covers skills only.
 
 1. Run `cairn` in the Git checkout. Press **/** to find the decision and note its project label.
 2. On Overview, press **w** and choose the next agent. Enable it in **Settings → Providers** if needed. Press **p** to cycle to the project with your notes.
@@ -108,6 +108,25 @@ Press **i** in Switch agent to check existing access and installed files, or run
 | **c** | `--capture` | All three plus prompt checks for [project preferences](#project-preferences). |
 
 Cairn stores compatible skills and destination choices in `.cairn`. Review the [client support and verification notes](providers/switching.md) before relying on automatic discovery. For individual skills, use [Managed files](#update-providers-from-cairn).
+
+### Set up several agents
+
+Run `cairn` in the checkout and press **w**, then **a**. Check the project label. Use **p** to change it or **i** to inspect current access. Choose a level for each enabled agent with **Space**. Press **Enter** to review the files and [shared access](#project-memory-access), then **y** to approve or **Esc** to cancel.
+
+| Level | Effect |
+| --- | --- |
+| Skip | Requests no changes for this agent. Existing approvals can still apply. |
+| **m** Memory | Install the Cairn skill. Keep existing hook files. |
+| **s** Startup | Add automatic refresh. Replace any Cairn prompt checks for this agent. |
+| **c** Capture | Include startup and check prompts locally for suggested rules. Review them with **v**. |
+
+For the same preview from the command line, name each agent and level. Repeat with `--apply` after checking the project. Use `--project NAME` to select another label.
+
+```sh
+cairn setup claude:capture codex:startup antigravity:memory
+```
+
+Memory access covers the checkout. Codex and Antigravity share a skill file. Other project skills stay untouched. If a custom hook blocks setup, choose `memory` for that agent and run `cairn sync` yourself. Check hook trust in each client and start a fresh session. Run `cairn agent status` to confirm the saved approvals.
 
 ### Project memory access
 

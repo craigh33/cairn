@@ -2,7 +2,7 @@
 
 # Switching a project between agents
 
-Choose the agent you want to use next. [Switch agent](../usage.md#switch-agents) previews compatible skills and can give the receiving agent access to project decisions. You can use an imported note without installing the source agent. For example, [import a Cursor decision and look it up in Antigravity](../usage.md#try-a-cursor-decision-in-antigravity).
+[Connect several agents](../usage.md#set-up-several-agents) in one review or choose the agent you want to use next. [Switch agent](../usage.md#switch-agents) previews compatible skills and can give the receiving agent access to project decisions. You can use an imported note without installing the source agent. For example, [import a Cursor decision and look it up in Antigravity](../usage.md#try-a-cursor-decision-in-antigravity).
 
 | Next agent | Ask about a decision | Optional startup file |
 | --- | --- | --- |

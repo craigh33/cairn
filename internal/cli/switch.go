@@ -99,6 +99,9 @@ func (s *switchSnapshot) commit() error {
 		return err
 	}
 	if err := s.Review.Apply(); err != nil {
+		if len(s.library.Paths()) == 0 {
+			return fmt.Errorf("project setup incomplete, inspect the checkout and preview again: %w", err)
+		}
 		return fmt.Errorf("library saved, review the project again: %w", err)
 	}
 	if s.bind {
@@ -115,7 +118,7 @@ func (s *switchSnapshot) commit() error {
 	return nil
 }
 
-func (o SwitchOptions) preview(ctx context.Context, stamp time.Time, open OpenStore) (switchSnapshot, error) {
+func (o SwitchOptions) begin(ctx context.Context, open OpenStore) (switchSnapshot, error) {
 	var s switchSnapshot
 	prefs, err := config.ReadSettings("")
 	if err != nil {
@@ -148,6 +151,15 @@ func (o SwitchOptions) preview(ctx context.Context, stamp time.Time, open OpenSt
 	if err = profile().CheckPath(w.Root); err != nil {
 		return s, err
 	}
+	return s, ctx.Err()
+}
+
+func (o SwitchOptions) preview(ctx context.Context, stamp time.Time, open OpenStore) (switchSnapshot, error) {
+	s, err := o.begin(ctx, open)
+	if err != nil {
+		return s, err
+	}
+	w := s.workspace
 	s.items, err = dotfiles.ProjectSkills(ctx, w.Root, w.Project)
 	if err != nil {
 		return s, err
@@ -174,7 +186,7 @@ func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open Op
 		if !s.recall {
 			return s, fmt.Errorf("review the Cairn skill before enabling startup: %s", strings.Join(s.Notices, " · "))
 		}
-		if err = s.enableStartup(o.Capture); err != nil {
+		if err = s.enableStartup(o.Capture, "--with-memory without --on-start or --capture"); err != nil {
 			return s, err
 		}
 	}
@@ -184,6 +196,7 @@ func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open Op
 		s.Notices = append(s.Notices, "Changing the project keeps notes, preferences and handoffs separate.")
 	}
 	if !s.recall && bytes.Equal(prior, s.grant.access) {
+		s.retainedHooks(nil)
 		s.Notices = append(
 			s.Notices,
 			"Existing project memory approval applies here. Revoke with cairn agent disconnect.",
@@ -193,15 +206,29 @@ func (o SwitchOptions) withAccess(ctx context.Context, s switchSnapshot, open Op
 }
 
 func (s *switchSnapshot) enableRecall(ctx context.Context, open OpenStore, old []byte, startup bool) error {
+	ok, err := s.queueRecall(ctx)
+	if err != nil || !ok {
+		return err
+	}
+	if err = s.inspectRecall(ctx, open); err != nil {
+		return err
+	}
+	if startup {
+		return s.stageGrant(old, s.workspace.Tool)
+	}
+	return s.stageGrant(old)
+}
+
+func (s *switchSnapshot) queueRecall(ctx context.Context) (bool, error) {
 	w := s.workspace
 	before := len(s.Matches)
 	// A replacement checkout has no trusted file baseline for the built-in skill.
-	if err := s.queueWithReceipt(ctx, w.recallSkill(), w.Tool, "builtin-cairn-"+s.grant.checkout); err != nil {
-		return err
-	}
-	if len(s.Matches) == before {
-		return nil
-	}
+	err := s.queueWithReceipt(ctx, w.recallSkill(), w.Tool, "builtin-cairn-"+s.grant.checkout)
+	return len(s.Matches) > before, err
+}
+
+func (s *switchSnapshot) inspectRecall(ctx context.Context, open OpenStore) error {
+	w := s.workspace
 	if open == nil {
 		return errors.New("private storage unavailable")
 	}
@@ -229,21 +256,18 @@ func (s *switchSnapshot) enableRecall(ctx context.Context, open OpenStore, old [
 			s.synced = project
 		}
 	}
-	return s.stageGrant(old, startup)
+	return ctx.Err()
 }
 
-func (s *switchSnapshot) stageGrant(old []byte, startup bool) error {
+func (s *switchSnapshot) stageGrant(old []byte, startup ...string) error {
 	if bytes.Equal(old, s.grant.access) {
+		s.retainedHooks(startup)
 		return nil
 	}
 	// Drop stale hook approvals before reconnecting. Switching back to a
 	// previous checkout or database must not make those hooks active again.
 	w := s.workspace
-	var except string
-	if startup {
-		except = w.Tool
-	}
-	if err := w.disableStartup(s.receipts, except); err != nil {
+	if err := w.disableStartup(s.receipts, startup...); err != nil {
 		return err
 	}
 	return s.receipts.Add(models.File{Path: w.accessFile(), Data: s.grant.access}, old)

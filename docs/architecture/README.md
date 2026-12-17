@@ -54,7 +54,7 @@ For manual imports, [PrepareImport](../../pkg/service/private_import.go) compare
 
 ## What an agent can see
 
-[Switch agent](../providers/switching.md) supports Claude Code, Codex and Antigravity. This example connects a second agent to the `garden` checkout. The skill calls Cairn locally when the agent needs a decision.
+[Switch agent](../providers/switching.md) supports Claude Code, Codex and Antigravity. [PrepareProjectSetup](../../internal/cli/project_setup.go) stages one checkout grant, deduplicates shared skill files and records separate hook choices for each client. It rechecks the entire selection before writing. This example connects a second agent to the `garden` checkout. The skill calls Cairn locally when the agent needs a decision.
 
 ```mermaid
 sequenceDiagram

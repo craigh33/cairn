@@ -19,13 +19,16 @@ const (
 )
 
 type switchState struct {
-	projects []string
-	synced   string
-	index    int
-	recall   bool
-	onStart  bool
-	capture  bool
-	setup    cli.ProjectSetup
+	projects    []string
+	synced      string
+	index       int
+	recall      bool
+	onStart     bool
+	capture     bool
+	setup       cli.ProjectSetup
+	levels      []memoryLevel
+	singlePos   int
+	singleIndex int
 }
 
 func (m *Model) chooseAgent() tea.Cmd {
@@ -61,12 +64,16 @@ func switchLabel(tool string) string {
 
 func (m *Model) switchRows() []row {
 	var rows []row
-	for _, agent := range m.switcher.setup.Agents {
+	for i, agent := range m.switcher.setup.Agents {
 		hint := agent.Label()
 		if m.switcher.index != 0 {
 			hint = "Preview a different project"
 		}
-		rows = append(rows, row{label: "Use with " + switchLabel(agent.Tool), hint: hint})
+		label := "Use with " + switchLabel(agent.Tool)
+		if m.switcher.levels != nil {
+			label = switchLabel(agent.Tool) + " · " + m.switcher.levels[i].label()
+		}
+		rows = append(rows, row{label: label, hint: hint})
 	}
 	return rows
 }
@@ -100,6 +107,9 @@ func (s switchState) projectLines(lines []string, room int) []string {
 // choices. Keep the full list for navigation when only the current row fits.
 func (m *Model) switchDetails(lines []string, p palette) []string {
 	s := m.switcher
+	if s.levels != nil {
+		return m.setupDetails(lines)
+	}
 	agent := s.setup.Agents[m.pos]
 	options := []string{
 		"m " + mark(s.recall) + "Project memory access",
@@ -142,6 +152,9 @@ func (m *Model) switchDetails(lines []string, p palette) []string {
 
 func (m *Model) switchTitle() string {
 	s := m.switcher
+	if s.levels != nil {
+		return "Set up agents · Project memory"
+	}
 	if s.index != 0 {
 		return switchAgent + " · other project"
 	}
@@ -168,11 +181,26 @@ func (s switchState) previewStatus() string {
 }
 
 func (m *Model) switchKey(key string) tea.Cmd {
+	s := &m.switcher
+	m.status = ""
+	switch {
+	case key == "i":
+		m.show(currentCheckout, s.setup.Summary())
+	case key == "p":
+		s.index = (s.index + 1) % len(s.projects)
+	case s.levels != nil:
+		s.levels[m.pos] = s.levels[m.pos].choose(key)
+	case key == "a":
+		s.singlePos, s.singleIndex = m.pos, s.index
+		s.levels = make([]memoryLevel, len(s.setup.Agents))
+	default:
+		m.toggleSwitchOption(key)
+	}
+	return nil
+}
+
+func (m *Model) toggleSwitchOption(key string) {
 	switch key {
-	case "i":
-		m.show(currentCheckout, m.switcher.setup.Summary())
-	case "p":
-		m.switcher.index = (m.switcher.index + 1) % len(m.switcher.projects)
 	case "c":
 		m.switcher.capture = !m.switcher.capture
 		if m.switcher.capture {
@@ -194,19 +222,20 @@ func (m *Model) switchKey(key string) tea.Cmd {
 			m.switcher.capture = false
 		}
 	}
-	return nil
+}
+
+func (s switchState) selection(pos int) cli.SwitchOptions {
+	project := s.projects[s.index]
+	return cli.SwitchOptions{Tool: s.setup.Agents[pos].Tool, Project: project, Synced: project == s.synced}
 }
 
 func (m *Model) previewSwitch() tea.Cmd {
 	s, open := m.switcher, m.open
-	opts := cli.SwitchOptions{
-		Tool:    s.setup.Agents[m.pos].Tool,
-		Project: s.projects[s.index],
-		Synced:  s.projects[s.index] == s.synced,
-		Recall:  s.recall,
-		OnStart: s.onStart,
-		Capture: s.capture,
+	if s.levels != nil {
+		return m.previewProjectSetup()
 	}
+	opts := s.selection(m.pos)
+	opts.Recall, opts.OnStart, opts.Capture = s.recall, s.onStart, s.capture
 	return m.run("Comparing project skills", false, func(ctx context.Context) result {
 		plan, err := cli.PrepareSwitch(ctx, opts, open)
 		if err != nil {
@@ -251,14 +280,17 @@ func memoryHelp(plan cli.SwitchPlan) string {
 		switchLabel(plan.Tool), plan.Memories, plan.MemoryHelp())
 }
 
+func syncedHint(synced string, projects []string) string {
+	if slices.Contains(projects, synced) {
+		return "Press Esc then p until the project is " + synced + "\n"
+	}
+	return "Reopen Switch agent to refresh the project list.\n"
+}
+
 func switchDetail(plan cli.SwitchPlan, projects []string) string {
 	var b strings.Builder
 	if plan.Synced != "" {
-		if slices.Contains(projects, plan.Synced) {
-			fmt.Fprintf(&b, "Press Esc then p until the project is %s\n", plan.Synced)
-		} else {
-			b.WriteString("Reopen Switch agent to refresh the project list.\n")
-		}
+		b.WriteString(syncedHint(plan.Synced, projects))
 	} else if plan.Recall && !plan.Changed() {
 		b.WriteString(memoryHelp(plan) + "\n\n")
 	}

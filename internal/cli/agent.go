@@ -187,7 +187,7 @@ func (w Workspace) disconnect(prefs config.Settings) error {
 		return err
 	}
 	grants := filesystem.NewPlan(prefs.PrivateDir)
-	if err = w.disableStartup(grants, ""); err != nil {
+	if err = w.disableStartup(grants); err != nil {
 		return err
 	}
 	if err = grants.Add(models.File{Path: w.accessFile(), Data: []byte("off")}, grant.access); err != nil {
