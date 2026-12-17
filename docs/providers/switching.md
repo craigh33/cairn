@@ -13,6 +13,8 @@ Choose the agent you want to use next. [Switch agent](../usage.md#switch-agents)
 
 For the three supported destinations, press **m** in Switch agent for memory access. Review [what the grant covers](../usage.md#project-memory-access) before applying. Run `cairn agent disconnect` in that checkout to revoke project access and hook approvals. The files and private notes remain.
 
+Approval depends on the checkout’s filesystem ID, project, library location and configured database. Editing files or switching branches in place keeps approval. Use absolute paths so an agent working in a subdirectory finds the same library and database. Check `cairn agent status` after replacing a checkout. Disconnect before reusing a directory or database location, since its identity can stay the same.
+
 ## What follows the project
 
 | Item | What carries across |

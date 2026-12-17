@@ -49,6 +49,24 @@ func (s *Settings) StorageID() string {
 	return models.StableID("storage", models.Scope{}, s.Config.Root+"\x00"+s.Config.Driver+"\x00"+s.Config.Database)
 }
 
+// GrantStorageID also checks where local paths point when an agent runs
+// from a different directory. The database and library may not exist yet.
+func (s *Settings) GrantStorageID() (string, error) {
+	target := *s
+	var err error
+	target.Config.Root, err = resolved(s.Config.Root)
+	if err != nil {
+		return "", err
+	}
+	if s.Config.Driver == SQLite {
+		target.Config.Database, err = resolved(s.Config.Database)
+		if err != nil {
+			return "", err
+		}
+	}
+	return target.StorageID(), nil
+}
+
 // CheckVault keeps input trees separate from every location Cairn may write.
 func (s *Settings) CheckVault(dir string) error {
 	protected := []string{s.Config.Root, s.PrivateDir}

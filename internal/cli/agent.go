@@ -48,6 +48,8 @@ func (w Workspace) recallSkill() models.Artifact {
 	}, Files: []models.File{{Path: "SKILL.md", Data: []byte(agentSkill)}}}
 }
 
+// This key also identifies stored preferences and handoffs. Keep it stable
+// across a fresh approval for the same project, library and repository path.
 func (w Workspace) accessFile() string {
 	return fmt.Sprintf(
 		"recall/%s.txt",
@@ -55,8 +57,32 @@ func (w Workspace) accessFile() string {
 	)
 }
 
-func (w Workspace) accessData() []byte {
-	return []byte(w.Project + "\x00" + w.Repo + "\x00" + w.Root)
+type projectGrant struct {
+	checkout string
+	access   []byte
+}
+
+// Only machine-local receipts depend on the directory identity and storage.
+// The library can still be absent when the user first connects a project.
+func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
+	checkout, err := filesystem.DirectoryID(w.Repo)
+	if err != nil {
+		return projectGrant{}, err
+	}
+	storage, err := prefs.GrantStorageID()
+	if err != nil {
+		return projectGrant{}, err
+	}
+	key := w.accessFile() + "\x00" + checkout + "\x00" + storage
+	return projectGrant{checkout: checkout, access: digest([]byte(key))}, nil
+}
+
+func (g projectGrant) hook(tool string, capture bool) []byte {
+	mode := "startup"
+	if capture {
+		mode = "capture"
+	}
+	return []byte(string(g.access) + "\x00" + tool + "\x00" + mode)
 }
 
 func currentProject(prefs config.Settings, project string) (Workspace, error) {
@@ -156,11 +182,15 @@ func runAgent(
 }
 
 func (w Workspace) disconnect(prefs config.Settings) error {
-	grants := filesystem.NewPlan(prefs.PrivateDir)
-	if err := w.disableStartup(grants); err != nil {
+	grant, err := w.grant(prefs)
+	if err != nil {
 		return err
 	}
-	if err := grants.Add(models.File{Path: w.accessFile(), Data: []byte("off")}, w.accessData()); err != nil {
+	grants := filesystem.NewPlan(prefs.PrivateDir)
+	if err = w.disableStartup(grants, ""); err != nil {
+		return err
+	}
+	if err = grants.Add(models.File{Path: w.accessFile(), Data: []byte("off")}, grant.access); err != nil {
 		return err
 	}
 	return applyPlan(grants)

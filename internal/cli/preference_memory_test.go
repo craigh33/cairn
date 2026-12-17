@@ -102,6 +102,10 @@ func TestMemorySuggestionStaleReview(t *testing.T) {
 			if err := plan.Save(t.Context(), switchStore); err == nil {
 				t.Fatal("accepted stale suggestion")
 			}
+			if change == "replacement" {
+				runProject(t, 1, "preferences", "list")
+				runProject(t, 0, "switch", "codex", "--with-memory", "--apply")
+			}
 			if change != "disconnect" && strings.Contains(runProject(t, 0, "preferences", "list"), n.Content) {
 				t.Fatal("saved stale suggestion")
 			}

@@ -113,6 +113,8 @@ Cairn stores compatible skills and destination choices in `.cairn`. Review the [
 
 **Any process able to run Cairn in the approved checkout can search, add and correct eligible project notes, including future ones. It can read, replace or clear the handoff.** A hosted model may receive queries and results. Review the checkout and shell permissions before approval.
 
+**Reconnecting after an upgrade?** Run `cairn agent status` in the checkout. Older approvals, a replacement checkout at the same path or a change of database can leave access off. Review the project in **Switch agent** and choose memory access again. Enable startup or capture separately for each agent that needs it. Your notes stay in their original database.
+
 The `agent` commands exclude personal notes, subdirectory notes, restricted targets and detected secrets. Secret detection is best effort. These limits do not restrict other shell commands. Keep a trusted `cairn` on the agent’s PATH and grant permission to run it.
 
 To revoke access for all agents in this checkout, run `cairn agent disconnect` there. This revokes startup and capture approvals too. Notes, handoffs, preferences and installed files remain. Remove the Cairn hook entry to stop client launches. Check for edits and shared users before deleting the skill under `.agents/skills/cairn/` or `.claude/skills/cairn/`. Deleting the skill alone leaves CLI access enabled.
