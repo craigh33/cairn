@@ -71,39 +71,87 @@ func (m *Model) switchRows() []row {
 	return rows
 }
 
-func (m *Model) switchDetails(lines []string) []string {
-	s := m.switcher
-	lines = append(lines, "Project · "+s.projects[s.index])
+// The header already identifies the project. If space is tight, prioritise
+// the hint for switching to an existing set of synced notes.
+func (s switchState) projectLines(lines []string, room int) []string {
+	if room <= 0 {
+		return lines
+	}
+	project := s.projects[s.index]
+	if s.synced == "" || room > 1 {
+		lines = append(lines, "Project · "+project)
+		room--
+	}
 	if s.synced != "" {
-		if s.projects[s.index] == s.synced {
+		if project == s.synced {
 			lines = append(lines, "Synced Claude notes · m Memory")
 		} else {
 			lines = append(lines, "p  Cycle to synced Claude notes · "+s.synced)
 		}
+		room--
 	}
-	if s.index == 0 {
-		agent := s.setup.Agents[m.pos]
-		access := "off"
-		if s.setup.Access {
-			access = "approved"
-		}
-		lines = append(lines, "Now · memory access "+access+" · skill file "+agent.Skill)
-		if m.width < narrow {
-			lines = append(lines, agent.Label())
-		}
-	} else {
-		lines = append(lines, "Previewing another project")
+	if room > 0 {
+		lines = append(lines, "")
 	}
-	lines = append(lines, "", "Include in preview", mark(s.recall)+"Cairn memory skill")
-	lines = append(lines, mark(s.onStart)+"Refresh at session start")
-	lines = append(lines, mark(s.capture)+"Suggest project preferences")
+	return lines
+}
+
+// Even the smallest supported screen has room for one agent and all three
+// choices. Keep the full list for navigation when only the current row fits.
+func (m *Model) switchDetails(lines []string, p palette) []string {
+	s := m.switcher
+	agent := s.setup.Agents[m.pos]
+	options := []string{
+		"m " + mark(s.recall) + "Project memory access",
+		"s " + mark(s.onStart) + "Refresh at session start",
+		"c " + mark(s.capture) + "Suggest rules from prompts",
+	}
+	replacesCapture := s.onStart && !s.capture && agent.Capture
+	count := m.bodyHeight()
+	if len(lines)+len(options) > count {
+		label := fmt.Sprintf("↑↓ %d/%d  %s", m.pos+1, len(lines), switchLabel(agent.Tool))
+		lines = []string{p.focus.Width(m.bodyWidth()).Render(label)}
+	}
+	lines = s.projectLines(lines, count-len(lines)-len(options))
+	compactWarning := m.width < narrow || len(lines)+len(options) == count
+	if replacesCapture && compactWarning {
+		options[1] = "s " + mark(true) + "Startup replaces capture"
+	}
+	lines = append(lines, options...)
+	if replacesCapture && !compactWarning {
+		lines = append(lines, "Startup alone replaces the capture hook.")
+	}
 	if len(s.projects) > 1 {
 		lines = append(lines, fmt.Sprintf("p  Change project (%d of %d)", s.index+1, len(s.projects)))
 	}
-	if s.onStart && !s.capture && s.setup.Agents[m.pos].Capture {
-		return append(lines, "", "Startup alone replaces the capture hook.")
+	if s.index == 0 {
+		if m.width < narrow {
+			lines = append(lines, agent.Label())
+		} else {
+			lines = append(lines, "Skill file · "+agent.Skill)
+		}
 	}
-	return append(lines, "", "Press i to check existing access and files.")
+	if m.width < narrow {
+		return append(lines, "Personal notes are excluded.")
+	}
+	return append(lines, "",
+		"m adds the Cairn memory skill. Personal notes are excluded.",
+		"Any process here can use approved project memory access.",
+	)
+}
+
+func (m *Model) switchTitle() string {
+	s := m.switcher
+	if s.index != 0 {
+		return switchAgent + " · other project"
+	}
+	if s.setup.Access {
+		if m.width < narrow {
+			return switchAgent + " · access approved"
+		}
+		return switchAgent + " · memory access approved"
+	}
+	return switchAgent + " · memory access off"
 }
 
 func (s switchState) previewStatus() string {
@@ -170,6 +218,9 @@ func (m *Model) previewSwitch() tea.Cmd {
 				ui.show("Project status", detail)
 				return
 			}
+			if plan.Recall && (ui.width < narrow || ui.bodyHeight() < 10) {
+				detail = "Any process here can read and\nedit project notes.\n" + detail
+			}
 			ui.ask("Use with "+switchLabel(plan.Tool)+"?", detail, func() tea.Cmd {
 				return ui.run("Setting up project skills", true, func(ctx context.Context) result {
 					if err := plan.Apply(); err != nil {
@@ -196,7 +247,7 @@ func switchComplete(ctx context.Context, plan cli.SwitchPlan) result {
 }
 
 func memoryHelp(plan cli.SwitchPlan) string {
-	return fmt.Sprintf("Start a new %s session in this repository.\nSearchable project memories · %d\n\n%s",
+	return fmt.Sprintf("Start a new %s session.\nSearchable project memories · %d\n\n%s",
 		switchLabel(plan.Tool), plan.Memories, plan.MemoryHelp())
 }
 

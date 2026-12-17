@@ -273,7 +273,7 @@ func (m *Model) listView(p palette) string {
 		lines = append(lines, label)
 	}
 	if m.page == switchAgent {
-		lines = m.switchDetails(lines)
+		lines = m.switchDetails(lines, p)
 	}
 	if m.page == providers {
 		lines = m.providerDetails(lines, count)
@@ -304,9 +304,12 @@ func (m *Model) contextFooter() string {
 	switch m.page {
 	case switchAgent:
 		if m.width < narrow {
-			return "m s c  i Status  p  Enter  Esc"
+			if len(m.switcher.projects) == 1 {
+				return "i Status  Enter Preview  Esc"
+			}
+			return "i Status  p Scope  Enter Preview"
 		}
-		return "m Memory  s Startup  c Capture  i Status  p Project  Enter Preview"
+		return "↑↓ Agent  i Status  p Project  Enter Preview  Esc Back"
 	case personalDefaults:
 		return "a Add  r Use here  x Override  f Off here  e Edit  d Remove  Enter View"
 	case recipients, defaultAgents:
@@ -448,6 +451,8 @@ func (m *Model) title() string {
 		if m.pending.Count > 0 {
 			return home + " · v " + countLabel(m.pending.Count, "suggestion")
 		}
+	case switchAgent:
+		return m.switchTitle()
 	case replaceRule:
 		if len(m.rules.Items[m.sharePos].Targets) > 0 {
 			return "Choose a saved suggestion"
@@ -492,9 +497,7 @@ func (m *Model) pageStatus() string {
 			return "Found in project memories · Unsaved"
 		}
 	case switchAgent:
-		if m.width < narrow || m.bodyHeight() < 13 {
-			return m.switcher.previewStatus()
-		}
+		return m.switcher.previewStatus()
 	case providers:
 		return m.providerStatus()
 	case scan:
@@ -527,6 +530,12 @@ func (m *Model) View() tea.View {
 	width := m.contentWidth()
 	rule := p.quiet.Render(strings.Repeat("─", width))
 	header := p.accent.Render("◆ CAIRN") + "  " + p.quiet.Render(m.version) + "   /   " + clean(m.scopeName())
+	if m.page == switchAgent && m.width < narrow {
+		header = p.accent.Render("Project") + " · " + clean(m.scopeName())
+		if n := len(m.switcher.projects); n > 1 {
+			header = p.accent.Render(fmt.Sprintf("p %d/%d", m.switcher.index+1, n)) + " · " + clean(m.scopeName())
+		}
+	}
 	status := m.pageStatus()
 	lines := []string{header, rule, p.accent.Render(clean(m.title())), ""}
 	body := strings.Split(m.body(p), "\n")
