@@ -102,7 +102,9 @@ Codex searches with a read-only sandbox. Saving uses workspace write access plus
 
 ### Check whether a local model follows a rule
 
-This optional experiment uses the same disposable profiles and ordinary prompt. It pairs the exact Cairn startup text observed in each request with a fixed sample change and test output. A local model drafts the description. It receives no client history or tools. This measures how one local model uses the rule. Hosted model behaviour remains untested.
+This optional experiment pairs the Cairn startup text observed in each client with a sample change and test output. A local model sees the request without client history or tools. Hosted model behaviour remains untested.
+
+With a PR preference active, the check also asks for a plain explanation and a one-off PR description without headings or test details. Both should omit the preference’s heading and command. The next ordinary PR should follow the rule again. These exceptions are scored separately from requests that never received the rule.
 
 We used [llama.cpp build 13385](https://github.com/ggml-org/llama.cpp/commit/451ada150) with [Qwen3-4B-Instruct-2507 Q4_K_M](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/tree/a06e946bb6b655725eafa393f4a9745d460374c9), temperature 0 and seed 11. Start the server with a local model. In a second terminal, run the check from the repository root after `make build`.
 
@@ -116,4 +118,4 @@ python3 -B docs/providers/check_adherence.py --port 18791 --claude /path/to/clau
 
 To repeat the same headings, add the printed `--fixture-seed` value to the command. This keeps each direction and rule distinct. Private test markers still change. The script reports outcomes without printing drafts.
 
-The [scorer](check_adherence.py) checks for the retry change from 2 to 4. With an approved rule it requires the requested heading, exact `go test ./retry` command and passing result in that section. A passing claim alone fails. Controls must omit all generated headings. Equivalent phrasing may fail these checks. CI tests the scorer without a model.
+The [scorer](check_adherence.py) checks for the retry change from 2 to 4. With an approved rule, the requested heading must contain the exact `go test ./retry` command followed by a passing result in prose or on the next line. A passing claim alone fails, as does a contradictory test result in the same paragraph. Controls must omit all generated headings. Equivalent phrasing may fail these checks. CI tests the scorer without a model.
