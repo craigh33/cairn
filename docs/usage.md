@@ -161,9 +161,11 @@ Cairn checks short English requests locally. You can put a rule like “Always r
 
 Open **Settings** (**s**) → **Personal defaults** (**p**). Press **a** to add a habit you want to reuse. No agent receives it yet.
 
-In each checkout, enable startup in **Switch agent**. Open **Project preferences** (**v**) → **p**, select a default and press **r** to choose recipients. Use **x** for different wording here, **r** to return to the original or **f** to turn it off here. Editing the original clears all exceptions and approvals. Project rules take priority within the shared 2 KiB startup limit per agent.
+In each checkout, enable startup in **Switch agent**. Open **Project preferences** (**v**) → **p**, select a default and press **r** to choose recipients. Use **x** for different wording here, **r** to return to the original or **f** to turn it off here. Editing the original clears all exceptions and approvals.
 
-For scripts, preview `cairn preferences defaults add 'Always report test results.'` and repeat with `--approve CODE`. Find the ID with `cairn preferences defaults list`. Preview and confirm `cairn preferences defaults use ID codex` in each checkout.
+Project rules take priority within each agent’s 2 KiB startup limit. In **Personal defaults**, **Skipped for** names the affected agents. Press **Enter** for details, then **Esc** and **x** to shorten the rule here. Start a new session to try again. If defaults cannot load, check **Settings → Personal defaults**.
+
+For scripts, preview `cairn preferences defaults add 'Always report test results.'` and repeat with `--approve CODE`. Find the ID with `cairn preferences defaults list`. Its optional `over_budget` field lists affected agents. Preview and confirm `cairn preferences defaults use ID codex` in each checkout.
 
 ### Switch from the command line
 

@@ -29,10 +29,11 @@ const (
 
 // PersonalRule shows a reusable default and only this checkout's exception and recipients.
 type PersonalRule struct {
-	ID       string   `json:"id"`
-	Text     string   `json:"text"`
-	Override string   `json:"override,omitempty"`
-	Targets  []string `json:"targets,omitempty"`
+	ID         string   `json:"id"`
+	Text       string   `json:"text"`
+	Override   string   `json:"override,omitempty"`
+	Targets    []string `json:"targets,omitempty"`
+	OverBudget []string `json:"over_budget,omitempty"`
 }
 
 // DefaultReview separates private defaults from the rules in one approved checkout.
@@ -91,19 +92,35 @@ func (w Workspace) readDefaults(
 	return catalog, binding, err
 }
 
+// Keep user diagnostics separate from the context delivered to the model.
+type startupText struct {
+	message        string
+	defaultsNotice string
+}
+
 func (w Workspace) startupPreferences(
 	ctx context.Context,
 	prefs config.Settings,
 	db *repository.Notes,
 	tool string,
-) (string, bool, error) {
+) (startupText, error) {
 	rules, err := db.Preferences(ctx, w.accessFile())
 	if err != nil {
-		return "", false, err
+		return startupText{}, err
 	}
 	catalog, binding, readErr := w.readDefaults(ctx, prefs, db)
-	rendered, incomplete := rules.WithDefaults(catalog, binding, tool)
-	return rendered, incomplete || readErr != nil, nil
+	var result startupText
+	if readErr != nil {
+		result.message = rules.Context(tool)
+		result.defaultsNotice = "Cairn could not load personal defaults. Check Personal defaults in Settings."
+	} else {
+		var overflow bool
+		result.message, overflow = rules.WithDefaults(catalog, binding, tool)
+		if overflow {
+			result.defaultsNotice = "Some personal defaults did not fit the 2 KiB startup limit. Shorten or disable a rule in Cairn."
+		}
+	}
+	return result, nil
 }
 
 // PersonalDefaults reads a private list. Creating a default needs no project grant.
@@ -139,12 +156,18 @@ func PersonalDefaults(ctx context.Context, open OpenStore) (DefaultReview, error
 		}
 	}
 	r.Revision = r.catalog.Revision
+	omitted := make(map[string][]string)
+	for _, tool := range r.Available {
+		for _, id := range r.projectRules.OmittedDefaults(r.catalog, r.binding, tool) {
+			omitted[id] = append(omitted[id], tool)
+		}
+	}
 	for _, item := range r.catalog.Items {
 		use := item.Projects[r.binding]
-		r.Items = append(
-			r.Items,
-			PersonalRule{ID: item.ID, Text: item.Text, Override: use.Text, Targets: slices.Clone(use.Targets)},
-		)
+		r.Items = append(r.Items, PersonalRule{
+			ID: item.ID, Text: item.Text, Override: use.Text, Targets: slices.Clone(use.Targets),
+			OverBudget: omitted[item.ID],
+		})
 	}
 	return r, nil
 }

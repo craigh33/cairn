@@ -117,9 +117,9 @@ func (w Workspace) startSession(
 	prefs config.Settings,
 	tool string,
 	open OpenStore,
-	out io.Writer,
+	out, diagnostics io.Writer,
 ) error {
-	report, message, err := w.refreshSession(ctx, prefs, open, tool)
+	report, text, err := w.refreshSession(ctx, prefs, open, tool)
 	// A disconnect or settings change can race a long refresh. Recheck the
 	// current checkout, storage and receiving agent before returning context.
 	current, readErr := config.ReadSettings("")
@@ -129,18 +129,30 @@ func (w Workspace) startSession(
 	}
 	incomplete := err != nil || report.Skipped > 0 || len(report.Conflicts) > 0
 	if tool == antigravityTool {
-		return writeJSON(out, google.Startup(message, incomplete))
+		// Antigravity injects every returned step into the conversation. Its
+		// optional diagnostic stream can fail without affecting the hook response.
+		if diagnostics != nil && text.defaultsNotice != "" {
+			_, _ = fmt.Fprintln(diagnostics, text.defaultsNotice)
+		}
+		return writeJSON(out, google.Startup(text.message, incomplete))
 	}
 	output := map[string]any{}
+	var notices []string
 	if incomplete {
-		output["systemMessage"] = "Cairn refresh incomplete. Open Cairn to review project memories."
+		notices = append(notices, "Cairn refresh incomplete. Open Cairn to review project memories.")
 	}
-	if message == "" || err != nil {
+	if text.defaultsNotice != "" {
+		notices = append(notices, text.defaultsNotice)
+	}
+	if len(notices) > 0 {
+		output["systemMessage"] = strings.Join(notices, "\n")
+	}
+	if text.message == "" || err != nil {
 		return writeJSON(out, output)
 	}
 	output["hookSpecificOutput"] = map[string]string{
 		"hookEventName":     "SessionStart",
-		"additionalContext": message,
+		"additionalContext": text.message,
 	}
 	return writeJSON(out, output)
 }
@@ -150,10 +162,10 @@ func (w Workspace) refreshSession(
 	prefs config.Settings,
 	open OpenStore,
 	tool string,
-) (SyncReport, string, error) {
+) (SyncReport, startupText, error) {
 	db, err := open(ctx, prefs.Config)
 	if err != nil {
-		return SyncReport{}, "", err
+		return SyncReport{}, startupText{}, err
 	}
 	defer db.DB.Close()
 	// Reserve time for a fresh read of approvals even on a large first import.
@@ -163,14 +175,11 @@ func (w Workspace) refreshSession(
 	cancel()
 	h, err := db.Handoff(ctx, w.accessFile())
 	if err != nil {
-		return report, "", err
+		return report, startupText{}, err
 	}
-	rules, overflow, err := w.startupPreferences(ctx, prefs, db, tool)
+	text, err := w.startupPreferences(ctx, prefs, db, tool)
 	if err != nil {
-		return report, "", err
-	}
-	if overflow {
-		report.Skipped++
+		return report, startupText{}, err
 	}
 	if refreshErr != nil {
 		report.Skipped++
@@ -184,7 +193,8 @@ func (w Workspace) refreshSession(
 			notes = nil
 		}
 	}
-	return report, sessionContext(rules, notes, w.Project, h.Text != ""), nil
+	text.message = sessionContext(text.message, notes, w.Project, h.Text != "")
+	return report, text, nil
 }
 
 func (w Workspace) sessionNotes(

@@ -212,6 +212,32 @@ func TestDefaultsProjectPriorityAndBudget(t *testing.T) {
 	}
 }
 
+func TestOmittedDefaultsMatchDelivery(t *testing.T) {
+	t.Parallel()
+	rules := fullProjectRules(t)
+	large := strings.Repeat("More tests. ", 20) + "Details."
+	tools := []string{"codex", "claude"}
+	var d service.Defaults
+	for i, override := range []string{strings.ToUpper(rules.Items[0].Text), large, large, "Short."} {
+		if err := d.Change("", "add", "", "Default "+strconv.Itoa(i), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Change("here", "use", d.Items[i].ID, override, tools); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{d.Items[1].ID, d.Items[2].ID}
+	if got := rules.OmittedDefaults(d, "here", "codex"); !slices.Equal(got, want) {
+		t.Fatal("expected both approvals sharing the omitted wording", got)
+	}
+	if got, over := rules.WithDefaults(d, "here", "codex"); !over || got != rules.Context("codex")+"\n- Short." {
+		t.Fatal("a duplicate or oversized default displaced a smaller rule")
+	}
+	if len(rules.OmittedDefaults(d, "here", "claude")) != 0 || len(rules.OmittedDefaults(d, "other", "codex")) != 0 {
+		t.Fatal("overflow leaked across agents or checkouts")
+	}
+}
+
 func TestDefaultsApprovalLimit(t *testing.T) {
 	t.Parallel()
 	var d service.Defaults

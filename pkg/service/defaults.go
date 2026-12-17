@@ -171,10 +171,22 @@ func (item *Default) setUse(binding, action, text string, targets []string) erro
 // for this checkout and tool. The result reports whether any whole rule was
 // omitted because a later project change left insufficient space.
 func (p *Preferences) WithDefaults(defaults Defaults, binding, tool string) (string, bool) {
+	text, omitted := p.renderDefaults(defaults, binding, tool)
+	return text, len(omitted) > 0
+}
+
+// OmittedDefaults lists the IDs of approved defaults that do not fit at startup
+// for this checkout and agent. Equivalent wording already delivered counts as present.
+func (p *Preferences) OmittedDefaults(defaults Defaults, binding, tool string) []string {
+	_, omitted := p.renderDefaults(defaults, binding, tool)
+	return omitted
+}
+
+func (p *Preferences) renderDefaults(defaults Defaults, binding, tool string) (string, []string) {
 	var rendered strings.Builder
 	rendered.WriteString(p.Context(tool))
 	if !models.ValidName(binding) || !slices.Contains(ProjectAgents(), tool) {
-		return rendered.String(), false
+		return rendered.String(), nil
 	}
 	var seen []string
 	for _, item := range p.Items {
@@ -182,7 +194,7 @@ func (p *Preferences) WithDefaults(defaults Defaults, binding, tool string) (str
 			seen = append(seen, item.Text)
 		}
 	}
-	var overflow bool
+	var omitted []string
 	for _, item := range defaults.Items {
 		use, ok := item.Projects[binding]
 		if !ok || !slices.Contains(use.Targets, tool) {
@@ -195,7 +207,6 @@ func (p *Preferences) WithDefaults(defaults Defaults, binding, tool string) (str
 		if slices.ContainsFunc(seen, func(s string) bool { return strings.EqualFold(s, text) }) {
 			continue
 		}
-		seen = append(seen, text)
 		line := "\n- " + text
 		if rendered.Len() == 0 {
 			// Reuse the same project heading even when no project rules are active.
@@ -203,10 +214,11 @@ func (p *Preferences) WithDefaults(defaults Defaults, binding, tool string) (str
 			line = first.Context(tool)
 		}
 		if rendered.Len()+len(line) > contextBudget {
-			overflow = true
+			omitted = append(omitted, item.ID)
 			continue
 		}
+		seen = append(seen, text)
 		rendered.WriteString(line)
 	}
-	return rendered.String(), overflow
+	return rendered.String(), omitted
 }

@@ -13,7 +13,13 @@ import (
 
 // Antigravity may start its hook outside the checkout. Resolve the local binding
 // first. Never select a repository from paths supplied by a hook.
-func antigravityHook(ctx context.Context, action string, input io.Reader, out io.Writer, open OpenStore) error {
+func antigravityHook(
+	ctx context.Context,
+	action string,
+	input io.Reader,
+	out, diagnostics io.Writer,
+	open OpenStore,
+) error {
 	prefs, err := config.ReadSettings("")
 	if err != nil || open == nil || prefs.Machine.Repository == "" || prefs.Machine.Project == "" {
 		return writeJSON(out, struct{}{})
@@ -27,7 +33,7 @@ func antigravityHook(ctx context.Context, action string, input io.Reader, out io
 		return writeJSON(out, struct{}{})
 	}
 	if action == sessionStart && event.Name == "SessionStart" {
-		return w.startSession(ctx, prefs, antigravityTool, open, out)
+		return w.startSession(ctx, prefs, antigravityTool, open, out, diagnostics)
 	}
 	if action == capture && event.Name == "PreInvocation" && event.Invocation != nil && *event.Invocation == 0 {
 		if text := service.SuggestedPreference(event.Prompt); text != "" {
