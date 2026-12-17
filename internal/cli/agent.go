@@ -69,7 +69,11 @@ func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
 	if err != nil {
 		return projectGrant{}, err
 	}
-	key := w.accessFile() + "\x00" + checkout + "\x00" + prefs.StorageID()
+	storage, err := prefs.GrantStorageID()
+	if err != nil {
+		return projectGrant{}, err
+	}
+	key := w.accessFile() + "\x00" + checkout + "\x00" + storage
 	return projectGrant{checkout: checkout, access: digest([]byte(key))}, nil
 }
 

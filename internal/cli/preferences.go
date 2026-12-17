@@ -111,9 +111,9 @@ type PreferenceReview struct {
 	Available []string     `json:"available"`
 	Setup     ProjectSetup `json:"-"`
 
-	binding  string
-	storage  string
-	checkout string
+	binding string
+	storage string
+	access  []byte
 }
 
 // PendingPreferences keeps only a count and its local checkout and storage identifiers.
@@ -200,7 +200,7 @@ func ProjectPreferences(ctx context.Context, open OpenStore) (PreferenceReview, 
 	if open == nil {
 		return PreferenceReview{}, errors.New("private storage unavailable")
 	}
-	checkout, err := filesystem.DirectoryID(w.Repo)
+	grant, err := w.grant(prefs)
 	if err != nil {
 		return PreferenceReview{}, err
 	}
@@ -216,7 +216,7 @@ func ProjectPreferences(ctx context.Context, open OpenStore) (PreferenceReview, 
 		Preferences: p,
 		binding:     w.accessFile(),
 		storage:     prefs.StorageID(),
-		checkout:    checkout,
+		access:      grant.access,
 		Setup:       projectSetup(prefs, w),
 	}
 	r.Available = r.Setup.startupAgents()
@@ -228,8 +228,8 @@ func (r PreferenceReview) currentProject() (config.Settings, Workspace, error) {
 	if w.Repo == "" {
 		return prefs, w, err
 	}
-	checkout, checkErr := filesystem.DirectoryID(w.Repo)
-	if checkErr != nil || checkout != r.checkout || w.accessFile() != r.binding || prefs.StorageID() != r.storage {
+	grant, checkErr := w.grant(prefs)
+	if checkErr != nil || !bytes.Equal(grant.access, r.access) || prefs.StorageID() != r.storage {
 		err = errors.New("checkout or database changed, reopen preferences")
 	}
 	return prefs, w, err

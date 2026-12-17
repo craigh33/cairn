@@ -136,6 +136,35 @@ func TestGrantLegacyReceipts(t *testing.T) {
 	}
 }
 
+func TestGrantRelativeStorage(t *testing.T) {
+	for _, key := range []string{"CAIRN_DATABASE", "CAIRN_ROOT"} {
+		t.Run(key, func(t *testing.T) {
+			_, repo := switchHome(t)
+			sub := filepath.Join(repo, "sub")
+			if key == "CAIRN_ROOT" {
+				for _, base := range []string{repo, sub} {
+					write(t, base, "library/settings.toml", "version=1\nproviders=['codex']\n")
+				}
+				t.Setenv(key, "library")
+			} else {
+				write(t, sub, "file.txt", "fixture")
+				t.Setenv(key, "notes.sqlite")
+			}
+			runProject(t, 0, "switch", "codex", "--capture", "--apply")
+			runProject(t, 0, "agent", "remember", "Private decision")
+			t.Chdir(sub)
+			requireGrantOff(t, repo)
+			if _, err := os.Stat(filepath.Join(sub, "notes.sqlite")); !os.IsNotExist(err) {
+				t.Fatal("unexpected database in the subdirectory")
+			}
+			t.Chdir(repo)
+			if !projectStatus(t).Access {
+				t.Fatal("original storage lost its grant")
+			}
+		})
+	}
+}
+
 func TestGrantPreviewDrift(t *testing.T) {
 	for _, change := range []string{"checkout", "database"} {
 		t.Run(change, func(t *testing.T) {
