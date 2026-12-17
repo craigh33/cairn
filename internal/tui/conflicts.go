@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
@@ -15,30 +16,99 @@ const conflictPage = "Needs review"
 func (m *Model) openConflicts() tea.Cmd {
 	open := m.open
 	return m.run("Comparing memory versions", false, func(ctx context.Context) result {
-		list, err := cli.Conflicts(ctx, open, cli.ReviewedInput{})
-		if err != nil {
-			return result{err: err}
+		return reviewQueue(ctx, open, reviewCursor{})
+	})
+}
+
+// Only Overview reviews continue across sources. A manual file or a review
+// started from Settings stays scoped to that action.
+type reviewCursor struct {
+	key, nextVaultID string
+	saved            string
+}
+
+// Rebuild from read-only comparisons. Sync could import an unrelated change.
+func reviewQueue(ctx context.Context, open cli.OpenStore, after reviewCursor) result {
+	list, err := cli.Conflicts(ctx, open, cli.ReviewedInput{})
+	if err != nil {
+		if after.saved != "" {
+			return reviewReloadFailed()
 		}
-		v, vaultErr := reviewVaultSelection(ctx, open)
+		return result{err: err}
+	}
+	v, vaultErr := reviewVaultSelection(ctx, open)
+	if len(list) == 0 && len(v.changes) == 0 {
+		return after.complete(ctx, vaultErr)
+	}
+	return result{apply: func(ui *Model) {
+		ui.vault = v
+		ui.vault.fromOverview = true
+		pos := after.nextMemory(list)
+		if len(v.changes) > 0 && (pos < 0 || after.nextVaultID != "") {
+			ui.goTo(vaultPage)
+			ui.conflicts = list
+			next := slices.IndexFunc(v.changes, func(c cli.VaultChange) bool { return c.ID == after.nextVaultID })
+			ui.pos = max(0, next)
+		} else {
+			ui.showConflicts(list)
+			ui.pos = max(0, pos)
+		}
+		if vaultErr != nil {
+			ui.status = "Obsidian unavailable · check Settings"
+		}
+	}}
+}
+
+func (after reviewCursor) complete(ctx context.Context, vaultErr error) result {
+	if after.saved == "" {
 		return result{apply: func(ui *Model) {
-			if len(list) == 0 && len(v.changes) > 0 {
-				ui.goTo(vaultPage)
-			} else {
-				ui.showConflicts(list)
-			}
-			ui.vault = v
+			ui.status = "No pending memory conflicts"
 			if vaultErr != nil {
 				ui.status = "Obsidian unavailable · check Settings"
 			}
 		}}
-	})
+	}
+	message := after.saved
+	if vaultErr != nil {
+		message = "Saved · Obsidian unavailable · check Settings"
+	}
+	done := refreshed(ctx, message, cli.SyncReport{})
+	if done.err != nil {
+		return reviewReloadFailed()
+	}
+	return done
+}
+
+// The write succeeded. Never offer the old confirmation a second time.
+func reviewReloadFailed() result {
+	return result{apply: func(ui *Model) {
+		ui.goTo(home)
+		ui.status = "Saved · reload failed · x Retry"
+	}}
+}
+
+// Conflicts are ordered by key. Continue beyond the saved item even if a
+// sibling disappeared, then wrap to the first actionable row.
+func (after reviewCursor) nextMemory(list []cli.MemoryConflict) int {
+	if after.saved == "" && len(list) > 0 {
+		return 0
+	}
+	first := -1
+	for i, c := range list {
+		if c.Blocked {
+			continue
+		}
+		if c.Key > after.key {
+			return i
+		}
+		if first == -1 {
+			first = i
+		}
+	}
+	return first
 }
 
 func (m *Model) showConflicts(list []cli.MemoryConflict) {
-	if len(list) == 0 {
-		m.status = "No pending memory conflicts"
-		return
-	}
 	m.goTo(conflictPage)
 	m.conflicts = list
 }
@@ -138,13 +208,16 @@ func (m *Model) reviewDecision(c cli.MemoryConflict, choice, body string) tea.Cm
 		m.status = err.Error()
 		return nil
 	}
-	open := m.open
+	open, overview := m.open, m.vault.fromOverview
 	return m.ask("Resolve private memory?", d.Details(), func() tea.Cmd {
 		return m.run("Saving private decision", true, func(ctx context.Context) result {
 			if e := d.Apply(ctx, open); e != nil {
 				return result{apply: func(ui *Model) { ui.goTo(home); ui.status = e.Error() + " · x Review" }}
 			}
-			return refreshed(ctx, "Memory reviewed · x Check remaining changes", cli.SyncReport{})
+			if !overview {
+				return refreshed(ctx, "Memory reviewed", cli.SyncReport{})
+			}
+			return reviewQueue(ctx, open, reviewCursor{key: c.Key, saved: "Memory reviewed"})
 		})
 	})
 }

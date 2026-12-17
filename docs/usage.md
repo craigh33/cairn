@@ -249,7 +249,9 @@ Return to the list with **Esc** and choose a decision.
 | **e** | Edit a merge and press **Ctrl+S** to review. |
 | **Esc** | Defer without changing either copy. |
 
-Check the result and confirm with **y**. Only the private database changes. A new source edit may prompt another review. If either version changed, reopen **x**. Check the original path, permissions and scope for unavailable or blocked sources. For a manual excerpt, reselect the original file with **i** then **f**. Use a different filename for an unrelated excerpt.
+Confirm with **y** to update only the private database. When you start from Overview, Cairn refreshes the list and highlights the next item, including any pending Obsidian changes. Press **Enter** to inspect it. When the list is empty, Cairn returns to Overview.
+
+If either version changed before you confirmed, reopen **x**. Check the original path, permissions and scope for unavailable or blocked sources. For a manual excerpt, reselect the original file with **i** then **f**. Use a different filename for an unrelated excerpt.
 
 ### Review from the command line
 

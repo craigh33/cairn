@@ -3,9 +3,12 @@ package tui_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestOptionalVault(t *testing.T) {
@@ -122,5 +125,82 @@ func TestVaultReviewFromSettings(t *testing.T) {
 	s.complete(s.press('v'))
 	s.show("+changed in vault")
 	s.complete(s.press('y'))
+	s.show("Obsidian change reviewed")
+}
+
+func TestOverviewContinuesFromPrivateToVault(t *testing.T) {
+	s, home := vaultConflict(t)
+	const topic = ".claude/projects/hill/memory/topic.md"
+	fixture(t, home, topic, "base topic")
+	s.complete(s.press('r'))
+	db := importStore(t)
+	notes, err := db.ListAll(t.Context())
+	if err != nil || len(notes) != 2 {
+		t.Fatal("expected a topic and a vault note", err)
+	}
+	for _, note := range notes {
+		if note.Source.Tool == "claude" {
+			if _, err = service.NewMemories(db).Update(t.Context(), note.ID, note.Revision, "my topic"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	fixture(t, home, topic, "source edit")
+	s.complete(s.press('x'))
+	s.show("Needs review")
+	s.show("Obsidian · 1 change")
+	s.press('m')
+	fixture(t, home, "Hill/Plan.md", "new vault version")
+	s.complete(s.press('y'))
+	s.show("Plan.md · both changed")
+	if strings.Contains(s.model.View().Content, "new vault version") {
+		t.Fatal("opened the new vault text without inspection")
+	}
+	s.complete(s.press('v'))
+	s.show("+new vault version")
+	fixture(t, home, topic, "later source edit")
+	s.complete(s.press('y'))
+	s.show("Needs review")
+	s.show("both changed")
+	s.press(tea.KeyEnter)
+	s.show("later source edit")
+	s.press(tea.KeyEsc)
+	s.press('i')
+	s.complete(s.press('y'))
+	s.show("Overview")
+}
+
+func TestOverviewContinuesWithinVault(t *testing.T) {
+	s, home := fresh(t)
+	for _, file := range []string{"A.md", "B.md", "C.md"} {
+		fixture(t, home, "Hill/"+file, "original "+file)
+	}
+	s.complete(s.model.Init())
+	s.press('s')
+	s.press('o')
+	s.model.Update(tea.PasteMsg{Content: "Hill"})
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.press('r')
+	s.complete(s.press('y'))
+	for _, file := range []string{"A.md", "B.md", "C.md"} {
+		fixture(t, home, "Hill/"+file, "incoming "+file)
+	}
+	s.complete(s.press('x'))
+	s.press('j')
+	s.complete(s.press('v'))
+	s.show("+incoming B.md")
+	fixture(t, home, "Hill/C.md", "later vault edit")
+	s.complete(s.press('y'))
+	s.show("C.md · vault changed")
+	s.press(tea.KeyEnter)
+	s.show("+later vault edit")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('v'))
+	s.complete(s.press('y'))
+	s.show("A.md · vault changed")
+	s.complete(s.press('v'))
+	s.complete(s.press('y'))
+	s.show("Overview")
 	s.show("Obsidian change reviewed")
 }
