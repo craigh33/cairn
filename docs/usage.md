@@ -30,7 +30,7 @@ Use the arrows or **j** and **k** to move, **Enter** to open, **?** for help and
 | Your starting point | First thing to try |
 | --- | --- |
 | New agents | Open **Memories**, press **a** and write a decision. Review with **Ctrl+S** and save with **y**. |
-| Existing agents | Press **/** on Overview to search across projects, then [import anything missing](#bring-in-existing-memories). Review skills and rules separately with **a** on Overview. |
+| Existing agents | Press **/** to find a decision, then **w** on Overview to [use it with another agent](#switch-agents). [Import missing notes](#bring-in-existing-memories) or press **a** to review skills and rules. |
 | Existing Cairn setup | Cairn reuses your settings and refreshes supported sources. Press **r** to refresh again or **x** to [compare conflicts](#review-a-memory-conflict). |
 
 **Private Memories** uses a local, unencrypted SQLite database by default. If you choose PostgreSQL, that server receives the notes. **Portable Library** is the `.cairn` folder containing settings, imported configuration and the notes you choose to put there. Launch leaves agent files and Git untouched.
@@ -66,7 +66,9 @@ For scripts, `cairn sync --json` reports new, updated, unchanged and skipped inp
 
 ## Bring in existing memories
 
-Save just the decision you want to keep in a Markdown file outside generated memory directories. Check it for secrets and private paths. You can use a reviewed excerpt from [any supported agent](providers/README.md). Cursor requires a project.
+Save just the decision in a separate Markdown file outside generated memory directories. Check for secrets and private paths. You can use an excerpt from [any supported agent](providers/README.md). Cursor requires a project.
+
+**Manual imports copy the whole file.** Approved agents can search project copies, including comments and properties. For vault notes, [connect the vault](#connect-an-optional-obsidian-folder) to keep its sharing restrictions.
 
 ### Review a file or select specific topics
 
@@ -88,14 +90,15 @@ Cairn hides suspected secrets and blocks invalid topics. Fix or redact the origi
 If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves other new items pending. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to Providers. Scan again. Removing a completed row preserves its results and totals. Leaving Providers clears pending selections. Importing never installs a skill or pushes to Git.
 
 ## Switch agents
-**Check existing access.** Press **i** in Switch agent or run `cairn agent status` in the checkout. Add `--json` for scripts. Cairn checks local approvals and installed files. Check hook trust in the client. Preview options start unchecked even if you already have access.
 
-Use an existing project decision in another tool without copying it into a generated memory store. Antigravity, Claude Code and Codex support the Cairn skill. For Cursor and Kiro, search in Cairn or [share a decision as guidance](#share-a-memory).
+The default preview covers skills only. To let another agent look up a project decision through Cairn, enable memory access.
 
-1. Run `cairn` in the Git checkout. Enable the destination in **Settings → Providers**. Use **/** to check which project contains your decision.
-2. Press **w** on Overview, highlight the next agent and use **p** to cycle project labels. Choose the label that contains your notes.
-3. Pick an option below. **Enter** previews files, access, the searchable note count and skipped items. Review shared paths and permissions. **y** applies the plan. **Esc** cancels.
-4. Start a fresh session in that checkout. Try `/cairn What did we decide about migrations?` in Antigravity or Claude Code, or `$cairn What did we decide about migrations?` in Codex.
+1. Run `cairn` in the Git checkout. Press **/** to find the decision and note its project label.
+2. On Overview, press **w** and choose the next agent. Enable it in **Settings → Providers** if needed. Press **p** to cycle to the project with your notes.
+3. Press **m**, then **Enter**. Check the project, searchable note count, permissions and files. Press **y** to approve or **Esc** to cancel.
+4. Start a new session in that checkout. Try `/cairn What did we decide about migrations?` in Antigravity or Claude Code, or `$cairn What did we decide about migrations?` in Codex. For Cursor and Kiro, [share a decision as guidance](#share-a-memory).
+
+Press **i** in Switch agent to check existing access and installed files, or run `cairn agent status` (add `--json` for scripts). Preview options start unchecked even if access is already approved. Check hook trust in the client.
 
 | Switch agent | Command flag | What you approve |
 | --- | --- | --- |

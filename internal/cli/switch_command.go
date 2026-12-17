@@ -87,7 +87,7 @@ func (s SwitchPlan) MemoryHelp() string {
 		prefix = "/cairn"
 	}
 	lines := []string{
-		"Adapt this example to your project",
+		"Adapt this example",
 		s.memoryPrompt(prefix + " "),
 		prefix + " wrap-up",
 		prefix + " resume",
