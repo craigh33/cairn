@@ -206,3 +206,112 @@ func TestPrivateConflictHasEverySelectedStatus(t *testing.T) {
 		t.Fatal("invalid stored note classified as a reviewable conflict")
 	}
 }
+
+func TestPrivateImportStoredRestrictions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := &importStore{}
+	svc := service.NewMemories(db)
+	stored := noteCandidate("stored")
+	stored.Source.Tool = "obsidian"
+	stored.Targets = []string{"obsidian"}
+	stored.Extensions = map[string]string{"native.path": "Work/Plan.md"}
+	initial, err := svc.PrepareImport(ctx, models.Scope{}, []models.Artifact{stored}, []string{stored.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.notes = initial.Notes()
+
+	same := noteCandidate("same")
+	same.Targets = []string{"obsidian"}
+	same.Extensions = map[string]string{"native.path": "Plan.md", "claude.index": "linked"}
+	other := noteCandidate("other")
+	other.Targets = []string{"claude"}
+	restricted := noteCandidate("restricted")
+	restricted.Targets = []string{"obsidian"}
+	restricted.Extensions = map[string]string{"native.selector": "*.go"}
+	items := []models.Artifact{same, noteCandidate("open"), other, restricted}
+	states, err := svc.InspectNotes(ctx, models.Scope{}, items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := svc.PrepareImport(ctx, models.Scope{}, items, []string{"same", "open", "other", "restricted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]service.PrivateNoteStatus{
+		"same": service.NoteDuplicate, "open": service.NoteNew, "other": service.NoteNew, "restricted": service.NoteNew,
+	} {
+		if states[id] != want || plan.Status(id) != want {
+			t.Errorf("%s: discovery %q, selection %q, want %q", id, states[id], plan.Status(id), want)
+		}
+	}
+}
+
+type savingImportStore struct {
+	importStore
+
+	saved []service.Change
+}
+
+func (s *savingImportStore) Save(_ context.Context, changes []service.Change) error {
+	s.saved = changes
+	return nil
+}
+
+func TestPrivateImportBatchRestrictions(t *testing.T) {
+	t.Parallel()
+	db := &savingImportStore{}
+	svc := service.NewMemories(db)
+	first, second, third := noteCandidate("a"), noteCandidate("b"), noteCandidate("c")
+	first.Targets = []string{"claude"}
+	third.Targets = []string{"claude"}
+	ctx := t.Context()
+	plan, err := svc.PrepareImport(
+		ctx,
+		models.Scope{},
+		[]models.Artifact{first, second, third},
+		[]string{"a", "b", "c"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.PossibleDuplicates() != 1 || !plan.Duplicate("c") || plan.Duplicate("b") {
+		t.Fatal("only the matching target should be treated as a duplicate")
+	}
+	if err = svc.ApplyDistinct(ctx, plan); err != nil {
+		t.Fatal(err)
+	}
+	if len(db.saved) != 2 || db.saved[0].Memory.ID != "a" || db.saved[1].Memory.ID != "b" {
+		t.Fatal("lost a note with different restrictions")
+	}
+}
+
+func TestPrivateImportRestrictionDrift(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := &importStore{}
+	svc := service.NewMemories(db)
+	items := []models.Artifact{noteCandidate("a"), noteCandidate("b")}
+	initial, err := svc.PrepareImport(ctx, models.Scope{}, items, []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.notes = initial.Notes()
+	plan, err := svc.PrepareImport(ctx, models.Scope{}, items, []string{"b"})
+	if err != nil || !plan.Duplicate("b") {
+		t.Fatal("expected a duplicate before restrictions changed", err)
+	}
+	db.notes[0].Targets = []string{"obsidian"}
+	if svc.ApplyDistinct(ctx, plan) == nil {
+		t.Fatal("save skipped a note using an outdated duplicate decision")
+	}
+	plan, err = svc.PrepareImport(ctx, models.Scope{}, items, []string{"b"})
+	if err != nil || plan.Status("b") != service.NoteNew {
+		t.Fatal("the new restrictions should distinguish the two copies", err)
+	}
+	db.notes[0].Targets = nil
+	if svc.ApplyImport(ctx, plan) == nil {
+		t.Fatal("save accepted a new duplicate without fresh review")
+	}
+}

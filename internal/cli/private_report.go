@@ -41,7 +41,7 @@ func (r NoteReview) decisions(selected []models.Artifact, reviewErr error, keep 
 		case service.NoteNew:
 			d.Action, d.Reason = service.PortableNew, "new private note"
 		case service.NoteDuplicate:
-			d.Action, d.Reason = service.PortableDuplicate, "same text in this scope or selection"
+			d.Action, d.Reason = service.PortableDuplicate, "same text and restrictions in this scope or selection"
 			if keep {
 				d.Reason += ", keep both"
 			} else {

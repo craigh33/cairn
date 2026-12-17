@@ -134,3 +134,40 @@ func TestPrivateReportDoesNotHideStoreErrors(t *testing.T) {
 		t.Fatal("incomplete comparison returned a decision")
 	}
 }
+
+func TestPrivateReportDistinguishesVaultRestrictions(t *testing.T) {
+	home, _ := switchHome(t)
+	const text = "Migration via cedar"
+	dir := filepath.Join(home, "Vault")
+	write(t, dir, "decision.md", text)
+	runRefresh(t)
+	runProject(t, 0, "vault", "connect", dir, "--here", "--note", "decision.md", "--apply")
+	runProject(t, 0, "switch", "codex", "--with-memory", "--apply")
+	project := projectStatus(t).Project
+	search := func() string {
+		return runProject(t, 0, "agent", "search", "cedar")
+	}
+	if strings.Contains(search(), text) {
+		t.Fatal("vault recall was not approved")
+	}
+	args := []string{"--project", project, "--file", noteFile(t, home, "excerpt.md", text)}
+	preview := save(t, append(args, "--dry-run")...)
+	if preview.New != 1 || preview.Skipped != 0 {
+		t.Fatal("a restricted vault note suppressed an unrestricted excerpt")
+	}
+	privateReport(t, args, preview.IDs, "new")
+	if strings.Contains(search(), text) {
+		t.Fatal("preview changed agent access")
+	}
+	if got := save(t, args...); got.Saved != 1 {
+		t.Fatal("expected to save the separate excerpt")
+	}
+	if got := search(); !strings.Contains(got, preview.IDs[0]) || strings.Contains(got, "obsidian") {
+		t.Fatal("only the separately imported excerpt should be searchable")
+	}
+	other := noteFile(t, home, "another.md", text)
+	again := save(t, "--project", project, "--file", other, "--dry-run")
+	if again.Skipped != 1 || again.New != 0 {
+		t.Fatal("unrestricted copy should now count as a duplicate")
+	}
+}
