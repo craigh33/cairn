@@ -77,7 +77,7 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 	if command != cmdScan {
 		flags.BoolVar(&private, "private", false, "save inactive notes to the configured private store")
 		flags.BoolVar(&opts.keep, "keep-duplicates", false, "include identical entries under different IDs")
-		flags.BoolVar(&opts.inspect, "report", false, "explain portable import decisions without writing files")
+		flags.BoolVar(&opts.inspect, "report", false, "explain import decisions without saving")
 	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -89,9 +89,6 @@ func transferCommand(ctx context.Context, command string, args []string, out, er
 		return report(errOut, errors.New("--cursor-skill-candidates is for scan only"))
 	}
 	if private {
-		if opts.inspect {
-			return report(errOut, errors.New("--report is for portable imports only"))
-		}
 		return opts.privateCommand(ctx, cfg, open, flags, opts.keep, out, errOut)
 	}
 	return opts.portableCommand(ctx, command, flags.Args(), out, errOut)

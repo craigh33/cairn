@@ -22,7 +22,8 @@ type PrivateImport struct {
 type noteComparison struct {
 	newNotes   []models.Memory
 	unchanged  map[string]string
-	duplicates map[string]bool
+	states     map[string]PrivateNoteStatus
+	duplicates int
 }
 
 // Notes returns copies of the new notes in selection order.
@@ -38,7 +39,24 @@ func (p PrivateImport) Notes() []models.Memory {
 func (p PrivateImport) Unchanged() int { return len(p.review.unchanged) }
 
 // PossibleDuplicates counts new IDs repeating content already seen in the scope or selection.
-func (p PrivateImport) PossibleDuplicates() int { return len(p.review.duplicates) }
+func (p PrivateImport) PossibleDuplicates() int {
+	return p.review.duplicates
+}
+
+// Status reports the selected note's classification, or an empty string for an unselected ID.
+func (p PrivateImport) Status(id string) PrivateNoteStatus { return p.review.states[id] }
+
+// PrivateImportConflictError describes a blocked selection without retaining the note contents.
+// Callers can inspect every selected ID but cannot apply any part of the selection.
+type PrivateImportConflictError struct {
+	reason string
+	states map[string]PrivateNoteStatus
+}
+
+func (e *PrivateImportConflictError) Error() string { return e.reason }
+
+// Status reports the selected note's classification, or an empty string for an unselected ID.
+func (e *PrivateImportConflictError) Status(id string) PrivateNoteStatus { return e.states[id] }
 
 func cloneEntry(e models.Entry) models.Entry {
 	e.Extensions = maps.Clone(e.Extensions)
@@ -48,6 +66,7 @@ func cloneEntry(e models.Entry) models.Entry {
 }
 
 // PrepareImport checks selected notes against the private store without persisting them.
+// On conflict it returns an empty plan and a *PrivateImportConflictError with all selected statuses.
 func (s Memories) PrepareImport(
 	ctx context.Context,
 	scope models.Scope,
@@ -139,11 +158,18 @@ func (s Memories) indexNotes(ctx context.Context, scope models.Scope) (noteIndex
 	return idx, nil
 }
 
+var (
+	errNotePath    = errors.New("note path conflict, review both records")
+	errNoteContent = errors.New(
+		"private note conflict, compare reviewed Markdown with cairn conflicts --from PROVIDER --file FILE",
+	)
+)
+
 // A matching ID returns the stored fingerprint for the write-time check.
 // Native readers have no database clock, so compare against the stored revision.
 func (idx noteIndex) baseline(note models.Memory) (string, error) {
 	if id, ok := idx.paths[note.Path]; ok && id != note.ID {
-		return "", errors.New("note path conflict, review both records")
+		return "", errNotePath
 	}
 	old, ok := idx.byID[note.ID]
 	if !ok {
@@ -155,10 +181,11 @@ func (idx noteIndex) baseline(note models.Memory) (string, error) {
 		return "", err
 	}
 	candidate, err := Fingerprint(note)
-	if err != nil || candidate != baseline {
-		return "", errors.New(
-			"private note conflict, compare reviewed Markdown with cairn conflicts --from PROVIDER --file FILE",
-		)
+	if err != nil {
+		return "", err
+	}
+	if candidate != baseline {
+		return "", errNoteContent
 	}
 	return baseline, nil
 }
@@ -168,29 +195,41 @@ func (s Memories) compareImport(ctx context.Context, p PrivateImport) (noteCompa
 	if err != nil {
 		return noteComparison{}, err
 	}
-	result := noteComparison{unchanged: map[string]string{}, duplicates: map[string]bool{}}
+	result := noteComparison{unchanged: map[string]string{}, states: map[string]PrivateNoteStatus{}}
+	var conflict error
 	for _, note := range p.candidates {
 		if err = ctx.Err(); err != nil {
 			return noteComparison{}, err
 		}
 		baseline, e := idx.baseline(note)
-		if e != nil {
+		switch {
+		case errors.Is(e, errNotePath), errors.Is(e, errNoteContent):
+			if conflict == nil {
+				conflict = e
+			}
+			result.states[note.ID] = NoteConflict
+		case e != nil:
 			return noteComparison{}, e
-		}
-		if baseline != "" {
+		case baseline != "":
 			result.unchanged[note.ID] = baseline
-			continue
+			result.states[note.ID] = NoteUnchanged
+		default:
+			result.states[note.ID] = NoteNew
+			if idx.seen[note.Content] {
+				result.states[note.ID] = NoteDuplicate
+				result.duplicates++
+			}
+			idx.seen[note.Content] = true
+			result.newNotes = append(result.newNotes, note)
 		}
-		if idx.seen[note.Content] {
-			result.duplicates[note.ID] = true
-		}
-		idx.seen[note.Content] = true
-		result.newNotes = append(result.newNotes, note)
+	}
+	if conflict != nil {
+		return noteComparison{}, &PrivateImportConflictError{reason: conflict.Error(), states: result.states}
 	}
 	return result, nil
 }
 
-// PrivateNoteStatus describes one candidate before selection.
+// PrivateNoteStatus describes a candidate during discovery or selection.
 type PrivateNoteStatus string
 
 const (
@@ -198,7 +237,7 @@ const (
 	NoteNew PrivateNoteStatus = "New"
 	// NoteUnchanged is already stored with matching metadata.
 	NoteUnchanged PrivateNoteStatus = "Unchanged"
-	// NoteDuplicate repeats text already stored in this scope.
+	// NoteDuplicate repeats text in this scope or earlier in the same selection.
 	NoteDuplicate PrivateNoteStatus = "Duplicate"
 	// NoteConflict cannot replace a different private record.
 	NoteConflict PrivateNoteStatus = "Conflict"
@@ -261,7 +300,7 @@ func (s Memories) applySelection(ctx context.Context, p PrivateImport, keep bool
 	if err != nil {
 		return err
 	}
-	if !maps.Equal(current.unchanged, p.review.unchanged) || !maps.Equal(current.duplicates, p.review.duplicates) {
+	if !maps.Equal(current.unchanged, p.review.unchanged) || !maps.Equal(current.states, p.review.states) {
 		return errors.New("private notes changed, review the selection again")
 	}
 	if len(current.newNotes) == 0 {
@@ -280,7 +319,7 @@ func (s Memories) applySelection(ctx context.Context, p PrivateImport, keep bool
 }
 
 // Duplicate reports whether the selected ID repeats content from the same scope.
-func (p PrivateImport) Duplicate(id string) bool { return p.review.duplicates[id] }
+func (p PrivateImport) Duplicate(id string) bool { return p.Status(id) == NoteDuplicate }
 
 // ApplyDistinct rechecks all reviewed candidates and omits possible duplicates.
 func (s Memories) ApplyDistinct(ctx context.Context, p PrivateImport) error {

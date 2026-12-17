@@ -182,6 +182,7 @@ func checkPrivateImport(t *testing.T, home string) {
 	file := noteFile(t, home, "review.md", "SYNTHETIC_PRIVATE example")
 	args := []string{"--file", file, "--from", "codex", "--project", project}
 	preview := save(t, append(args, "--dry-run")...)
+	privateReport(t, args, preview.IDs, "new")
 	if !preview.DryRun || preview.New != 1 || preview.Saved != 0 {
 		t.Fatal(preview)
 	}
@@ -256,6 +257,7 @@ func TestPrivatePreviewExistingDatabase(t *testing.T) {
 	if r := save(t, append(args, "--dry-run")...); r.Unchanged != 1 {
 		t.Fatal(r)
 	}
+	execute(t, testStore, 0, append([]string{"import", "--private", "--report"}, args...)...)
 	after, err := os.ReadFile(db)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("preview mutated existing database")
@@ -263,6 +265,7 @@ func TestPrivatePreviewExistingDatabase(t *testing.T) {
 	other := noteFile(t, home, "broken.sqlite", "invalid database")
 	t.Setenv("CAIRN_DATABASE", other)
 	execute(t, testStore, 1, "import", "--private", "--dry-run", "--file", args[3])
+	execute(t, testStore, 1, "import", "--private", "--report", "--file", args[3])
 	if data, err := os.ReadFile(other); err != nil || string(data) != "invalid database" {
 		t.Fatal("changed broken database")
 	}

@@ -163,3 +163,46 @@ func TestPrivateImportInspectNotes(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateConflictHasEverySelectedStatus(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := &importStore{}
+	svc := service.NewMemories(db)
+	items := []models.Artifact{noteCandidate("a"), noteCandidate("b"), noteCandidate("c"), noteCandidate("d")}
+	initial, err := svc.PrepareImport(ctx, models.Scope{}, items, []string{"b", "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if initial.Status("b") != service.NoteNew || initial.Status("c") != service.NoteDuplicate ||
+		initial.Status("a") != "" {
+		t.Fatal("unexpected decisions for the initial selection")
+	}
+	db.notes = initial.Notes()
+	items[1].Files[0].Data = []byte("Revised decision")
+	items[0].Files[0].Data = []byte("New decision")
+	items[3].Files[0].Data = []byte("New decision")
+	plan, err := svc.PrepareImport(ctx, models.Scope{}, items, []string{"b", "d", "c", "a"})
+	blocked, ok := errors.AsType[*service.PrivateImportConflictError](err)
+	if !ok {
+		t.Fatal("expected a blocked selection", err)
+	}
+	for id, want := range map[string]service.PrivateNoteStatus{
+		"b": service.NoteConflict, "d": service.NoteNew, "c": service.NoteUnchanged,
+		"a": service.NoteDuplicate, "missing": "",
+	} {
+		if blocked.Status(id) != want {
+			t.Errorf("status for %s = %q, want %q", id, blocked.Status(id), want)
+		}
+	}
+	if len(plan.Notes()) != 0 || svc.ApplyDistinct(ctx, plan) == nil {
+		t.Fatal("conflict returned an applicable plan")
+	}
+	db.notes[0].Content = ""
+	if _, err = svc.PrepareImport(ctx, models.Scope{}, items, []string{"b"}); err == nil {
+		t.Fatal("invalid stored note accepted")
+	}
+	if _, ok = errors.AsType[*service.PrivateImportConflictError](err); ok {
+		t.Fatal("invalid stored note classified as a reviewable conflict")
+	}
+}

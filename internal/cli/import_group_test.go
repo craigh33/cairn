@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/cli"
@@ -223,5 +224,53 @@ func TestGroupReviewedFileOutcomes(t *testing.T) {
 	}
 	if r, e := group.Preview(ctx, testStore, false); e == nil || r.Conflicts != 1 {
 		t.Fatal("deleted note did not count as conflict")
+	}
+}
+
+func TestGroupPrivateReportAgreement(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "topics")
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		write(t, dir, name, "First choice")
+	}
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = prefs.Change(config.ProjectKey, "demo="+t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err = prefs.Save(config.ProjectKey); err != nil {
+		t.Fatal(err)
+	}
+	w := cli.Workspace{Root: prefs.Config.Root, Project: "demo", Repo: prefs.Machine.Repository, Tool: "claude"}
+	ctx := t.Context()
+	items, err := w.Topics(ctx, dir, io.Discard)
+	if err != nil || len(items) != 3 {
+		t.Fatal("expected three topics", err)
+	}
+	args := []string{"--from", "claude", "--memory-dir", dir, "--project", "demo"}
+	ids := []string{items[2].ID, items[0].ID, items[1].ID}
+	group, err := w.GroupImport(prefs, items, ids, dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := group.Preview(ctx, testStore, false)
+	if err != nil || before.New != 1 || before.Skipped != 2 || before.Action(ids[0]) != "new" ||
+		before.Action(ids[1]) != "skip duplicate" {
+		t.Fatal("unexpected terminal review", err)
+	}
+	privateReport(t, append(args, ids...), ids, "new", "duplicate", "duplicate")
+	save(t, append(args, ids[2])...)
+	execute(t, testStore, 0, "memory", "update", "--revision", "1", ids[2], "Private edit")
+	after, err := group.Preview(ctx, testStore, false)
+	if err == nil || after.Conflicts != 1 || after.New != 0 || after.Skipped != 0 ||
+		after.Action(ids[2]) != "conflict" || after.Action(ids[0]) != "pending" || after.Action(ids[1]) != "pending" {
+		t.Fatal("expected two pending notes and a conflict", err)
+	}
+	rows := privateReport(t, append(args, ids...), ids, "new", "duplicate", "conflict")
+	if !strings.Contains(rows[0]["reason"], "pending") || !strings.Contains(rows[1]["reason"], "pending") ||
+		after.Save(ctx, testStore) == nil {
+		t.Fatal("the whole selection must remain blocked")
 	}
 }
