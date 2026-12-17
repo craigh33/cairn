@@ -22,13 +22,12 @@ func TestSwitchPreferenceCorrection(t *testing.T) {
 			for _, tool := range pair {
 				runProject(t, 0, "switch", tool, "--capture", "--apply")
 			}
-			const old = "always list test results."
+			const old = "When you open a PR for this project, include the test commands and their results."
 			const next = "always list commands and results."
-			submitPrompt(t, pair[0], repo, "For this repo, "+old)
+			submitPrompt(t, pair[0], repo, old)
 			id := suggestions(t).Items[0].ID
 			runProject(t, 0, "preferences", "approve", id, "1", "claude,codex")
-			submitPrompt(t, pair[1], repo, "For this repo, "+next)
-			correction := suggestions(t).Items[1].ID
+			correction := submitCorrection(t, pair[1], repo, next)
 			check := func(want, absent string) {
 				t.Helper()
 				for _, tool := range pair {
@@ -49,10 +48,22 @@ func TestSwitchPreferenceCorrection(t *testing.T) {
 			check(next, old)
 			runProject(t, 0, "preferences", "remove", id, "4")
 			runProject(t, 1, "preferences", "replace", id, "3", correction)
-			submitPrompt(t, pair[0], repo, "For this repo, "+old)
+			submitPrompt(t, pair[0], repo, old)
 			check("{}", old)
 		})
 	}
+}
+
+func submitCorrection(t *testing.T, tool, repo, next string) string {
+	t.Helper()
+	submitPrompt(t, tool, repo, "Update my project preference:\n"+next)
+	submitPrompt(t, tool, repo, "Please remember for this repo: "+next)
+	pending := suggestions(t)
+	if len(pending.Items) != 2 || pending.Revision != 3 ||
+		pending.Items[1].Text != next || len(pending.Items[1].Targets) > 0 {
+		t.Fatal("correction must stay private and deduplicate across phrasings")
+	}
+	return pending.Items[1].ID
 }
 
 func TestPreferenceCorrectionChangedDuringReview(t *testing.T) {

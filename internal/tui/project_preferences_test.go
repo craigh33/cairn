@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -16,6 +18,11 @@ import (
 )
 
 func capturePreference(t *testing.T, home, prompt string) {
+	t.Helper()
+	captureFrom(t, home, "codex", prompt)
+}
+
+func captureFrom(t *testing.T, home, provider, prompt string) {
 	t.Helper()
 	data, err := json.Marshal(
 		map[string]string{
@@ -31,7 +38,7 @@ func capturePreference(t *testing.T, home, prompt string) {
 	cmd := cli.Command("test", &out, &diag, func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 		return sqlite.Open(ctx, cfg.Database)
 	}, nil)
-	cmd.SetArgs([]string{"agent", "capture", "codex"})
+	cmd.SetArgs([]string{"agent", "capture", provider})
 	cmd.SetIn(bytes.NewReader(data))
 	if err = cmd.ExecuteContext(t.Context()); err != nil {
 		t.Fatal(err)
@@ -72,6 +79,106 @@ func TestReplaceProjectPreference(t *testing.T) {
 	s.show("codex · always include test commands")
 	s.press(tea.KeyEnter)
 	s.show("Corrected by codex")
+}
+
+func readPreferences(t *testing.T) cli.PreferenceReview {
+	t.Helper()
+	rules, err := cli.ProjectPreferences(
+		t.Context(),
+		func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			return sqlite.Open(ctx, cfg.Database)
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rules
+}
+
+func TestReplaceFromApprovedRule(t *testing.T) {
+	s, home := recipientSession(t)
+	s.complete(s.press('w'))
+	s.press('j')
+	s.press('c')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	capturePreference(t, home, "In this repo prefer short summaries")
+	captureFrom(t, home, "claude", "In this repo never skip tests")
+	s.complete(s.press('v'))
+	s.press('j')
+	s.press('3')
+	s.complete(s.press('y'))
+	before := readPreferences(t)
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 30})
+	s.show("x Replace")
+	s.press('?')
+	s.show("Start with the rule or a")
+	s.show("saved suggestion")
+	s.press(tea.KeyEsc)
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.press('j')
+	s.show("x Replace")
+	s.press('x')
+	s.show("Choose a saved suggestion")
+	s.show("Enter Compare")
+	s.show("always include test results")
+	if strings.Contains(s.model.View().Content, "prefer short summaries") {
+		t.Fatal("approved rule listed as a suggestion")
+	}
+	s.press('j')
+	s.press(tea.KeyEnter)
+	s.show("Replace approved rule?")
+	s.show("↑↓ Scroll")
+	s.show("Suggested · claude")
+	s.show("never skip tests")
+	s.press(tea.KeyEsc)
+	s.show("› never skip tests")
+	s.press(tea.KeyEsc)
+	s.show("› claude, codex · prefer short")
+	if readPreferences(t).Revision != before.Revision {
+		t.Fatal("cancelling a comparison changed the list")
+	}
+	s.model.Update(tea.WindowSizeMsg{Width: 92, Height: 26})
+	s.press(tea.KeyEnter)
+	s.show("x Replace this rule with a saved suggestion")
+	s.press(tea.KeyEsc)
+	s.press('x')
+	s.press('j')
+	s.press(tea.KeyEnter)
+	s.show("Keep recipients · claude, codex")
+	s.show("Current · codex")
+	s.show("prefer short summaries")
+	s.show("Suggested · claude")
+	s.show("never skip tests")
+	s.complete(s.press('y'))
+	s.show("claude, codex · never skip tests")
+	s.show("Review · always include test results")
+	after := readPreferences(t)
+	if after.Revision != before.Revision+1 || len(after.Items) != 2 ||
+		after.Items[0].ID != before.Items[0].ID || after.Items[1].ID != before.Items[1].ID ||
+		after.Items[1].Source != before.Items[1].Source || after.Items[1].CorrectedBy != before.Items[2].Source ||
+		!slices.Equal(after.Items[1].Targets, before.Items[1].Targets) {
+		t.Fatal("replacement changed the wrong rule or lost its origin or recipients")
+	}
+}
+
+func TestReplaceFromApprovedRuleRejectsStaleReview(t *testing.T) {
+	s, home := recipientSession(t)
+	capturePreference(t, home, "For this repo always include test commands")
+	s.complete(s.press('v'))
+	s.press('2')
+	s.complete(s.press('y'))
+	s.press('x')
+	s.press(tea.KeyEnter)
+	s.show("Replace approved rule?")
+	capturePreference(t, home, "For this repo never skip lint")
+	before := readPreferences(t)
+	s.complete(s.press('y'))
+	s.show("preferences changed")
+	if readPreferences(t).Revision != before.Revision {
+		t.Fatal("stale confirmation changed the list")
+	}
 }
 
 func TestSwitchProjectPreferences(t *testing.T) {

@@ -130,21 +130,29 @@ Startup refreshes the active project’s portable notes and enabled Claude topic
 
 ### Project preferences
 
-Overview counts saved suggestions awaiting review in this checkout. Press **r** to refresh after a session and **v** to review. Suggestions stay private until you approve recipients.
+In [Switch agent](#switch-agents), enable capture (**c**) for the agent you’re teaching and startup (**s**) for each recipient. Choose **c** on both sides to teach either agent. Review each client’s hooks.
 
-| Starting point | What to do |
+Try “When you open a PR for this project, include the test commands and their results.” Cairn saves a private suggestion. Open Cairn or press **r** on Overview to refresh the count.
+
+1. Press **v**, select the suggestion and press **r** to choose recipients. Include the original agent if it should receive future corrections.
+2. Toggle agents with **Space**, review with **Enter** and confirm with **y**. This replaces the recipient list. Hosted agents can receive the rule. Codex can treat it as a developer instruction.
+3. Start a fresh session in the same checkout. Ask “Draft the PR description for this change.” [What the agent receives](providers/switching.md#project-preferences) depends on its startup settings.
+
+**Correct a rule.** Try “Update my project preference to always list failed checks first in PR descriptions.” The original stays active until review.
+
+1. Open **Project preferences** (**v**). Press **x** on either the original rule or the saved suggestion. Select the other.
+2. Press **Enter** to compare, **↑↓** to scroll and **y** to confirm. **Esc** cancels. Cairn keeps the source and recipients and records who suggested the correction.
+
+To edit directly, press **e** and approve recipients again. **d** removes a rule. Existing sessions can retain earlier text.
+
+| Task | What to do |
 | --- | --- |
-| Existing memories | Press **v** on Overview. Cairn checks up to 128 project notes for short instructions. On a **Found** row, press **g** to cycle through sources, **Enter** to preview and **y** to save. **d** hides this wording in the checkout. |
-| Missing or hidden rule | Open **Memories**, expand a group with **g** and press **v** on an unrestricted project note. Confirm with **y**. Editing the note later leaves the saved rule alone. |
-| New prompt | Enable **c** in **Switch agent** on the sending client. In a new session, say “For this repo, always include test results in PR descriptions.” Cairn checks short, single-line English prompts locally and saves matches in your configured database. |
+| Use an existing memory | Press **v** on Overview. Cairn checks up to 128 project notes. On a **Found** row, use **g** to change sources, **Enter** to preview and **y** to save a suggestion. **d** hides this wording in the checkout. |
+| Find a missing or hidden rule | In **Memories**, expand a group with **g** and press **v** on an unrestricted project note. Confirm with **y**. Later note edits leave the rule alone. |
+| Set up a recipient | Enable agents in **Settings → Providers**. For **Startup off**, use **w** on Overview, select the agent and press **s**, **Enter**, **y**. Paused recipients stay approved until you replace the list. For a changed or missing hook, use **w** then **i** to inspect the files. Review commands in the agent’s `/hooks` screen. |
+| Stop capture | Apply **s** in **Switch agent** to keep startup only. Re-enabling startup resumes delivery. |
 
-**Choose recipients.** Press **v** on Overview, select a saved suggestion and press **r**. Toggle agents with **Space**, review with **Enter** and confirm with **y**. This replaces the recipient list. Hosted agents can receive the text. Codex can treat it as a developer instruction.
-
-**Set up a recipient.** Enable a disabled agent in **Settings → Providers**. For **Startup off**, return to Overview, press **w**, select the agent and press **s**. Review with **Enter** and confirm with **y**. Paused recipients stay approved until you replace the list. For a missing or changed hook, use **w** then **i** to check the files. Review commands in the agent’s `/hooks` screen and start a new session.
-
-**Correct a rule.** On a suggestion, press **x** and select the approved rule it replaces. Compare both with **Enter**. Press **y** to keep the original ID, source and recipients, record the correction and remove the suggestion. **e** edits a rule and clears recipients. **d** removes it. Existing sessions retain earlier context.
-
-Detection looks for “always”, “never” or “prefer” and can miss rules. Keep sensitive details out. A configured PostgreSQL server receives saved suggestions. Each checkout supports 64 rules of up to 320 bytes each. Apply **s** in **Switch agent** to stop capture and retain startup. Re-enabling startup resumes delivery. Memory backups omit preferences. [Save a portable copy](#take-a-preference-to-another-machine) to reuse a rule elsewhere.
+Cairn checks short English requests locally. You can put a rule like “Always run tests” on the line after “Remember for this repo”. Use one rule per prompt, up to 320 bytes total. Detection is best effort. Keep sensitive details out. Your configured database (SQLite or PostgreSQL) stores up to 64 rules per checkout. Memory backups omit preferences. [Export a portable copy](#take-a-preference-to-another-machine) to reuse one elsewhere.
 
 ### Personal defaults
 

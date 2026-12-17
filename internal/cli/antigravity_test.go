@@ -55,6 +55,26 @@ func gravityHook(t *testing.T, action, repo string, extra map[string]any) string
 	return strings.TrimSpace(out.String())
 }
 
+func TestSwitchAntigravityPreferenceUpdate(t *testing.T) {
+	_, repo := gravityHome(t, gravity)
+	runProject(t, 0, "switch", gravity, "--capture", "--apply")
+	const rule = "list test commands and results in PR descriptions."
+	for _, text := range []string{
+		"Update my project preference: include tests for the next PR.",
+		"Remember for this project:\n" + rule,
+		"Update my project preference to " + rule,
+	} {
+		if got := gravityHook(t, "capture", repo, map[string]any{"lastUserInput": text}); got != "{}" {
+			t.Fatal("unexpected capture response")
+		}
+	}
+	r := suggestions(t)
+	if r.Revision != 1 || len(r.Items) != 1 || r.Items[0].Text != rule || r.Items[0].Source != gravity ||
+		len(r.Items[0].Targets) != 0 || strings.Contains(gravityHook(t, "session-start", repo, nil), rule) {
+		t.Fatal("expected just one private rule with no recipients")
+	}
+}
+
 func TestSwitchAntigravityMemory(t *testing.T) {
 	_, repo := gravityHome(t, gravity)
 	preview := runProject(t, 0, "switch", gravity, "--capture")
