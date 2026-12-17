@@ -3,15 +3,21 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/craigh33/cairn/db/migrations"
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/internal/repository/sqlite"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestMemoryCommands(t *testing.T) {
@@ -40,5 +46,133 @@ func TestMemoryCommands(t *testing.T) {
 	}
 	if got := run(0, "memory", "show", note.ID); got != note.ID+"  r2  second\n" {
 		t.Fatal(got)
+	}
+}
+
+// Build the v0.1.0 schema directly. Opening through sqlite.Open would already
+// have applied the newer migrations before the first CLI command.
+func legacyMemoryStore(t *testing.T, path, root string) models.Memory {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	if _, err = db.ExecContext(ctx, "CREATE TABLE cairn_schema (version INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"001.sql", "002.sql", "003.sql", "004.sql"} {
+		script, e := migrations.Scripts.ReadFile(name)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, err = db.ExecContext(ctx, string(script)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.ExecContext(ctx, "INSERT INTO cairn_schema (version) VALUES ($1)", i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := &repository.Notes{DB: db}
+	svc := service.NewMemories(store)
+	note, err := svc.Add(ctx, models.Scope{Project: "garden"}, "original decision")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = dotfiles.Backup(root, []models.Memory{note}); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.RecordBaseline(ctx, root, note); err != nil {
+		t.Fatal(err)
+	}
+	edited, err := svc.Update(ctx, note.ID, note.Revision, "private decision")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return edited
+}
+
+func TestMemoryReadsPreserveLegacyStore(t *testing.T) {
+	home := privateHome(t)
+	path, root := filepath.Join(home, "legacy.sqlite"), filepath.Join(home, ".cairn")
+	t.Setenv("CAIRN_DATABASE", path)
+	note := legacyMemoryStore(t, path, root)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"memory", "list", "--project", "garden"},
+		{"memory", "search", "--project", "garden", "decision"},
+		{"memory", "show", note.ID},
+	} {
+		if got := runProject(t, 0, args...); got != note.ID+"  r2  "+note.Content+"\n" {
+			t.Fatalf("%s lost the private edit", args[1])
+		}
+	}
+	if out := runProject(t, 0, "memory", "push", "--dry-run", note.ID); !strings.Contains(out, note.Content) {
+		t.Fatal("missing push preview")
+	}
+	backup := filepath.Join(home, "backup")
+	runProject(t, 0, "memory", "backup", "--project", "garden", backup)
+	checkFile(t, filepath.Join(backup, note.Path), note.Content)
+	checkFile(t, filepath.Join(root, note.Path), "original decision")
+	checkFile(t, path, string(before))
+
+	// The first intentional write must still upgrade and honour the old baseline.
+	runProject(t, 0, "memory", "push", note.ID)
+	checkFile(t, filepath.Join(root, note.Path), note.Content)
+}
+
+func TestMemoryReadsMissingStore(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "missing")
+	t.Setenv("CAIRN_DATABASE", filepath.Join(dir, "private.sqlite"))
+	for _, args := range [][]string{{"memory", "list", "--json"}, {"memory", "search", "--json", "decision"}} {
+		if got := runProject(t, 0, args...); got != "[]\n" {
+			t.Fatal("expected an empty result")
+		}
+	}
+	for _, args := range [][]string{{"memory", "show", "unknown"}, {"memory", "push", "--dry-run", "unknown"}} {
+		var out, diag bytes.Buffer
+		code := cli.Execute(t.Context(), args, "test", &out, &diag, switchStore)
+		if code != 1 || out.Len() != 0 || !strings.Contains(diag.String(), "note not found") {
+			t.Fatalf("expected a missing note for %s, got %d %s", args[1], code, diag.String())
+		}
+	}
+	backup := filepath.Join(home, "backup")
+	runProject(t, 0, "memory", "backup", backup)
+	raw, err := os.ReadFile(filepath.Join(backup, "cairn.json"))
+	var m models.Manifest
+	if err != nil || json.Unmarshal(raw, &m) != nil || m.Validate() != nil || len(m.Entries) != 0 {
+		t.Fatal("expected an empty backup")
+	}
+	if _, err = os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("read created the database directory")
+	}
+}
+
+func TestMemoryReadsRejectNewerSchema(t *testing.T) {
+	home := privateHome(t)
+	path := filepath.Join(home, "future.sqlite")
+	t.Setenv("CAIRN_DATABASE", path)
+	note := legacyMemoryStore(t, path, filepath.Join(home, ".cairn"))
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.ExecContext(t.Context(), "INSERT INTO cairn_schema (version) VALUES (999)"); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(home, "backup")
+	runProject(t, 1, "memory", "list", "--project", "garden")
+	runProject(t, 1, "memory", "search", "--project", "garden", "decision")
+	runProject(t, 1, "memory", "show", note.ID)
+	runProject(t, 1, "memory", "push", "--dry-run", note.ID)
+	runProject(t, 1, "memory", "backup", "--project", "garden", backup)
+	if _, err = os.Stat(backup); !os.IsNotExist(err) {
+		t.Fatal("backup was written for an unsupported schema")
 	}
 }
