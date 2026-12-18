@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.2.0](https://github.com/craigh33/cairn/compare/v0.1.0...v0.2.0) (2026-12-18)
+
+
+### Features
+
+* **cli:** report pending memory conflicts without exposing details ([#112](https://github.com/craigh33/cairn/issues/112)) ([84a1c40](https://github.com/craigh33/cairn/commit/84a1c4022b66933195642e632c3e19994cf98165))
+* compare changed lines when reviewing memory conflicts ([#79](https://github.com/craigh33/cairn/issues/79)) ([d1076bf](https://github.com/craigh33/cairn/commit/d1076bfd0a0b2dabc1c185afb5ec1c339b5ac39d))
+* **import:** explain private memory decisions before saving ([#108](https://github.com/craigh33/cairn/issues/108)) ([7fe7867](https://github.com/craigh33/cairn/commit/7fe7867f517969fa1ab2d2c579e0649a3a55885f))
+* **preferences:** find project rules in existing memories for review ([#97](https://github.com/craigh33/cairn/issues/97)) ([4dae03a](https://github.com/craigh33/cairn/commit/4dae03a2b556e4eecefa4443f8f3ebb8ffbfe24d))
+* **preferences:** opt in to personal defaults by project and recipient ([#100](https://github.com/craigh33/cairn/issues/100)) ([3469dad](https://github.com/craigh33/cairn/commit/3469dada4ab479cecbde520e23ec55369e772bf5))
+* **preferences:** propose a project rule from a saved memory ([#95](https://github.com/craigh33/cairn/issues/95)) ([24a6ac2](https://github.com/craigh33/cairn/commit/24a6ac26a492e61ec58a4ce8c405318cf4a5b639))
+* **preferences:** recognise project instructions and simplify corrections ([#106](https://github.com/craigh33/cairn/issues/106)) ([bf5e99f](https://github.com/craigh33/cairn/commit/bf5e99f651904f2aa52120c3ce139962e7757359))
+* **preferences:** take reviewed project rules to another machine ([#98](https://github.com/craigh33/cairn/issues/98)) ([b12fcdd](https://github.com/craigh33/cairn/commit/b12fcdd63255f7aa0ba54c3bf5b23dc10475c9a5))
+* preview portable imports and skip duplicates by default ([#80](https://github.com/craigh33/cairn/issues/80)) ([be54d90](https://github.com/craigh33/cairn/commit/be54d900f1d846c5bde8b089f5555095c81b2370))
+* replace an approved project rule with a reviewed suggestion ([#76](https://github.com/craigh33/cairn/issues/76)) ([b1dfacd](https://github.com/craigh33/cairn/commit/b1dfacdc5608cd577a3c62178c093a7681f3d9d9))
+* review private memories and portable files in separate groups ([#85](https://github.com/craigh33/cairn/issues/85)) ([abd275b](https://github.com/craigh33/cairn/commit/abd275bc57cef9a2845ec88c86b7d44aeb0b8d6b))
+* review private memories before importing a selection ([#82](https://github.com/craigh33/cairn/issues/82)) ([3e13bd5](https://github.com/craigh33/cairn/commit/3e13bd5d7fd628adc7f9b22f7ebc9107527c6cb3))
+* **setup:** connect several agents in one project review ([#122](https://github.com/craigh33/cairn/issues/122)) ([a04055d](https://github.com/craigh33/cairn/commit/a04055ddf05758f09271013595a3fdd82d76c47a))
+* share project memories and preferences across agents with optional Obsidian sync ([#71](https://github.com/craigh33/cairn/issues/71)) ([35ac557](https://github.com/craigh33/cairn/commit/35ac557ae740bf3eb4702faa4b56223988cda336))
+* show how to recall project decisions after switching agents ([#60](https://github.com/craigh33/cairn/issues/60)) ([2331e23](https://github.com/craigh33/cairn/commit/2331e2377f2ef1d2c1322ee15c8c84cb8cc7daa1))
+* show memory results and simplify skill selection on first launch ([#56](https://github.com/craigh33/cairn/issues/56)) ([b3700ff](https://github.com/craigh33/cairn/commit/b3700ff78f38c1b275a32a0dc01d3a0003732005))
+* switch project skills and recall Cairn memories in Claude Code and Codex ([#58](https://github.com/craigh33/cairn/issues/58)) ([525ea9b](https://github.com/craigh33/cairn/commit/525ea9ba6bc3a2a7b8009276302925b6aadc1d88))
+* **switch:** check project memory and startup settings before switching ([#94](https://github.com/craigh33/cairn/issues/94)) ([6dc2168](https://github.com/craigh33/cairn/commit/6dc216870a7c14a64d739c06fef0a012a1fa9114))
+* **tui:** continue reviewing pending memory conflicts after each decision ([#114](https://github.com/craigh33/cairn/issues/114)) ([99a4cba](https://github.com/craigh33/cairn/commit/99a4cbac63dd480e5a3904cf56197862b95f2c10))
+* **tui:** explain project memory access when switching agents ([#110](https://github.com/craigh33/cairn/issues/110)) ([61579e0](https://github.com/craigh33/cairn/commit/61579e0d3ebaf49e2044a7a273a5c26ed19a938d))
+* **tui:** open saved memories by provider and scope ([#86](https://github.com/craigh33/cairn/issues/86)) ([b720162](https://github.com/craigh33/cairn/commit/b720162a282fbe1d078b63607f0a8798c1f70e89))
+* **tui:** preview and filter portable imports by action ([#89](https://github.com/craigh33/cairn/issues/89)) ([25776b8](https://github.com/craigh33/cairn/commit/25776b8bf70bd1e9d6645ef03f68d3b34121ef67))
+* **tui:** show import totals by destination ([#90](https://github.com/craigh33/cairn/issues/90)) ([0696d8c](https://github.com/craigh33/cairn/commit/0696d8c0063f7906977f502280abca15b4c22466))
+* **tui:** show pending project suggestions on Overview ([#104](https://github.com/craigh33/cairn/issues/104)) ([51c7544](https://github.com/craigh33/cairn/commit/51c75441a4ec7945fb665d449c5c6a8cebe457f7))
+* wrap up project work and refresh memories when the next agent starts ([#62](https://github.com/craigh33/cairn/issues/62)) ([2d2bf14](https://github.com/craigh33/cairn/commit/2d2bf149f9662e5f375811c354baf9d128def2dc))
+
+
+### Bug Fixes
+
+* **brew:** open a fresh formula PR per candidate and close superseded reviews ([#124](https://github.com/craigh33/cairn/issues/124)) ([9c500c8](https://github.com/craigh33/cairn/commit/9c500c8b0157e6667ecb07d3f9a96260aa4bc2d7))
+* **import:** keep identical notes with different sharing restrictions separate ([#109](https://github.com/craigh33/cairn/issues/109)) ([969858a](https://github.com/craigh33/cairn/commit/969858ac6a72bcddda28df92f2dc9aa088db282c))
+* **import:** skip repeated private notes unless explicitly included ([#87](https://github.com/craigh33/cairn/issues/87)) ([3b12ea1](https://github.com/craigh33/cairn/commit/3b12ea1c509e03dd95d2dd27bf04c2ac4510cf35))
+* keep project recall available when startup refresh times out ([#74](https://github.com/craigh33/cairn/issues/74)) ([f88cbde](https://github.com/craigh33/cairn/commit/f88cbdee4eb97e7a933433a935ae87d0db122875))
+* **memory:** keep reads and previews from migrating the database ([#119](https://github.com/craigh33/cairn/issues/119)) ([edfa092](https://github.com/craigh33/cairn/commit/edfa0926690bb94362be903c272ea0668c7a7ab6))
+* **preferences:** explain personal defaults skipped at startup ([#116](https://github.com/craigh33/cairn/issues/116)) ([0eb4648](https://github.com/craigh33/cairn/commit/0eb464800b50684013d2a439dc29fd5b40b89a4f))
+* save pulled memories and their source agreement together ([#81](https://github.com/craigh33/cairn/issues/81)) ([b9223cb](https://github.com/craigh33/cairn/commit/b9223cb1884fb2b06c5fe54a74b558cfbd489dc0))
+* **switch:** bind agent approval to the checkout and storage ([#121](https://github.com/craigh33/cairn/issues/121)) ([72112ab](https://github.com/craigh33/cairn/commit/72112ab448960a6775fc6628724d0b5f7513e7bf))
+* **switch:** find synced Claude memories for a named checkout ([#88](https://github.com/craigh33/cairn/issues/88)) ([c4e785a](https://github.com/craigh33/cairn/commit/c4e785af5a38f9c49be6504b7a5f10cdecd718ee))
+* **tui:** show startup and hook status when choosing recipients ([#101](https://github.com/craigh33/cairn/issues/101)) ([2343711](https://github.com/craigh33/cairn/commit/23437112657a009a36d33badda93898f91fd79e9))
+
 ## 0.1.0 (2026-12-14)
 
 
