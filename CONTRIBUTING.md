@@ -47,9 +47,11 @@ If the original workflow cannot start and a verified candidate tag already exist
 
 The [Cairn tap](docs/releases/homebrew.md) lives in this repository. After verified binaries are published, CI Release calls the Homebrew workflow. It checks the tag target against the release commit and release digests, generates one formula and tests the same bytes on Linux and macOS with read-only permissions. Only the proposal job can push a review branch and open or update its pull request. The repository's default Actions token is sufficient. No cross-repository token is required.
 
-Review `automation/homebrew-cairn-rc` for candidates and `automation/homebrew-cairn` for stable releases. Each PR links its release and verification run. Check both before merging. If GitHub requests approval for the bot PR's checks, verify that only the expected formula changed before approving the run. A push changing only `Formula/` still publishes a candidate. It skips the automatic formula refresh to prevent an endless sequence of release PRs.
+Each candidate gets its own branch, such as `automation/homebrew-cairn-v0.2.0-rc.59`. Expect one commit from `main` changing only `Formula/cairn-rc.rb`. Once a newer verified candidate has an open PR or has landed on `main`, the workflow closes older, unmodified bot PRs. It leaves drafts, forks and maintainer edits for manual review. Stable releases keep `automation/homebrew-cairn`.
 
-To retry a failed handoff, dispatch **Homebrew** from `main` with the published tag. For example, use `gh workflow run homebrew.yaml --ref main -f tag=v0.1.0-rc.5` while that candidate is current. This verifies the release again without republishing it. A newer version on main or the review branch blocks a downgrade. Hand edits on an automation branch require maintainer review.
+Check the linked release, verification run and file list before approving a bot run or merging. A push changing only `Formula/` still publishes a candidate. It skips the automatic formula refresh to prevent an endless sequence of release PRs.
+
+To retry a failed handoff, dispatch **Homebrew** from `main` with the published tag. For example, use `gh workflow run homebrew.yaml --ref main -f tag=v0.1.0-rc.5` while that candidate is current. This verifies the release again without republishing it. A retry reuses the same candidate branch and open PR. A newer version on `main` or in review blocks a downgrade.
 
 ## Database checks
 
