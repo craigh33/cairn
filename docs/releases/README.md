@@ -1,8 +1,8 @@
 # Cairn
 
-Run Cairn in your project to [import a decision](#first-launch), find it later and choose when to share it. If you have a trusted [portable library](https://github.com/craigh33/cairn/blob/main/docs/usage.md#restore-on-another-machine), restore it as `~/.cairn` before the first launch.
+Use Cairn to [import a decision](#first-launch), find it later and choose when to share it. On a new machine, restore your trusted [portable library](https://github.com/craigh33/cairn/blob/main/docs/usage.md#restore-on-another-machine) as `~/.cairn` before launch.
 
-**Upgrading?** [Back up your database](https://github.com/craigh33/cairn/blob/main/docs/architecture/storage.md#upgrades-and-concurrent-edits) before opening a newer version. Launch can upgrade the schema and prevent an older binary from opening it.
+**Upgrading?** Keep your library in place and [back up the full database](https://github.com/craigh33/cairn/blob/main/docs/architecture/storage.md#upgrades-and-concurrent-edits) first. Version 0.1.0 cannot open the upgraded database.
 
 ## Homebrew
 
@@ -27,7 +27,7 @@ The installer prints the full path. Run `cairn` if the directory is on your PATH
 
 ## First launch
 
-Choose your providers with **Space** and save with **Enter**. Leave all unchecked for a standalone library. Cairn refreshes portable notes and, when enabled, Claude Code memory topics on launch.
+Run `cairn` in your project. If prompted, choose providers with **Space** and save with **Enter**. Leave all unchecked for a standalone library. With a saved list, Cairn immediately refreshes portable notes and, when enabled, Claude Code memory topics across projects.
 
 1. **Bring in a decision.** Press **p** on Overview to set a project and repository. Cursor requires a project. Press **i**, highlight a provider and press **f** to open a reviewed Markdown file by absolute path. Select with **Space**, review with **r** and save with **y**. To write a new note, open **Memories** and press **a**, then **Ctrl+S** and **y**.
 2. **Find it.** Return to Overview with **Esc**. Press **/** and search for a phrase from the note. Notes stay in the configured private database. To take one to another machine, press **s** on the note and review a copy in **.cairn**.

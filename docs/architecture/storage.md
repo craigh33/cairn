@@ -8,7 +8,7 @@ For PostgreSQL, configure a service in `~/.pg_service.conf` and keep authenticat
 
 ## Memory comparisons
 
-Schema 7 adds a private history row per source and memory. Back up the database before the first writable open if you may need to downgrade. Earlier versions reject the upgraded database. Existing comparison hashes still protect private changes. Cairn records a full base when the two copies agree, a safe refresh succeeds or you approve a version.
+Schema 7 adds a private history row per source and memory. Existing comparison hashes still protect private changes. Cairn records a full base when the two copies agree, a safe refresh succeeds or you approve a version.
 
 The private database holds the accepted source text, identity, fingerprint and review revision. It keeps independent records for the portable checkout, Claude topics and manually selected Markdown files. Explicit file imports store a hash of the location. Deletion removes the base text and retains the fingerprint and revision to suppress unchanged imports. A conflict decision updates the private memory and agreement in one transaction. History stays out of portable exports, agent results and note backups.
 
@@ -24,7 +24,7 @@ Each approval includes the project, library, checkout path and directory identit
 
 ## Project preferences
 
-Schema 6 adds a revisioned list per checkout, project and library binding in SQLite and PostgreSQL. The first writable open upgrades the database, including a normal launch with refresh. **Back up the database before upgrading** if you may need to return to an earlier binary. Older binaries reject the new schema. Read-only previews of schema 5 report an empty list.
+Schema 6 adds a revisioned list per checkout, project and library binding in SQLite and PostgreSQL. Read-only previews of schema 5 report an empty list.
 
 A single conditional write checks the previous revision. An edit clears recipients. Removing the last item keeps the revision to reject stale approvals. The configured database is trusted and contains the rule text, source agent and approved recipients. Protect write access because approved rules can reach a model with developer priority. Local grants control startup and capture per provider. Memory backups omit preferences.
 
@@ -36,7 +36,7 @@ Exports and removals briefly reserve the library with an empty `.cairn-preferenc
 
 ## Private handoffs
 
-Schema 5 adds one revisioned handoff per project, repository and library binding in the configured database. Upgrading applies this change on the next writable open. Earlier binaries reject the newer schema. Back up the database before upgrading if you may need to downgrade. A clear removes the summary and preserves a revision to reject stale writes. The handoff stays out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read its contents.
+Schema 5 adds one revisioned handoff per project, repository and library binding in the configured database. A clear removes the summary and preserves a revision to reject stale writes. The handoff stays out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read its contents.
 
 ## Managed configuration
 
@@ -46,9 +46,40 @@ Adoption records identical source files locally. Restoring a library on a new ma
 
 ## Upgrades and concurrent edits
 
-Each open applies pending embedded SQL scripts in one transaction. An unsupported newer schema or failed migration stops the operation. Keep a backup before upgrading. PostgreSQL uses a transaction advisory lock to serialise schema changes. SQLite uses one connection per process with a five-second lock wait. PostgreSQL uses the server's transaction and lock settings. Updates and deletes compare the supplied revision in the write itself. If another writer wins, inspect the new record before retrying.
+**Back up the full database before upgrading or changing channels.** Version 0.1.0 uses schema 4. Version 0.2.0-rc.9 introduced schema 7. A normal launch or `cairn sync` can apply the upgrade automatically. Version 0.1.0 refuses to open a newer schema.
 
-A preference suggested from a memory keeps a copy of the rule, its source and the reviewed note ID and revision. Approval and later edits belong to the preference. Older release candidates may reject unfamiliar sources or discard this history when saving preferences. Keep a backup before switching versions.
+1. Close Cairn and pause agent hooks and other writers. Check `cairn --version` and `cairn settings list` for the active driver, database and library. Check any masked connection override separately.
+2. Keep private copies of your portable library and machine settings, including `profile.toml` and `defaults/` under `~/.local/state/cairn/` if present.
+3. Back up the database as described below. A [note export](#transfer-and-recovery) covers one scope and omits comparison history, preferences and handoffs. Some builds, including 0.2.0-rc.52, can upgrade the database when you run `cairn memory backup`.
+
+### SQLite
+
+Run these commands in a new private directory outside Git with SQLite 3.27 or later. Substitute your configured path if it differs.
+
+```sh
+sqlite3 -readonly "$HOME/.local/state/cairn/cairn.sqlite" "VACUUM INTO 'cairn-before.sqlite'"
+sqlite3 -readonly cairn-before.sqlite 'PRAGMA integrity_check; SELECT MAX(version) FROM cairn_schema; SELECT COUNT(*) FROM cairn_notes;'
+```
+
+Check for `ok`, the expected schema version and the total note count across all projects and personal notes. Keep the snapshot untouched.
+
+### PostgreSQL
+
+Use [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html) in custom format on the dedicated database. Restore with [pg_restore](https://www.postgresql.org/docs/current/app-pgrestore.html) into a new, empty database. Check for errors and compare the schema version and note count with the original using the two `SELECT` queries above.
+
+### Rolling back
+
+Preserve the upgraded database and library. They contain changes made since the backup.
+
+1. In a separate profile, restore the pre-upgrade library and settings. Version 0.1.0 rejects the empty provider list newer versions allow.
+2. Set `sqlite_path` to a working copy of the snapshot or `postgres_service` to the restored database. Check the target with `cairn settings list`, including any environment overrides.
+3. Use the older binary to verify a familiar note in each scope before resuming work.
+
+### Concurrent edits
+
+Each writable open applies pending embedded SQL scripts in one transaction. An unsupported newer schema or failed migration stops the operation. PostgreSQL uses a transaction advisory lock to serialise schema changes. SQLite uses one connection per process with a five-second lock wait. PostgreSQL uses the server's transaction and lock settings. Updates and deletes compare the supplied revision in the write itself. If another writer wins, inspect the new record before retrying.
+
+A preference suggested from a memory keeps a copy of the rule, its source and the reviewed note ID and revision. Approval and later edits belong to the preference. Older release candidates may reject unfamiliar sources or discard this history when saving preferences.
 
 ## Transfer and recovery
 
