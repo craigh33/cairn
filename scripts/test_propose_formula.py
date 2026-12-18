@@ -1,6 +1,8 @@
 """Use a disposable Git remote and fake review API for Homebrew delivery."""
 
 import contextlib
+from copy import deepcopy
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -8,11 +10,21 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import propose_formula as tap
 
-BRANCH = "automation/homebrew-cairn-rc"
 PATH = "Formula/cairn-rc.rb"
+
+
+def branch(version):
+    return f"automation/homebrew-cairn-v0.1.0-rc.{version}"
+
+
+def review(number, head):
+    return {"number": number, "state": "open", "draft": False, "user": {"login": tap.BOT},
+            "base": {"ref": "main"}, "head": {"repo": {"full_name": tap.REPO},
+                                               "ref": branch(number), "sha": head}}
 
 
 def formula(version):
@@ -42,9 +54,9 @@ class ProposalTests(unittest.TestCase):
         tap.git("push", "-q", "origin", "main")
 
     def update(self, version):
-        return tap.update_branch(PATH, BRANCH, formula(version), "chore(brew): update")
+        return tap.update_branch(PATH, branch(version), formula(version), "chore(brew): update")
 
-    def test_replay_and_reordered_delivery(self):
+    def test_one_commit_per_candidate_and_no_downgrade_on_main(self):
         self.assertIsNone(self.update(4))
         self.assertIsNone(self.update(5))
         first = self.update(6)
@@ -52,29 +64,32 @@ class ProposalTests(unittest.TestCase):
         Path("other").write_text("unrelated")
         self.publish()
         latest = self.update(10)
-        self.assertIsNone(self.update(9))
-        self.assertEqual(tap.git("rev-parse", "origin/" + BRANCH), latest)
+        self.assertEqual(self.update(10), latest)
+        self.assertEqual(tap.git("rev-parse", "origin/" + branch(6)), first)
+        self.assertEqual(tap.git("rev-parse", "origin/" + branch(10)), latest)
         self.assertEqual(tap.git("diff", "--name-only", f"main...{latest}"), PATH)
-        tap.git("merge-base", "--is-ancestor", first, latest)
+        self.assertEqual(tap.git("log", "-1", "--format=%P", latest), tap.git("rev-parse", "main"))
+        self.assertEqual(tap.git("rev-list", "--count", f"main..{latest}"), "1")
+        self.assertEqual(self.update(6), first)
         Path(PATH).write_bytes(formula(10))
         self.publish()
         self.assertIsNone(self.update(10))
         self.assertTrue(self.update(11))
 
-    def test_racing_push_rechecks_latest(self):
+    def test_racing_push_reuses_the_winning_commit(self):
         original = subprocess.run
-        newer = []
+        winner = []
 
         def race(args, *a, **kw):
-            if args[:2] == ["git", "push"] and not newer:
-                newer.append(None)
-                newer[0] = self.update(8)
+            if args[:2] == ["git", "push"] and not winner:
+                winner.append(None)
+                winner[0] = self.update(7)
                 return subprocess.CompletedProcess(args, 1)
             return original(args, *a, **kw)
 
         with patch.object(subprocess, "run", side_effect=race):
-            self.assertIsNone(self.update(7))
-        self.assertEqual(tap.git("rev-parse", "origin/" + BRANCH), newer[0])
+            self.assertEqual(self.update(7), winner[0])
+        self.assertEqual(tap.git("rev-parse", "origin/" + branch(7)), winner[0])
 
     def test_formula_only_change_terminates_refresh(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci-release.yaml"
@@ -89,15 +104,22 @@ class ProposalTests(unittest.TestCase):
             self.assertEqual(subprocess.call(["bash", "-c", script]), 1)
 
     def test_unexpected_branch(self):
-        tap.git("switch", "-qc", BRANCH)
+        tap.git("switch", "-qc", branch(6))
         Path("unrelated").write_text("human edit")
         tap.git("add", ".")
         tap.git("commit", "-qm", "docs: hand edit")
-        tap.git("push", "-q", "origin", BRANCH)
+        tap.git("push", "-q", "origin", branch(6))
         old = tap.git("rev-parse", "HEAD")
         with self.assertRaisesRegex(ValueError, "author"):
             self.update(6)
-        self.assertEqual(tap.git("rev-parse", "origin/" + BRANCH), old)
+        self.assertEqual(tap.git("rev-parse", "origin/" + branch(6)), old)
+
+    def test_existing_branch_with_another_version_is_never_updated(self):
+        wrong = tap.proposal_commit("main", None, PATH, formula(7), "chore: wrong tag")
+        tap.git("push", "-q", "origin", f"{wrong}:refs/heads/{branch(6)}")
+        with self.assertRaisesRegex(ValueError, "different version"):
+            self.update(6)
+        self.assertEqual(tap.git("rev-parse", "origin/" + branch(6)), wrong)
 
     def test_generate_rejects_changed_tag(self):
         tag = "v0.1.0-rc.5"
@@ -122,10 +144,141 @@ class ProposalTests(unittest.TestCase):
 
     def test_review_creation_and_update(self):
         head = self.update(6)
-        pr = {"number": 1, "head": {"repo": {"full_name": tap.REPO}}, "user": {"login": tap.BOT}}
+        pr = review(6, head)
         with patch.object(tap, "api", side_effect=[[], [pr], [pr]]), \
                 patch.object(tap, "git", side_effect=[head, head, "moved"]), \
                 patch.object(subprocess, "run") as post:
-            for _ in range(3):
-                tap.open_review(BRANCH, head, "title", "body")
+            for _ in range(2):
+                tap.open_review(branch(6), head, "title", "body")
+            with self.assertRaisesRegex(ValueError, "moved"):
+                tap.open_review(branch(6), head, "title", "body")
             self.assertEqual([call.args[0][3] for call in post.call_args_list], ["POST", "PATCH"])
+
+    def test_replay_rejects_human_owned_or_moved_pull_request(self):
+        head = self.update(6)
+        for change in ({"user": {"login": "contributor"}}, {"draft": True},
+                       {"head": {**review(6, head)["head"], "sha": "b" * 40}}):
+            pr = {**review(6, head), **change}
+            with patch.object(tap, "api", return_value=[pr]), patch.object(tap, "git", return_value=head), \
+                    patch.object(subprocess, "run") as post:
+                with self.assertRaisesRegex(ValueError, "owner or head"):
+                    tap.open_review(branch(6), head, "title", "body")
+                post.assert_not_called()
+
+    def test_numeric_version_resets_across_series(self):
+        older, newer = review(99, "a" * 40), review(1, "b" * 40)
+        newer["head"]["ref"] = tap.review_branch("v0.2.0-rc.1")
+        self.assertGreater(tap.candidate_version(newer), tap.candidate_version(older))
+
+    def deliver(self, version, pulls, *, fail_create=False, on_create=None):
+        """Run the real Git proposal and emulate only GitHub's HTTP operations."""
+        data = formula(version)
+        out = Path("../download/verified")
+        out.mkdir(parents=True, exist_ok=True)
+        verified = out / "cairn-rc.rb"
+        verified.write_bytes(data)
+        env = {"RUNNER_TEMP": "../download", "DIGEST": hashlib.sha256(data).hexdigest(),
+               "GITHUB_RUN_ID": "123"}
+
+        def read(path):
+            if path.startswith("/pulls/"):
+                return deepcopy(pulls[int(path.split("/")[-1])])
+            query = parse_qs(urlsplit(path).query)
+            self.assertEqual(query["state"], ["open"])
+            self.assertEqual(query["base"], ["main"])
+            opened = [p for p in pulls.values() if p["state"] == "open"]
+            if "head" in query:
+                ref = query["head"][0].split(":")[1]
+                return [p for p in opened if p["head"]["ref"] == ref]
+            start = (int(query["page"][0]) - 1) * 100
+            return deepcopy(opened[start:start + 100])
+
+        original = subprocess.run
+
+        def write(args, *a, **kw):
+            if args[0] != "gh":
+                return original(args, *a, **kw)
+            if args[3] == "POST":
+                if fail_create:
+                    raise subprocess.CalledProcessError(1, args)
+                self.assertIn("head=" + branch(version), args)
+                self.assertIn("base=main", args)
+                self.assertNotIn(version, pulls)
+                pulls[version] = review(version, tap.git("rev-parse", "origin/" + branch(version)))
+                if on_create:
+                    on_create()
+            else:
+                self.assertEqual(args[3], "PATCH")
+                pr = pulls[int(args[4].split("/")[-1])]
+                if "state=closed" in args:
+                    pr["state"] = "closed"
+                else:
+                    self.assertEqual(pr["number"], version)
+            return subprocess.CompletedProcess(args, 0)
+
+        with patch.dict(os.environ, env), patch.object(tap, "generate", return_value=verified), \
+                patch.object(tap, "api", side_effect=read), patch.object(subprocess, "run", side_effect=write):
+            tap.propose(f"v0.1.0-rc.{version}")
+
+    def test_newer_review_supersedes_older_only_after_creation(self):
+        pulls = {}
+        self.deliver(6, pulls)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.deliver(10, pulls, fail_create=True)
+        self.assertEqual(pulls[6]["state"], "open")
+        self.deliver(10, pulls)
+        self.assertEqual(pulls[6]["state"], "closed")
+        head = pulls[10]["head"]["sha"]
+        self.deliver(10, pulls)
+        self.deliver(9, pulls)
+        self.assertNotIn(9, pulls)
+        self.assertEqual(pulls[10], review(10, head))
+        self.assertFalse(tap.git("ls-remote", "origin", f"refs/heads/{branch(9)}"))
+
+    def test_racing_newer_review_wins(self):
+        pulls = {}
+        newer = self.update(10)
+        self.deliver(9, pulls, on_create=lambda: pulls.update({10: review(10, newer)}))
+        self.assertEqual(pulls[9]["state"], "closed")
+        self.assertEqual(pulls[10]["state"], "open")
+
+    def test_only_untouched_bot_candidates_are_retired(self):
+        pulls = {i: review(i, "a" * 40) for i in range(100, 200)}
+        for pr in pulls.values():
+            pr["user"]["login"] = "contributor"
+        pulls[100]["user"]["login"] = tap.BOT
+        pulls[100]["head"]["ref"] = "automation/homebrew-cairn"
+        pulls[101]["user"]["login"] = tap.BOT
+        pulls[101]["head"]["repo"]["full_name"] = "other/cairn"
+        pulls[102]["user"]["login"] = tap.BOT
+        pulls[102]["draft"] = True
+        pulls[103]["user"]["login"] = tap.BOT
+        pulls[103]["head"]["ref"] = "automation/homebrew-cairn-v1.0.0"
+        pulls[104]["user"]["login"] = tap.BOT
+        pulls[104]["base"]["ref"] = "other"
+        pulls[6] = review(6, self.update(6))
+        pulls[7] = review(7, self.update(7))
+        pulls[8] = review(8, self.update(8))
+        pulls[8]["head"]["sha"] = "b" * 40
+        tap.git("switch", "-qc", branch(7), "origin/" + branch(7))
+        Path("other").write_text("human edit")
+        tap.git("add", ".")
+        tap.git("commit", "-qm", "docs: edit")
+        tap.git("push", "-q", "origin", branch(7))
+        pulls[7]["head"]["sha"] = tap.git("rev-parse", "HEAD")
+        tap.git("switch", "-q", "main")
+        self.deliver(10, pulls)
+        self.assertEqual([i for i, pr in pulls.items() if pr["state"] == "closed"], [6])
+
+    def test_cleanup_retries_after_replacement_merged(self):
+        pulls = {6: review(6, self.update(6))}
+        Path(PATH).write_bytes(formula(10))
+        self.publish()
+        self.deliver(10, pulls)
+        self.assertEqual(pulls[6]["state"], "closed")
+        self.assertNotIn(10, pulls)
+
+    def test_moved_replacement_does_not_close_prior_review(self):
+        pulls = {6: review(6, self.update(6))}
+        self.deliver(7, pulls, on_create=lambda: pulls[7]["head"].update(sha="a" * 40))
+        self.assertEqual(pulls[6]["state"], "open")

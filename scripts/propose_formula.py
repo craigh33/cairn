@@ -8,12 +8,18 @@ import subprocess
 import sys
 import tempfile
 
-from brew_formula import REPO, api, generate, parse_tag, require
+from brew_formula import REPO, TAG, api, generate, parse_tag, require
 from candidate import git
 
 BOT = "github-actions[bot]"
 EMAIL = f"41898282+{BOT}@users.noreply.github.com"
 MAIN = "refs/remotes/origin/main"
+RC_PATH = "Formula/cairn-rc.rb"
+RC_PREFIX = "automation/homebrew-cairn-"
+
+
+def review_branch(tag):
+    return RC_PREFIX + tag if parse_tag(tag)[-1] else "automation/homebrew-cairn"
 
 
 def metadata(content):
@@ -71,8 +77,23 @@ def proposal_commit(main, tip, path, data, title):
         return run("commit-tree", run("write-tree"), *parents, "-m", title, "-m", trailer)
 
 
+def checked_formula(main, tip, path):
+    require(git("log", "-1", "--format=%ae", tip) == EMAIL, "unexpected branch author")
+    require(git("diff", "--name-only", f"{main}...{tip}") == path, "unexpected review branch changes")
+    existing = contents(tip, path)
+    require(existing, "missing formula on review branch")
+    digest = git("log", "-1", "--format=%(trailers:key=Formula-SHA256,valueonly)", tip)
+    require(digest == hashlib.sha256(existing).hexdigest(), "unexpected formula edits")
+    if path == RC_PATH:
+        require(git("rev-list", "--count", f"{main}..{tip}") == "1" and
+                git("log", "-1", "--format=%P", tip) == git("merge-base", main, tip),
+                "expected a single candidate commit from main")
+    return existing
+
+
 def update_branch(path, branch, data, title):
-    # Branch updates are normal fast-forwards. A racing push causes a fresh comparison.
+    # A candidate branch is immutable. Only the stable channel keeps its previous tip.
+    require(branch == review_branch(metadata(data)[0]), "wrong review branch")
     for _ in range(4):
         git("fetch", "--quiet", "--no-tags", "--prune", "origin",
             "+refs/heads/*:refs/remotes/origin/*")
@@ -81,14 +102,10 @@ def update_branch(path, branch, data, title):
             return None
         tip = git("branch", "-r", "--list", f"origin/{branch}", "--format=%(objectname)")
         if tip:
-            require(git("log", "-1", "--format=%ae", tip) == EMAIL, "unexpected branch author")
-            changes = git("diff", "--name-only", f"{main}...{tip}")
-            require(changes == path, "unexpected review branch changes")
-            existing = contents(tip, path)
-            require(existing, "missing formula on review branch")
-            digest = git("log", "-1", "--format=%(trailers:key=Formula-SHA256,valueonly)", tip)
-            require(digest == hashlib.sha256(existing).hexdigest(), "unexpected formula edits")
-            order = compare(existing, data)
+            order = compare(checked_formula(main, tip, path), data)
+            if path == RC_PATH:
+                require(order == 0, "candidate branch has a different version")
+                return tip
             if order >= 0:
                 return tip if order == 0 else None
         commit = proposal_commit(main, tip, path, data, title)
@@ -98,16 +115,84 @@ def update_branch(path, branch, data, title):
     raise ValueError("unable to update formula branch, retry from main")
 
 
+def candidate_version(pr):
+    head = pr["head"]
+    branch = head["ref"]
+    if (pr["state"] != "open" or pr["draft"] or pr["base"]["ref"] != "main"
+            or (pr["user"] or {}).get("login") != BOT or (head["repo"] or {}).get("full_name") != REPO
+            or not branch.startswith(RC_PREFIX)):
+        return None
+    tag = branch.removeprefix(RC_PREFIX)
+    match = TAG.fullmatch(tag)
+    if match and match[2]:
+        return parse_tag(tag)
+    return None
+
+
+def candidate_reviews():
+    page = 1
+    while True:
+        pulls = api(f"/pulls?state=open&base=main&per_page=100&page={page}")
+        for pr in pulls:
+            version = candidate_version(pr)
+            if version:
+                yield version, pr
+        if len(pulls) < 100:
+            return
+        page += 1
+
+
+def current_review(pr, version):
+    # Re-read both GitHub and the ref. A hand edit, fork, retarget or draft is never retired.
+    current = api(f"/pulls/{pr['number']}")
+    head = pr["head"]
+    if (candidate_version(current) != version or current["head"]["ref"] != head["ref"]
+            or current["head"]["sha"] != head["sha"]):
+        return False
+    tip = git("ls-remote", "origin", f"refs/heads/{head['ref']}").split("\t")[0]
+    if tip != head["sha"]:
+        return False
+    try:
+        data = checked_formula(MAIN, tip, RC_PATH)
+        return review_branch(metadata(data)[0]) == head["ref"]
+    except ValueError as exc:
+        print(f"Leaving #{pr['number']} for maintainer review: {exc}")
+        return False
+
+
+def retire_older_reviews():
+    # A newer proposal may have arrived or merged while this one was opening.
+    reviews = sorted(candidate_reviews(), key=lambda pair: pair[0], reverse=True)
+    if not reviews:
+        return
+    git("fetch", "--quiet", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*")
+    published = contents(MAIN, RC_PATH)
+    on_main = parse_tag(metadata(published)[0]) if published else None
+    latest, replacement = reviews[0]
+    for version, pr in reviews:
+        if on_main and on_main[-1] and on_main > version:
+            reason = "a newer candidate on main"
+        elif version < latest and current_review(replacement, latest):
+            reason = f"#{replacement['number']}"
+        else:
+            continue
+        if not current_review(pr, version):
+            continue
+        print(f"Closing #{pr['number']} in favour of {reason}")
+        subprocess.run(["gh", "api", "-X", "PATCH", f"repos/{REPO}/pulls/{pr['number']}",
+                        "-f", "state=closed", "--jq", ".html_url"], check=True)
+
+
 def open_review(branch, commit, title, body, retry=True):
     owner = REPO.split("/")[0]
     pulls = api(f"/pulls?head={owner}:{branch}&base=main&state=open")
     require(len(pulls) <= 1, "ambiguous review branch")
-    if git("ls-remote", "origin", f"refs/heads/{branch}").split("\t")[0] != commit:
-        return
+    require(git("ls-remote", "origin", f"refs/heads/{branch}").split("\t")[0] == commit,
+            "review branch moved")
     if pulls:
         pr = pulls[0]
-        require(pr["head"]["repo"]["full_name"] == REPO and pr["user"]["login"] == BOT,
-                "unexpected review owner")
+        require(pr["head"]["repo"]["full_name"] == REPO and pr["user"]["login"] == BOT
+                and pr["head"]["sha"] == commit and not pr["draft"], "unexpected review owner or head")
         request = ["-X", "PATCH", f"repos/{REPO}/pulls/{pr['number']}"]
     else:
         request = ["-X", "POST", f"repos/{REPO}/pulls", "-f", f"head={branch}", "-f", "base=main"]
@@ -122,9 +207,10 @@ def open_review(branch, commit, title, body, retry=True):
 
 
 def propose(tag):
-    name = "cairn-rc" if parse_tag(tag)[-1] else "cairn"
+    version = parse_tag(tag)
+    name = "cairn-rc" if version[-1] else "cairn"
     path = f"Formula/{name}.rb"
-    branch = f"automation/homebrew-{name}"
+    branch = review_branch(tag)
     content = (Path(os.environ["RUNNER_TEMP"]) / "verified" / f"{name}.rb").read_bytes()
     require(hashlib.sha256(content).hexdigest() == os.environ["DIGEST"], "formula changed since verification")
     source, release_id, commit = metadata(content)
@@ -134,6 +220,10 @@ def propose(tag):
         checked = generate(tag, commit, Path(temp), release_id)
         require(checked.read_bytes() == content, "published release changed during testing")
     title = f"chore(brew): update {name} to {tag}"
+    if version[-1] and any(other > version for other, _ in candidate_reviews()):
+        print("A newer release candidate is already in review.")
+        retire_older_reviews()
+        return
     head = update_branch(path, branch, content, title)
     if head:
         repo = f"https://github.com/{REPO}"
@@ -144,6 +234,8 @@ def propose(tag):
         open_review(branch, head, title, body)
     else:
         print("The tap or its pending review already has this version or a newer one.")
+    if version[-1]:
+        retire_older_reviews()
 
 
 if __name__ == "__main__":
