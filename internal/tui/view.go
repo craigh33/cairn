@@ -24,6 +24,7 @@ r             Review selected changes
 b             Add picks from scan results · review them in Providers
 a             Adopt existing agent configuration
 w             Switch agent for this repository
+w then a      Set up project memory for multiple agents
 v             Review project preferences
 Preferences   r Agents · b Export · o Portable copies · p Personal defaults
 x             Compare conflicting memories
@@ -212,7 +213,10 @@ func (m *Model) detailLines() []string {
 		parts[i] = clean(line)
 	}
 	body := strings.Join(parts, "\n")
-	if m.illustrated() || (m.page == confirm && m.prompt == confirmReplacement) {
+	if m.page == confirm && m.prompt == reviewSetup && (m.width < narrow || m.bodyHeight() < 10) {
+		body = m.setupWarning() + body
+	}
+	if m.illustrated() || (m.page == confirm && (m.prompt == confirmReplacement || m.prompt == reviewSetup)) {
 		body = ansi.Wrap(body, m.bodyWidth(), "")
 	}
 	return strings.Split(ansi.Hardwrap(body, m.bodyWidth(), true), "\n")
@@ -303,13 +307,7 @@ func (m *Model) listView(p palette) string {
 func (m *Model) contextFooter() string {
 	switch m.page {
 	case switchAgent:
-		if m.width < narrow {
-			if len(m.switcher.projects) == 1 {
-				return "i Status  Enter Preview  Esc"
-			}
-			return "i Status  p Scope  Enter Preview"
-		}
-		return "↑↓ Agent  i Status  p Project  Enter Preview  Esc Back"
+		return m.switchFooter()
 	case personalDefaults:
 		return "a Add  r Use here  x Override  f Off here  e Edit  d Remove  Enter View"
 	case recipients, defaultAgents:
@@ -497,6 +495,9 @@ func (m *Model) pageStatus() string {
 			return "Found in project memories · Unsaved"
 		}
 	case switchAgent:
+		if m.switcher.levels != nil {
+			return m.setupStatus()
+		}
 		return m.switcher.previewStatus()
 	case providers:
 		return m.providerStatus()
@@ -530,7 +531,7 @@ func (m *Model) View() tea.View {
 	width := m.contentWidth()
 	rule := p.quiet.Render(strings.Repeat("─", width))
 	header := p.accent.Render("◆ CAIRN") + "  " + p.quiet.Render(m.version) + "   /   " + clean(m.scopeName())
-	if m.page == switchAgent && m.width < narrow {
+	if (m.page == switchAgent || m.page == confirm && m.prompt == reviewSetup) && m.width < narrow {
 		header = p.accent.Render("Project") + " · " + clean(m.scopeName())
 		if n := len(m.switcher.projects); n > 1 {
 			header = p.accent.Render(fmt.Sprintf("p %d/%d", m.switcher.index+1, n)) + " · " + clean(m.scopeName())

@@ -2,7 +2,7 @@
 
 # Switching a project between agents
 
-Choose the agent you want to use next. [Switch agent](../usage.md#switch-agents) previews compatible skills and can give the receiving agent access to project decisions. You can use an imported note without installing the source agent. For example, [import a Cursor decision and look it up in Antigravity](../usage.md#try-a-cursor-decision-in-antigravity).
+[Connect several agents](../usage.md#set-up-several-agents) in one review or choose the agent you want to use next. [Switch agent](../usage.md#switch-agents) previews compatible skills and can give the receiving agent access to project decisions. You can use an imported note without installing the source agent. For example, [import a Cursor decision and look it up in Antigravity](../usage.md#try-a-cursor-decision-in-antigravity).
 
 | Next agent | Ask about a decision | Optional startup file |
 | --- | --- | --- |
@@ -12,6 +12,8 @@ Choose the agent you want to use next. [Switch agent](../usage.md#switch-agents)
 | [Cursor](cursor.md) or [Kiro](kiro.md) | Search in Cairn with **/**. [Share a reviewed copy](../usage.md#share-a-memory) if the decision should become active guidance. | No Switch agent installer |
 
 For the three supported destinations, press **m** in Switch agent for memory access. Review [what the grant covers](../usage.md#project-memory-access) before applying. Run `cairn agent disconnect` in that checkout to revoke project access and hook approvals. The files and private notes remain.
+
+Approval depends on the checkout’s filesystem ID, project, library location and configured database. Editing files or switching branches in place keeps approval. Use absolute paths so an agent working in a subdirectory finds the same library and database. Check `cairn agent status` after replacing a checkout. Disconnect before reusing a directory or database location, since its identity can stay the same.
 
 ## What follows the project
 

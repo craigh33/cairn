@@ -74,6 +74,13 @@ func Execute(ctx context.Context, args []string, version string, out, errOut io.
 		}
 		return Run([]string{"invalid"}, version, out, errOut)
 	}
+	// A backup or preview must not migrate the database it is inspecting.
+	switch command {
+	case cmdList, cmdSearch, cmdShow, cmdBackup:
+		opts.cfg.ReadOnly = true
+	case cmdPush:
+		opts.cfg.ReadOnly = opts.preview
+	}
 	db, err := open(ctx, opts.cfg)
 	if err != nil {
 		return report(errOut, err)

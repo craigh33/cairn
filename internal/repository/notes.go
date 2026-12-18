@@ -2,6 +2,7 @@
 package repository
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -17,12 +18,17 @@ type Notes struct {
 	empty bool
 }
 
+var errNoteNotFound = errors.New("note not found")
+
 // Get reads one record by ID.
 func (s *Notes) Get(ctx context.Context, id string) (models.Memory, error) {
+	if s.empty {
+		return models.Memory{}, cmp.Or(ctx.Err(), errNoteNotFound)
+	}
 	var body string
 	err := s.DB.QueryRowContext(ctx, "SELECT payload FROM cairn_notes WHERE id=$1", id).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return models.Memory{}, errors.New("note not found")
+		return models.Memory{}, errNoteNotFound
 	}
 	if err != nil {
 		return models.Memory{}, failure(ctx)

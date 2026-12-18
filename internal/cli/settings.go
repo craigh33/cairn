@@ -73,6 +73,7 @@ func Command(
 		agentCommand(out, diagnostics, open),
 		preferenceCommand(out, diagnostics, open),
 		switchCommand(out, diagnostics, open),
+		setupCommand(out, diagnostics, open),
 		detectCommand(out, diagnostics),
 	)
 	return root

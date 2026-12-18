@@ -241,8 +241,7 @@ def preferences(options, source, target, base, observe=None, *, heading_seed=Non
     repo, env, run = setup(options, base, "preferences")
     run("settings", "set", "providers", "claude,codex")
     run("sync")
-    for tool in (source, target):
-        run("switch", tool, "--capture", "--apply")
+    run("setup", f"{source}:capture", f"{target}:capture", "--apply")
     note, handoff, other_note, new_note = (secrets.token_hex(6) for _ in range(4))
     run("agent", "remember", "Private decision " + note)
     run("agent", "wrap-up", "0", "Private summary " + handoff)

@@ -38,6 +38,23 @@ func open(t *testing.T, driver string) *repository.Notes {
 	return store
 }
 
+func TestGetEmptyPreview(t *testing.T) {
+	t.Parallel()
+	db, err := sqlite.Preview(t.Context(), filepath.Join(t.TempDir(), "missing.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	if _, err = db.Get(t.Context(), "unknown"); err == nil || err.Error() != "note not found" {
+		t.Fatal("expected a missing note", err)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err = db.Get(cancelled, "unknown"); !errors.Is(err, context.Canceled) {
+		t.Fatal("ignored cancellation")
+	}
+}
+
 func TestRepository(t *testing.T) {
 	t.Parallel()
 	for _, driver := range []string{"sqlite", "postgres"} {

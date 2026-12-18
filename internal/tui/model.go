@@ -447,8 +447,8 @@ func (m *Model) move(delta int) {
 		return
 	}
 	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
-	if m.page == importGroups || m.page == providers || m.page == preferences || m.page == recipients ||
-		m.page == defaultAgents {
+	switch m.page {
+	case switchAgent, importGroups, providers, preferences, recipients, defaultAgents:
 		m.status = ""
 	}
 }
@@ -719,6 +719,13 @@ func (m *Model) escape() tea.Cmd {
 		m.page = m.back
 		m.offset = 0
 		m.status = ""
+	case switchAgent:
+		if m.switcher.levels == nil {
+			m.goTo(home)
+		} else {
+			m.pos, m.switcher.index = m.switcher.singlePos, m.switcher.singleIndex
+			m.switcher.levels, m.status = nil, ""
+		}
 	case vaultPage:
 		m.leaveVault()
 	case scan, importGroups:
@@ -743,6 +750,12 @@ func (m *Model) settingsKey(key string) tea.Cmd {
 
 func (m *Model) showShortcuts() {
 	switch m.page {
+	case switchAgent:
+		if m.switcher.levels != nil {
+			m.show(shortcuts, setupHelp)
+		} else {
+			m.show(shortcuts, switchHelp)
+		}
 	case preferences:
 		m.show(shortcuts, preferenceHelp)
 	case personalDefaults:

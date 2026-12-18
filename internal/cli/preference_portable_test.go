@@ -181,6 +181,8 @@ func TestPortablePreferenceChangedCheckout(t *testing.T) {
 		t.Fatal("exported after checkout replacement")
 	}
 	runProject(t, 1, args...)
+	runProject(t, 0, "switch", "codex", "--with-memory", "--apply")
+	runProject(t, 1, args...)
 	args = approvedCopy(t, "export", r.Items[0].ID, "1")
 	if err = os.Rename(filepath.Join(home, ".cairn"), filepath.Join(home, "old-library")); err != nil {
 		t.Fatal(err)

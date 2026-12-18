@@ -12,6 +12,8 @@ on:
       - internal/cli/agent.go
       - internal/cli/defaults*.go
       - internal/cli/preference*.go
+      - internal/cli/project_setup*.go
+      - internal/cli/setup_command.go
       - internal/cli/startup.go
       - internal/cli/switch*.go
       - internal/repository/defaults.go
