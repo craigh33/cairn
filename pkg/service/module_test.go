@@ -73,6 +73,35 @@ func TestModuleStateResolve(t *testing.T) {
 	}
 }
 
+func TestModuleStateReselect(t *testing.T) {
+	t.Parallel()
+	note := service.ModuleEntry{Entry: models.Entry{ID: "one", Kind: models.Note, Revision: 1}, Content: "original"}
+	other := service.ModuleEntry{Entry: models.Entry{ID: "two", Kind: models.Note, Revision: 1}, Content: "second"}
+	state := service.ModuleState{
+		Current: service.ModuleVersion{Entries: map[string]service.ModuleEntry{"one": note, "two": other}},
+	}
+	if err := state.Correct("one", "local"); err != nil {
+		t.Fatal(err)
+	}
+	narrowed := service.ModuleVersion{Entries: map[string]service.ModuleEntry{"two": other}}
+	if err := state.Reselect(narrowed, models.ModuleSelection{Entries: []string{"two"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := state.Memory("one"); ok || len(state.Pending) != 0 {
+		t.Fatal("narrowing left a corrected entry visible", state)
+	}
+	note.Content, note.Revision = "updated", 2
+	wide := service.ModuleVersion{Entries: map[string]service.ModuleEntry{"one": note, "two": other}}
+	if err := state.Reselect(wide, models.ModuleSelection{}, false); err != nil {
+		t.Fatal(err)
+	}
+	result, ok := state.Memory("one")
+	if !ok || result.Content != "local" || state.Current.Entries["one"].Content != "original" ||
+		state.Pending["one"].Content != "updated" {
+		t.Fatal("lost correction or comparison base", state)
+	}
+}
+
 func TestModuleStateSkillUpdates(t *testing.T) {
 	t.Parallel()
 	const header = "---\nname: check\ndescription: Check migrations\n"

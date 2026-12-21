@@ -264,7 +264,11 @@ func (d *Draft) stageFiles(item models.Artifact, oldFiles map[string]models.File
 		if !exists && d.plan.Exists(file.Path) {
 			return errors.New("untracked file at module destination")
 		}
-		if err := d.plan.Add(file, previous.Data); err != nil {
+		if exists && item.Kind == models.Bundle {
+			if err := d.plan.ReplaceAsset(file, previous); err != nil {
+				return err
+			}
+		} else if err := d.plan.Add(file, previous.Data); err != nil {
 			return err
 		}
 		delete(oldFiles, file.Path)

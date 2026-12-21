@@ -192,24 +192,27 @@ func (m *Model) catalogueKey(key string) tea.Cmd {
 }
 
 func (m *Model) readSource(options cli.SourceOptions) tea.Cmd {
-	prefs := m.prefs
+	prefs, open := m.prefs, m.open
 	return m.run("Reviewing catalogue", false, func(ctx context.Context) result {
-		plan, err := cli.PrepareSource(ctx, prefs, options)
+		plan, err := cli.PrepareSource(ctx, prefs, open, options)
 		return result{err: err, apply: func(ui *Model) {
 			if len(options.Modules) == 0 {
 				ui.goTo(cataloguePage)
 				ui.modules.available = plan.Available
 				ui.modules.descriptions = plan.Descriptions
 				ui.modules.source = options
-				ui.modules.selections = make(map[string]models.ModuleSelection, len(plan.Available))
+				ui.modules.selections = plan.Saved
 				for _, id := range plan.Available {
+					if _, saved := plan.Saved[id]; saved {
+						continue
+					}
 					ui.modules.selections[id] = models.ModuleSelection{
 						ID:        id,
 						Enabled:   true,
 						Providers: options.Providers,
 					}
 				}
-				ui.status = "Skills off · Choose modules with Space"
+				ui.status = "Choose modules with Space · s toggles skills"
 				return
 			}
 			summary, _, _ := strings.Cut(plan.Summary(), "\nConfirm this review")

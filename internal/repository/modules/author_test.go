@@ -4,11 +4,36 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/repository/modules"
 	"github.com/craigh33/cairn/pkg/models"
 )
+
+func TestPublicationModeChange(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("executable file modes unavailable")
+	}
+	source, err := modules.Check(t.Context(), fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := modules.Publication{Dir: t.TempDir(), ID: "review", Entries: source.Modules[1].Entries[1:]}
+	publish(t, p)
+	for _, executable := range []bool{true, false} {
+		p.Entries[0].Files[1].Executable = executable
+		publish(t, p)
+		got, err := modules.Check(t.Context(), p.Dir)
+		if err != nil || len(got.Modules) != 1 || len(got.Modules[0].Entries) != 1 {
+			t.Fatal("invalid published skill", got, err)
+		}
+		if got.Modules[0].Entries[0].Files[1].Executable != executable {
+			t.Fatal("did not publish changed executable bit")
+		}
+	}
+}
 
 func publish(t *testing.T, p modules.Publication) {
 	t.Helper()

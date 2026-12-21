@@ -117,11 +117,11 @@ cairn module list --json
 cairn module disable team/style
 ```
 
-Replace the example repository and identifiers with your own. Repeat a reviewed module change with its `--approve CODE`. A branch follows upstream. A tag or commit pins the selected revision. Repeating `source add` with one module and a different `--to`, `--project` or `--entry` selection changes that module only. Omit `--to` for private search. Use a separate alias for another ref.
+Replace the example repository and identifiers with your own. Repeat a reviewed module change with its `--approve CODE`. A branch follows upstream. A tag or commit pins the selected revision. Repeating `source add` with one module and a different `--to`, `--project` or `--entry` selection changes that module only. Cairn keeps the saved project and entry filters when you omit them. Use `--project ''` or `--entry ''` to clear the corresponding filter. Omit `--to` for private search. Use a separate alias for another ref.
 
 Downloaded content stays private. Only the [module references](architecture/manifest.md#subscriptions-in-v2) travel in the portable manifest. A restored machine waits for approval before fetching or delivering them. The next startup can use the last verified revision even if the Git host is offline.
 
-- In **Modules**, **Space** disables or enables a selection. **p** pauses refresh while keeping approved content available. **r** reviews a rollback that also pauses updates. **d** removes a connection.
+- In **Modules**, **Space** disables or enables a selection. **p** pauses refresh while keeping approved content available. **r** reviews a rollback that also pauses updates. Cairn blocks rollback if it would move a private correction into another scope or lose its original entry. **d** removes a connection. If Cairn reports manual cleanup, check the agent’s skills directory for edited copies that are still active.
 - In **Memories**, **e** records a private correction, **d** excludes the entry and **s** creates an independent local copy. Make a copy before removing a module if you want to keep a correction.
 - For a pending change, open the module and review the base, local and upstream versions. **Enter** previews acceptance, **m** keeps your wording and **c** makes an independent copy. New entries, changed restrictions, removals and conflicts wait for review.
 - To publish your own collection, see [module catalogues](architecture/catalogue.md). To move local notes and selected references to another machine, see [backup and export](backup.md).

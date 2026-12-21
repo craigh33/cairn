@@ -46,7 +46,12 @@ func (l *moduleLibrary) writeManifest(prefs config.Settings) error {
 	return nil
 }
 
-func (l *moduleLibrary) loadIdentity(ctx context.Context, prefs config.Settings, db *repository.Notes) error {
+func (l *moduleLibrary) verifyBindings(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	subs []subscription,
+) error {
 	id, err := db.StoreID(ctx)
 	if err != nil || id == "" {
 		return errors.New("refresh this library before connecting a module")
@@ -56,6 +61,33 @@ func (l *moduleLibrary) loadIdentity(ctx context.Context, prefs config.Settings,
 		return err
 	}
 	l.storage, l.store = storage, id
+	stored, err := db.Modules(ctx, l.storage)
+	if err != nil {
+		return err
+	}
+	versions := make(map[string]int64, len(stored))
+	for _, row := range stored {
+		versions[row.Binding+"/"+row.Module] = row.Version
+	}
+	for i, sub := range subs {
+		key := sub.key()
+		old := l.find(key)
+		if old != nil && old.Version > 0 && (!old.bound || old.binding() != sub.binding()) {
+			return errors.New("module binding changed, review again")
+		}
+		if versions[key] == sub.Version {
+			continue
+		}
+		if old != nil {
+			return errors.New("private module changed, review again")
+		}
+		raw, found, grantErr := filesystem.NewPlan(prefs.PrivateDir).Read(l.grantFile(key))
+		var prior moduleGrant
+		if grantErr != nil || !found || json.Unmarshal(raw, &prior) != nil || prior.Store != "" {
+			return errors.New("restore the previous declaration before reconnecting or choose a new alias")
+		}
+		subs[i].Version = versions[key]
+	}
 	return nil
 }
 
@@ -91,11 +123,12 @@ func (l *moduleLibrary) save(
 			return marshalErr
 		}
 		grant := moduleGrant{
-			Store:  l.store,
-			Policy: sub.policy(),
-			Folder: sub.Grant.Folder,
-			Digest: digestJSON(sub.State),
-			Notes:  sub.approvedNotes(),
+			Store:   l.store,
+			Binding: sub.binding(),
+			Policy:  sub.policy(),
+			Folder:  sub.Grant.Folder,
+			Digest:  digestJSON(sub.State),
+			Notes:   sub.approvedNotes(),
 		}
 		if err = stageModuleGrant(local, l.grantFile(sub.key()), grant); err != nil {
 			return err
@@ -158,8 +191,8 @@ func (s *subscription) info() ModuleInfo {
 	}
 	if s.trusted {
 		i.Commit = s.State.Current.Commit
-		for _, v := range s.State.Current.Entries {
-			if v.Kind == models.Note {
+		for id, v := range s.State.Current.Entries {
+			if v.Kind == models.Note && !s.State.Excluded[id] {
 				i.Memories++
 			}
 		}
@@ -211,11 +244,15 @@ func Modules(ctx context.Context, prefs config.Settings, open OpenStore) ([]Modu
 	local := ModuleInfo{Key: LocalModule, Writable: true, Status: "writable"}
 	local.Providers, _, local.Automatic = SyncSettings(prefs)
 	for _, entry := range lib.manifest.Entries {
-		if entry.Kind == models.Note {
-			local.Portable++
-		}
-		if entry.Kind == models.Bundle {
+		switch entry.Kind {
+		case models.Note:
+			if _, readErr := dotfiles.ReadEntry(ctx, prefs.Config.Root, entry); readErr == nil {
+				local.Portable++
+			}
+		case models.Bundle:
 			local.Skills = true
+		case models.Guidance, models.Conditional:
+			continue
 		}
 	}
 	if db == nil {
@@ -235,5 +272,5 @@ func Modules(ctx context.Context, prefs config.Settings, open OpenStore) ([]Modu
 		}
 		result = append(result, info)
 	}
-	return result, nil
+	return result, ctx.Err()
 }

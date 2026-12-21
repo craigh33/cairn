@@ -282,8 +282,10 @@ func TestSourceSelection(t *testing.T) {
 			case "alias":
 				second := filepath.Join(home, "second")
 				approvedSource(t, "source", "init", second, "--module", "setup", "--file", other)
-				change := reviewedSource(
+				execute(
 					t,
+					testStore,
+					1,
 					"source",
 					"add",
 					second,
@@ -294,7 +296,6 @@ func TestSourceSelection(t *testing.T) {
 					"--to",
 					"claude",
 				)
-				execute(t, testStore, 1, change...)
 			default:
 				write(t, dir, "modules/rules/cairn.json", "invalid")
 				execute(t, testStore, 0, "sync")
@@ -304,6 +305,95 @@ func TestSourceSelection(t *testing.T) {
 				t.Fatal("unexpected delivery", session)
 			}
 		})
+	}
+}
+
+func TestSourceReviewAfterCorrection(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	note := noteFile(t, home, "one.md", "Shared note")
+	other := noteFile(t, home, "two.md", "Excluded note")
+	approvedSource(t, "source", "init", dir, "--module", "rules", "--file", "one="+note, "--file", "two="+other)
+	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	add := []string{"source", "add", dir, "--module", "rules", "--to"}
+	approvedSource(t, append(add, "codex")...)
+	updated := []string{"source", "add", dir, "--module", "rules", "--to", "claude"}
+	stale := reviewedSource(t, updated...)
+	const id = "team/rules/one"
+	approvedSource(t, "module", "correct", id, "--text", "My correction")
+	execute(t, testStore, 1, stale...)
+	if got := sourceSession(t); strings.Contains(got, "My correction") {
+		t.Fatal("stale review shared a new correction", got)
+	}
+	approvedSource(t, "module", "exclude", "team/rules/two")
+	path := filepath.Join(home, ".cairn", "cairn.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, ".cairn/cairn.json", strings.ReplaceAll(string(raw), `"codex"`, `"claude"`))
+	if got := sourceSession(t); strings.Contains(got, id) {
+		t.Fatal("unreviewed recipient got a correction", got)
+	}
+	review := execute(t, testStore, 0, updated...)
+	if !strings.Contains(review, "local correction · claude") || !strings.Contains(review, "excluded") ||
+		strings.Contains(review, "My correction") {
+		t.Fatal(review)
+	}
+	approvedSource(t, updated...)
+	if got := sourceSession(t); !strings.Contains(got, "My correction") || strings.Contains(got, "Excluded note") {
+		t.Fatal("lost correction or exclusion", got)
+	}
+	stale = reviewedSource(t, updated...)
+	execute(t, testStore, 0, "filters", "claude", "--entry", id, "--apply")
+	execute(t, testStore, 1, stale...)
+	if got := execute(t, testStore, 0, updated...); !strings.Contains(got, "local correction · private") {
+		t.Fatal("did not preview the active exclusion", got)
+	}
+}
+
+func TestSourceSelectionRestore(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	first := noteFile(t, home, "first.md", "Garden rules")
+	other := noteFile(t, home, "other.md", "Another rule")
+	file := noteFile(t, home, "third.md", "Personal decision")
+	approvedSource(t, "source", "init", dir, "--module", "rules", "--file", "third="+file)
+	approvedSource(
+		t,
+		"source",
+		"init",
+		dir,
+		"--module",
+		"rules",
+		"--project",
+		"garden",
+		"--file",
+		"first="+first,
+		"--file",
+		"other="+other,
+	)
+	add := []string{"source", "add", dir, "--module", "rules", "--to", "claude"}
+	approvedSource(t, append(add, "--project", "garden", "--entry", "first")...)
+	target := t.TempDir()
+	execute(t, testStore, 0, "config", "export", target, "--references", "--apply")
+	recovered := privateHome(t)
+	if err := os.CopyFS(filepath.Join(recovered, ".cairn"), os.DirFS(target)); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 0, "sync", "--to", "claude", "--apply")
+	approvedSource(t, add...)
+	if got := sourceSession(t); !strings.Contains(got, "Garden rules") || strings.Contains(got, "Another rule") ||
+		strings.Contains(got, "Personal decision") {
+		t.Fatal("restored selection widened", got)
+	}
+	approvedSource(t, append(add, "--entry", "")...)
+	if got := sourceSession(t); !strings.Contains(got, "Another rule") || strings.Contains(got, "Personal decision") {
+		t.Fatal("lost restored project", got)
+	}
+	approvedSource(t, append(add, "--project", "")...)
+	if got := sourceSession(t); !strings.Contains(got, "Personal decision") {
+		t.Fatal("explicit widening failed", got)
 	}
 }
 

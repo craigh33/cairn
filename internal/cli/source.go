@@ -30,22 +30,27 @@ type SourceOptions struct {
 	Repo, Alias, Ref, Path, Project string
 	Modules, Providers, Entries     []string
 	Skills                          bool
+	projectSet                      bool
 }
 
 // SourcePlan binds an approval to a specific revision, destination and selection.
 type SourcePlan struct {
-	SkillReview  []string          `json:"skill_review,omitempty"`
-	Descriptions map[string]string `json:"descriptions,omitempty"`
-	Disconnected []string          `json:"disconnected,omitempty"`
-	Alias        string            `json:"alias"`
-	Commit       string            `json:"commit"`
-	Ref          string            `json:"ref,omitempty"`
-	Available    []string          `json:"available"`
-	Selected     []ModuleInfo      `json:"selected"`
-	Warnings     []string          `json:"warnings,omitempty"`
-	Upgrade      bool              `json:"upgrade"`
-	Code         string            `json:"approval,omitempty"`
+	SkillReview  []string                          `json:"skill_review,omitempty"`
+	Descriptions map[string]string                 `json:"descriptions,omitempty"`
+	Disconnected []string                          `json:"disconnected,omitempty"`
+	Alias        string                            `json:"alias"`
+	Commit       string                            `json:"commit"`
+	Ref          string                            `json:"ref,omitempty"`
+	Available    []string                          `json:"available"`
+	Saved        map[string]models.ModuleSelection `json:"-"`
+	Recipients   map[string][]string               `json:"recipients,omitempty"`
+	Selected     []ModuleInfo                      `json:"selected"`
+	Warnings     []string                          `json:"warnings,omitempty"`
+	Upgrade      bool                              `json:"upgrade"`
+	Code         string                            `json:"approval,omitempty"`
 	baseline     string
+	store        string
+	storage      string
 	options      SourceOptions
 	plugin       models.Plugin
 	folder       string
@@ -57,25 +62,32 @@ func sourceAlias(repo string) string {
 }
 
 // PrepareSource reads the public catalogue and only the chosen private contents.
-func PrepareSource(ctx context.Context, prefs config.Settings, o SourceOptions) (SourcePlan, error) {
+func PrepareSource(ctx context.Context, prefs config.Settings, open OpenStore, o SourceOptions) (SourcePlan, error) {
 	plan := SourcePlan{Alias: cmp.Or(o.Alias, sourceAlias(o.Repo)), options: o}
 	if !models.ValidName(plan.Alias) || strings.EqualFold(plan.Alias, "local") {
 		return plan, errors.New("use --as with a valid repository alias")
 	}
-	manifest, raw, err := dotfiles.Load(filesystem.NewPlan(prefs.Config.Root))
+	var db *repository.Notes
+	var err error
+	if len(o.Modules) > 0 {
+		cfg := prefs.Config
+		cfg.ReadOnly = true
+		db, err = open(ctx, cfg)
+		if err != nil {
+			return plan, err
+		}
+		defer db.DB.Close()
+	}
+	l, err := loadModules(ctx, prefs, db)
 	if err != nil {
 		return plan, err
 	}
-	plan.baseline = digestJSON(raw)
-	p := models.Plugin{ID: plan.Alias, Repo: o.Repo, Path: o.Path, Ref: o.Ref}
-	if filepath.IsAbs(o.Repo) || strings.HasPrefix(o.Repo, ".") || !strings.ContainsAny(o.Repo, "/:") {
-		plan.folder, err = filepath.Abs(o.Repo)
-		if err != nil {
-			return plan, errors.New("invalid local folder")
-		}
-		p.Repo = "local:" + plan.Alias
+	plan.baseline, plan.store, plan.storage = digestJSON(l.baseline), l.store, l.storage
+	p, err := plan.repository(l.manifest)
+	if err != nil {
+		return plan, err
 	}
-	snapshot, err := modules.Fetch(ctx, o.Repo, o.Ref, o.Path, o.Modules)
+	snapshot, err := modules.Fetch(ctx, o.Repo, p.Ref, p.Path, o.Modules)
 	if err != nil {
 		return plan, err
 	}
@@ -86,34 +98,48 @@ func PrepareSource(ctx context.Context, prefs config.Settings, o SourceOptions) 
 	if strings.HasPrefix(p.Ref, "refs/tags/") {
 		p.Ref = plan.Commit
 	}
-	if err = plan.selectModules(p, snapshot); err != nil {
+	if err = plan.selectModules(p, snapshot); err != nil || len(plan.subs) == 0 {
 		return plan, err
 	}
-	if len(plan.subs) == 0 {
-		return plan, nil
+	if err = plan.reconcile(&l, snapshot); err != nil {
+		return plan, err
 	}
 	plan.reviewRecipients(ctx, prefs)
-	plan.Upgrade = manifest.Version == 1
-	manifest.Version = 2
-	if err = addPlugin(&manifest, plan.plugin); err != nil {
+	plan.Upgrade = l.manifest.Version == 1
+	l.manifest.Version = 2
+	if err = addPlugin(&l.manifest, plan.plugin); err != nil {
 		return plan, err
 	}
-	parts := []any{
-		plan.plugin,
-		plan.Commit,
-		plan.folder,
-		prefs.Config.Root,
-		prefs.StorageID(),
-		raw,
-		plan.Warnings,
-		plan.Disconnected,
-		plan.SkillReview,
-	}
-	for _, sub := range plan.subs {
-		parts = append(parts, sub.State)
-	}
-	plan.Code = digestJSON(parts)[:16]
+	plan.Code = digestJSON([]any{
+		plan.plugin, plan.Commit, plan.folder, prefs.Config.Root, prefs.StorageID(), plan.baseline,
+		plan.storage, plan.store, plan.subs, plan.Warnings, plan.Disconnected, plan.Recipients, plan.SkillReview,
+	})[:16]
 	return plan, ctx.Err()
+}
+
+func (p *SourcePlan) repository(manifest models.Manifest) (models.Plugin, error) {
+	o := p.options
+	plugin := models.Plugin{ID: p.Alias, Repo: o.Repo, Path: o.Path, Ref: o.Ref}
+	if filepath.IsAbs(o.Repo) || strings.HasPrefix(o.Repo, ".") || !strings.ContainsAny(o.Repo, "/:") {
+		var err error
+		p.folder, err = filepath.Abs(o.Repo)
+		if err != nil {
+			return plugin, errors.New("invalid local folder")
+		}
+		plugin.Repo = "local:" + p.Alias
+	}
+	p.Saved = make(map[string]models.ModuleSelection)
+	for _, prior := range manifest.Plugins {
+		if prior.ID != plugin.ID || prior.Repo != plugin.Repo {
+			continue
+		}
+		plugin.Ref, plugin.Path = cmp.Or(o.Ref, prior.Ref), cmp.Or(o.Path, prior.Path)
+		for _, choice := range prior.Modules {
+			p.Saved[choice.ID] = choice
+		}
+		break
+	}
+	return plugin, nil
 }
 
 func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) error {
@@ -140,13 +166,13 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 		if !slices.Contains(opts.Modules, m.ID) {
 			continue
 		}
-		c := models.ModuleSelection{
-			ID:        m.ID,
-			Enabled:   true,
-			Providers: opts.Providers,
-			Skills:    opts.Skills,
-			Entries:   opts.Entries,
-			Project:   opts.Project,
+		c := p.Saved[m.ID]
+		c.ID, c.Enabled, c.Providers, c.Skills = m.ID, true, opts.Providers, opts.Skills
+		if opts.Entries != nil {
+			c.Entries = opts.Entries
+		}
+		if opts.projectSet || opts.Project != "" {
+			c.Project = opts.Project
 		}
 		if choice, ok := opts.Selections[m.ID]; ok {
 			c.Providers, c.Skills = choice.Providers, choice.Skills
@@ -155,9 +181,7 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 		if len(version.Entries) == 0 {
 			return fmt.Errorf("no eligible selected entries in %s", m.ID)
 		}
-		if len(m.Warnings) > 0 {
-			p.Warnings = append(p.Warnings, m.Warnings...)
-		}
+		p.Warnings = append(p.Warnings, m.Warnings...)
 		plugin.Modules = append(plugin.Modules, c)
 		sub := subscription{
 			Choice:  c,
@@ -167,9 +191,8 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 			Grant:   moduleGrant{Folder: p.folder},
 		}
 		p.subs = append(p.subs, sub)
-		p.Selected = append(p.Selected, sub.info())
 	}
-	if len(p.Selected) != len(opts.Modules) {
+	if len(p.subs) != len(opts.Modules) {
 		return errors.New("select distinct module IDs from this catalogue")
 	}
 	p.plugin = plugin
@@ -216,7 +239,7 @@ func (p *SourcePlan) Summary() string {
 		fmt.Fprintf(&b, "\nSource  %s  %s", p.plugin.Repo, p.plugin.Path)
 	}
 	for _, sub := range p.subs {
-		sub.describe(&b)
+		sub.describe(&b, p.Recipients)
 	}
 	if len(p.Disconnected) > 0 {
 		fmt.Fprintf(&b, "\nAwaiting local sync approval · %s", strings.Join(p.Disconnected, ", "))
@@ -244,7 +267,7 @@ func (p *SourcePlan) Apply(ctx context.Context, open OpenStore) error {
 	if err != nil {
 		return err
 	}
-	fresh, err := PrepareSource(ctx, prefs, p.options)
+	fresh, err := PrepareSource(ctx, prefs, open, p.options)
 	if err != nil {
 		return err
 	}
@@ -272,7 +295,7 @@ func (p *SourcePlan) Apply(ctx context.Context, open OpenStore) error {
 }
 
 func (p *SourcePlan) connect(ctx context.Context, prefs config.Settings, db *repository.Notes, l *moduleLibrary) error {
-	if digestJSON(l.baseline) != p.baseline {
+	if digestJSON(l.baseline) != p.baseline || l.storage != p.storage || p.store != "" && l.store != p.store {
 		return errors.New("library changed, preview again")
 	}
 	if len(l.baseline) == 0 {
@@ -285,14 +308,7 @@ func (p *SourcePlan) connect(ctx context.Context, prefs config.Settings, db *rep
 			return err
 		}
 	}
-	if err := l.loadIdentity(ctx, prefs, db); err != nil {
-		return err
-	}
-	stored, err := db.Modules(ctx, l.storage)
-	if err != nil {
-		return err
-	}
-	if err = p.reconcile(l, stored); err != nil {
+	if err := l.verifyBindings(ctx, prefs, db, p.subs); err != nil {
 		return err
 	}
 	l.manifest.Version = 2
@@ -319,20 +335,31 @@ func sourceCommand(open OpenStore) *cobra.Command {
 	f.StringVar(&opt.Alias, "as", "", "local alias")
 	f.StringVar(&opt.Ref, "ref", "", "branch, tag or commit")
 	f.StringVar(&opt.Path, "path", "", "catalogue subdirectory")
-	f.StringVar(&opt.Project, "project", "", "narrow to this project")
+	f.StringVar(
+		&opt.Project,
+		"project",
+		"",
+		"narrow to this project, or pass an empty value to clear the saved project",
+	)
 	f.StringSliceVar(&opt.Modules, "module", nil, "module IDs")
-	f.StringSliceVar(&opt.Entries, "entry", nil, "include only these entry IDs")
+	f.StringSliceVar(
+		&opt.Entries,
+		"entry",
+		nil,
+		"include only these entry IDs, or pass an empty value to clear the saved selection",
+	)
 	f.StringSliceVar(&opt.Providers, "to", nil, "intended providers")
 	f.BoolVar(&opt.Skills, "skills", false, "include reviewed compatible skills")
 	f.StringVar(&approval, "approve", "", "code from this exact preview")
 	f.BoolVar(&jsonOut, "json", false, "print a redacted review")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		opt.Repo = args[0]
+		opt.projectSet = cmd.Flags().Changed("project")
 		prefs, err := config.ReadSettings("")
 		if err != nil {
 			return exitError(report(cmd.ErrOrStderr(), err))
 		}
-		plan, err := PrepareSource(cmd.Context(), prefs, opt)
+		plan, err := PrepareSource(cmd.Context(), prefs, open, opt)
 		if err == nil && approval != "" {
 			if plan.Code != approval {
 				err = errors.New("source or selection changed, preview again")
@@ -358,77 +385,83 @@ func sourceCommand(open OpenStore) *cobra.Command {
 	return group
 }
 
-func (p *SourcePlan) reconcile(l *moduleLibrary, stored []repository.ModuleRecord) error {
+func (p *SourcePlan) reconcile(l *moduleLibrary, snapshot modules.Snapshot) error {
 	for _, s := range l.items {
-		if s.Plugin.ID == p.Alias && s.trusted && s.Grant.Folder != p.folder {
+		if s.Plugin.ID == p.Alias && s.bound && s.Grant.Folder != p.folder {
 			return errors.New("local source moved, choose a new alias")
 		}
 	}
-	versions := make(map[string]int64, len(stored))
-	for _, row := range stored {
-		versions[row.Binding+"/"+row.Module] = row.Version
-	}
-	for i, sub := range p.subs {
+	for i := range p.subs {
+		sub := &p.subs[i]
 		old := l.find(sub.key())
-		if old == nil {
-			p.subs[i].Version = versions[sub.key()]
-			continue
-		}
-		sub.Version = old.Version
-		if old.trusted {
-			if err := sub.reselect(old); err != nil {
+		if old != nil && old.Version != 0 {
+			if !old.bound || old.binding() != sub.binding() {
+				return errors.New("cannot verify prior module, restore its binding or choose a new alias")
+			}
+			sub.Version = old.Version
+			rewind := snapshot.Ref != "" && !snapshot.IsAncestor(old.State.Current.Commit)
+			next := sub.State.Current
+			sub.State = old.State
+			if old.Grant.Policy == sub.policy() {
+				sub.State.Refresh(next, rewind)
+			} else if err := sub.State.Reselect(next, sub.Choice, rewind); err != nil {
 				return err
 			}
 		}
-		p.subs[i] = sub
+		p.Selected = append(p.Selected, sub.info())
 	}
 	return nil
 }
 
-func (s *subscription) reselect(old *subscription) error {
-	if old.policy() == s.policy() {
-		previous := old.State
-		previous.Refresh(s.State.Current, false)
-		s.State = previous
-		return nil
+func (s *subscription) describe(b *strings.Builder, recipients map[string][]string) {
+	if s.Choice.Project != "" {
+		fmt.Fprintf(b, "\n%s · project %s", s.key(), s.Choice.Project)
 	}
-	for id := range old.State.Overrides {
-		entry, found := s.State.Current.Entries[id]
-		if found && !service.SamePortablePolicy(old.State.Current.Entries[id].Entry, entry.Entry) {
-			return errors.New("a corrected memory changed scope, review your correction before reconnecting")
-		}
+	if len(s.Choice.Entries) > 0 {
+		fmt.Fprintf(b, "\n%s · entries %s", s.key(), strings.Join(s.Choice.Entries, ", "))
 	}
-	s.State.Overrides = old.State.Overrides
-	s.State.Excluded = old.State.Excluded
-	s.State.Paused = old.State.Paused
-	return nil
-}
-
-func (s *subscription) describe(b *strings.Builder) {
 	for _, id := range slices.Sorted(maps.Keys(s.State.Current.Entries)) {
 		entry := s.State.Current.Entries[id]
-		if entry.Kind == models.Note {
-			fmt.Fprintf(
-				b,
-				"\nMemory  %s/%s · %s · %s · r%d",
-				s.key(),
-				id,
-				entry.Source.Tool,
-				cmp.Or(entry.Scope.Project, "personal"),
-				entry.Revision,
-			)
+		if entry.Kind != models.Note {
+			continue
+		}
+		fmt.Fprintf(
+			b,
+			"\nMemory  %s/%s · %s · %s · r%d",
+			s.key(),
+			id,
+			entry.Source.Tool,
+			cmp.Or(entry.Scope.Project, "personal"),
+			entry.Revision,
+		)
+		if s.State.Excluded[id] {
+			b.WriteString(" · excluded")
+		} else if _, pending := s.State.Pending[id]; pending {
+			b.WriteString(" · needs review")
+		} else {
+			if s.State.Overrides[id] != "" {
+				b.WriteString(" · local correction")
+			}
+			fmt.Fprintf(b, " · %s", cmp.Or(strings.Join(recipients[s.key()+"/"+id], ", "), "private"))
 		}
 	}
 }
 
 // Use the same renderer and reader checks as installation, without writing files.
 func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings) {
-	connected := SyncProviders(prefs)
+	access, _, _ := readAccess(prefs)
+	p.Recipients = make(map[string][]string)
 	for _, sub := range p.subs {
 		for _, name := range sub.Choice.Providers {
-			if !slices.Contains(connected, name) && !slices.Contains(p.Disconnected, name) {
+			if !slices.Contains(access.Providers, name) && !slices.Contains(p.Disconnected, name) {
 				p.Disconnected = append(p.Disconnected, name)
 			}
+		}
+		for _, note := range sub.approvedNotes() {
+			item := ModuleMemory{Module: sub.key(), Note: note, Providers: sub.Choice.Providers}
+			p.Recipients[item.key()] = slices.DeleteFunc(slices.Clone(item.Providers), func(tool string) bool {
+				return !access.allows(tool, item)
+			})
 		}
 	}
 	if !slices.ContainsFunc(p.Selected, func(m ModuleInfo) bool { return m.Skills }) {
@@ -439,8 +472,7 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 		p.SkillReview = append(p.SkillReview, "Skills unavailable · Cannot check the user directory")
 		return
 	}
-	s := moduleSkills{home: home, wanted: map[string]skillInstall{}}
-	s.access, _, _ = readAccess(prefs)
+	s := moduleSkills{home: home, access: access, wanted: map[string]skillInstall{}}
 	data, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(moduleReceipts)
 	if err != nil || found && json.Unmarshal(data, &s.receipts) != nil {
 		p.SkillReview = append(p.SkillReview, "Skills unavailable · Check local skill ownership")
@@ -452,14 +484,15 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 	for _, sub := range p.subs {
 		for _, id := range slices.Sorted(maps.Keys(sub.State.Current.Entries)) {
 			entry := sub.State.Current.Entries[id]
-			if entry.Kind == models.Bundle {
-				p.SkillReview = append(p.SkillReview, s.previewSkill(sub, entry)...)
-			}
+			p.SkillReview = append(p.SkillReview, s.previewSkill(sub, entry)...)
 		}
 	}
 }
 
 func (s *moduleSkills) previewSkill(sub subscription, entry service.ModuleEntry) []string {
+	if entry.Kind != models.Bundle {
+		return nil
+	}
 	var scripts, executable int
 	var files []models.File
 	for _, f := range entry.Files {

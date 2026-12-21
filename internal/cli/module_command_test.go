@@ -1,10 +1,81 @@
 package cli_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestModuleRollbackScope(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/legacy")); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 0, "filters", "codex", "--only-project", "@personal", "--apply")
+	execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "default", "--to", "codex")
+	const entry = "team/default/decision"
+	if !strings.Contains(portableStart(t, "codex", startEvent), entry) {
+		t.Fatal("missing initial personal note")
+	}
+	manifest, err := os.ReadFile(filepath.Join(dir, ".cairn/cairn.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := strings.Replace(string(manifest), `"scope": {}`, `"scope": {"project":"garden"}`, 1)
+	write(t, dir, ".cairn/cairn.json", moved)
+	runRefresh(t)
+	approvedSource(t, "module", "accept", entry)
+	approvedSource(t, "module", "correct", entry, "--text", "Garden decision")
+	execute(t, testStore, 1, "module", "rollback", "team/default")
+	if got := portableStart(t, "codex", startEvent); strings.Contains(got, "Garden decision") {
+		t.Fatal("published a project correction as a personal note")
+	}
+	saved := execute(t, testStore, 0, "memory", "list", "--project", "garden")
+	if !strings.Contains(saved, "Garden decision") {
+		t.Fatal("lost project correction")
+	}
+}
+
+func TestModuleListInvalidManifest(t *testing.T) {
+	home := privateHome(t)
+	write(t, home, ".cairn/cairn.json", "{")
+	if got := execute(t, testStore, 1, "module", "list", "--json"); got != "" {
+		t.Fatal("unexpected output", got)
+	}
+}
+
+func TestModuleAcceptShowsRestrictions(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	approvedSource(t, "source", "add", dir, "--module", "review-skills", "--skills")
+	const name = "modules/review-skills/cairn.json"
+	manifest, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := `"scope": {"project":"garden","directory":"db"}, "targets":["codex"], "activation":"manual"`
+	write(t, dir, name, strings.Replace(string(manifest), `"scope": {}`, change, 1))
+	runRefresh(t)
+	review := execute(t, testStore, 0, "module", "accept", "team/review-skills/review-pr")
+	details := []string{
+		"personal",
+		"projects/garden/db",
+		"cairn/agent-skills",
+		`targets ["codex"]`,
+		`activation "manual"`,
+	}
+	for _, detail := range details {
+		if !strings.Contains(review, detail) {
+			t.Fatal("missing", detail, review)
+		}
+	}
+}
 
 func TestModuleCommand(t *testing.T) {
 	home := privateHome(t)

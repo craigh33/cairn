@@ -39,6 +39,7 @@ type ModuleState struct {
 	Previous  *ModuleVersion         `json:",omitempty"`
 	Pending   map[string]ModuleEntry `json:",omitempty"`
 	Overrides map[string]string      `json:",omitempty"`
+	Dormant   map[string]ModuleEntry `json:",omitempty"`
 	Excluded  map[string]bool        `json:",omitempty"`
 	Paused    bool                   `json:",omitempty"`
 }
@@ -48,18 +49,23 @@ type ModuleState struct {
 func SelectModule(commit string, entries []models.Artifact, selection models.ModuleSelection) ModuleVersion {
 	v := ModuleVersion{Commit: commit, Entries: make(map[string]ModuleEntry)}
 	for _, a := range entries {
-		if len(selection.Entries) > 0 && !slices.Contains(selection.Entries, a.ID) ||
-			selection.Project != "" && a.Scope.Project != selection.Project {
+		if !selectedEntry(selection, a.Entry) {
 			continue
 		}
-		if item, ok := moduleEntry(a, selection.Skills); ok {
+		if item, ok := moduleEntry(a); ok {
 			v.Entries[item.ID] = item
 		}
 	}
 	return v
 }
 
-func moduleEntry(a models.Artifact, skills bool) (ModuleEntry, bool) {
+func selectedEntry(selection models.ModuleSelection, item models.Entry) bool {
+	return (len(selection.Entries) == 0 || slices.Contains(selection.Entries, item.ID)) &&
+		(selection.Project == "" || item.Scope.Project == selection.Project) &&
+		(item.Kind != models.Bundle || selection.Skills)
+}
+
+func moduleEntry(a models.Artifact) (ModuleEntry, bool) {
 	item := ModuleEntry{Entry: a.Entry}
 	if a.Validate() != nil || len(a.Warnings) > 0 || len(a.Files) == 0 {
 		return item, false
@@ -71,13 +77,54 @@ func moduleEntry(a models.Artifact, skills bool) (ModuleEntry, bool) {
 		item.Content = string(a.Files[0].Data)
 		return item, strings.TrimSpace(item.Content) != "" && !strings.ContainsRune(item.Content, 0)
 	}
-	if a.Kind != models.Bundle || !skills {
+	if a.Kind != models.Bundle {
 		return item, false
 	}
 	for _, f := range a.Files {
 		item.Files = append(item.Files, ModuleFile{f.Path, f.Data, f.Executable})
 	}
 	return item, true
+}
+
+// Reselect preserves private corrections and conflicts across a reviewed selection change.
+func (s *ModuleState) Reselect(next ModuleVersion, selection models.ModuleSelection, rewind bool) error {
+	current := make(map[string]ModuleEntry)
+	dormant := make(map[string]ModuleEntry)
+	maps.Copy(dormant, s.Dormant)
+	for id, base := range s.Current.Entries {
+		if selectedEntry(selection, base.Entry) {
+			current[id] = base
+		} else if s.Overrides[id] != "" {
+			dormant[id] = base
+		}
+	}
+	pending := make(map[string]ModuleEntry)
+	for id, proposal := range s.Pending {
+		if selectedEntry(selection, proposal.Entry) {
+			pending[id] = proposal
+		} else if _, known := current[id]; known {
+			pending[id] = ModuleEntry{Entry: models.Entry{ID: id}}
+		}
+	}
+	for id, entry := range next.Entries {
+		_, known := current[id]
+		_, unresolved := pending[id]
+		if known || unresolved || s.Excluded[id] {
+			continue
+		}
+		if s.Overrides[id] != "" {
+			base := dormant[id]
+			if !SamePortablePolicy(base.Entry, entry.Entry) {
+				return errors.New("a corrected memory changed scope, review your correction before reconnecting")
+			}
+			entry = base
+			delete(dormant, id)
+		}
+		current[id] = entry
+	}
+	s.Current.Entries, s.Dormant, s.Pending, s.Previous = current, dormant, pending, nil
+	s.Refresh(next, rewind)
+	return nil
 }
 
 // Refresh applies clean updates. A zero pending entry records upstream disappearance.

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -24,15 +25,17 @@ type subscription struct {
 	Grant   moduleGrant
 	State   service.ModuleState
 	Version int64
+	bound   bool
 	trusted bool
 }
 
 type moduleGrant struct {
-	Store  string          `json:"store"`
-	Policy string          `json:"policy"`
-	Digest string          `json:"digest"`
-	Folder string          `json:"folder"`
-	Notes  []models.Memory `json:"notes"`
+	Store   string          `json:"store"`
+	Binding string          `json:"binding"`
+	Policy  string          `json:"policy"`
+	Digest  string          `json:"digest"`
+	Folder  string          `json:"folder"`
+	Notes   []models.Memory `json:"notes"`
 }
 
 func (s *subscription) key() string { return s.Plugin.ID + "/" + s.Choice.ID }
@@ -50,6 +53,10 @@ func (s *subscription) policy() string {
 	p := s.Plugin
 	p.Modules = []models.ModuleSelection{s.Choice}
 	return digestJSON(p)
+}
+
+func (s *subscription) binding() string {
+	return digestJSON([]string{s.key(), s.Plugin.Repo, s.Plugin.Path, s.Plugin.Ref, s.Grant.Folder})
 }
 
 type moduleLibrary struct {
@@ -168,7 +175,10 @@ func ModuleCorrection(
 func detachedMemory(key string, n models.Memory) models.Memory {
 	n.ID = models.StableID("module", n.Scope, key)
 	n.Path = n.Scope.Prefix() + "/notes/" + n.ID + ".md"
-	n.Extensions = map[string]string{"cairn.module": key}
+	ext := map[string]string{}
+	maps.Copy(ext, n.Extensions)
+	ext["cairn.module"] = key
+	n.Extensions = ext
 	return n
 }
 
@@ -247,14 +257,17 @@ func projectModules(
 
 func (s *subscription) verify(store string, r repository.ModuleRecord) {
 	s.Version = r.Version
-	s.trusted = s.trusted && store == s.Grant.Store && r.Version > 0 &&
+	s.bound = store != "" && store == s.Grant.Store && r.Version > 0 &&
+		(s.trusted || s.Grant.Binding == s.binding()) &&
 		json.Unmarshal([]byte(r.Snapshot), &s.State) == nil &&
 		digestJSON(s.State) == s.Grant.Digest
+	s.trusted = s.trusted && s.bound
 }
 
 func (s *subscription) loadGrant(local *filesystem.Plan, path string) {
 	raw, found, err := local.Read(path)
 	if err == nil && found && json.Unmarshal(raw, &s.Grant) == nil {
-		s.trusted = s.Grant.Store != "" && s.Grant.Policy == s.policy()
+		s.trusted = s.Grant.Store != "" && s.Grant.Policy == s.policy() &&
+			(s.Grant.Binding == "" || s.Grant.Binding == s.binding())
 	}
 }

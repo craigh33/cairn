@@ -85,6 +85,12 @@ func TestModules(t *testing.T) {
 	s.complete(s.press('y'))
 	s.complete(s.press('u'))
 	s.show("disabled")
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: dir})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("[ ] onboarding")
+	s.show("claude · skills off")
+	s.show("codex · skills on")
 }
 
 func TestLocalModule(t *testing.T) {

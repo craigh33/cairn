@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -100,6 +101,17 @@ func (c ModuleChange) preview(l moduleLibrary) (ModuleChange, error) {
 		if sub.State.Previous == nil {
 			return c, errors.New("no earlier snapshot")
 		}
+		for id := range sub.State.Overrides {
+			current := sub.State.Current.Entries[id]
+			previous := sub.State.Previous.Entries[id]
+			if !service.SamePortablePolicy(current.Entry, previous.Entry) {
+				return c, fmt.Errorf(
+					"earlier snapshot has no matching scope and origin for correction %s/%s",
+					sub.key(),
+					id,
+				)
+			}
+		}
 		c.detail = "Return to " + sub.State.Previous.Commit + " and pause refresh."
 	case enableModule:
 		c.detail = "Resume search and delivery to approved agents using the saved selection."
@@ -122,20 +134,19 @@ func (c ModuleChange) entryReview(sub subscription, id string) (ModuleChange, er
 			return c, errors.New("no pending change for this entry")
 		}
 		base := sub.State.Current.Entries[id]
-		c.detail = fmt.Sprintf(
-			"Base · %s · r%d\n%s\nMine\n%s\nIncoming · %s · r%d · %s\n%s",
-			base.Scope.Project,
-			base.Revision,
-			base.Content,
-			n.Content,
-			change.Scope.Project,
-			change.Revision,
-			change.Kind,
-			change.Content,
-		)
-		if change.Kind == "" {
-			c.detail += "\nRemoved upstream"
+		labels := [2]string{"New entry", "Removed upstream"}
+		for i, entry := range []models.Entry{base.Entry, change.Entry} {
+			if entry.Kind == "" {
+				continue
+			}
+			labels[i] = fmt.Sprintf(
+				"%s r%d · %s/%s · %q · targets %q · activation %q",
+				entry.Kind, entry.Revision, entry.Source.Tool, entry.Source.Format,
+				path.Join(entry.Scope.Prefix(), entry.Scope.Directory), entry.Targets, entry.Activation,
+			)
 		}
+		c.detail = fmt.Sprintf("Base · %s\n%s\nMine\n%s\nIncoming · %s\n%s",
+			labels[0], base.Content, n.Content, labels[1], change.Content)
 		for _, file := range change.Files {
 			c.detail += fmt.Sprintf("\n%s · executable %t", file.Path, file.Executable)
 		}
@@ -274,17 +285,23 @@ func moduleCommand(open OpenStore) *cobra.Command {
 	list.RunE = func(cmd *cobra.Command, _ []string) error {
 		prefs, err := config.ReadSettings("")
 		if err != nil {
-			return err
+			return exitError(report(cmd.ErrOrStderr(), err))
 		}
 		items, err := Modules(cmd.Context(), prefs, open)
 		if err != nil {
-			return err
+			return exitError(report(cmd.ErrOrStderr(), err))
 		}
+		out := cmd.OutOrStdout()
 		if jsonOut {
-			return writeJSON(cmd.OutOrStdout(), items)
+			if err = writeJSON(out, items); err != nil {
+				return exitError(report(cmd.ErrOrStderr(), err))
+			}
+			return nil
 		}
 		for _, i := range items {
-			cmd.Println(i.Summary(), i.Commit, strings.Join(i.Pending, ", "))
+			if _, err = fmt.Fprintln(out, i.Summary(), i.Commit, strings.Join(i.Pending, ", ")); err != nil {
+				return exitError(report(cmd.ErrOrStderr(), err))
+			}
 		}
 		return nil
 	}
@@ -309,7 +326,7 @@ func moduleAction(open OpenStore, action string, jsonOut *bool) *cobra.Command {
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		prefs, err := config.ReadSettings("")
 		if err != nil {
-			return err
+			return exitError(report(cmd.ErrOrStderr(), err))
 		}
 		change.Key = args[0]
 		plan, err := change.Review(cmd.Context(), prefs, open)
@@ -320,13 +337,16 @@ func moduleAction(open OpenStore, action string, jsonOut *bool) *cobra.Command {
 		if err != nil {
 			return exitError(report(cmd.ErrOrStderr(), err))
 		}
-		if *jsonOut {
-			return writeJSON(cmd.OutOrStdout(), plan)
+		switch {
+		case *jsonOut:
+			err = writeJSON(cmd.OutOrStdout(), plan)
+		case approval == "":
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), plan.Summary())
+		default:
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), "Updated", plan.Key)
 		}
-		if approval == "" {
-			cmd.Println(plan.Summary())
-		} else {
-			cmd.Println("Updated", plan.Key)
+		if err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
 		}
 		return nil
 	}

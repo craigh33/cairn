@@ -3,11 +3,32 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 )
+
+func TestLocalModuleCopies(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Garden decision"))[0]
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	note := privateVersion(t, id)
+	if err := os.Remove(filepath.Join(home, ".cairn", note.Path)); err != nil {
+		t.Fatal(err)
+	}
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, open := range []cli.OpenStore{testStore, unavailable} {
+		items, listErr := cli.Modules(t.Context(), prefs, open)
+		if listErr != nil || len(items) != 1 || items[0].Portable != 0 {
+			t.Fatal(items, listErr)
+		}
+	}
+}
 
 func TestModules(t *testing.T) {
 	src, err := filepath.Abs("../repository/modules/testdata/catalogue")
