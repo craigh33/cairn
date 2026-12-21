@@ -123,7 +123,7 @@ func TestDeleteRestore(t *testing.T) {
 	}
 }
 
-func TestConflicts_movedLibrary(t *testing.T) {
+func TestConflictAfterLibraryMove(t *testing.T) {
 	home, _ := switchHome(t)
 	root, moved := filepath.Join(home, ".cairn"), filepath.Join(home, "moved")
 	send := machine(t)

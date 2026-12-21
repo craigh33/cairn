@@ -136,7 +136,7 @@ func TestSessionRespectsDeletedTopic(t *testing.T) {
 	}
 }
 
-func TestSessionStart_movedLibrary(t *testing.T) {
+func TestSessionRespectsDeletedNote(t *testing.T) {
 	home, _ := switchHome(t)
 	root, moved := filepath.Join(home, ".cairn"), filepath.Join(home, "moved")
 	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Use cedar"))[0]

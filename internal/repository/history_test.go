@@ -51,17 +51,17 @@ func TestPortablePullScope(t *testing.T) {
 	}
 }
 
-func TestPullPortable_movedLibrary(t *testing.T) {
+func TestPortablePullAfterLibraryMove(t *testing.T) {
 	t.Parallel()
 	for _, driver := range []string{"sqlite", "postgres"} {
 		t.Run(driver, func(t *testing.T) {
 			t.Parallel()
-			checkPullMovedLibrary(t, open(t, driver))
+			checkPortablePullAfterLibraryMove(t, open(t, driver))
 		})
 	}
 }
 
-func checkPullMovedLibrary(t *testing.T, db *repository.Notes) {
+func checkPortablePullAfterLibraryMove(t *testing.T, db *repository.Notes) {
 	t.Helper()
 	ctx := t.Context()
 	root, moved := t.TempDir(), t.TempDir()

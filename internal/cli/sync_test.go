@@ -71,7 +71,7 @@ func TestAutoPortableAndNative(t *testing.T) {
 	}
 }
 
-func TestSyncMemories_movedLibrary(t *testing.T) {
+func TestSyncAfterLibraryMove(t *testing.T) {
 	home, _ := switchHome(t)
 	root, moved := filepath.Join(home, ".cairn"), filepath.Join(home, "moved")
 	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "original"))[0]
@@ -98,7 +98,7 @@ func TestSyncMemories_movedLibrary(t *testing.T) {
 	}
 }
 
-func TestSyncMemories_legacyDeletion(t *testing.T) {
+func TestSyncPreservesLegacyDeletion(t *testing.T) {
 	home := privateHome(t)
 	path, root := filepath.Join(home, "legacy.sqlite"), filepath.Join(home, ".cairn")
 	t.Setenv("CAIRN_DATABASE", path)
