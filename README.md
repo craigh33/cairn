@@ -37,9 +37,7 @@ brew tap craigh33/cairn https://github.com/craigh33/cairn.git
 brew install craigh33/cairn/cairn
 ```
 
-### Pre-release
-
-For [Switch agent](docs/usage.md#switch-agents) and project handoffs, [try a release candidate](docs/usage.md#try-a-release-candidate).
+Check `cairn --version`. [Switch agent](docs/usage.md#switch-agents), [project handoffs](docs/usage.md#wrap-up-and-resume) and [project preferences](docs/usage.md#project-preferences) require stable 0.2.0 or later. If Homebrew still offers 0.1.0, keep your existing candidate or [try a release candidate](docs/usage.md#try-a-release-candidate). Check the tap version before [switching back to stable](docs/releases/homebrew.md#switch-channels).
 
 ### Manual download
 
