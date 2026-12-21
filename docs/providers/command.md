@@ -17,6 +17,8 @@ Use `claude` for Claude Code. To allow personal saves, preview again with `--wri
 | Codex | `$cairn` | `~/.codex/skills/cairn/SKILL.md` and `agents/openai.yaml` |
 | Claude Code | `/cairn` | `~/.claude/skills/cairn/SKILL.md` |
 
+Cursor can also search the Claude skills directory. Check its skill list before enabling the command if you use both clients. The Claude command contains no notes. It runs with the permissions you grant to Claude.
+
 [Codex](https://developers.openai.com/codex/skills/) uses `allow_implicit_invocation: false`. Codex CLI 0.179.0 listed the client-specific path in an isolated profile. Check discovery on other versions. [Claude Code](https://code.claude.com/docs/en/skills) uses `disable-model-invocation: true`. Cairn skips clients where manual-only invocation is unverified, including [Antigravity](https://antigravity.google/docs/skills/). A project skill can share the name. Check its path before selecting it.
 
 ## Ask explicitly

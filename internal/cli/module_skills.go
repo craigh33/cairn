@@ -31,6 +31,8 @@ const (
 	skillDocument  = "SKILL.md"
 )
 
+var errSkillCleanup = errors.New("module skills may still be active, check provider directories for manual cleanup")
+
 type skillReceipt struct {
 	Module string `json:"module"`
 	Entry  string `json:"entry"`
@@ -273,6 +275,7 @@ func (s *moduleSkills) apply(ctx context.Context) error {
 		return errors.New("cannot open provider home")
 	}
 	defer root.Close()
+	var cleanup error
 	for dir, prior := range s.receipts {
 		if err = ctx.Err(); err != nil {
 			return err
@@ -281,6 +284,7 @@ func (s *moduleSkills) apply(ctx context.Context) error {
 		if !keep || next.receipt.Module != prior.Module || next.receipt.Entry != prior.Entry {
 			if !s.withdraw(ctx, root, dir, prior) {
 				delete(s.wanted, dir)
+				cleanup = errSkillCleanup
 				s.skipped++
 				continue
 			}
@@ -300,7 +304,7 @@ func (s *moduleSkills) apply(ctx context.Context) error {
 		}
 		s.receipts[dir] = next.receipt
 	}
-	return nil
+	return cleanup
 }
 
 func (s *moduleSkills) owned(ctx context.Context, root *os.Root, dir string, prior skillReceipt) ([]models.File, bool) {

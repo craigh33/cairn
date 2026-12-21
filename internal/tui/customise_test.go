@@ -10,6 +10,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestCustomiseSync(t *testing.T) {
@@ -29,6 +30,13 @@ func TestCustomiseSync(t *testing.T) {
 	s.show("Change delivery to codex?")
 	s.complete(s.press('y'))
 	s.show("Saved · codex")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("[✓] Personal notes")
+	s.press(' ')
+	s.press(tea.KeyEnter)
+	s.show("Esc then e to clear this filter")
+	s.press(tea.KeyEsc)
+	s.show("@personal")
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +57,39 @@ func TestCustomiseSync(t *testing.T) {
 	s.show("Command configured")
 	if enabled, write := cli.CommandSkillStatus(prefs, "codex"); !enabled || write {
 		t.Fatal("expected read-only command")
+	}
+}
+
+func TestCustomiseStaleFilters(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press('g')
+	s.press('j')
+	s.complete(s.press('c'))
+	s.press('e')
+	s.model.Update(tea.PasteMsg{Content: "@personal"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Change delivery to codex?")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deny := service.DeliveryFilter{Sources: []string{"claude"}}
+	current, err := cli.ProviderFilters(prefs, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = current.Apply(t.Context(), prefs, nil, deny); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('y'))
+	s.show("review filters again")
+	filter, err := cli.ProviderFilters(prefs, "codex")
+	if err != nil || filter.Allows("claude", "", "example") {
+		t.Fatal(filter, err)
 	}
 }
 

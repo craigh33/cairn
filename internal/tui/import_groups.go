@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -237,10 +238,16 @@ func (m *Model) groupPreviewKey(key string) tea.Cmd {
 	}
 	open := m.open
 	return m.run("Saving to "+g.destination(), true, func(ctx context.Context) result {
-		if err := plan.Save(ctx, open); err != nil {
+		err := plan.Save(ctx, open)
+		if err != nil && !errors.Is(err, cli.ErrImportSync) {
 			return groupFailed(g, plan, err)
 		}
-		return result{apply: func(ui *Model) { ui.finishGroup(plan) }}
+		return result{apply: func(ui *Model) {
+			ui.finishGroup(plan)
+			if err != nil {
+				ui.status = err.Error()
+			}
+		}}
 	})
 }
 
@@ -308,7 +315,7 @@ func groupDetail(g importSelection, r cli.GroupReview) string {
 		}
 	}
 	if g.private {
-		b.WriteString("Inactive notes in your private database. No portable copies.\n")
+		fmt.Fprintln(&b, cmp.Or(r.SyncNotice, "Inactive notes in your private database. No portable copies."))
 	} else {
 		fmt.Fprintf(&b, "Configuration in %s. Agent files stay untouched.\n", r.Portable.Destination)
 	}

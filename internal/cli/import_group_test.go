@@ -14,6 +14,40 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+func TestGroupSyncSettings(t *testing.T) {
+	home, _ := switchHome(t)
+	path := noteFile(t, home, "decision.md", "Keep the original text")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := cli.Workspace{Root: prefs.Config.Root, Tool: "codex"}
+	items, err := w.ReviewedFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := w.GroupImport(prefs, items, []string{items[0].ID}, path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := group.Preview(t.Context(), switchStore, false)
+	if err != nil || plan.SyncNotice != "" {
+		t.Fatal(err, plan.SyncNotice)
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	if err = plan.Save(
+		t.Context(),
+		switchStore,
+	); err == nil ||
+		!strings.Contains(err.Error(), "sync settings changed") {
+		t.Fatal(err)
+	}
+	plan, err = group.Preview(t.Context(), switchStore, false)
+	if err != nil || plan.New != 1 || !strings.Contains(plan.SyncNotice, ".cairn and codex") {
+		t.Fatal(err, plan.New, plan.SyncNotice)
+	}
+}
+
 func TestGroupBindsReviewedFileAndSettings(t *testing.T) {
 	home := privateHome(t)
 	path := noteFile(t, home, "decision.md", "Keep the original text")

@@ -31,7 +31,12 @@ func exerciseCommand(t *testing.T, home string) {
 	use := func(code int, args ...string) string { return execute(t, testStore, code, args...) }
 	use(0, "sync", "--to", "claude,codex", "--apply")
 	use(1, "skill", "remember", "codex", "Private decision")
-	use(0, "skill", "enable", "codex")
+	if preview := use(0, "skill", "enable", "codex"); strings.Contains(preview, "Cursor") {
+		t.Fatal(preview)
+	}
+	if preview := use(0, "skill", "enable", "claude"); !strings.Contains(preview, "Cursor") {
+		t.Fatal(preview)
+	}
 	target := filepath.Join(home, ".codex/skills/cairn")
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatal("preview installed command")

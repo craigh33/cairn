@@ -25,6 +25,7 @@ import (
 // SyncReport summarises a private refresh without disclosing note text or local paths.
 type SyncReport struct {
 	Coalesced        bool     `json:"coalesced,omitempty"`
+	SkillCleanup     bool     `json:"skill_cleanup,omitempty"`
 	ModuleErrors     int      `json:"module_errors,omitempty"`
 	Modules          int      `json:"modules,omitempty"`
 	ModuleReview     int      `json:"module_review,omitempty"`
@@ -52,6 +53,9 @@ func (r SyncReport) Summary() string {
 	hint := ""
 	if r.Modules+r.ModuleReview+r.ModuleErrors > 0 {
 		hint = fmt.Sprintf(" · %d modules · %d need review · %d unavailable", r.Modules, r.ModuleReview, r.ModuleErrors)
+	}
+	if r.SkillCleanup {
+		hint += " · " + errSkillCleanup.Error()
 	}
 	if len(r.Conflicts) > r.VaultConflicts {
 		hint += " · cairn conflicts"
@@ -132,6 +136,7 @@ func syncMemories(
 		skipped, issue := reconcileModuleSkills(ctx, prefs, db)
 		report.Skipped += skipped
 		if issue != nil {
+			report.SkillCleanup = errors.Is(issue, errSkillCleanup)
 			report.ModuleErrors++
 		}
 	}
@@ -379,19 +384,20 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 			if err != nil {
 				return exitError(report(diagnostics, err))
 			}
-			if to != "" || apply {
+			if cmd.Flags().Changed("to") || apply {
 				if err = syncDestinations(cmd.Context(), prefs, open, to, apply, jsonOut, out); err != nil {
 					return exitError(report(diagnostics, err))
 				}
 				return nil
 			}
-			if prefs.Portable.Providers == nil {
-				if _, err = fmt.Fprintln(
+			if prefs.Portable.Providers == nil && !ProviderSyncEnabled(prefs) {
+				_, err = fmt.Fprintln(
 					diagnostics,
 					"No agent providers selected. Run cairn to choose providers or use cairn settings set providers claude,codex.",
-				); err != nil {
-					return exitError(report(diagnostics, err))
-				}
+				)
+			}
+			if err != nil {
+				return exitError(report(diagnostics, err))
 			}
 			result, err := SyncMemories(cmd.Context(), prefs, open)
 			if err != nil {

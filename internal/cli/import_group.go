@@ -6,6 +6,7 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/pkg/models"
@@ -13,7 +14,7 @@ import (
 )
 
 // ImportGroup is an explicit selection from a single scan and destination.
-// Selections live in memory only. A private source can never become a Library write.
+// Private notes are copied to dotfiles only under a reviewed sync policy.
 type ImportGroup struct {
 	workspace Workspace
 	source    string
@@ -53,11 +54,20 @@ func (w Workspace) GroupImport(
 	}, nil
 }
 
+// ErrImportSync means the private save succeeded but publication needs a retry.
+var ErrImportSync = errors.New("sync incomplete, refresh to retry")
+
 // GroupReview holds a read-only preview for one approval.
 type GroupReview struct {
 	Portable                Review
 	New, Unchanged, Skipped int
 	Duplicates, Conflicts   int
+	SyncNotice              string
+
+	local      bool
+	generation string
+	providers  []string
+	filters    map[string]service.DeliveryFilter
 
 	notes   NoteReview
 	group   ImportGroup
@@ -110,6 +120,20 @@ func (g ImportGroup) Preview(ctx context.Context, open OpenStore, keep bool) (Gr
 	}
 	if open == nil {
 		return r, errors.New("private store unavailable")
+	}
+	access, _, err := readAccess(prefs)
+	if err != nil {
+		return r, err
+	}
+	r.local, r.generation, r.providers, r.filters = access.Local, access.Generation, access.Providers, access.Filters
+	switch {
+	case len(access.Providers) > 0:
+		r.SyncNotice = "Eligible notes will sync to .cairn and " + strings.Join(
+			access.Providers,
+			", ",
+		) + ", subject to filters."
+	case access.Local:
+		r.SyncNotice = "Eligible notes will also go to .cairn. No connected agents."
 	}
 	prefs.Config.ReadOnly = true
 	db, err := open(ctx, prefs.Config)
@@ -176,12 +200,23 @@ func (r GroupReview) Save(ctx context.Context, open OpenStore) error {
 	if open == nil {
 		return errors.New("private store unavailable")
 	}
+	access, _, err := readAccess(prefs)
+	if err != nil || r.generation != access.Generation || !slices.Equal(r.providers, access.Providers) ||
+		!reflect.DeepEqual(r.filters, access.Filters) || r.local != access.Local {
+		return errors.New("sync settings changed, review the import again")
+	}
 	db, err := open(ctx, prefs.Config)
 	if err != nil {
 		return err
 	}
 	defer db.DB.Close()
-	return r.notes.SaveSelection(ctx, db, r.group.file(), r.keep)
+	if err = r.notes.SaveSelection(ctx, db, r.group.file(), r.keep); err != nil {
+		return err
+	}
+	if (r.local || len(r.providers) > 0) && SyncAfterSave(ctx, prefs.Config, db) != nil {
+		return ErrImportSync
+	}
+	return nil
 }
 
 // Items returns the reviewed source records, without unselected siblings.

@@ -205,6 +205,9 @@ func refreshStatus(report cli.SyncReport) string {
 		return report.Summary()
 	}
 	var parts []string
+	if report.SkillCleanup {
+		parts = append(parts, "Module skills may still be active · manual cleanup needed")
+	}
 	if report.ModuleErrors+report.ModuleReview > 0 {
 		parts = append(
 			parts,

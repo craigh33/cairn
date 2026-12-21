@@ -1,10 +1,13 @@
 package cli_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -66,7 +69,16 @@ func TestReconcileModuleSkills(t *testing.T) {
 				t.Fatal("missing after re-enable", err)
 			}
 			write(t, home, tc.dir+"/skills/check/notes.md", "Personal edit")
-			approvedSource(t, "module", "disable", "team/review")
+			var diag bytes.Buffer
+			cmd := cli.Command("test", &bytes.Buffer{}, &diag, switchStore, nil)
+			cmd.SetArgs(reviewedSource(t, "module", "disable", "team/review"))
+			if code := cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag); code != 1 ||
+				!strings.Contains(diag.String(), "manual cleanup") {
+				t.Fatal(code, diag.String())
+			}
+			if report := runRefresh(t); !strings.Contains(report.Summary(), "manual cleanup") {
+				t.Fatal(report)
+			}
 			checkFile(t, filepath.Join(filepath.Dir(skill), "notes.md"), "Personal edit")
 		})
 	}
@@ -111,10 +123,17 @@ func TestModuleSkillDrift(t *testing.T) {
 				if err := os.Chmod(notes, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				approvedSource(t, "module", "disable", "team/one")
+				execute(t, testStore, 1, reviewedSource(t, "module", "disable", "team/one")...)
 			default:
 				write(t, skill, ".keep", "Personal file")
-				approvedSource(t, "module", "disable", "team/one")
+				var diag bytes.Buffer
+				cmd := cli.Command("test", &bytes.Buffer{}, &diag, switchStore, nil)
+				cmd.SetArgs([]string{"sync", "--to", "none", "--apply"})
+				if code := cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag); code != 1 ||
+					!strings.Contains(diag.String(), "manual cleanup") {
+					t.Fatal(code, diag.String())
+				}
+				checkSyncProviders(t)
 				checkFile(t, filepath.Join(skill, ".keep"), "Personal file")
 			}
 			checkFile(t, notes, "Read me")

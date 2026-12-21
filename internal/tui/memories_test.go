@@ -195,7 +195,11 @@ func TestModuleDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	filter := service.DeliveryFilter{Sources: []string{"team/onboarding"}}
-	if err = cli.SetProviderFilters(t.Context(), prefs, nil, "codex", filter); err != nil {
+	current, err := cli.ProviderFilters(prefs, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = current.Apply(t.Context(), prefs, nil, filter); err != nil {
 		t.Fatal(err)
 	}
 	s.complete(s.press(tea.KeyEnter))

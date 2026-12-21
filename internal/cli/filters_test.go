@@ -20,13 +20,25 @@ func TestProviderFilters(t *testing.T) {
 	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
 	prefs := checkSyncProviders(t, "claude", "codex")
 	f := service.DeliveryFilter{OnlyProjects: []string{"garden"}, Entries: []string{hidden}}
-	if err := cli.SetProviderFilters(t.Context(), prefs, unavailable, "claude", f); err != nil {
+	current, err := cli.ProviderFilters(prefs, "claude")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cli.SetProviderFilters(t.Context(), prefs, unavailable, "claude", service.DeliveryFilter{}); err == nil {
+	if err := current.Apply(t.Context(), prefs, unavailable, f); err != nil {
+		t.Fatal(err)
+	}
+	current, err = cli.ProviderFilters(prefs, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := current.Apply(t.Context(), prefs, unavailable, service.DeliveryFilter{}); err == nil {
 		t.Fatal("offline access was widened")
 	}
 	runRefresh(t)
+	items, err := cli.FilterCandidates(t.Context(), prefs, unavailable, "claude")
+	if err != nil || len(items) != 1 || items[hidden].Note.ID != "" {
+		t.Fatal(items, err)
+	}
 	for _, open := range []cli.OpenStore{unavailable, switchStore} {
 		got := startWithStore(t, "claude", open)
 		if !strings.Contains(got, "Garden text") || strings.Contains(got, "Other text") ||
@@ -37,7 +49,7 @@ func TestProviderFilters(t *testing.T) {
 			t.Fatal("filters changed another provider")
 		}
 	}
-	if err := cli.SetProviderFilters(t.Context(), prefs, switchStore, "claude", service.DeliveryFilter{}); err != nil {
+	if err := current.Apply(t.Context(), prefs, switchStore, service.DeliveryFilter{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(startWithStore(t, "claude", unavailable), "Unscoped text") {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -14,25 +15,35 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
-// ProviderFilters returns the machine-local selection for one recipient.
-func ProviderFilters(prefs config.Settings, provider string) (service.DeliveryFilter, error) {
-	if !slices.Contains(config.Providers(), provider) {
-		return service.DeliveryFilter{}, errors.New("choose a supported provider")
-	}
-	a, _, err := readAccess(prefs)
-	return a.Filters[provider], err
+// FilterSelection binds a filter edit to the recipient and settings the user saw.
+type FilterSelection struct {
+	service.DeliveryFilter
+
+	provider, generation string
+	connected            bool
 }
 
-// SetProviderFilters replaces one recipient's selection. Narrowing never opens
-// the database. Widening requires a successful fresh review of eligible notes.
-func SetProviderFilters(
+// ProviderFilters returns the machine-local selection for one recipient.
+func ProviderFilters(prefs config.Settings, provider string) (FilterSelection, error) {
+	if !slices.Contains(config.Providers(), provider) {
+		return FilterSelection{}, errors.New("choose a supported provider")
+	}
+	a, _, err := readAccess(prefs)
+	return FilterSelection{
+		DeliveryFilter: a.Filters[provider], provider: provider,
+		generation: a.Generation, connected: slices.Contains(a.Providers, provider),
+	}, err
+}
+
+// Apply replaces the reviewed selection. Only widening requires an online store.
+func (s FilterSelection) Apply(
 	ctx context.Context,
 	prefs config.Settings,
 	open OpenStore,
-	provider string,
 	filter service.DeliveryFilter,
 ) error {
 	if err := filter.Validate(); err != nil {
@@ -42,10 +53,12 @@ func SetProviderFilters(
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(config.Providers(), provider) {
-		return errors.New("choose a supported provider")
-	}
+	provider := s.provider
 	connected := slices.Contains(a.Providers, provider)
+	if provider == "" || s.connected != connected || s.generation != a.Generation ||
+		!reflect.DeepEqual(s.DeliveryFilter, a.Filters[provider]) {
+		return errors.New("memory settings changed, review filters again")
+	}
 	narrower := filter.Narrows(a.Filters[provider])
 	if a.Filters == nil {
 		a.Filters = map[string]service.DeliveryFilter{}
@@ -154,7 +167,19 @@ func FilterCandidates(
 ) (map[string]ModuleMemory, error) {
 	p := ProviderPlan{prefs: prefs}
 	if err := p.review(ctx, open); err != nil {
-		return nil, err
+		if !errors.Is(err, repository.ErrDatabaseUnavailable) {
+			return nil, err
+		}
+		a, _, readErr := readAccess(prefs)
+		if readErr != nil || !slices.Contains(a.Providers, tool) {
+			return nil, errors.Join(err, readErr)
+		}
+		for key, n := range a.Records {
+			if n.key() != key || !a.approved(tool, n) {
+				delete(a.Records, key)
+			}
+		}
+		return a.Records, nil
 	}
 	items := p.candidates()
 	for key, n := range items {
@@ -246,7 +271,7 @@ func runFilters(
 	}
 	state := "Current"
 	if !changed {
-		filter = current
+		filter = current.DeliveryFilter
 	} else {
 		state = "Preview only"
 		if err = filter.Validate(); err != nil {
@@ -261,7 +286,7 @@ func runFilters(
 		}
 	}
 	if apply {
-		if err = SetProviderFilters(cmd.Context(), prefs, open, provider, filter); err != nil {
+		if err = current.Apply(cmd.Context(), prefs, open, filter); err != nil {
 			return err
 		}
 		state = "Saved"

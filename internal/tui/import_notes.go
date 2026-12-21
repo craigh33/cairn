@@ -173,9 +173,8 @@ func (m *Model) reviewNotes(group cli.ImportGroup, plan cli.GroupReview) {
 		return
 	}
 	title := "Save private memories?"
-	if len(m.receivers) > 0 {
+	if plan.SyncNotice != "" {
 		title = "Save memories for sync?"
-		detail = "Eligible notes will also go to .cairn for your providers.\n\n" + detail
 	}
 	if plan.New == 0 {
 		title = "Skip duplicate memories?"
@@ -199,18 +198,17 @@ func (m *Model) reviewNotes(group cli.ImportGroup, plan cli.GroupReview) {
 
 func (m *Model) saveNotes(plan cli.GroupReview, status string) tea.Cmd {
 	prefs, open := m.prefs, m.open
-	prefs.Config.ReadOnly = len(m.receivers) == 0
+	prefs.Config.ReadOnly = true
 	return m.run("Importing private memories", true, func(ctx context.Context) result {
-		if err := plan.Save(ctx, open); err != nil {
+		if err := plan.Save(ctx, open); errors.Is(err, cli.ErrImportSync) {
+			status += " · " + err.Error()
+		} else if err != nil {
 			return retryNotes(err)
 		}
 		db, err := open(ctx, prefs.Config)
 		var list []models.Memory
 		if err == nil {
 			defer db.DB.Close()
-			if !prefs.Config.ReadOnly && cli.SyncAfterSave(ctx, prefs.Config, db) != nil {
-				status += " · Sync incomplete, refresh to retry"
-			}
 			list, err = db.ListAll(ctx)
 		}
 		if err != nil {

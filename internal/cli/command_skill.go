@@ -148,6 +148,9 @@ func (p CommandSkillPlan) Summary() string {
 	if p.write {
 		text = "Allow personal saves. Eligible decisions can reach other approved agents and .cairn"
 	}
+	if p.tool == claudeTool {
+		text += ". Cursor may also discover this skill in Claude's directory"
+	}
 	return fmt.Sprintf(
 		"%s in %s · ~/%s\nRecall approved notes and refresh on explicit request. %s. Project saves require checkout access. No prompt monitoring.",
 		p.invoke,

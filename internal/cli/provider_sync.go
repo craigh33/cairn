@@ -583,6 +583,9 @@ func reconcileAfterApproval(ctx context.Context, prefs config.Settings, open Ope
 		defer db.DB.Close()
 	}
 	if _, err := reconcileModuleSkills(ctx, prefs, db); err != nil {
+		if errors.Is(err, errSkillCleanup) {
+			return fmt.Errorf("memory selection saved, %w", errSkillCleanup)
+		}
 		return errors.New("memory selection saved, refresh to check module skills")
 	}
 	return nil

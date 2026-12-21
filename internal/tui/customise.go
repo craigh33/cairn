@@ -30,6 +30,7 @@ type syncOptions struct {
 	labels         map[string]string
 	pos            int
 	pending        bool
+	prior          cli.FilterSelection
 	filter         service.DeliveryFilter
 	enabled, write bool
 }
@@ -44,7 +45,7 @@ func (m *Model) customiseSync(tool string) tea.Cmd {
 	draft, ok := m.filters[tool]
 	return m.run("Checking provider access", false, func(_ context.Context) result {
 		filter, err := cli.ProviderFilters(prefs, tool)
-		s.filter = filter
+		s.prior, s.filter = filter, filter.DeliveryFilter
 		if ok {
 			s.filter = draft
 		}
@@ -203,8 +204,8 @@ func (m *Model) acceptFilter() tea.Cmd {
 			values = append(values, key)
 		}
 	}
-	if len(values) == 0 && len(*s.groups()[s.group].values) == 0 {
-		m.status = "Space to select · Esc to cancel"
+	if len(values) == 0 {
+		m.status = "Space to select · Esc then e to clear this filter"
 		return nil
 	}
 	*s.groups()[s.group].values = values
@@ -263,8 +264,9 @@ func (m *Model) reviewFilters(s syncOptions) tea.Cmd {
 			text += "\n\nFuture matches are included. Exclusions take priority. Running sessions can retain notes."
 			ui.ask(filterReview+s.provider+"?", text, func() tea.Cmd {
 				return ui.run("Updating filters", true, func(ctx context.Context) result {
-					err := cli.SetProviderFilters(ctx, prefs, open, s.provider, s.filter)
+					err := s.prior.Apply(ctx, prefs, open, s.filter)
 					return result{err: err, apply: func(next *Model) {
+						s.prior.DeliveryFilter = s.filter
 						next.selection = s
 						next.savedFilters[s.provider] = s.filter
 						next.goTo(customise)
