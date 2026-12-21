@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "decision",
+      "kind": "note",
+      "path": "memories/decision.md",
+      "scope": {},
+      "source": {
+        "tool": "cairn",
+        "format": "markdown"
+      },
+      "revision": 1,
+      "updated": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

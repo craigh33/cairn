@@ -219,7 +219,7 @@ func (m *Model) saveNotes(plan cli.GroupReview, status string) tea.Cmd {
 				ui.status = status + " · Open Memories to refresh"
 			}}
 		}
-		return loadedMemories(ctx, prefs, list, func(ui *Model) {
+		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
 			ui.focusImported(plan.FirstPrivateNote())
 			ui.status = status
 		})

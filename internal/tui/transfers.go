@@ -19,8 +19,14 @@ import (
 
 func (m *Model) openPage() tea.Cmd {
 	switch m.rows()[m.pos].label {
+	case advanced:
+		m.goTo(advanced)
 	case notes:
 		return m.searchNotes("")
+	case modulesPage:
+		return m.openModules()
+	case automationScreen:
+		m.goTo(automationScreen)
 	case library:
 		return m.inventory()
 	case providers:
@@ -149,7 +155,11 @@ func (m *Model) prepare(w cli.Workspace, output, from string) tea.Cmd {
 			return result{err: err}
 		}
 		var body strings.Builder
-		fmt.Fprintf(&body, "Destination   %s\n%s", plan.Destination, diagnostics.String()+warnings.String())
+		destination := plan.Destination
+		if destination == w.Root && filepath.Base(destination) == portable {
+			destination = portable
+		}
+		fmt.Fprintf(&body, "Destination   %s\n%s", destination, diagnostics.String()+warnings.String())
 		if from == scan {
 			appendPortableReview(&body, plan, labels)
 		} else {

@@ -1,0 +1,144 @@
+package cli_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestReconcileModuleSkills(t *testing.T) {
+	for _, tc := range []struct {
+		providers, dir string
+		installed      bool
+	}{
+		{"claude", ".claude", false},
+		{"codex", ".agents", false},
+		{"claude,cursor", ".claude", true},
+		{"cursor", ".cursor", true},
+		{"kiro", ".kiro", true},
+		{"antigravity", ".gemini/config", true},
+		{"codex,cursor,kiro,antigravity", ".agents", true},
+	} {
+		t.Run(tc.providers, func(t *testing.T) {
+			home, _ := switchHome(t)
+			t.Setenv("KIRO_HOME", "")
+			runProject(t, 0, "sync", "--to", tc.providers, "--apply")
+			projectSkill(t, home, "exports", "check", "")
+			dir := filepath.Join(home, "team")
+			approvedSource(
+				t,
+				"source",
+				"init",
+				dir,
+				"--module",
+				"review",
+				"--bundle",
+				filepath.Join(home, "exports/check"),
+			)
+			approvedSource(
+				t,
+				"source",
+				"add",
+				dir,
+				"--as",
+				"team",
+				"--module",
+				"review",
+				"--skills",
+				"--to",
+				tc.providers,
+			)
+			skill := filepath.Join(home, tc.dir, "skills/check/SKILL.md")
+			if _, err := os.Stat(skill); (err == nil) != tc.installed {
+				t.Fatal("unexpected installation", err)
+			}
+			approvedSource(t, "module", "disable", "team/review")
+			if _, err := os.Stat(skill); !os.IsNotExist(err) {
+				t.Fatal("retained disabled skill", err)
+			}
+			if !tc.installed {
+				return
+			}
+			approvedSource(t, "module", "enable", "team/review")
+			if _, err := os.Stat(skill); err != nil {
+				t.Fatal("missing after re-enable", err)
+			}
+			write(t, home, tc.dir+"/skills/check/notes.md", "Personal edit")
+			approvedSource(t, "module", "disable", "team/review")
+			checkFile(t, filepath.Join(filepath.Dir(skill), "notes.md"), "Personal edit")
+		})
+	}
+}
+
+func TestModuleSkillCollision(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "sync", "--to", "claude,cursor", "--apply")
+	projectSkill(t, home, "examples", "check", "")
+	projectSkill(t, home, ".claude/skills", "check", "")
+	write(t, home, ".claude/skills/check/notes.md", "User owned")
+	dir := filepath.Join(home, "team")
+	approvedSource(t, "source", "init", dir, "--module", "review", "--bundle", filepath.Join(home, "examples/check"))
+	approvedSource(t, "source", "add", dir, "--as", "team", "--module", "review", "--skills", "--to", "claude,cursor")
+	approvedSource(t, "module", "disable", "team/review")
+	checkFile(t, filepath.Join(home, ".claude/skills/check/notes.md"), "User owned")
+}
+
+func TestModuleSkillDrift(t *testing.T) {
+	for _, change := range []string{"collision", "mode", "hidden"} {
+		t.Run(change, func(t *testing.T) {
+			home, _ := switchHome(t)
+			runProject(t, 0, "sync", "--to", "cursor", "--apply")
+			projectSkill(t, home, "examples", "check", "")
+			dir := filepath.Join(home, "team")
+			bundle := filepath.Join(home, "examples/check")
+			approvedSource(t, "source", "init", dir, "--module", "one", "--bundle", bundle)
+			approvedSource(t, "source", "add", dir, "--as", "team", "--module", "one", "--skills", "--to", "cursor")
+			skill := filepath.Join(home, ".cursor/skills/check")
+			notes := filepath.Join(skill, "notes.md")
+			checkFile(t, notes, "Read me")
+			switch change {
+			case "collision":
+				write(t, bundle, "notes.md", "Other module")
+				approvedSource(t, "source", "init", dir, "--module", "two", "--bundle", bundle)
+				approvedSource(t, "source", "add", dir, "--as", "team", "--module", "two", "--skills", "--to", "cursor")
+			case "mode":
+				if err := os.Chmod(notes, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				approvedSource(t, "module", "disable", "team/one")
+			default:
+				write(t, skill, ".keep", "Personal file")
+				approvedSource(t, "module", "disable", "team/one")
+				checkFile(t, filepath.Join(skill, ".keep"), "Personal file")
+			}
+			checkFile(t, notes, "Read me")
+		})
+	}
+}
+
+func TestModuleSkillPolicy(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "sync", "--to", "claude,cursor", "--apply")
+	dir := filepath.Join(home, "team")
+	projectSkill(t, home, "examples", "manual", "disable-model-invocation: true\n")
+	projectSkill(t, home, "examples", "review", "")
+	write(t, home, "examples/review/agents/openai.yaml", "policy:\n  allow_implicit_invocation: false\n")
+	approvedSource(
+		t,
+		"source",
+		"init",
+		dir,
+		"--module",
+		"rules",
+		"--bundle",
+		filepath.Join(home, "examples/manual"),
+		"--bundle",
+		filepath.Join(home, "examples/review"),
+	)
+	approvedSource(t, "source", "add", dir, "--as", "team", "--module", "rules", "--skills", "--to", "claude,cursor")
+	for _, name := range []string{".claude/skills", ".cursor/skills"} {
+		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
+			t.Fatal("installed a skill despite a native restriction", name)
+		}
+	}
+}

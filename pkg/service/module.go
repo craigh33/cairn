@@ -1,0 +1,209 @@
+package service
+
+import (
+	"errors"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+// ModuleFile is part of a reviewed bundle held in the private snapshot.
+type ModuleFile struct {
+	Path       string `json:"path"`
+	Data       []byte `json:"data"`
+	Executable bool   `json:"executable"`
+}
+
+// ModuleEntry represents a memory or an inert skill in a subscription.
+type ModuleEntry struct {
+	models.Entry
+
+	Content string       `json:",omitempty"`
+	Files   []ModuleFile `json:",omitempty"`
+}
+
+// ModuleVersion contains the last accepted items, independent of pending changes.
+type ModuleVersion struct {
+	Commit  string                 `json:"commit"`
+	Entries map[string]ModuleEntry `json:"entries"`
+}
+
+// ModuleState keeps local edits, pending decisions and one rollback point private.
+type ModuleState struct {
+	Kept      map[string]ModuleEntry `json:"kept,omitempty"`
+	Current   ModuleVersion          `json:"current"`
+	Previous  *ModuleVersion         `json:",omitempty"`
+	Pending   map[string]ModuleEntry `json:",omitempty"`
+	Overrides map[string]string      `json:",omitempty"`
+	Excluded  map[string]bool        `json:",omitempty"`
+	Paused    bool                   `json:",omitempty"`
+}
+
+// SelectModule narrows a verified module to requested, safe content. An invalid
+// bundle never disqualifies another entry in the same module.
+func SelectModule(commit string, entries []models.Artifact, selection models.ModuleSelection) ModuleVersion {
+	v := ModuleVersion{Commit: commit, Entries: make(map[string]ModuleEntry)}
+	for _, a := range entries {
+		if len(selection.Entries) > 0 && !slices.Contains(selection.Entries, a.ID) ||
+			selection.Project != "" && a.Scope.Project != selection.Project {
+			continue
+		}
+		if item, ok := moduleEntry(a, selection.Skills); ok {
+			v.Entries[item.ID] = item
+		}
+	}
+	return v
+}
+
+func moduleEntry(a models.Artifact, skills bool) (ModuleEntry, bool) {
+	item := ModuleEntry{Entry: a.Entry}
+	if a.Validate() != nil || len(a.Warnings) > 0 || len(a.Files) == 0 {
+		return item, false
+	}
+	if slices.ContainsFunc(a.Files, Sensitive) {
+		return item, false
+	}
+	if a.Kind == models.Note && len(a.Files) == 1 {
+		item.Content = string(a.Files[0].Data)
+		return item, strings.TrimSpace(item.Content) != "" && !strings.ContainsRune(item.Content, 0)
+	}
+	if a.Kind != models.Bundle || !skills {
+		return item, false
+	}
+	for _, f := range a.Files {
+		item.Files = append(item.Files, ModuleFile{f.Path, f.Data, f.Executable})
+	}
+	return item, true
+}
+
+// Refresh applies clean updates. A zero pending entry records upstream disappearance.
+func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
+	if s.Paused {
+		return
+	}
+	old := s.Current
+	approved := maps.Clone(old.Entries)
+	pending := make(map[string]ModuleEntry)
+	for id := range old.Entries {
+		if _, ok := next.Entries[id]; !ok && !s.Excluded[id] {
+			if ack, kept := s.Kept[id]; !kept || ack.Kind != "" {
+				pending[id] = ModuleEntry{Entry: models.Entry{ID: id}}
+			}
+		}
+	}
+	for id, in := range next.Entries {
+		if s.Excluded[id] {
+			continue
+		}
+		prior, known := old.Entries[id]
+		if reflect.DeepEqual(prior, in) || reflect.DeepEqual(s.Kept[id], in) {
+			continue
+		}
+		_, unresolved := s.Pending[id]
+		if !known || rewind || unresolved || s.Overrides[id] != "" || !compatibleUpdate(prior, in) {
+			pending[id] = in
+			continue
+		}
+		approved[id] = in
+	}
+	if !reflect.DeepEqual(approved, old.Entries) {
+		s.Previous = &old
+	}
+	s.Current = ModuleVersion{Commit: next.Commit, Entries: approved}
+	s.Pending = pending
+}
+
+func compatibleUpdate(old, in ModuleEntry) bool {
+	if !SamePortablePolicy(old.Entry, in.Entry) || in.Revision <= old.Revision {
+		return false
+	}
+	if in.Kind == models.Note {
+		return true
+	}
+	if in.Kind != models.Bundle || len(old.Files) != len(in.Files) {
+		return false
+	}
+	for i, f := range in.Files {
+		if f.Path != old.Files[i].Path || f.Executable != old.Files[i].Executable {
+			return false
+		}
+		if (f.Executable || !strings.HasSuffix(f.Path, ".md")) && !slices.Equal(f.Data, old.Files[i].Data) {
+			return false
+		}
+	}
+	return true
+}
+
+// Memory resolves an item privately. An outstanding conflict blocks automatic delivery.
+func (s *ModuleState) Memory(id string) (models.Memory, bool) {
+	item, ok := s.Current.Entries[id]
+	if !ok || item.Kind != models.Note || s.Excluded[id] {
+		return models.Memory{}, false
+	}
+	n := models.Memory{Entry: item.Entry, Content: item.Content}
+	if text := s.Overrides[id]; text != "" {
+		n.Content = text
+	}
+	return n, true
+}
+
+// Correct records a private override without changing the accepted source bytes.
+func (s *ModuleState) Correct(id, text string) error {
+	if _, ok := s.Memory(id); !ok || strings.TrimSpace(text) == "" || Sensitive(models.File{Data: []byte(text)}) {
+		return errors.New("expected a known memory and safe text")
+	}
+	if s.Overrides == nil {
+		s.Overrides = map[string]string{}
+	}
+	s.Overrides[id] = text
+	return nil
+}
+
+// Resolve accepts the reviewed item or preserves a private override or exclusion.
+func (s *ModuleState) Resolve(id string, incoming bool) error {
+	changed, ok := s.Pending[id]
+	if !ok {
+		return errors.New("no pending change for this entry")
+	}
+	prior, known := s.Current.Entries[id]
+	if !incoming && known && prior.Kind == models.Bundle {
+		return errors.New("disable the skill or review the new bundle")
+	}
+	switch {
+	case incoming:
+		delete(s.Overrides, id)
+		delete(s.Excluded, id)
+	case !known:
+		if s.Excluded == nil {
+			s.Excluded = map[string]bool{}
+		}
+		s.Excluded[id] = true
+	case s.Overrides[id] == "":
+		if err := s.Correct(id, prior.Content); err != nil {
+			return err
+		}
+	}
+	if !incoming && known && (changed.Kind == "" || !SamePortablePolicy(prior.Entry, changed.Entry)) {
+		if s.Kept == nil {
+			s.Kept = map[string]ModuleEntry{}
+		}
+		s.Kept[id] = changed
+	} else {
+		delete(s.Kept, id)
+	}
+	prev := s.Current
+	s.Current.Entries = maps.Clone(prev.Entries)
+	s.Previous = &prev
+	if changed.Kind == "" {
+		if incoming {
+			delete(s.Current.Entries, id)
+		}
+	} else if incoming || known && SamePortablePolicy(prior.Entry, changed.Entry) {
+		s.Current.Entries[id] = changed
+	}
+	delete(s.Pending, id)
+	return nil
+}

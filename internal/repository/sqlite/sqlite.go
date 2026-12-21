@@ -28,7 +28,7 @@ func Open(ctx context.Context, path string) (*repository.Notes, error) {
 	if err := file.Close(); err != nil {
 		return nil, errors.New("cannot close SQLite file")
 	}
-	db, err := database.Open(ctx, "sqlite", fileURI(abs))
+	db, err := database.Open(ctx, "sqlite", fileURI(abs)+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func Preview(ctx context.Context, path string) (*repository.Notes, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("cannot inspect SQLite file")
 	}
-	return repository.Preview(ctx, "sqlite", fileURI(abs)+"&mode=ro")
+	return repository.Preview(ctx, "sqlite", fileURI(abs)+"?mode=ro&_pragma=busy_timeout(350)")
 }
 
 func fileURI(abs string) string {
@@ -57,6 +57,6 @@ func fileURI(abs string) string {
 	if !strings.HasPrefix(localPath, "/") {
 		localPath = "/" + localPath
 	}
-	uri := url.URL{Scheme: "file", Path: localPath, RawQuery: "_pragma=busy_timeout(5000)"}
+	uri := url.URL{Scheme: "file", Path: localPath}
 	return uri.String()
 }

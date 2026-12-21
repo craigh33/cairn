@@ -1,0 +1,367 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/craigh33/cairn/internal/agentskills"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
+	claudemapper "github.com/craigh33/cairn/internal/mappers/claude"
+	codexmapper "github.com/craigh33/cairn/internal/mappers/codex"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/provider/claude"
+	"github.com/craigh33/cairn/pkg/provider/codex"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+const (
+	moduleReceipts = "module-skills.json"
+	skillFormat    = "agent-skills"
+	skillDocument  = "SKILL.md"
+)
+
+type skillReceipt struct {
+	Module string `json:"module"`
+	Entry  string `json:"entry"`
+	Tool   string `json:"tool"`
+	Digest string `json:"digest"`
+}
+
+type skillInstall struct {
+	receipt skillReceipt
+	files   []models.File
+}
+
+type moduleSkills struct {
+	home     string
+	access   providerAccess
+	receipts map[string]skillReceipt
+	wanted   map[string]skillInstall
+	skipped  int
+}
+
+func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repository.Notes) (int, error) {
+	private := filesystem.NewPlan(prefs.PrivateDir)
+	if !private.Exists(moduleReceipts) && !private.Exists(providerFile) {
+		return 0, nil
+	}
+	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, "module-skills.lock")
+	if err != nil {
+		return 0, err
+	}
+	defer lock.Close()
+	before, exists, err := private.Read(moduleReceipts)
+	if err != nil {
+		return 0, err
+	}
+	s := moduleSkills{receipts: map[string]skillReceipt{}, wanted: map[string]skillInstall{}}
+	if exists && (json.Unmarshal(before, &s.receipts) != nil || s.receipts == nil) {
+		return 0, errors.New("review invalid module skill receipts")
+	}
+	if s.home, err = os.UserHomeDir(); err != nil {
+		return 0, err
+	}
+	if s.access, _, err = readAccess(prefs); err != nil {
+		return 0, err
+	}
+	lib, err := loadModules(ctx, prefs, db)
+	if err != nil {
+		return 0, err
+	}
+	s.desired(ctx, lib, db == nil)
+	applyErr := s.apply(ctx)
+	if len(s.receipts) == 0 && !exists {
+		return s.skipped, applyErr
+	}
+	data, err := json.Marshal(s.receipts)
+	if err == nil && !bytes.Equal(before, data) {
+		err = filesystem.ReplacePrivate(prefs.PrivateDir, moduleReceipts, data, before)
+	}
+	return s.skipped, errors.Join(applyErr, err)
+}
+
+func (s *moduleSkills) desired(ctx context.Context, lib moduleLibrary, offline bool) {
+	for _, sub := range lib.items {
+		if !sub.trusted || sub.Grant.Store != s.access.Store || !sub.Choice.Enabled || !sub.Choice.Skills {
+			continue
+		}
+		if offline {
+			s.retain(sub, "")
+			continue
+		}
+		s.collect(ctx, sub)
+	}
+}
+
+// Keep an existing approved installation during a pending review or outage.
+// Never infer a new installation from a declaration on another machine.
+func (s *moduleSkills) retain(sub subscription, id string) {
+	for dest, receipt := range s.receipts {
+		if receipt.Module == sub.key() && (id == "" || receipt.Entry == id) &&
+			s.allowed(sub, receipt.Entry, receipt.Tool) {
+			s.wanted[dest] = skillInstall{receipt: receipt}
+		}
+	}
+}
+
+func (s *moduleSkills) allowed(sub subscription, id, tool string) bool {
+	for _, reader := range skillReaders(tool) {
+		if !slices.Contains(sub.Choice.Providers, reader) || !slices.Contains(s.access.Providers, reader) ||
+			!s.access.Filters[reader].Allows(sub.key(), "", sub.key()+"/"+id) {
+			return false
+		}
+	}
+	return skillRoot(tool) != ""
+}
+
+// Cursor also reads the Claude user directory. All four of these clients
+// can discover a Codex personal skill in the shared Agent Skills root.
+func skillReaders(tool string) []string {
+	switch tool {
+	case codexTool:
+		return []string{codexTool, cursorTool, kiroTool, antigravityTool}
+	case claudeTool:
+		return []string{claudeTool, cursorTool}
+	default:
+		return []string{tool}
+	}
+}
+
+func skillRoot(tool string) string {
+	switch tool {
+	case claudeTool:
+		return ".claude/skills"
+	case codexTool:
+		return ".agents/skills"
+	case kiroTool:
+		return ".kiro/skills"
+	case cursorTool:
+		return ".cursor/skills"
+	case antigravityTool:
+		return ".gemini/config/skills"
+	default:
+		return ""
+	}
+}
+
+func (s *moduleSkills) collect(ctx context.Context, sub subscription) {
+	for id, entry := range sub.State.Current.Entries {
+		if entry.Kind != models.Bundle || sub.State.Excluded[id] {
+			continue
+		}
+		if _, pending := sub.State.Pending[id]; pending {
+			s.retain(sub, id)
+			continue
+		}
+		item, ok := portableBundle(entry)
+		if !ok {
+			s.skipped++
+			continue
+		}
+		var served []string
+		for _, tool := range []string{codexTool, claudeTool, cursorTool, kiroTool, antigravityTool} {
+			if !slices.Contains(sub.Choice.Providers, tool) || slices.Contains(served, tool) {
+				continue
+			}
+			if !s.allowed(sub, id, tool) || !s.stage(ctx, sub.key(), tool, item) {
+				s.skipped++
+				continue
+			}
+			served = append(served, skillReaders(tool)...)
+		}
+	}
+}
+
+func portableBundle(entry service.ModuleEntry) (models.Artifact, bool) {
+	item := models.Artifact{Entry: entry.Entry}
+	if item.Scope != (models.Scope{}) || item.Activation != "" || item.Validate() != nil ||
+		path.Base(item.Path) == agentName || item.Source.Format != skillFormat {
+		return item, false
+	}
+	for _, f := range entry.Files {
+		file := models.File{Path: f.Path, Data: f.Data, Executable: f.Executable}
+		if service.Sensitive(file) || !models.ValidPath(file.Path) {
+			return item, false
+		}
+		item.Files = append(item.Files, file)
+		if file.Path != skillDocument {
+			continue
+		}
+		meta, err := agentskills.Parse(path.Base(item.Path), file.Data)
+		if err != nil || meta.Compatibility != "" {
+			return item, false
+		}
+		for k := range meta.Extra {
+			if k != "license" && k != "metadata" {
+				return item, false
+			}
+		}
+	}
+	// A generic source label does not rule out a native execution policy.
+	defaults := models.Artifact{Files: item.Files}
+	return item, agentskills.ValidateReferences(item.Files) == nil &&
+		agentskills.VerifyPolicy(defaults, claudemapper.ApplyPolicy) == nil &&
+		agentskills.VerifyPolicy(defaults, codexmapper.ApplyPolicy) == nil
+}
+
+func (s *moduleSkills) stage(ctx context.Context, module, tool string, item models.Artifact) bool {
+	for _, consumer := range skillReaders(tool) {
+		_, err := userHook(consumer)
+		if err != nil || len(item.Targets) > 0 && !slices.Contains(item.Targets, consumer) {
+			return false
+		}
+	}
+	var rendered []models.File
+	var err error
+	switch tool {
+	case claudeTool:
+		rendered, err = claude.New(s.home).RenderSkill(ctx, item)
+	case codexTool:
+		rendered, err = codex.New(s.home).WithHome(filepath.Join(s.home, ".codex")).RenderSkill(ctx, item)
+	default:
+		rendered, err = agentskills.Render(item, skillRoot(tool))
+	}
+	if err != nil {
+		return false
+	}
+	name := path.Base(item.Path)
+	dest := path.Join(skillRoot(tool), name)
+	if exists, duplicate := s.wanted[dest]; duplicate {
+		old := s.receipts[dest]
+		if old.Module == module && old.Entry == item.ID ||
+			old.Module == exists.receipt.Module && old.Entry == exists.receipt.Entry {
+			s.wanted[dest] = skillInstall{receipt: old}
+		} else {
+			s.wanted[dest] = skillInstall{}
+		}
+		return false
+	}
+	for i := range rendered {
+		rendered[i].Path = strings.TrimPrefix(rendered[i].Path, dest+"/")
+	}
+	receipt := skillReceipt{Module: module, Entry: item.ID, Tool: tool, Digest: skillDigest(rendered)}
+	s.wanted[dest] = skillInstall{receipt: receipt, files: rendered}
+	return true
+}
+
+func skillDigest(files []models.File) string {
+	assets := make([]service.ModuleFile, 0, len(files))
+	for _, f := range files {
+		assets = append(assets, service.ModuleFile(f))
+	}
+	slices.SortFunc(assets, func(a, b service.ModuleFile) int { return strings.Compare(a.Path, b.Path) })
+	return digestJSON(assets)
+}
+
+func (s *moduleSkills) apply(ctx context.Context) error {
+	if len(s.receipts)+len(s.wanted) == 0 {
+		return ctx.Err()
+	}
+	root, err := os.OpenRoot(s.home)
+	if err != nil {
+		return errors.New("cannot open provider home")
+	}
+	defer root.Close()
+	for dir, prior := range s.receipts {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		next, keep := s.wanted[dir]
+		if !keep || next.receipt.Module == "" {
+			if !s.withdraw(ctx, root, dir, prior) {
+				s.skipped++
+				continue
+			}
+			delete(s.receipts, dir)
+		}
+	}
+	for dir, next := range s.wanted {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if len(next.files) == 0 {
+			continue
+		}
+		if !s.install(ctx, root, dir, next) {
+			s.skipped++
+			continue
+		}
+		s.receipts[dir] = next.receipt
+	}
+	return nil
+}
+
+func (s *moduleSkills) owned(ctx context.Context, root *os.Root, dir string, prior skillReceipt) ([]models.File, bool) {
+	if skillRoot(prior.Tool) == "" || path.Dir(dir) != skillRoot(prior.Tool) || !models.ValidName(path.Base(dir)) ||
+		path.Base(dir) == agentName {
+		return nil, false
+	}
+	files, _, err := agentskills.Read(ctx, root, dir)
+	if err != nil || skillDigest(files) != prior.Digest ||
+		filesystem.NewPlan(s.home).CheckBundle(dir, files, true) != nil {
+		return nil, false
+	}
+	return files, true
+}
+
+func (s *moduleSkills) withdraw(ctx context.Context, root *os.Root, dir string, prior skillReceipt) bool {
+	if _, err := root.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	files, owned := s.owned(ctx, root, dir, prior)
+	if !owned {
+		return false
+	}
+	for _, file := range files {
+		if err := root.Remove(path.Join(dir, file.Path)); err != nil {
+			return false
+		}
+	}
+	for _, file := range files {
+		for p := path.Dir(file.Path); p != "."; p = path.Dir(p) {
+			_ = root.Remove(path.Join(dir, p))
+		}
+	}
+	return root.Remove(dir) == nil
+}
+
+func (s *moduleSkills) install(ctx context.Context, root *os.Root, dir string, next skillInstall) bool {
+	plan := filesystem.NewPlan(s.home)
+	old, recorded := s.receipts[dir]
+	previous := map[string]models.File{}
+	if plan.Exists(dir) {
+		if !recorded || old.Module != next.receipt.Module || old.Entry != next.receipt.Entry {
+			return false
+		}
+		files, ok := s.owned(ctx, root, dir, old)
+		if !ok || len(files) != len(next.files) {
+			return false
+		}
+		for _, f := range files {
+			previous[f.Path] = f
+		}
+		if old == next.receipt {
+			return true
+		}
+	}
+	for _, f := range next.files {
+		file, exists := previous[f.Path]
+		if len(previous) > 0 && (!exists || file.Executable != f.Executable) {
+			return false
+		}
+		f.Path = path.Join(dir, f.Path)
+		if err := plan.Add(f, file.Data); err != nil {
+			return false
+		}
+	}
+	return applyPlan(plan) == nil
+}

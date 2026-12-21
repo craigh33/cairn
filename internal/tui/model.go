@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -14,10 +15,14 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
 const (
+	keyLeft           = "left"
+	keyRight          = "right"
+	automationScreen  = "Backup & automation"
 	home              = "Overview"
 	notes             = "Memories"
 	library           = "Library"
@@ -75,30 +80,36 @@ type result struct {
 }
 type task func(context.Context) result
 
+const advanced = "Advanced"
+
 // Model holds terminal navigation and selections for one session.
 type Model struct {
 	discoveryState
 	artwork
 
-	defaults     defaultsState
-	conflicts    []cli.MemoryConflict
-	rules        cli.PreferenceReview
-	pending      cli.PendingPreferences
-	foundRules   []foundRule
-	copies       cli.PortableRules
-	switcher     switchState
-	weather      hillWeather
-	adoption     cli.Adoption
-	overview     []string
-	reviewHint   string
-	expanded     bool
-	noteProvider string
-	shareVault   cli.VaultPlan
-	shareNote    models.Memory
-	delivery     map[string]cli.MemoryDelivery
-	syncEnabled  bool
-	receivers    []string
-	sharePos     int
+	selection syncOptions
+
+	modules         moduleState
+	automationState automationState
+	defaults        defaultsState
+	conflicts       []cli.MemoryConflict
+	rules           cli.PreferenceReview
+	pending         cli.PendingPreferences
+	foundRules      []foundRule
+	copies          cli.PortableRules
+	switcher        switchState
+	weather         hillWeather
+	adoption        cli.Adoption
+	overview        []string
+	reviewHint      string
+	expanded        bool
+	noteProvider    string
+	shareVault      cli.VaultPlan
+	shareNote       models.Memory
+	delivery        map[string]cli.MemoryDelivery
+	syncEnabled     bool
+	receivers       []string
+	sharePos        int
 
 	ctx                       context.Context
 	open                      cli.OpenStore
@@ -126,12 +137,14 @@ type Model struct {
 	generation                int
 	cancel                    context.CancelFunc
 	writing                   bool
+	privateSetup              func() tea.Cmd
 	cancelPrompt              func()
 	fileCount                 int
 }
 
 // New constructs a terminal application without opening storage.
 func New(ctx context.Context, version string, open cli.OpenStore) *Model {
+	open = cli.GuardDelivery(open)
 	return &Model{
 		ctx:     ctx,
 		open:    open,
@@ -166,6 +179,9 @@ func openLibrary(ctx context.Context, open cli.OpenStore) result {
 
 func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) result {
 	report, pending, err := cli.SyncOverview(ctx, prefs, open)
+	if errors.Is(err, repository.ErrDatabaseUnavailable) {
+		return refreshed(ctx, "Database offline · g Manage access · r Retry", report)
+	}
 	if err != nil {
 		return result{err: err}
 	}
@@ -180,7 +196,16 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) resu
 }
 
 func refreshStatus(report cli.SyncReport) string {
+	if report.Coalesced {
+		return report.Summary()
+	}
 	var parts []string
+	if report.ModuleErrors+report.ModuleReview > 0 {
+		parts = append(
+			parts,
+			fmt.Sprintf("u Modules · %d unavailable · %d need review", report.ModuleErrors, report.ModuleReview),
+		)
+	}
 	if report.VaultUnavailable {
 		parts = append(parts, "Obsidian unavailable")
 	}
@@ -246,6 +271,13 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 		return result{err: err}
 	}
 	receivers := cli.SyncProviders(prefs)
+	last, offline := cli.DeliveryStatus(prefs)
+	if !last.IsZero() {
+		message += " · Last sync " + last.Local().Format("02 Jan 15:04")
+	}
+	if offline {
+		message += " · Last startup used offline copy"
+	}
 	return result{apply: func(ui *Model) {
 		ui.receivers = receivers
 		ui.overview = overviewLines(sources, report)
@@ -278,6 +310,7 @@ func (m *Model) goTo(page string) {
 		m.discoveryState = discoveryState{}
 	}
 	m.cancelPrompt = nil
+	m.privateSetup = nil
 	m.accept = nil
 	m.toggleDuplicates = nil
 	m.submit = nil
@@ -405,6 +438,7 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 		m.accept = nil
 		m.toggleDuplicates = nil
 		m.cancelPrompt = nil
+		m.privateSetup = nil
 	}
 	m.page, m.prompt, m.detail, m.accept = confirm, title, detail, accept
 	m.offset = 0
@@ -413,13 +447,17 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 }
 
 func (m *Model) keys(key string) tea.Cmd {
+	if m.page == automationScreen && key != "q" {
+		_, cmd := m.automation(key)
+		return cmd
+	}
 	if m.page == groupPreview && key != "q" {
 		return m.groupPreviewKey(key)
 	}
 	switch key {
 	case "q":
 		return tea.Quit
-	case keyEsc, "left":
+	case keyEsc, keyLeft:
 		return m.escape()
 	case keyDown, "j":
 		m.move(1)
@@ -429,7 +467,7 @@ func (m *Model) keys(key string) tea.Cmd {
 		m.move(m.height - 10)
 	case "pgup":
 		m.move(10 - m.height)
-	case "right":
+	case keyRight:
 		if m.page == choose && m.source == firstRun {
 			return nil
 		}
@@ -466,10 +504,15 @@ func (m *Model) show(title, body string) {
 }
 
 func (m *Model) shortcut(key string) tea.Cmd {
+	if key == "p" && m.page == confirm && m.privateSetup != nil {
+		return m.privateSetup()
+	}
 	if key == "d" && m.page == confirm && m.toggleDuplicates != nil {
 		return m.toggleDuplicates()
 	}
 	switch m.page {
+	case modulesPage, cataloguePage, pendingPage:
+		return m.moduleKey(key)
 	case importGroups:
 		return m.importKey(key)
 	case scan:
@@ -488,15 +531,6 @@ func (m *Model) shortcut(key string) tea.Cmd {
 		return m.pickKey(key)
 	case adopt:
 		return m.adoptionKey(key)
-	}
-	if key == "m" && m.page == home {
-		return m.managedFiles()
-	}
-	if key == "a" && m.page == home {
-		return m.discoverConfig()
-	}
-	if key == "r" && m.page == home {
-		return m.Init()
 	}
 	if key == "i" && (m.page == home || m.page == notes) {
 		return m.detect()
@@ -553,7 +587,7 @@ func (m *Model) actionKey(key string) tea.Cmd {
 		if key == "a" {
 			return m.applyReview()
 		}
-	case home:
+	case home, advanced:
 		return m.homeKey(key)
 	}
 	if key == "/" && (m.page == notes || m.page == library || m.page == scan) {
@@ -577,6 +611,16 @@ func (m *Model) filterItems() tea.Cmd {
 
 func (m *Model) homeKey(key string) tea.Cmd {
 	switch key {
+	case "a":
+		return m.discoverConfig()
+	case "m":
+		return m.managedFiles()
+	case "r":
+		return m.Init()
+	case "u":
+		return m.openModules()
+	case "b":
+		m.goTo(automationScreen)
 	case "c":
 		return m.setupRoot()
 	case "x":
@@ -602,6 +646,10 @@ func (m *Model) homeKey(key string) tea.Cmd {
 
 func (m *Model) enter() tea.Cmd {
 	switch m.page {
+	case customise:
+		return m.editSelection()
+	case modulesPage, cataloguePage, pendingPage:
+		return m.moduleKey(keyEnter)
 	case importGroups:
 		return m.importKey(keyEnter)
 	case conflictPage, portablePreferences, personalDefaults, defaultAgents, recipients:
@@ -618,7 +666,7 @@ func (m *Model) enter() tea.Cmd {
 		return m.shareDestination()
 	case providerSync:
 		return m.syncKey(keyEnter)
-	case home:
+	case home, advanced:
 		return m.openPage()
 	case vaultPage:
 		return m.vaultEnter()
@@ -675,6 +723,18 @@ func (m *Model) noteKey(key string) tea.Cmd {
 }
 
 func (m *Model) pickKey(key string) tea.Cmd {
+	if key == "p" && m.page == choose && m.source == firstRun {
+		prefs := m.prefs
+		value := strings.Join(m.choices, ",")
+		if value == "" {
+			value = config.NoProviders
+		}
+		if err := prefs.Change(config.ProvidersKey, value); err != nil {
+			m.status = err.Error()
+			return nil
+		}
+		return m.startSync(prefs, nil)
+	}
 	if key == keySpace || key == " " {
 		m.toggleProvider()
 	}
@@ -702,6 +762,10 @@ func (m *Model) cancelInput() {
 
 func (m *Model) escape() tea.Cmd {
 	switch m.page {
+	case customise:
+		return m.openSync()
+	case pendingPage, cataloguePage:
+		m.goTo(modulesPage)
 	case unavailable:
 		return tea.Quit
 	case confirm:

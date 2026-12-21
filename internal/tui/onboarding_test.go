@@ -24,6 +24,10 @@ func TestAutoChooseBeforeSync(t *testing.T) {
 	s.press(' ')
 	s.press(tea.KeyRight)
 	s.show("[ ] claude")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Enable automatic")
+	s.press(tea.KeyEsc)
+	s.show("Choose providers")
 	if s.press(tea.KeyEsc) == nil {
 		t.Fatal("cannot quit setup")
 	}
@@ -34,7 +38,7 @@ func TestAutoChooseBeforeSync(t *testing.T) {
 	}
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Enable automatic")
-	s.press(tea.KeyEsc)
+	s.complete(s.press('p'))
 	s.show("Overview")
 	s.show("1 file")
 	s.complete(s.press('a'))
@@ -68,7 +72,7 @@ func TestAutoSetupReview(t *testing.T) {
 	s.show("[ ] cursor")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Enable automatic")
-	s.press(tea.KeyEsc)
+	s.complete(s.press('p'))
 	s.show("1 new")
 	s.show("2 files")
 	s.complete(s.press('a'))
@@ -110,7 +114,7 @@ func TestAutoCompactImport(t *testing.T) {
 	s.show("Enter Sync  Esc Quit")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Enable automatic")
-	s.press(tea.KeyEsc)
+	s.complete(s.press('p'))
 	s.show("1 file")
 	s.complete(s.press('a'))
 	s.show("s Skills only  r Review")
@@ -142,7 +146,7 @@ func TestSearchAfterDiscovery(t *testing.T) {
 	s.complete(s.model.Init())
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Enable automatic")
-	s.press(tea.KeyEsc)
+	s.complete(s.press('p'))
 	s.show("2 new")
 	s.show("1 skill")
 	if strings.Contains(s.model.View().Content, "private decision") {

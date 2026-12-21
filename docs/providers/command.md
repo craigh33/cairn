@@ -1,0 +1,46 @@
+# Optional Cairn command
+
+Connect a receiving agent first. Its startup hook can supply memories without installing this command. The command offers explicit recall and refresh. Personal saves need separate approval.
+
+## Install and review
+
+```sh
+cairn skill enable codex
+cairn skill enable codex --apply
+cairn skill status codex
+```
+
+Use `claude` for Claude Code. To allow personal saves, preview again with `--write` and repeat with `--write --apply`. Applying without `--write` turns personal saves off. The command file contains usage instructions only. An existing unrelated or modified bundle blocks installation. Review the command in a fresh session.
+
+| Client | Invoke | Files |
+| --- | --- | --- |
+| Codex | `$cairn` | `~/.codex/skills/cairn/SKILL.md` and `agents/openai.yaml` |
+| Claude Code | `/cairn` | `~/.claude/skills/cairn/SKILL.md` |
+
+[Codex](https://developers.openai.com/codex/skills/) uses `allow_implicit_invocation: false`. Codex CLI 0.179.0 listed the client-specific path in an isolated profile. Check discovery on other versions. [Claude Code](https://code.claude.com/docs/en/skills) uses `disable-model-invocation: true`. Cairn skips clients where manual-only invocation is unverified, including [Antigravity](https://antigravity.google/docs/skills/). A project skill can share the name. Check its path before selecting it.
+
+## Ask explicitly
+
+- `$cairn remember that I use additive migrations`
+- `/cairn recall our migration decision`
+- `$cairn refresh`
+
+The agent runs the equivalent command through the installed CLI. No prompt monitor, generated memory store or transcript is needed.
+
+```sh
+cairn skill remember codex -- 'Use additive migrations'
+cairn skill recall claude -- migrations
+cairn skill refresh codex
+```
+
+Eligible personal saves can be copied to `.cairn` and reach other approved agents. A hosted model may receive the text. Recall only returns current revisions approved for the selected agent. The CLI checks the machine's library, store and provider grant. A process with shell access as your user can invoke it directly. Review client tool permissions before enabling access.
+
+A repeated request cannot overwrite a later correction or restore a deleted command-created decision. For a project decision, add `--project garden` before `--` from that project's approved checkout. A project save requires the existing [project memory setup](switching.md). Keep project preferences under separate review.
+
+## Disable
+
+```sh
+cairn skill disable codex --apply
+```
+
+This revokes command access on this machine. It leaves the manual files in place. Automatic memory delivery and existing notes are unchanged.

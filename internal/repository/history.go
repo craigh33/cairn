@@ -88,6 +88,13 @@ func (s *Notes) readHistories(ctx context.Context, query string, args ...any) ([
 // CommitComparison updates the record, source agreement and portable
 // transfer guard atomically. A stale review rolls the whole transaction back.
 func (s *Notes) CommitComparison(ctx context.Context, h History, c service.Comparison) error {
+	if s.BeforeWrite != nil && c.Change != nil {
+		release, err := s.BeforeWrite(ctx, c.Change.Memory.ID)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return failure(ctx)

@@ -82,3 +82,29 @@ func BenchmarkValidName(b *testing.B) {
 		}
 	}
 }
+
+func TestManifestPlugins(t *testing.T) {
+	t.Parallel()
+	m := models.Manifest{Version: 1, Entries: []models.Entry{}, Plugins: []models.Plugin{{
+		ID: "team", Repo: "example/team", Modules: []models.ModuleSelection{{ID: "docs", Enabled: true}, {ID: "api"}},
+	}}}
+	if m.Validate() == nil {
+		t.Fatal("v1 accepted subscriptions")
+	}
+	m.Version = 2
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got models.Manifest
+	if err = json.Unmarshal(raw, &got); err != nil || got.Plugins[0].Modules[1].Enabled {
+		t.Fatal("disabled module changed on restore", err)
+	}
+	m.Plugins[0].Modules[1].ID = "DOCS"
+	if m.Validate() == nil {
+		t.Fatal("case-insensitive duplicate accepted")
+	}
+}

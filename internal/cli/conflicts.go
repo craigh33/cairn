@@ -83,6 +83,9 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 		return nil
 	}
 	if set.preview {
+		if c.Change != nil {
+			r.incoming = append(r.incoming, n)
+		}
 		return nil
 	}
 	if c.Change == nil {

@@ -33,6 +33,9 @@ m             Review managed files by scope
 i             Import existing context
 c             Customise library and providers
 r             Refresh memories from Overview
+g             Sync memories · c Customise filters and optional commands
+u             Modules · add a source, review changes and pause refresh
+b             Schedule, export or back up to Git
 Memories      v Suggest preference · s Share · g Group or expand identical notes
 p             Choose a project
 Providers     Space select · s scan · n Saved notes
@@ -82,22 +85,13 @@ type row struct {
 }
 
 func (m *Model) rows() []row {
-	var rows []row
 	switch m.page {
-	case home:
-		review := cmp.Or(m.reviewHint, "a  Review skills and files")
-		return []row{
-			{label: notes, hint: "/  Search private memories"},
-			{label: library, hint: "Browse and stage context"},
-			{label: providers, hint: "i  Import notes, rules and skills"},
-			{label: providerSync, hint: m.syncHint()},
-			{label: "Project", hint: "Personal or project scope"},
-			{label: settings, hint: "Preferences and storage"},
-			{label: adopt, hint: review},
-			{label: managed, hint: "m  Update agent files"},
-			{label: switchAgent, hint: "w  Project skills and memories"},
-			{label: preferences, hint: "v  Find rules in memories"},
-		}
+	case customise:
+		return m.selection.rows()
+	case modulesPage, cataloguePage, pendingPage:
+		return m.moduleRows()
+	case home, advanced:
+		return m.overviewRows()
 	case vaultPage:
 		return m.vaultRows()
 	case settings:
@@ -136,15 +130,21 @@ func (m *Model) rows() []row {
 		}
 		return m.portableRows()
 	case library:
-		for i, item := range m.items {
-			label := fmt.Sprintf("%s%s  %s", mark(m.selected[item.ID]), item.Kind, artifactLabel(item))
-			hint := item.Source.Tool + " " + item.Activation
-			if item.Kind == "note" {
-				label = "Inactive " + label
-			}
-			if m.matches(label + " " + hint + " " + item.Scope.Project + " " + item.Scope.Directory) {
-				rows = append(rows, row{label: label, hint: hint, index: i})
-			}
+		return m.libraryRows()
+	}
+	return nil
+}
+
+func (m *Model) libraryRows() []row {
+	var rows []row
+	for i, item := range m.items {
+		label := fmt.Sprintf("%s%s  %s", mark(m.selected[item.ID]), item.Kind, artifactLabel(item))
+		hint := item.Source.Tool + " " + item.Activation
+		if item.Kind == "note" {
+			label = "Inactive " + label
+		}
+		if m.matches(label + " " + hint + " " + item.Scope.Project + " " + item.Scope.Directory) {
+			rows = append(rows, row{label: label, hint: hint, index: i})
 		}
 	}
 	return rows
@@ -232,6 +232,8 @@ func (m *Model) bodyHeight() int { return max(1, m.height-chromeHeight) }
 
 func (m *Model) body(p palette) string {
 	switch m.page {
+	case automationScreen:
+		return m.automationView()
 	case unavailable:
 		if m.cancel != nil {
 			return ""
@@ -285,9 +287,8 @@ func (m *Model) listView(p palette) string {
 		lines = append(
 			lines,
 			"",
-			"1  Save memories in .cairn",
-			"2  Sync to selected providers",
-			"3  Start a new session",
+			"Open Cairn to sync. Start a new agent session to receive guidance.",
+			"c  Customise filters or enable the optional Cairn command.",
 		)
 		if m.width >= narrow {
 			lines = append(
@@ -301,20 +302,17 @@ func (m *Model) listView(p palette) string {
 	if m.page == choose && m.source == firstRun {
 		lines = append(
 			lines,
-			"Import Claude topics or notes.",
-			"Next, review automatic sync",
-			"from .cairn to these providers.",
+			"Claude topics sync both ways.",
+			"Others receive at startup.",
+			"Clear all to stay private.",
 		)
 	}
-	if m.page == home && count >= 10 {
-		lines = append(
-			lines,
-			"",
-			p.quiet.Render("LIBRARY"),
-			clean(m.prefs.Config.Root),
-			p.quiet.Render("MEMORY SOURCES"),
-		)
+	if m.page == home && count > len(rows) {
+		lines = append(lines, "", p.quiet.Render("MEMORY SOURCES"))
 		lines = append(lines, m.overview...)
+		if count > len(lines)+1 {
+			lines = append(lines, p.quiet.Render("LIBRARY"), clean(m.prefs.Config.Root))
+		}
 	}
 	return strings.Join(lines, "\n")
 }
@@ -343,6 +341,16 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 
 func (m *Model) contextFooter() string {
 	switch m.page {
+	case customise:
+		return "Enter Edit or toggle  ·  @personal for personal notes  Esc Back"
+	case modulesPage:
+		return "a Add  Space Enable/disable  p Pause/resume  r Rollback  d Remove  Enter Review"
+	case pendingPage:
+		return "Enter Use incoming  m Keep mine  c Make local copy  Esc Back"
+	case cataloguePage:
+		return "Space Select  Enter Review  s Skills  t Recipients  f Follow/pin  Esc Back"
+	case automationScreen:
+		return "↑↓ Move  Enter Choose  Esc Back"
 	case switchAgent:
 		return m.switchFooter()
 	case personalDefaults:
@@ -369,7 +377,7 @@ func (m *Model) contextFooter() string {
 		if len(m.choices) == 0 {
 			return "Space Toggle  Enter Continue  Esc Quit"
 		}
-		return "Space Toggle  Enter Sync  Esc Quit"
+		return "Space Toggle  Enter Review  p Import privately  Esc Quit"
 	}
 
 	if m.page == providers {
@@ -388,9 +396,9 @@ func (m *Model) contextFooter() string {
 func (m *Model) pageFooter() string {
 	if m.page == providerSync {
 		if m.width < narrow {
-			return "Space Pick  x None  Enter Review"
+			return "Space Pick  c Customise  Enter"
 		}
-		return "Space Toggle  a All  x Clear  Enter Review  Esc Back"
+		return "Space Toggle  c Customise  a All  x Clear  Enter Review  Esc Back"
 	}
 	if m.page == preferences {
 		return m.preferenceFooter()
@@ -491,6 +499,8 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
+	case customise:
+		return customise + " · " + m.selection.provider
 	case home:
 		if m.pending.Count > 0 {
 			return home + " · v " + countLabel(m.pending.Count, "suggestion")
@@ -633,7 +643,7 @@ func (m *Model) providerRows() []row {
 		}
 		hint := map[string]string{kiroName: "v3", "antigravity": "CLI", "cursor": "Project · preview only"}[name]
 		if m.page == choose && m.source == firstRun {
-			hint = m.sources[i].Status
+			hint = m.sources[i].Status + " · " + syncDirection(name)
 		}
 		if m.page == share || m.page == guidance {
 			hint = shareHint(name)
@@ -712,7 +722,7 @@ func (m *Model) rowLabel(r row) string {
 		if m.page == home && r.label == providerSync {
 			return "g  " + providerSync
 		}
-		if m.page == home && r.label == adopt && m.reviewHint != "" {
+		if m.page == home && r.label == advanced && m.reviewHint != "" {
 			return "Review · " + m.reviewHint
 		}
 		if m.page == share || m.page == guidance {
@@ -765,4 +775,30 @@ func (m *Model) preferenceFooter() string {
 		return "r Agents  x Replace  b Export  ?"
 	}
 	return "r Agents  b Export  o Portable  p Defaults  x Replace  e Edit  d Del  ?"
+}
+
+func (m *Model) overviewRows() []row {
+	if m.page == advanced {
+		return []row{
+			{label: "Project", hint: "p  Set a scope for new notes"},
+			{label: settings, hint: "s  Import sources and storage"},
+			{label: adopt, hint: "a  Review skills and files"},
+			{label: managed, hint: "m  Update agent files"},
+			{label: switchAgent, hint: "w  Project access and handoffs"},
+			{label: preferences, hint: "v  Find rules in memories"},
+		}
+	}
+	review := cmp.Or(m.reviewHint, "Settings, projects and skills")
+	if m.project != "" && m.reviewHint == "" {
+		review = "v  Find rules in memories"
+	}
+	return []row{
+		{label: notes, hint: "/  Search all memories"},
+		{label: library, hint: "Browse portable files"},
+		{label: providers, hint: "i  Import notes, rules and skills"},
+		{label: providerSync, hint: m.syncHint()},
+		{label: modulesPage, hint: "u  Manage shared collections"},
+		{label: automationScreen, hint: "b  Export, Git and scheduling"},
+		{label: advanced, hint: review},
+	}
 }

@@ -20,3 +20,17 @@ func DirectoryID(path string) (string, error) {
 	defer dir.Close()
 	return directoryID(dir)
 }
+
+// FileID identifies an existing regular file across opens on the same machine.
+func FileID(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", errors.New("cannot verify the private file")
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("invalid private file")
+	}
+	return directoryID(file)
+}

@@ -64,7 +64,7 @@ func (m *Model) providerNotes(tool string) tea.Cmd {
 				ui.status = "No saved notes here for " + tool
 			}}
 		}
-		return loadedMemories(ctx, prefs, list, func(ui *Model) { ui.noteProvider = tool })
+		return loadedMemories(ctx, prefs, nil, list, func(ui *Model) { ui.noteProvider = tool })
 	})
 }
 

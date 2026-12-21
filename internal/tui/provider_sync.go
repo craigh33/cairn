@@ -23,6 +23,13 @@ func (m *Model) openSync() tea.Cmd {
 	return nil
 }
 
+func syncDirection(name string) string {
+	if name == claudeName {
+		return "Import topics + receive at startup"
+	}
+	return "Receive at startup"
+}
+
 func (m *Model) syncRows() []row {
 	var rows []row
 	for _, tool := range config.Providers() {
@@ -31,10 +38,15 @@ func (m *Model) syncRows() []row {
 		if slices.Contains(m.receivers, tool) {
 			hint = "Configured"
 		}
+		if tool == claudeName && slices.Contains(m.receivers, tool) &&
+			!slices.Contains(m.prefs.Portable.Providers, tool) {
+			rows = append(rows, row{label: label, hint: hint + " · Receive at startup"})
+			continue
+		}
 		if tool == kiroName {
 			hint += " · CLI v3"
 		}
-		rows = append(rows, row{label: label, hint: hint})
+		rows = append(rows, row{label: label, hint: hint + " · " + syncDirection(tool)})
 	}
 	return rows
 }
@@ -43,6 +55,8 @@ func (m *Model) syncKey(key string) tea.Cmd {
 	switch key {
 	case " ", keySpace:
 		m.toggleProvider()
+	case "c":
+		return m.customiseSync(config.Providers()[m.pos])
 	case "a":
 		m.choices = config.Providers()
 	case "x":
@@ -50,7 +64,7 @@ func (m *Model) syncKey(key string) tea.Cmd {
 	case keyEnter:
 		prefs, tools, open := m.prefs, slices.Clone(m.choices), m.open
 		return m.run("Checking memories and provider files", false, func(ctx context.Context) result {
-			plan, err := cli.PrepareProviderSync(ctx, prefs, open, tools)
+			plan, err := cli.PrepareConnections(ctx, prefs, open, tools)
 			return result{err: err, apply: func(ui *Model) { ui.reviewSync(plan, tools) }}
 		})
 	}
@@ -70,7 +84,12 @@ func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
 			if err := plan.Apply(ctx, open); err != nil {
 				return result{err: err}
 			}
+			updated, err := config.ReadSettings("")
+			if err != nil {
+				return result{err: err}
+			}
 			return result{apply: func(ui *Model) {
+				ui.prefs = updated
 				ui.receivers = slices.Clone(tools)
 				ui.syncEnabled = len(tools) > 0
 				ui.goTo(home)

@@ -19,6 +19,22 @@ func Read(ctx context.Context, dir string) ([]models.Artifact, error) {
 	return readEntries(ctx, dir, "")
 }
 
+// ReadEntry opens a selected manifest entry without accessing other bundles.
+func ReadEntry(ctx context.Context, dir string, entry models.Entry) (models.Artifact, error) {
+	if err := ctx.Err(); err != nil {
+		return models.Artifact{}, err
+	}
+	if entry.Validate() != nil || !strings.HasPrefix(entry.Path, entry.Scope.Prefix()+"/") {
+		return models.Artifact{}, errors.New("invalid entry or scope")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return models.Artifact{}, errors.New("cannot open checkout")
+	}
+	defer root.Close()
+	return readOne(ctx, filesystem.NewPlan(dir), root, entry)
+}
+
 // ProjectSkills opens only skill bundles belonging to the requested project.
 func ProjectSkills(ctx context.Context, dir, project string) ([]models.Artifact, error) {
 	if !models.ValidName(project) {

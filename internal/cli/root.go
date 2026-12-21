@@ -21,7 +21,16 @@ Usage: cairn [--help | --version]
        cairn vault review [ID]
        cairn vault review ID (--keep local|vault|both|unselect|defer | --moved-to RELATIVE.md) [--approve CODE]
        cairn vault status | disconnect [--apply]
-       cairn sync [--json]
+       cairn sync [--json] | sync --to PROVIDERS|none [--apply]
+       cairn filters PROVIDER [--project NAME | --source NAME | --entry ID] [--apply]
+       cairn source add REPOSITORY [--module IDS] [--to PROVIDERS] [--skills] [--approve CODE]
+       cairn source init|check DIRECTORY
+       cairn module list | enable|disable|pause|resume|rollback|remove KEY [--approve CODE]
+       cairn module correct|copy|keep|accept|exclude KEY [--text TEXT] [--approve CODE]
+       cairn skill status|enable|disable PROVIDER [--write] [--apply]
+       cairn schedule status|enable|pause|resume|run|disable
+       cairn config export DESTINATION
+       cairn repo set|push|restore
        cairn conflicts [--report] [--file FILE [--from PROVIDER] [--project NAME]] [--json]
        cairn conflicts KEY [--file FILE [--from PROVIDER] [--project NAME]]
        cairn conflicts KEY --keep mine|incoming|defer [--approve CODE]

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
@@ -14,6 +15,7 @@ import (
 	"github.com/craigh33/cairn/internal/agentskills"
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -30,12 +32,28 @@ func (m *Model) searchNotes(query string) tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		return loadedMemories(ctx, prefs, list, func(ui *Model) { ui.query = query })
+		return loadedMemories(ctx, prefs, db, list, func(ui *Model) { ui.query = query })
 	})
 }
 
-func loadedMemories(ctx context.Context, prefs config.Settings, list []models.Memory, after func(*Model)) result {
+func loadedMemories(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	list []models.Memory,
+	after func(*Model),
+) result {
 	delivery := cli.MemoryDeliveries(ctx, prefs, list)
+	if db != nil {
+		items, err := cli.LibraryModules(ctx, prefs, db)
+		if err != nil {
+			return result{err: err}
+		}
+		maps.Copy(delivery, cli.ModuleDeliveries(prefs, items))
+		for _, item := range items {
+			list = append(list, item.Qualified())
+		}
+	}
 	enabled := cli.ProviderSyncEnabled(prefs)
 	return result{apply: func(ui *Model) {
 		ui.goTo(notes)
@@ -54,6 +72,9 @@ func (m *Model) editor(existing bool) tea.Cmd {
 			return nil
 		}
 		label = "Edit memory"
+		if strings.Contains(note.ID, "/") {
+			label = "Private correction"
+		}
 	}
 	m.page, m.back, m.prompt = edit, notes, label
 	m.area = textarea.New()
@@ -71,6 +92,9 @@ func (m *Model) editor(existing bool) tea.Cmd {
 			m.status = "Write a note before saving"
 			return nil
 		}
+		if strings.Contains(note.ID, "/") {
+			return m.reviewModule(cli.ModuleChange{Action: "correct", Key: note.ID, Text: value})
+		}
 		title, detail := "Save private memory?", value
 		if m.syncEnabled {
 			title = "Save memory for sync?"
@@ -85,6 +109,9 @@ func (m *Model) removeNote() tea.Cmd {
 	note, ok := m.singleNote()
 	if !ok {
 		return nil
+	}
+	if strings.Contains(note.ID, "/") {
+		return m.reviewModule(cli.ModuleChange{Action: "exclude", Key: note.ID})
 	}
 	return m.ask(fmt.Sprintf("Delete revision %d?", note.Revision), note.Content, func() tea.Cmd {
 		return m.writeNote(note, "")
@@ -122,7 +149,7 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		return loadedMemories(ctx, prefs, list, func(ui *Model) {
+		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
 			ui.status = "Memory saved"
 			if value == "" {
 				ui.status = "Memory deleted"
@@ -179,6 +206,9 @@ func (m *Model) memoryRow(r row) (row, string) {
 	storage := "Private"
 	if d.Copy == cli.CopyCurrent {
 		storage = "Private + .cairn"
+	}
+	if strings.Contains(note.ID, "/") {
+		storage = "Module " + note.ID[:strings.LastIndex(note.ID, "/")]
 	}
 	meta := "Source " + note.Source.Tool + " · " + storage
 	if agents := deliveryLabel(d); agents != "" {
@@ -250,24 +280,15 @@ func (m *Model) inspectNote() tea.Cmd {
 		}
 	}
 	prefs := m.prefs
+	prior := maps.Clone(m.delivery)
 	return m.run("Checking portable copies", false, func(ctx context.Context) result {
 		delivery := cli.MemoryDeliveries(ctx, prefs, sources)
 		var b strings.Builder
 		fmt.Fprintln(&b, scopeLabel(note.Scope))
-		for _, n := range sources {
-			d := delivery[n.ID]
-			fmt.Fprintf(&b, "Source %s · revision %d · Private · %s\n", n.Source.Tool, n.Revision, copyLabel(d.Copy))
-			if len(d.Active) > 0 {
-				fmt.Fprintf(&b, "Active in %s · sent as startup memory\n", strings.Join(d.Active, ", "))
-			}
-			if len(d.Ready) > 0 {
-				fmt.Fprintf(&b, "Ready for %s · awaiting a new session\n", strings.Join(d.Ready, ", "))
-			}
-			fmt.Fprintf(&b, "%s  %s\n", n.ID, n.Extensions["native.path"])
-		}
+		describeSources(&b, prefs, sources, delivery, prior)
 		return result{apply: func(ui *Model) {
 			maps.Copy(ui.delivery, delivery)
-			ui.show("Memory details", b.String()+"\n"+note.Content)
+			ui.show("Memory details", b.String()+"\nChanges apply to new sessions.\n\n"+note.Content)
 		}}
 	})
 }
@@ -284,4 +305,32 @@ func copyLabel(status cli.CopyStatus) string {
 		return "Cannot verify .cairn copy"
 	}
 	return "Unknown copy status"
+}
+
+func describeSources(
+	b *strings.Builder,
+	prefs config.Settings,
+	sources []models.Memory,
+	delivery, prior map[string]cli.MemoryDelivery,
+) {
+	tools := cli.SyncProviders(prefs)
+	for _, n := range sources {
+		if strings.Contains(n.ID, "/") {
+			delivery[n.ID] = prior[n.ID]
+		}
+		d := delivery[n.ID]
+		fmt.Fprintf(b, "Source %s · revision %d · Private · %s\n", n.Source.Tool, n.Revision, copyLabel(d.Copy))
+		if len(d.Active) > 0 {
+			fmt.Fprintf(b, "Active in %s · sent as startup memory\n", strings.Join(d.Active, ", "))
+		}
+		if len(d.Ready) > 0 {
+			fmt.Fprintf(b, "Ready for %s · awaiting a new session\n", strings.Join(d.Ready, ", "))
+		}
+		for _, tool := range tools {
+			if !slices.Contains(d.Active, tool) && !slices.Contains(d.Ready, tool) {
+				fmt.Fprintf(b, "%s · Withheld · g Check filters, scope and sync status\n", tool)
+			}
+		}
+		fmt.Fprintf(b, "%s  %s\n", n.ID, n.Extensions["native.path"])
+	}
 }

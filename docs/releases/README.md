@@ -2,7 +2,7 @@
 
 Use Cairn to [import a decision](#first-launch), find it later and choose when to share it. On a new machine, restore your trusted [portable library](https://github.com/craigh33/cairn/blob/main/docs/usage.md#restore-on-another-machine) as `~/.cairn` before launch.
 
-**Upgrading?** Keep your library in place and [back up the full database](https://github.com/craigh33/cairn/blob/main/docs/architecture/storage.md#upgrades-and-concurrent-edits) first. Version 0.1.0 cannot open the upgraded database.
+**Upgrading?** Keep your library in place and [back up the full database](https://github.com/craigh33/cairn/blob/main/docs/architecture/storage.md#upgrades-and-concurrent-edits) first. Version 0.2.0 cannot open schema 8. Keep a matching pre-upgrade library before enabling modules.
 
 ## Homebrew
 
@@ -27,9 +27,9 @@ The installer prints the full path. Run `cairn` if the directory is on your PATH
 
 ## First launch
 
-Run `cairn` from any directory. If prompted, choose providers with **Space** and save with **Enter**. Leave all unchecked for a standalone library. With a saved list, Cairn immediately refreshes portable notes and, when enabled, Claude Code memory topics across projects.
+Run `cairn` from any directory. If prompted, choose providers with **Space** and review with **Enter**. Press **y** to connect or **p** to import privately. Leave all unchecked for a standalone library. With a saved list, Cairn immediately refreshes portable notes and, when enabled, Claude Code memory topics across projects.
 
-Review [automatic memory sync](https://github.com/craigh33/cairn/blob/main/docs/usage.md#sync-to-your-providers) on first launch or press **g** on Overview. Approval saves eligible notes in `.cairn` and installs user hooks. All connected providers can receive personal and project notes in every new session. Check hook trust in each client, then reopen **Memories** to see where each revision went. To stop, run `cairn sync --to none --apply`.
+Review [automatic memory sync](https://github.com/craigh33/cairn/blob/main/docs/usage.md#sync-to-your-providers) on first launch or press **g** on Overview. Approval saves eligible notes in `.cairn` and installs user hooks. By default, connected providers receive eligible personal and project notes in new sessions. Use **g** → **c** to customise each selection, **u** for shared modules and **b** for backups or scheduling. Check hook trust in each client, then reopen **Memories** to see where each revision went. To stop, run `cairn sync --to none --apply`.
 
 1. **Bring in a decision.** Press **p** on Overview to set a project and repository. Cursor requires a project. Press **i**, highlight a provider and press **f** to open a reviewed Markdown file by absolute path. Select with **Space**, review with **r** and save with **y**. To write a new note, open **Memories** and press **a**, then **Ctrl+S** and **y**.
 2. **Find it.** Return to Overview with **Esc**. Press **/** and search for a phrase from the note. With sync off, new notes stay in the private database. To take one to another machine, press **s** on the note and review a copy in **.cairn**.

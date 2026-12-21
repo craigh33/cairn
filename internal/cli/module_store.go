@@ -1,0 +1,203 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+const moduleManifest = "cairn.json"
+
+func (l *moduleLibrary) find(key string) *subscription {
+	idx := slices.IndexFunc(l.items, func(s subscription) bool { return s.key() == key })
+	if idx < 0 {
+		return nil
+	}
+	return &l.items[idx]
+}
+
+func (l *moduleLibrary) writeManifest(prefs config.Settings) error {
+	if err := l.manifest.Validate(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(l.manifest, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	plan := filesystem.NewPlan(prefs.Config.Root)
+	if err = plan.Add(models.File{Path: moduleManifest, Data: data}, l.baseline); err != nil {
+		return err
+	}
+	if err = applyPlan(plan); err != nil {
+		return err
+	}
+	l.baseline = data
+	return nil
+}
+
+func (l *moduleLibrary) loadIdentity(ctx context.Context, prefs config.Settings, db *repository.Notes) error {
+	id, err := db.StoreID(ctx)
+	if err != nil || id == "" {
+		return errors.New("refresh this library before connecting a module")
+	}
+	storage, err := syncStorage(prefs)
+	if err != nil {
+		return err
+	}
+	l.storage, l.store = storage, id
+	return nil
+}
+
+// Authorise only after validation and the SQL write. A failed final publication
+// leaves an unmatched digest, so neither an old checkout nor a partial grant wins.
+func (l *moduleLibrary) save(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	subs []subscription,
+) error {
+	if len(subs) == 0 {
+		return nil
+	}
+	keys := make([]string, len(subs))
+	for i, sub := range subs {
+		keys[i] = sub.key()
+	}
+	release, err := BeginModuleChange(ctx, prefs, keys...)
+	if err != nil {
+		return err
+	}
+	defer release()
+	_, current, err := dotfiles.Load(filesystem.NewPlan(prefs.Config.Root))
+	if err != nil || !bytes.Equal(current, l.baseline) {
+		return errors.New("module configuration changed, refresh again")
+	}
+	local := filesystem.NewPlan(prefs.PrivateDir)
+	records := make([]repository.ModuleRecord, 0, len(subs))
+	for _, sub := range subs {
+		data, marshalErr := json.Marshal(sub.State)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		grant := moduleGrant{
+			Store:  l.store,
+			Policy: sub.policy(),
+			Folder: sub.Grant.Folder,
+			Digest: digestJSON(sub.State),
+			Notes:  sub.approvedNotes(),
+		}
+		if err = stageModuleGrant(local, l.grantFile(sub.key()), grant); err != nil {
+			return err
+		}
+		records = append(
+			records,
+			repository.ModuleRecord{
+				Binding:  sub.Plugin.ID,
+				Module:   sub.Choice.ID,
+				Version:  sub.Version,
+				Snapshot: string(data),
+			},
+		)
+	}
+	if err = db.SaveModules(ctx, l.storage, records); err != nil {
+		return err
+	}
+	return applyPlan(local)
+}
+
+func stageModuleGrant(plan *filesystem.Plan, path string, grant moduleGrant) error {
+	prev, _, err := plan.Read(path)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(grant)
+	if err != nil {
+		return err
+	}
+	return plan.Add(models.File{Path: path, Data: data}, prev)
+}
+
+// ModuleInfo describes a subscription without exposing the repository path or note content.
+type ModuleInfo struct {
+	Key       string   `json:"key"`
+	Commit    string   `json:"commit,omitempty"`
+	Status    string   `json:"status"`
+	Memories  int      `json:"memories"`
+	Pending   []string `json:"pending,omitempty"`
+	Providers []string `json:"providers,omitempty"`
+	Skills    bool     `json:"skills,omitempty"`
+}
+
+func (s *subscription) info() ModuleInfo {
+	i := ModuleInfo{Key: s.key(), Status: "enabled", Providers: s.Choice.Providers, Skills: s.Choice.Skills}
+	switch {
+	case !s.Choice.Enabled:
+		i.Status = "disabled"
+	case !s.trusted:
+		i.Status = "review source"
+	case s.State.Paused:
+		i.Status = "paused"
+	case len(s.State.Pending) > 0:
+		i.Status = "needs review"
+	case strings.HasPrefix(s.Plugin.Ref, "refs/tags/") || isPin(s.Plugin.Ref):
+		i.Status = "pinned"
+	}
+	if s.trusted {
+		i.Commit = s.State.Current.Commit
+		for _, v := range s.State.Current.Entries {
+			if v.Kind == models.Note {
+				i.Memories++
+			}
+		}
+		for id := range s.State.Pending {
+			i.Pending = append(i.Pending, id)
+		}
+		slices.Sort(i.Pending)
+	}
+	return i
+}
+
+// Summary reports effective availability, separately from actual provider delivery.
+func (i ModuleInfo) Summary() string {
+	to := strings.Join(i.Providers, ", ")
+	if to == "" {
+		to = "private"
+	}
+	return fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
+}
+
+// Modules returns declared modules, including those awaiting approval after restore.
+func Modules(ctx context.Context, prefs config.Settings, open OpenStore) ([]ModuleInfo, error) {
+	cfg := prefs.Config
+	cfg.ReadOnly = true
+	db, err := open(ctx, cfg)
+	if err == nil {
+		defer db.DB.Close()
+	} else if !errors.Is(err, repository.ErrDatabaseUnavailable) {
+		return nil, err
+	}
+	lib, err := loadModules(ctx, prefs, db)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]ModuleInfo, 0, len(lib.items))
+	for _, s := range lib.items {
+		info := s.info()
+		if db == nil && s.trusted {
+			info.Memories = len(s.Grant.Notes)
+		}
+		result = append(result, info)
+	}
+	return result, nil
+}
