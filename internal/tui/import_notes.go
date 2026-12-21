@@ -173,6 +173,10 @@ func (m *Model) reviewNotes(group cli.ImportGroup, plan cli.GroupReview) {
 		return
 	}
 	title := "Save private memories?"
+	if len(m.receivers) > 0 {
+		title = "Save memories for sync?"
+		detail = "Eligible notes will also go to .cairn for your providers.\n\n" + detail
+	}
 	if plan.New == 0 {
 		title = "Skip duplicate memories?"
 	}
@@ -194,29 +198,31 @@ func (m *Model) reviewNotes(group cli.ImportGroup, plan cli.GroupReview) {
 }
 
 func (m *Model) saveNotes(plan cli.GroupReview, status string) tea.Cmd {
-	cfg, open := m.prefs.Config, m.open
-	cfg.ReadOnly = true
+	prefs, open := m.prefs, m.open
+	prefs.Config.ReadOnly = len(m.receivers) == 0
 	return m.run("Importing private memories", true, func(ctx context.Context) result {
 		if err := plan.Save(ctx, open); err != nil {
 			return retryNotes(err)
 		}
-		db, err := open(ctx, cfg)
+		db, err := open(ctx, prefs.Config)
 		var list []models.Memory
 		if err == nil {
 			defer db.DB.Close()
+			if !prefs.Config.ReadOnly && cli.SyncAfterSave(ctx, prefs.Config, db) != nil {
+				status += " · Sync incomplete, refresh to retry"
+			}
 			list, err = db.ListAll(ctx)
 		}
-		return result{apply: func(ui *Model) {
-			if err != nil {
+		if err != nil {
+			return result{apply: func(ui *Model) {
 				ui.goTo(home)
 				ui.status = status + " · Open Memories to refresh"
-				return
-			}
-			ui.goTo(notes)
-			ui.memories = list
+			}}
+		}
+		return loadedMemories(ctx, prefs, list, func(ui *Model) {
 			ui.focusImported(plan.FirstPrivateNote())
 			ui.status = status
-		}}
+		})
 	})
 }
 

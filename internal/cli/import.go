@@ -262,7 +262,7 @@ func (o transfer) reader(diagnostics io.Writer) (inventory, error) {
 				return nil, err
 			}
 		}
-		return claude.New(base).WithConfigDir(dir), nil
+		return claude.New(base).WithConfigDir(dir).WithDiagnostics(diagnostics), nil
 	case codexTool:
 		stores, err := profile().MemoryStores()
 		if err != nil {

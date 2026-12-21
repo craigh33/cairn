@@ -162,6 +162,9 @@ func (o *options) run(ctx context.Context, command string, db *repository.Notes,
 		if err := db.Delete(ctx, o.args[0], o.revision); err != nil {
 			return err
 		}
+		if err := SyncAfterSave(ctx, o.cfg, db); err != nil {
+			return fmt.Errorf("deleted locally, retry cairn sync: %w", err)
+		}
 		return o.message(out, "deleted")
 	case cmdBackup, cmdSearch, cmdList:
 		return o.list(ctx, command, svc, out)
@@ -169,6 +172,11 @@ func (o *options) run(ctx context.Context, command string, db *repository.Notes,
 		note, err := o.single(ctx, command, svc)
 		if err != nil {
 			return err
+		}
+		if command == cmdAdd || command == cmdUpdate {
+			if err = SyncAfterSave(ctx, o.cfg, db); err != nil {
+				return fmt.Errorf("saved locally, retry cairn sync: %w", err)
+			}
 		}
 		return o.print(out, note)
 	}

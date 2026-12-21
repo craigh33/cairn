@@ -27,6 +27,8 @@ Cairn reads its own settings, checks command names on PATH and inspects file met
 
 The `memory`, `instructions`, `rules` and `skills` fields describe reader capabilities. On first launch, Cairn preselects providers with executable or provider-specific configuration markers. A shared `AGENTS.md` alone does not select any provider. Confirm the list before Cairn reads provider content. Use `cairn sync` or launch the app to refresh supported memories from selected providers. A manual project scan needs a verified mapping or selected directory. All providers accept user-reviewed Markdown excerpts. Cursor needs project scope. Generated Codex stores, Kiro internal memory, client databases and conversations remain excluded.
 
+These selections control which sources Cairn reads. Choose agents to receive notes separately with [**g** on Overview](README.md#automatic-memory-sync).
+
 ## Known markers
 
 | Provider | Commands | Personal markers | Project examples |

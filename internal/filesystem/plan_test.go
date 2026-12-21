@@ -18,6 +18,9 @@ func TestDriftPreventsAllWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := plan.Add(models.File{Path: "first", Data: []byte("replacement")}, nil); err == nil {
+		t.Fatal("accepted a duplicate destination")
+	}
 	if err := os.WriteFile(filepath.Join(root, "second"), []byte("manual"), 0o600); err != nil {
 		t.Fatal(err)
 	}

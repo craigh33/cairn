@@ -97,6 +97,8 @@ func TestSwitchReview(t *testing.T) {
 	t.Chdir(repo)
 	s.complete(s.model.Init())
 	s.complete(s.press(tea.KeyEnter))
+	s.show("Enable automatic")
+	s.press(tea.KeyEsc)
 	s.complete(s.press('w'))
 	s.show("Switch agent")
 	s.press('m')

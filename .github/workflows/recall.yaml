@@ -10,6 +10,10 @@ on:
       - docs/providers/test_adherence.py
       - internal/cli/skills/cairn/SKILL.md
       - internal/cli/agent.go
+      - internal/cli/delivery*.go
+      - internal/cli/portable*.go
+      - internal/cli/provider_*.go
+      - internal/cli/sync*.go
       - internal/cli/defaults*.go
       - internal/cli/preference*.go
       - internal/cli/project_setup*.go

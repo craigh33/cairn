@@ -68,6 +68,40 @@ func TestPortableSkill(t *testing.T) {
 	}
 }
 
+func TestClaudeLinkedSkillScan(t *testing.T) {
+	home := detectionHome(t)
+	write(t, home, adoptionClaude, "Personal guidance.")
+	write(t, home, ".claude/rules/tests.md", "---\npaths: ['**/*.go']\n---\nCheck the tests.")
+	write(t, home, ".claude/skills/check/SKILL.md", adoptionSkill)
+	write(t, home, ".agents/skills/example/SKILL.md", "SYNTHETIC_PRIVATE")
+	if err := os.Symlink("../../.agents/skills/example", filepath.Join(home, ".claude/skills/example")); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	var out, diagnostics bytes.Buffer
+	args := []string{"scan", "--from", "claude", "--json"}
+	if code := cli.Execute(t.Context(), args, "dev", &out, &diagnostics, nil); code != 0 {
+		t.Fatalf("scan exit %d: %s", code, diagnostics.String())
+	}
+	var items []models.Artifact
+	if err := json.Unmarshal(out.Bytes(), &items); err != nil || len(items) != 3 {
+		t.Fatalf("expected guidance, rule and authored skill: %s", out.String())
+	}
+	if items[0].Kind != models.Guidance || items[1].Kind != models.Conditional || items[2].Kind != models.Bundle {
+		t.Fatal("lost authored content")
+	}
+	if items[1].Activation != `["**/*.go"]` || items[2].Activation != "manual" {
+		t.Fatal("lost path selector or invocation policy")
+	}
+	const warning = "Skipped Claude skill links (1). Review the original folders and scan their provider.\n"
+	if diagnostics.String() != warning {
+		t.Fatalf("expected a safe, actionable diagnostic: %q", diagnostics.String())
+	}
+	transfer(t, 0, "import", "--from", "claude", items[0].ID, items[1].ID, items[2].ID)
+	if _, err := os.Stat(filepath.Join(home, ".cairn/personal/skills/check/SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func write(t *testing.T, dir, name, data string) {
 	t.Helper()
 	file := filepath.Join(dir, name)

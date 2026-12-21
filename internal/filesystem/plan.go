@@ -21,9 +21,10 @@ import (
 
 // Plan holds an immutable snapshot of expected and proposed file contents.
 type Plan struct {
-	root    string
-	changes []change
-	anchor  *directory
+	root         string
+	changes      []change
+	destinations map[string]bool
+	anchor       *directory
 }
 
 type change struct {
@@ -111,10 +112,8 @@ func readFile(root *os.Root, name string, limit int64) ([]byte, bool, error) {
 
 // Add stages a file against an explicitly supplied baseline. Nil means absent.
 func (p *Plan) Add(file models.File, baseline []byte) error {
-	for _, prior := range p.changes {
-		if prior.file.Path == file.Path {
-			return errors.New("duplicate destination")
-		}
+	if p.destinations[file.Path] {
+		return errors.New("duplicate destination")
 	}
 	old, exists, err := p.Read(file.Path)
 	if err != nil {
@@ -127,6 +126,10 @@ func (p *Plan) Add(file models.File, baseline []byte) error {
 		return fmt.Errorf("conflict at %s", file.Path)
 	}
 	file.Data = bytes.Clone(file.Data)
+	if p.destinations == nil {
+		p.destinations = make(map[string]bool)
+	}
+	p.destinations[file.Path] = true
 	p.changes = append(p.changes, change{file: file, previous: old, exists: exists})
 	return nil
 }

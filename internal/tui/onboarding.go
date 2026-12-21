@@ -62,9 +62,18 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 		}
 		w := cli.Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: prefs.Machine.Project}
 		a, err := w.Adoption(ctx, prefs.Enabled())
+		plan, syncErr := cli.PrepareProviderSync(ctx, prefs, open, prefs.Enabled())
 		return result{apply: func(ui *Model) {
 			out.apply(ui)
 			ui.reviewHint = configurationHint(a, err)
+			if syncErr != nil {
+				ui.status = "Private only · g Review sync · " + syncErr.Error()
+				return
+			}
+			status := ui.status
+			ui.reviewSync(plan, prefs.Enabled())
+			cancel := ui.cancelPrompt
+			ui.cancelPrompt = func() { cancel(); ui.status = status + " · Provider sync off" }
 		}}
 	})
 }

@@ -56,3 +56,43 @@ func TestAutoIgnoreNonSkillFolders(t *testing.T) {
 	s.complete(s.press('y'))
 	s.show("CLAUDE.md")
 }
+
+func TestClaudeSkillLinks(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".agents/skills/example/SKILL.md", "---\nname: example\ndescription: Review\n---\nCheck")
+	dir := filepath.Join(home, ".claude", "skills")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../.agents/skills/example", filepath.Join(dir, "example")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	const warning = "Skipped Claude skill links (1)"
+	s.startDiscovery()
+	s.press('s')
+	s.complete(s.press('y'))
+	s.show("Portable Library estimates (0)")
+	s.show(warning)
+
+	s.press(tea.KeyEsc)
+	fixture(t, home, ".claude/CLAUDE.md", "Keep the working copy clean")
+	s.press('s')
+	s.complete(s.press('y'))
+	s.show("CLAUDE.md")
+	s.show(warning)
+
+	s.press(tea.KeyEsc)
+	s.press(' ')
+	s.press('j')
+	s.press(' ')
+	s.press('s')
+	s.complete(s.press('y'))
+	s.show("2 scanned · 0 failed")
+	s.show(warning)
+	s.show("1 instruction · 0 rules · 0 skills")
+	s.show("0 instructions · 0 rules · 1 skill")
+	s.press('k')
+	s.press(tea.KeyEnter)
+	s.show("CLAUDE.md")
+	s.show(warning)
+}

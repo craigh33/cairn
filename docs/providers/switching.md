@@ -2,16 +2,18 @@
 
 # Switching a project between agents
 
+For [automatic memory sync](README.md#automatic-memory-sync), press **g** on Overview. Each person can connect their own agents to a trusted `.cairn` library. The user hook returns synced personal notes and notes from every project, even outside a checkout. For on-demand search, skills, handoffs or preferences in a checkout, press **w** for **Switch agent**.
+
 [Connect several agents](../usage.md#set-up-several-agents) in one review or choose the agent you want to use next. [Switch agent](../usage.md#switch-agents) previews compatible skills and can give the receiving agent access to project decisions. You can use an imported note without installing the source agent. For example, [import a Cursor decision and look it up in Antigravity](../usage.md#try-a-cursor-decision-in-antigravity).
 
-| Next agent | Ask about a decision | Optional startup file |
+| Next agent | Ask about a decision | Optional project startup file |
 | --- | --- | --- |
 | [Antigravity](antigravity.md#project-memory-and-hooks) | `/cairn What did we decide about migrations?` | `.agents/hooks.json` |
 | [Claude Code](claude.md#optional-project-startup) | `/cairn What did we decide about migrations?` | `.claude/settings.local.json` |
 | [Codex](codex.md#optional-project-startup) | `$cairn What did we decide about migrations?` | `.codex/hooks.json` |
 | [Cursor](cursor.md) or [Kiro](kiro.md) | Search in Cairn with **/**. [Share a reviewed copy](../usage.md#share-a-memory) if the decision should become active guidance. | No Switch agent installer |
 
-For the three supported destinations, press **m** in Switch agent for memory access. Review [what the grant covers](../usage.md#project-memory-access) before applying. Run `cairn agent disconnect` in that checkout to revoke project access and hook approvals. The files and private notes remain.
+For the three supported destinations, press **m** in Switch agent for memory access. Review [what the grant covers](../usage.md#project-memory-access) before applying. Run `cairn agent disconnect` in that checkout to revoke project access and hook approvals. The files and private notes remain. To stop user hooks from returning notes, separately clear the **g** selection or run `cairn sync --to none --apply`.
 
 Approval depends on the checkout’s filesystem ID, project, library location and configured database. Editing files or switching branches in place keeps approval. Use absolute paths so an agent working in a subdirectory finds the same library and database. Check `cairn agent status` after replacing a checkout. Disconnect before reusing a directory or database location, since its identity can stay the same.
 
@@ -20,7 +22,7 @@ Approval depends on the checkout’s filesystem ID, project, library location an
 | Item | What carries across |
 | --- | --- |
 | Existing memories | [Import a reviewed excerpt](../usage.md#bring-in-existing-memories) from any supported agent. Launch or sync also imports supported topics from enabled Claude Code projects. A custom memory directory may need an explicit project selection. |
-| New decisions | The Cairn skill can save, search and correct private project notes. To take one to another machine, [share a portable copy](../usage.md#share-a-memory) to `.cairn` and [approve the restored project](../usage.md#restore-on-another-machine). |
+| New decisions | The Cairn skill can save, search and correct private project notes. With automatic sync off, [share individual copies](../usage.md#share-a-memory) to `.cairn`. On another machine, [approve the restored project](../usage.md#restore-on-another-machine) for skill access. |
 | Project preferences | [Approve the rule and its recipients](../usage.md#project-preferences) for the next session. [Restore a portable copy](../usage.md#take-a-preference-to-another-machine) as a private suggestion on another machine. |
 | Project skills | Cairn keeps the original bundle in the portable library and translates compatible skills between `.claude/skills/` and `.agents/skills/`. Antigravity can receive unrestricted Claude Code and Codex bundles. Review scripts before enabling a skill. Cairn never runs them. |
 | Manual invocation | Translate Claude's `disable-model-invocation: true` to `policy.allow_implicit_invocation: false` in Codex's `agents/openai.yaml`, and back. This preserves the requirement for an explicit request. |
@@ -51,7 +53,7 @@ On Linux, the [client test](#repeat-the-client-test) paired Claude Code 2.1.346 
 | [Personal default](../usage.md#personal-defaults) | Only the selected recipient in the approved checkout. An exception and opt-out in a second checkout left the first unchanged. |
 | Restored from `.cairn` alone | Only the exported rule, after fresh approval. Private notes, handoffs and personal defaults stayed behind. |
 
-Codex needed native hook approval even in a trusted project. No private note or handoff text appeared in the initial requests. These tests check delivery. A [separate local experiment](#check-whether-a-local-model-follows-a-rule) checks the draft itself.
+Codex needed native hook approval even in a trusted project. With automatic sync off, no private note or handoff text appeared in the initial requests. A [separate local experiment](#check-whether-a-local-model-follows-a-rule) checks the draft itself.
 
 ## Asking about a past decision
 
@@ -85,7 +87,25 @@ Run `go test ./internal/cli ./internal/tui -run 'TestSwitch|TestProjectMemory'` 
 
 On 15 December 2026, [the Linux client test](https://github.com/craigh33/cairn/actions/runs/49511417171) passed with Claude Code 2.1.346 and Codex CLI 0.177.4. Each client saved a private decision through the installed skill. After sharing that decision and restoring only `.cairn`, the other client retrieved the same decision in a fresh session. Both tests used a scripted loopback endpoint.
 
-To check real recall, start in an empty test repository. Enable memory access in both clients through Switch agent. Ask Claude Code to remember a made-up migration decision with a unique phrase. Open a fresh Codex session and ask `$cairn What did we decide about migrations?` without including the phrase. Confirm a successful search call and the exact decision. In a second repository, verify the original decision stays unavailable. Repeat in reverse with a different decision.
+To check project recall in isolation, leave automatic sync off and start in an empty test repository. Enable memory access in both clients through Switch agent. Ask Claude Code to remember a made-up migration decision with a unique phrase. Open a fresh Codex session and ask `$cairn What did we decide about migrations?` without including the phrase. Confirm a successful search call and the exact decision. In a second repository, verify the original decision stays unavailable. Repeat in reverse with a different decision.
+
+### User hook check
+
+On 21 December 2026, Claude Code 2.1.352 and Codex CLI 0.179.0 ran in a disposable home on macOS 27.3 arm64, outside a Git checkout. The test saved a personal note and a note for the `garden` project with `cairn memory add`, ran `cairn sync --to claude,codex --apply` and checked both copies in `.cairn`.
+
+| Client | Initial request to the local endpoint |
+| --- | --- |
+| Codex before native hook approval | Neither note |
+| Codex after approval in the temporary profile | Both notes once each in developer context |
+| Claude Code in print mode | Both notes once each in system context |
+
+The test verified each note's source, project label, ID, revision and text. The endpoint supplied scripted responses. This checks delivery of two short notes without running a model. The Go tests cover hook files and response formats for all five providers. Live user hook delivery in Antigravity, Cursor and Kiro remains unverified.
+
+```sh
+make build
+go test ./internal/cli -run 'TestProviderHook|TestWriteProviderContext'
+python3 -B docs/providers/check_recall.py --portable-only --claude /path/to/claude --codex /path/to/codex
+```
 
 ### Repeat the client test
 
@@ -98,7 +118,7 @@ python3 -B docs/providers/check_recall.py --claude /path/to/claude --codex /path
 
 Add `--discovery-only` to inspect skill discovery or `--preferences-only` to repeat the [project preference checks](#project-preferences) without shell tool calls. Both use a scripted response. The preference test installs Cairn’s hooks in disposable checkouts. It reproduces the two native Codex command approvals from the pinned client in the temporary profile only. Review the commands in your client’s `/hooks` screen before using them in a real checkout.
 
-The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running the full check. After discovery and preference delivery, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed. Separate checks save a temporary wrap-up in each client, read it explicitly in the other and verify clearing it.
+The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running the full check. After the [user hook check](#user-hook-check), the remaining tests run with automatic sync off. After discovery and preference delivery, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed. Separate checks save a temporary wrap-up in each client, read it explicitly in the other and verify clearing it.
 
 Codex searches with a read-only sandbox. Saving uses workspace write access plus the temporary Cairn state directory. The test supplies no account credentials. Machine-wide client policies may still apply. The check measures explicit invocation and tool results. A model's choice to invoke a skill automatically needs separate evaluation.
 

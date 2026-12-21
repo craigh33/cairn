@@ -149,6 +149,10 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 	if newValue == "" {
 		newValue = "Reset to default"
 	}
+	if key == config.ProvidersKey && len(m.receivers) > 0 {
+		newValue += "\n\nMemory sync stays on for " + strings.Join(m.receivers, ", ") +
+			". Use g on Overview to change who receives notes."
+	}
 	open := m.open
 	fromProviders := key == config.ProjectKey && m.back == providers
 	return m.ask("Save "+key+"?", newValue+"\n\n"+file, func() tea.Cmd {

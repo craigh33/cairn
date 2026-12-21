@@ -6,17 +6,40 @@ Start with the agent you already use. Pick a decision you want to keep, [import 
 
 Cairn can import a Markdown excerpt you review from any of these agents. Automatic discovery of native memories currently covers Claude Code project topics. Cairn also refreshes portable notes from `.cairn`. It never writes to generated stores or reads session histories.
 
-| Provider | Bring in a memory | Find a project decision | Optional hooks |
+| Provider | Bring in a memory | Find a project decision on demand | User startup file |
 | --- | --- | --- | --- |
-| [Antigravity](antigravity.md) | Reviewed excerpt | `/cairn` | [Startup and first invocation](antigravity.md#project-memory-and-hooks) |
-| [Claude Code](claude.md) | Automatic topics or reviewed excerpt | `/cairn` | [Startup and prompt submission](claude.md#optional-project-startup) |
-| [Codex](codex.md) | Reviewed excerpt | `$cairn` | [Startup and prompt submission](codex.md#optional-project-startup) |
-| [Cursor](cursor.md) | Reviewed project excerpt only | Search in Cairn | Unavailable |
-| [Kiro](kiro.md) | Reviewed excerpt. JSONL exports are unsupported | Search in Cairn | Unavailable |
+| [Antigravity](antigravity.md) | Reviewed excerpt | `/cairn` | [`~/.gemini/config/hooks.json`](antigravity.md#automatic-memory-sync) |
+| [Claude Code](claude.md) | Automatic topics or reviewed excerpt | `/cairn` | [`~/.claude/settings.json`](claude.md#automatic-memory-sync) |
+| [Codex](codex.md) | Reviewed excerpt | `$cairn` | [`~/.codex/hooks.json`](codex.md#automatic-memory-sync) |
+| [Cursor](cursor.md) | Reviewed project excerpt only | Search in Cairn | [`~/.cursor/hooks.json`](cursor.md#automatic-memory-sync) |
+| [Kiro](kiro.md) | Reviewed excerpt. JSONL exports are unsupported | Search in Cairn | [`~/.kiro/hooks/cairn.json`](kiro.md#automatic-memory-sync) for CLI v3 |
 
-[Switch agent](../usage.md#switch-agents) can install a skill to look up eligible notes on demand. The receiving agent can use the same project library regardless of which provider supplied the note. Review [who can run the commands](../usage.md#project-memory-access) before granting access.
+## Automatic memory sync
 
-To make one decision apply as a rule, [share a memory](../usage.md#share-a-memory) and approve the destination and diff. Cairn can write project guidance for all five providers and personal guidance for all except Cursor. Sharing writes an active copy and keeps the original note private.
+**Each approved user hook receives all synced notes across projects at startup.** Press **g** on Overview to choose which agents receive them. Use **Space** to toggle recipients, **Enter** to review the copies and commands, then **y** to confirm. Each person chooses their own recipients on each machine after restoring a trusted `.cairn` library. You can work outside a Git checkout.
+
+The CLI takes the complete recipient list. Choose from `antigravity`, `claude`, `codex`, `cursor` and `kiro`. The first command refreshes memories using the current settings and previews the new selection.
+
+```sh
+cairn sync --to codex,claude
+cairn sync --to codex,claude --apply
+```
+
+**Review who can read your dotfiles.** Enabling sync copies eligible current and future memories into `.cairn` before offering them to agents. This includes eligible notes saved with `import --private`. Anyone with the files can read them. Cairn never pushes them to Git. A hosted model may receive the text.
+
+Cairn adds a command to each selected user file above. It leaves project files and instructions alone. Keep a trusted `cairn` on the client's PATH, check the linked approval steps and start a new session. If a hook file conflicts with the command, review the file before trying again.
+
+- Launch Cairn, press **r** on Overview or run `cairn sync` to refresh copies. Cairn skips conflicts, suspected secrets, linked Obsidian notes and notes restricted by folder, recipient or activation condition.
+- At startup, Cairn checks each portable copy against the approved revision. It sends every matching note to the hook, including notes from other projects. Each record includes its source, project label, ID, revision and text. An empty project label means personal.
+- In **Memories**, **Ready for** means a hook is configured. **Active in** means Cairn returned this revision to that hook. Clients may shorten long responses or save them to disk. The [client checks](switching.md#user-hook-check) show which notes reached the first request in a small test.
+
+To stop automatic copies and delivery, press **g**, **x**, **Enter**, **y** on Overview or run `cairn sync --to none --apply`. Existing copies and inactive hook entries remain. Previous conversations may retain the text.
+
+## Project access and guidance
+
+For checkout-only access, leave automatic sync off. [Switch agent](../usage.md#switch-agents) can install a skill to look up eligible notes on demand. The receiving agent can use the same project library regardless of which provider supplied the note. Review [who can run the commands](../usage.md#project-memory-access) before granting access.
+
+To make one decision apply as a rule, [share a memory](../usage.md#share-a-memory) and approve the destination and diff. Cairn can write project guidance for all five providers and personal guidance for all except Cursor. Sharing writes an active copy. The original remains a memory.
 
 [Obsidian](obsidian.md) is an optional source and destination for inactive notes. Review imports, agent search and individual publications separately.
 

@@ -3,13 +3,173 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
+	"reflect"
+	"strings"
 
+	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/provider/obsidian"
 	"github.com/craigh33/cairn/pkg/service"
 )
+
+// PortableSync includes complete eligible notes, both current copies and proposed writes.
+type PortableSync struct {
+	Notes            []models.Memory
+	Changed, Skipped int
+
+	root      string
+	directory os.FileInfo
+	plan      *filesystem.Plan
+	batch     *dotfiles.NoteBatch
+	selected  []portableSelection
+}
+
+type portableSelection struct {
+	id, digest, baseline string
+}
+
+// PreparePortableSync stages safe private revisions against one portable manifest.
+// Conflicts are the IDs excluded by the preceding private refresh.
+func PreparePortableSync(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	conflicts []string,
+) (PortableSync, error) {
+	root := prefs.Config.Root
+	if err := profile().CheckPath(root); err != nil {
+		return PortableSync{}, err
+	}
+	dir, err := os.Stat(root)
+	if err != nil && !os.IsNotExist(err) {
+		return PortableSync{}, errors.New("cannot inspect portable checkout")
+	}
+	p := PortableSync{root: root, directory: dir, plan: filesystem.NewPlan(root)}
+	if p.batch, err = dotfiles.NewNoteBatch(p.plan); err != nil {
+		return PortableSync{}, err
+	}
+	notes, err := db.ListAll(ctx)
+	if err != nil {
+		return PortableSync{}, err
+	}
+	blocked := portableExclusions(notes, conflicts)
+	for _, n := range notes {
+		if blocked[n.ID] || !portableCandidate(n) {
+			continue
+		}
+		digest, err := service.Fingerprint(n)
+		if err != nil {
+			continue
+		}
+		baseline, err := db.Baseline(ctx, root, n.ID)
+		if err != nil {
+			return PortableSync{}, err
+		}
+		changed, err := p.batch.Add(n, baseline)
+		if err != nil {
+			// An unsafe destination should not prevent independent copies.
+			continue
+		}
+		if changed {
+			p.Changed++
+		}
+		p.Notes = append(p.Notes, n)
+		p.selected = append(p.selected, portableSelection{n.ID, digest, baseline})
+	}
+	p.Skipped = len(notes) - len(p.Notes)
+	if err = p.batch.StageManifest(); err != nil {
+		return PortableSync{}, err
+	}
+	return p, ctx.Err()
+}
+
+func portableExclusions(notes []models.Memory, conflicts []string) map[string]bool {
+	blocked := make(map[string]bool, len(conflicts))
+	for _, id := range conflicts {
+		blocked[id] = true
+	}
+	paths := make(map[string]string, len(notes))
+	for _, n := range notes {
+		if other, ok := paths[n.Path]; ok {
+			blocked[n.ID], blocked[other] = true, true
+		}
+		paths[n.Path] = n.ID
+	}
+	return blocked
+}
+
+func portableCandidate(n models.Memory) bool {
+	if n.Source.Tool == obsidian.Tool || n.Activation != "" || strings.ContainsRune(n.Content, 0) ||
+		!eligibleMemory(n, models.Scope{Project: n.Scope.Project}) {
+		return false
+	}
+	// The manifest includes origin metadata and tags as well as the note path.
+	metadata := append([]string{n.Path}, n.Tags...)
+	for key, value := range n.Extensions {
+		metadata = append(metadata, key+"="+value)
+	}
+	return !service.Sensitive(models.File{Path: n.Extensions[nativePath], Data: []byte(strings.Join(metadata, "\n"))})
+}
+
+// Apply rechecks the entire selection before writing any files or confirming baselines.
+func (p PortableSync) Apply(ctx context.Context, db *repository.Notes) error {
+	if len(p.Notes) != len(p.selected) || p.plan == nil {
+		return errors.New("invalid portable selection")
+	}
+	if len(p.selected) == 0 {
+		return ctx.Err()
+	}
+	if err := profile().CheckPath(p.root); err != nil {
+		return err
+	}
+	dir, err := os.Stat(p.root)
+	if (p.directory == nil && !os.IsNotExist(err)) ||
+		(p.directory != nil && (err != nil || !os.SameFile(dir, p.directory))) {
+		return errors.New("portable checkout changed since preview")
+	}
+	for i, s := range p.selected {
+		if err = s.check(ctx, db, p.root, p.Notes[i]); err != nil {
+			return err
+		}
+	}
+	if err = p.batch.Check(ctx); err != nil {
+		return err
+	}
+	if err = applyPlan(p.plan); err != nil {
+		return err
+	}
+	for i, s := range p.selected {
+		if s.baseline != s.digest {
+			if err = db.ConfirmPortable(ctx, p.root, p.Notes[i]); err != nil {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func (s portableSelection) check(ctx context.Context, db *repository.Notes, root string, n models.Memory) error {
+	current, err := db.Get(ctx, s.id)
+	if err != nil {
+		return err
+	}
+	digest, err := service.Fingerprint(current)
+	if err != nil || digest != s.digest || !reflect.DeepEqual(current, n) {
+		return errors.New("private memory changed since preview")
+	}
+	baseline, err := db.Baseline(ctx, root, s.id)
+	if err != nil {
+		return err
+	}
+	if baseline != s.baseline {
+		return errors.New("portable agreement changed since preview")
+	}
+	return nil
+}
 
 // PreparePortable previews sharing a selected note without activating it.
 func (w Workspace) PreparePortable(ctx context.Context, db *repository.Notes, note models.Memory) (Review, error) {

@@ -30,6 +30,8 @@ type SyncReport struct {
 	VaultUnavailable bool     `json:"vault_unavailable,omitempty"`
 	VaultMissing     int      `json:"vault_missing,omitempty"`
 	Portable         int      `json:"portable"`
+	Published        int      `json:"published,omitempty"`
+	Withheld         int      `json:"withheld,omitempty"`
 	ClaudeTopics     int      `json:"claude_topics"`
 	New              int      `json:"new"`
 	Updated          int      `json:"updated"`
@@ -43,6 +45,9 @@ func (r SyncReport) Summary() string {
 	hint := ""
 	if len(r.Conflicts) > r.VaultConflicts {
 		hint = " · cairn conflicts"
+	}
+	if r.Published+r.Withheld > 0 {
+		hint += fmt.Sprintf(" · %d copied to .cairn · %d withheld", r.Published, r.Withheld)
 	}
 	return r.VaultStatus() + fmt.Sprintf(
 		"%d new · %d updated · %d unchanged · %d skipped · %d conflicts",
@@ -68,13 +73,13 @@ type refresh struct {
 // SyncMemories prepares a fresh library and refreshes all supported sources.
 // Only absent defaults and private state can be written here.
 func SyncMemories(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, error) {
-	return syncMemories(ctx, prefs, open, nil)
+	return syncMemories(ctx, prefs, open, nil, true)
 }
 
 // SyncOverview also checks for pending preferences on the open sync connection.
 func SyncOverview(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, PendingPreferences, error) {
 	var pending PendingPreferences
-	report, err := syncMemories(ctx, prefs, open, &pending)
+	report, err := syncMemories(ctx, prefs, open, &pending, true)
 	return report, pending, err
 }
 
@@ -83,6 +88,7 @@ func syncMemories(
 	prefs config.Settings,
 	open OpenStore,
 	pending *PendingPreferences,
+	publish bool,
 ) (SyncReport, error) {
 	if err := ctx.Err(); err != nil {
 		return SyncReport{}, err
@@ -97,6 +103,9 @@ func syncMemories(
 		return SyncReport{}, err
 	}
 	report, err := refreshNotes(ctx, prefs, db, current, Workspace{})
+	if err == nil && publish {
+		err = publishMemories(ctx, prefs, db, &report)
+	}
 	if err == nil && pending != nil {
 		*pending = pendingPreferences(ctx, prefs, db)
 	}
@@ -330,7 +339,8 @@ func (r *refresh) acceptVault(ctx context.Context, root string, note models.Memo
 }
 
 func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
-	var jsonOut bool
+	var jsonOut, apply bool
+	var to string
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Refresh portable notes and selected providers across all projects",
@@ -339,6 +349,12 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 			prefs, err := config.ReadSettings("")
 			if err != nil {
 				return exitError(report(diagnostics, err))
+			}
+			if to != "" || apply {
+				if err = syncDestinations(cmd.Context(), prefs, open, to, apply, jsonOut, out); err != nil {
+					return exitError(report(diagnostics, err))
+				}
+				return nil
 			}
 			if prefs.Portable.Providers == nil {
 				if _, err = fmt.Fprintln(
@@ -363,6 +379,9 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().
+		StringVar(&to, "to", "", "preview automatic memory sync to a comma-separated list of providers, or none")
+	cmd.Flags().BoolVar(&apply, "apply", false, "apply provider sync settings with --to")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "show counts and conflicting IDs as JSON")
 	return cmd
 }

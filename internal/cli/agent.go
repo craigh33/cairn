@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
@@ -102,17 +103,17 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 }
 
 func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
-	group := &cobra.Command{Use: "agent", Short: "Work only with memories of the approved repository"}
+	group := &cobra.Command{Use: "agent", Short: "Access approved project or portable memories"}
 	group.AddCommand(agentStatusCommand(out, diagnostics))
 	for _, use := range []string{
 		"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect",
-		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER",
+		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER", "portable PROVIDER",
 	} {
 		words := strings.Fields(use)
 		sub := &cobra.Command{Use: use, Args: cobra.ExactArgs(len(words) - 1)}
 		sub.RunE = func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if words[0] == sessionStart || words[0] == capture {
+			if words[0] == sessionStart || words[0] == capture || words[0] == "portable" {
 				const timeout = 2 * time.Second
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -136,6 +137,9 @@ func runAgent(
 	out, diagnostics io.Writer,
 	open OpenStore,
 ) error {
+	if action == "portable" {
+		return portableSession(ctx, args[0], input, out, open)
+	}
 	if (action == sessionStart || action == capture) && args[0] == antigravityTool {
 		return antigravityHook(ctx, action, input, out, diagnostics, open)
 	}
@@ -176,9 +180,18 @@ func runAgent(
 	switch action {
 	case handoff, wrapUp, clearHandoff:
 		return w.projectHandoff(ctx, db, action, args, out)
-	default:
+	case cmdSearch:
 		return projectMemory(ctx, db, prefs, w, action, args, out)
 	}
+	var saved bytes.Buffer
+	if err = projectMemory(ctx, db, prefs, w, action, args, &saved); err != nil {
+		return err
+	}
+	if err = SyncAfterSave(ctx, prefs.Config, db); err != nil {
+		return fmt.Errorf("saved locally, retry cairn sync: %w", err)
+	}
+	_, err = saved.WriteTo(out)
+	return err
 }
 
 func (w Workspace) disconnect(prefs config.Settings) error {

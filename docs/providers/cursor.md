@@ -6,6 +6,12 @@
 The table describes the proposed behaviour. See the CLI check below. A
 documented feature in the editor does not establish how the CLI loads it.
 
+## Automatic memory sync
+
+Choose `cursor` under [**g** on Overview](README.md#automatic-memory-sync). Review `cairn agent portable cursor` before enabling it. Cairn adds a `sessionStart` command to `~/.cursor/hooks.json` using version 1 of the [Agents Window format](https://cursor.com/docs/agent/hooks). Cloud agents cannot read that local file. The Terminal UI uses a different format.
+
+Cairn returns notes across projects in `additional_context` regardless of the open folders. Startup runs asynchronously, so the first request may miss the notes. Tests cover the file and response format. Delivery in an installed client remains unverified.
+
 ## Evidence and scope
 
 - [Cursor 0.49](https://cursor.com/changelog/0-49) describes always-attached

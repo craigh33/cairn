@@ -3,6 +3,7 @@ package claude_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/pkg/models"
@@ -116,5 +117,40 @@ func TestPersonalShadowing(t *testing.T) {
 	items, err := claude.New(repo).WithConfigDir(config).Skills(t.Context(), models.Scope{Project: "demo"})
 	if err != nil || len(items) != 1 || len(items[0].Warnings) != 1 {
 		t.Fatal(items, err)
+	}
+}
+
+func TestSkillLinks(t *testing.T) {
+	t.Parallel()
+	repo, config := t.TempDir(), t.TempDir()
+	const doc = "---\nname: check\ndescription: Review\n---\nCheck"
+	put(t, config, "skills/authored/SKILL.md", "---\nname: authored\ndescription: Review\n---\nCheck")
+	put(t, config, "external/check/SKILL.md", doc)
+	for name, target := range map[string]string{
+		"check": "../external/check", "missing": "absent", "loop": "loop", "alias": "authored",
+	} {
+		if err := os.Symlink(target, filepath.Join(config, "skills", name)); err != nil {
+			t.Skip("symlinks unavailable")
+		}
+	}
+	var diagnostics strings.Builder
+	reader := claude.New(repo).WithConfigDir(config).WithDiagnostics(&diagnostics)
+	items, err := reader.Skills(t.Context(), models.Scope{})
+	if err != nil || len(items) != 1 || items[0].Path != "personal/skills/authored" {
+		t.Fatal("expected only the authored skill", items, err)
+	}
+	if !strings.Contains(diagnostics.String(), "Skipped Claude skill links (3)") {
+		t.Fatalf("expected only unsupported links to be reported: %q", diagnostics.String())
+	}
+	put(t, repo, ".claude/skills/check/SKILL.md", doc)
+	items, err = reader.Skills(t.Context(), models.Scope{Project: "demo"})
+	if err != nil || len(items) != 1 || len(items[0].Warnings) != 0 {
+		t.Fatal("shadowing check followed a linked personal folder", items, err)
+	}
+	if err = os.Symlink("SKILL.md", filepath.Join(config, "skills/authored/link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = reader.Skills(t.Context(), models.Scope{}); err == nil {
+		t.Fatal("allowed a link inside an authored skill")
 	}
 }

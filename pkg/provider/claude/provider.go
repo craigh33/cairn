@@ -3,6 +3,9 @@ package claude
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,20 +16,30 @@ import (
 )
 
 // Provider reads from an explicit home or repository root.
-type Provider struct{ root, config string }
+type Provider struct {
+	root, config string
+	diagnostics  io.Writer
+}
 
 // New selects a root without reading any files or opening a database.
 func New(root string) Provider { return Provider{root: root} }
 
-// Skills returns authored bundles in the selected scope.
+// Skills returns authored bundles in the selected scope, skipping unsupported
+// top-level links without following them or accepting links inside a bundle.
 func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Artifact, error) {
 	base, dir := p.root, ".claude/skills"
 	if p.config != "" && scope.Project == "" {
 		base, dir = p.config, "skills"
 	}
-	items, err := agentskills.Ancestors(ctx, base, "claude", dir, scope)
+	items, skipped, err := agentskills.Ancestors(ctx, base, "claude", dir, scope)
 	if err != nil {
 		return nil, err
+	}
+	if skipped > 0 && p.diagnostics != nil {
+		const warning = "Skipped Claude skill links (%d). Review the original folders and scan their provider.\n"
+		if _, err = fmt.Fprintf(p.diagnostics, warning, skipped); err != nil {
+			return nil, errors.New("cannot write Claude diagnostics")
+		}
 	}
 	for i := range items {
 		if p.config != "" && scope.Project == "" {
@@ -48,13 +61,16 @@ func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Arti
 // WithConfigDir selects an explicit personal configuration directory.
 func (p Provider) WithConfigDir(dir string) Provider { p.config = dir; return p }
 
+// WithDiagnostics reports skipped skill links without exposing their paths or targets.
+func (p Provider) WithDiagnostics(w io.Writer) Provider { p.diagnostics = w; return p }
+
 func (p Provider) warnPersonal(items []models.Artifact) {
 	for i, item := range items {
-		name := path.Base(item.Path)
-		if info, err := os.Lstat(
-			filepath.Join(p.config, "skills", name, "SKILL.md"),
-		); err == nil &&
-			info.Mode().IsRegular() {
+		dir := filepath.Join(p.config, "skills", path.Base(item.Path))
+		if !safeDirectory(dir) {
+			continue
+		}
+		if info, err := os.Lstat(filepath.Join(dir, "SKILL.md")); err == nil && info.Mode().IsRegular() {
 			items[i].Warnings = append(
 				items[i].Warnings,
 				"A personal skill has the same name and can shadow this project skill.",

@@ -1,4 +1,4 @@
-"""Check skill discovery, preference delivery and explicit calls in disposable loopback sessions."""
+"""Check startup context, skill discovery, preferences and explicit calls in disposable loopback sessions."""
 
 import argparse
 import hashlib
@@ -104,15 +104,19 @@ def tool_result(tool, request):
     raise RuntimeError(f"{tool} did not return a Cairn result. Check shell access and sandbox support.")
 
 
-def codex_hook_fixture(repo, approved):
+def codex_hook_fixture(home, repo, approved):
     # Native approvals from reviewing Cairn's two exact commands with Codex CLI 0.177.4.
     # Never derive trust from the files under test. A changed command needs a new review.
     reviewed = {
         "session_start": "67bcea2d39dd7222e2542a5ce8b36b422a0e22f3c17056b78db6220805ddadde",
         "user_prompt_submit": "0ef67f7a57f7220f21a35776d56f36722cb6d7a3f149ed3f44607a5432c09411",
     }
-    with (repo.parent / ".codex/config.toml").open("a") as config:
-        config.write(f'\n[projects.{json.dumps(str(repo))}]\ntrust_level="trusted"\n')
+    with (home / ".codex/config.toml").open("a") as config:
+        if repo == home:
+            # Codex CLI 0.179.0, user-level startup only: cairn agent portable codex.
+            reviewed = {"session_start": "b80f24764373ac79abc5ae858d1bf4f00bd1b7437b0d78897581507185a520fd"}
+        else:
+            config.write(f'\n[projects.{json.dumps(str(repo))}]\ntrust_level="trusted"\n')
         if not approved:
             return
         for event, digest in reviewed.items():
@@ -126,9 +130,12 @@ def requests(binary, tool, env, repo, prompt, command=None, save=False, flags=()
         server.requests = []
         server.command = command
         env = env.copy()
-        args = client(tool, repo.parent, f"http://127.0.0.1:{server.server_port}", env, save, verb)
+        home = Path(env["HOME"])
+        args = client(tool, home, f"http://127.0.0.1:{server.server_port}", env, save, verb)
+        if tool == "codex" and repo == home:
+            args.append("--skip-git-repo-check")
         if tool == "codex" and reviewed_hooks is not None:
-            codex_hook_fixture(repo, reviewed_hooks)
+            codex_hook_fixture(home, repo, reviewed_hooks)
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -183,13 +190,14 @@ def discovery(options, base):
         print(tool, *flags, "advertised the skill", "with" if described else "without", "its description")
 
 
-def setup(options, base, name):
+def setup(options, base, name, *, checkout=True):
     home = base / name
-    repo = home / "project"
+    repo = home / "project" if checkout else home
     repo.mkdir(parents=True)
     env = dict(HOME=str(home), SHELL="/bin/bash", PATH=f"{options.cairn.parent}:{os.defpath}",
                NO_PROXY="127.0.0.1", TERM="dumb")
-    subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
+    if checkout:
+        subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
 
     def run(*args, cwd=repo):
         return subprocess.check_output([options.cairn, *args], cwd=cwd, env=env, text=True)
@@ -206,11 +214,15 @@ def check_question(tool, calls, question):
         raise RuntimeError(f"{tool}: missing or repeated user prompt")
 
 
+def startup_text(tool, request):
+    field, role = ("input", "developer") if tool == "codex" else ("messages", "system")
+    return [part["text"] for item in request[field] if item.get("role") == role
+            for part in item["content"] if "text" in part]
+
+
 def observed_startup(tool, request, expected):
     # Use only bytes observed in the correct role, with no native client metadata.
-    field, role = ("input", "developer") if tool == "codex" else ("messages", "system")
-    matches = [part["text"] for item in request[field] if item.get("role") == role
-               for part in item["content"] if expected in part.get("text", "")]
+    matches = [text for text in startup_text(tool, request) if expected in text]
     if not expected or len(matches) != 1 or matches[0].count(expected) != 1:
         raise RuntimeError(f"{tool}: startup context missing or repeated")
     offset = matches[0].index(expected)
@@ -419,6 +431,35 @@ def preferences(options, source, target, base, observe=None, *, heading_seed=Non
     print(target, "verified clean restore and fresh approval", flush=True)
 
 
+def portable_startup(options, base):
+    home, env, run = setup(options, base, "personal", checkout=False)
+    run("settings", "set", "providers", "claude,codex")
+    personal = "The ferry leaves at " + secrets.token_hex(6)
+    project = "The garden opens at " + secrets.token_hex(6)
+    notes = [(personal, "", json.loads(run("memory", "add", "--json", personal))),
+             (project, "garden", json.loads(run("memory", "add", "--project", "garden", "--json", project)))]
+    run("sync", "--to", "claude,codex", "--apply")
+    copies = [path.read_text() for path in (home / ".cairn").rglob("*.md")]
+    if any(not any(note in copy for copy in copies) for note in (personal, project)):
+        raise RuntimeError("Expected both synthetic notes in the portable library")
+    prompt = "What time does the ferry leave?"
+    for tool, approved in (("codex", False), ("codex", True), ("claude", True)):
+        calls = requests(getattr(options, tool), tool, env, home, prompt, reviewed_hooks=approved)
+        check_question(tool, calls, prompt)
+        initial = json.dumps(calls[0])
+        for note, scope, saved in notes:
+            if initial.count(note) != int(approved):
+                raise RuntimeError(f"{tool} received unexpected memory content outside a checkout")
+            if approved:
+                lines = [line for text in startup_text(tool, calls[0]) for line in text.splitlines() if note in line]
+                expected = {"id": saved["id"], "revision": saved["revision"], "source": "cairn",
+                            "project": scope, "text": note}
+                if len(lines) != 1 or json.loads(lines[0]) != expected:
+                    raise RuntimeError(f"{tool} startup lost the note's origin or revision")
+        if approved:
+            print(tool, "received personal and project memories with their origins outside a checkout", flush=True)
+
+
 def native_topic(options, base):
     repo, env, run = setup(options, base, "existing")
     key = re.sub("[^A-Za-z0-9]", "-", str(repo))
@@ -523,10 +564,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--discovery-only", action="store_true", help="Inspect skill discovery without tool calls")
     mode.add_argument("--preferences-only", action="store_true", help="Check fresh sessions with project hooks")
+    mode.add_argument("--portable-only", action="store_true", help="Check user hooks outside a checkout")
     options = parser.parse_args()
     for name in ("cairn", "claude", "codex"):
         setattr(options, name, getattr(options, name).resolve(strict=True))
     directions = [("claude", "codex"), ("codex", "claude")]
+    if not (options.discovery_only or options.preferences_only):
+        with tempfile.TemporaryDirectory() as tmp:
+            portable_startup(options, Path(tmp).resolve())
+    if options.portable_only:
+        raise SystemExit(0)
     if not options.preferences_only:
         with tempfile.TemporaryDirectory() as tmp:
             discovery(options, Path(tmp).resolve())

@@ -20,7 +20,7 @@ func (p Provider) Skills(ctx context.Context, scope models.Scope) ([]models.Arti
 	if err := p.CheckPath(p.root); err != nil {
 		return nil, err
 	}
-	items, err := agentskills.Ancestors(ctx, p.root, "codex", ".agents/skills", scope)
+	items, _, err := agentskills.Ancestors(ctx, p.root, "codex", ".agents/skills", scope)
 	if err != nil {
 		return nil, err
 	}

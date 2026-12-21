@@ -14,17 +14,19 @@ import (
 
 // Discover inventories user-owned bundles at a single scope.
 func Discover(ctx context.Context, base, tool, dir string, scope models.Scope) ([]models.Artifact, error) {
-	return discovery{tool: tool, scope: scope}.scan(ctx, base, dir)
+	d := discovery{tool: tool, scope: scope}
+	return d.scan(ctx, base, dir)
 }
 
 type discovery struct {
-	tool    string
-	scope   models.Scope
-	roots   []string
-	aliases map[string]string
+	tool         string
+	scope        models.Scope
+	roots        []string
+	aliases      map[string]string
+	skippedLinks int
 }
 
-func (d discovery) scan(ctx context.Context, base, dir string) ([]models.Artifact, error) {
+func (d *discovery) scan(ctx context.Context, base, dir string) ([]models.Artifact, error) {
 	scope, tool := d.scope, d.tool
 	if err := scope.Validate(); err != nil {
 		return nil, err
@@ -47,16 +49,14 @@ func (d discovery) scan(ctx context.Context, base, dir string) ([]models.Artifac
 	}
 	var result []models.Artifact
 	for _, entry := range entries {
-		if tool == "claude" && entry.Name() == "synced" {
-			continue
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		if entry.Type()&fs.ModeSymlink != 0 {
-			if err := d.checkAlias(root, prefix, entry.Name()); err != nil {
-				return nil, err
-			}
-			continue
+		skip, err := d.skipEntry(root, prefix, entry)
+		if err != nil {
+			return nil, err
 		}
-		if !entry.IsDir() {
+		if skip {
 			continue
 		}
 		relative := path.Join(prefix, entry.Name())
@@ -73,6 +73,24 @@ func (d discovery) scan(ctx context.Context, base, dir string) ([]models.Artifac
 	return result, nil
 }
 
+func (d *discovery) skipEntry(root *os.Root, prefix string, entry fs.DirEntry) (bool, error) {
+	claude := d.tool == "claude"
+	if claude && entry.Name() == "synced" {
+		return true, nil
+	}
+	if entry.Type()&fs.ModeSymlink == 0 {
+		return !entry.IsDir(), nil
+	}
+	err := d.checkAlias(root, prefix, entry.Name())
+	if claude && err != nil {
+		// Claude can link to skills owned by a different provider.
+		// Report these separately without reading the linked bundle.
+		d.skippedLinks++
+		err = nil
+	}
+	return true, err
+}
+
 func validateParents(root *os.Root, prefix string) error {
 	for parent := prefix; parent != "."; parent = path.Dir(parent) {
 		info, statErr := root.Lstat(parent)
@@ -87,7 +105,7 @@ func validateParents(root *os.Root, prefix string) error {
 }
 
 // Never traverse a link. A direct alias must name a real directory in this scan.
-func (d discovery) checkAlias(root *os.Root, prefix, name string) error {
+func (d *discovery) checkAlias(root *os.Root, prefix, name string) error {
 	alias := path.Join(prefix, name)
 	target, err := root.Readlink(alias)
 	if err != nil {
