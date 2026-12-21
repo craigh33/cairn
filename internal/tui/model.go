@@ -158,7 +158,7 @@ func openLibrary(ctx context.Context, open cli.OpenStore) result {
 	if err != nil {
 		return result{err: err}
 	}
-	if prefs.Portable.Providers == nil {
+	if prefs.Portable.Providers == nil && !cli.ProviderSyncEnabled(prefs) {
 		return firstChoice(ctx, prefs)
 	}
 	return synced(ctx, prefs, open)

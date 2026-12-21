@@ -26,6 +26,31 @@ func portableStart(t *testing.T, tool, event string) string {
 
 const startEvent = `{"hook_event_name":"SessionStart"}`
 
+func TestAgentMemorySync(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	runProject(t, 0, "switch", "claude", "--with-memory", "--apply")
+	runProject(t, 0, "agent", "remember", "Use cedar")
+	if !strings.Contains(portableStart(t, "codex", startEvent), "Use cedar") {
+		t.Fatal("agent save was not synced")
+	}
+	var result struct {
+		Notes []struct {
+			ID string `json:"id"`
+		} `json:"notes"`
+	}
+	found := runProject(t, 0, "agent", "search", "cedar")
+	if json.Unmarshal([]byte(found), &result) != nil || len(result.Notes) != 1 {
+		t.Fatal(found)
+	}
+	runProject(t, 0, "agent", "correct", result.Notes[0].ID, "1", "Use oak")
+	t.Chdir(home)
+	got := portableStart(t, "codex", startEvent)
+	if strings.Contains(got, "Use cedar") || !strings.Contains(got, "Use oak") {
+		t.Fatal("agent correction was not synced")
+	}
+}
+
 func TestPortableSession(t *testing.T) {
 	home, _ := switchHome(t)
 	t.Chdir(home)

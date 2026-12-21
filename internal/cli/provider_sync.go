@@ -141,6 +141,10 @@ func PrepareProviderSync(
 			return ProviderPlan{}, err
 		}
 	}
+	// A clean machine can preview before it has a library to bind.
+	if _, statErr := os.Stat(prefs.Config.Root); os.IsNotExist(statErr) {
+		return p, nil
+	}
 	storage, err := syncStorage(prefs)
 	if err != nil {
 		return ProviderPlan{}, err
@@ -152,6 +156,7 @@ func PrepareProviderSync(
 }
 
 func reviewPortable(ctx context.Context, prefs config.Settings, open OpenStore) (PortableSync, error) {
+	prefs.Config.ReadOnly = true
 	db, openErr := open(ctx, prefs.Config)
 	if openErr != nil {
 		return PortableSync{}, openErr
@@ -244,6 +249,9 @@ func (p ProviderPlan) Summary() string {
 
 // Apply rechecks the reviewed library before creating any provider connection.
 func (p ProviderPlan) Apply(ctx context.Context, open OpenStore) error {
+	if p.local == nil {
+		return errors.New("library not initialized, refresh before applying")
+	}
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return err
@@ -367,7 +375,7 @@ func syncDestinations(
 		return err
 	}
 	if !apply {
-		_, err = fmt.Fprintln(out, "Preview only. Add --apply to save.")
+		_, err = fmt.Fprintln(out, "Preview only. Counts cover indexed notes. --apply refreshes sources before saving.")
 		return err
 	}
 	if err = p.Apply(ctx, open); err != nil {

@@ -69,3 +69,20 @@ func TestSyncProviders(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Ready for codex")
 }
+
+func TestProviderSyncRestore(t *testing.T) {
+	s, home := fresh(t)
+	s.complete(s.model.Init())
+	s.press('g')
+	s.press('x')
+	s.press('j')
+	s.press(' ')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	fixture(t, home, ".cairn/settings.toml", "version = 1\n")
+	s.complete(s.model.Init())
+	s.show("Overview")
+	s.press('g')
+	s.show("[✓] codex")
+	s.show("[ ] claude")
+}

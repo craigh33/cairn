@@ -64,6 +64,19 @@ func TestProviderSync(t *testing.T) {
 	}
 }
 
+func TestProviderSyncPreview(t *testing.T) {
+	home := privateHome(t)
+	preview := runProject(t, 0, "sync", "--to", "codex")
+	if !strings.Contains(preview, "Preview only") {
+		t.Fatal("expected a preview")
+	}
+	for _, name := range []string{".cairn", ".local/state/cairn", ".codex/hooks.json"} {
+		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
+			t.Fatal("preview wrote", name)
+		}
+	}
+}
+
 func TestProviderSyncRevocation(t *testing.T) {
 	home, _ := switchHome(t)
 	id := strings.Fields(runProject(t, 0, "memory", "add", "Original note"))[0]

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
@@ -179,9 +180,18 @@ func runAgent(
 	switch action {
 	case handoff, wrapUp, clearHandoff:
 		return w.projectHandoff(ctx, db, action, args, out)
-	default:
+	case cmdSearch:
 		return projectMemory(ctx, db, prefs, w, action, args, out)
 	}
+	var saved bytes.Buffer
+	if err = projectMemory(ctx, db, prefs, w, action, args, &saved); err != nil {
+		return err
+	}
+	if err = SyncAfterSave(ctx, prefs.Config, db); err != nil {
+		return fmt.Errorf("saved locally, retry cairn sync: %w", err)
+	}
+	_, err = saved.WriteTo(out)
+	return err
 }
 
 func (w Workspace) disconnect(prefs config.Settings) error {
