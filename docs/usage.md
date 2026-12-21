@@ -62,7 +62,11 @@ Launch, **r** on Overview and `cairn sync` refresh the private database across p
 | [Obsidian](#connect-an-optional-obsidian-folder), if connected | Only the paths you selected |
 | [Codex](providers/codex.md), [Cursor](providers/cursor.md), [Kiro](providers/kiro.md) and [Antigravity](providers/antigravity.md) | Bring in reviewed Markdown excerpts manually. Generated stores, session histories and JSONL exports stay outside the scan. |
 
-A changed source updates a clean copy. Portable changes require a newer revision. Missing files never delete notes. A private edit or deletion survives refresh when its source is unchanged.
+A changed source updates a clean copy. Portable changes require a newer revision. Missing files never delete notes. A private edit or deletion survives refresh when its source and location are unchanged.
+
+**Moving `.cairn` while keeping your database?** Deleted notes stay deleted when the portable copy is unchanged. If it has changed, [review the conflict](#review-a-memory-conflict). Choose **Mine** to keep the deletion or **Incoming** to restore the note. A fresh database imports the portable copy normally.
+
+If an older release already brought back a note, select it in **Memories**, press **d**, review the text and confirm with **y**. The portable file stays in place.
 
 For scripts, `cairn sync --json` reports new, updated, unchanged and skipped inputs. Check `conflicts` for IDs and `vault_conflicts` for the Obsidian count. Help and detection leave memories alone.
 

@@ -155,6 +155,52 @@ func writeHistory(ctx context.Context, tx *sql.Tx, h History, next service.Agree
 // PortableSource identifies the portable checkout independently of a provider.
 const PortableSource = "portable"
 
+// PortableDeletion retains the last private revision and the portable copies
+// acknowledged before or after deletion, without their text or location.
+type PortableDeletion struct {
+	Revision     int64
+	Fingerprints []string
+}
+
+// PortableDeletions indexes deleted copies by note ID across checkouts.
+// An empty id loads the index once for a full refresh.
+func (s *Notes) PortableDeletions(ctx context.Context, id string) (map[string]PortableDeletion, error) {
+	deleted := make(map[string]PortableDeletion)
+	if s.empty {
+		return deleted, ctx.Err()
+	}
+	// Older databases retained only the baseline after deletion. Check for
+	// a live note globally, even when startup loaded just one project.
+	const query = `SELECT d.id,d.accepted,d.deleted FROM (
+   SELECT id,accepted,deleted FROM cairn_memory_history WHERE channel=$1 AND deleted>0
+   UNION ALL
+   SELECT b.id,b.digest,1 FROM cairn_note_baselines b
+   WHERE b.checkout NOT LIKE $2 AND b.id NOT LIKE 'source/%'
+   AND NOT EXISTS (SELECT 1 FROM cairn_memory_history h WHERE h.channel=$1 AND h.checkout=b.checkout AND h.id=b.id)
+   AND NOT EXISTS (SELECT 1 FROM cairn_note_baselines v WHERE v.checkout=b.checkout AND v.id='source/' || b.id)
+ ) d WHERE ($3='' OR d.id=$3) AND NOT EXISTS (SELECT 1 FROM cairn_notes n WHERE n.id=d.id)`
+	rows, err := s.DB.QueryContext(ctx, query, PortableSource, reviewPrefix+"%", id)
+	if err != nil {
+		return nil, failure(ctx)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var noteID, digest string
+		var revision int64
+		if err = rows.Scan(&noteID, &digest, &revision); err != nil {
+			return nil, failure(ctx)
+		}
+		d := deleted[noteID]
+		d.Revision = max(d.Revision, revision)
+		d.Fingerprints = append(d.Fingerprints, digest)
+		deleted[noteID] = d
+	}
+	if rows.Err() != nil {
+		return nil, failure(ctx)
+	}
+	return deleted, nil
+}
+
 func (s *Notes) portableHistory(ctx context.Context, root, id string) (History, error) {
 	dir, err := filepath.Abs(root)
 	if err != nil {
@@ -176,6 +222,13 @@ func (s *Notes) PullPortable(ctx context.Context, root string, n models.Memory, 
 	h, err := s.portableHistory(ctx, root, n.ID)
 	if err != nil {
 		return err
+	}
+	if h.Version == 0 {
+		deleted, e := s.PortableDeletions(ctx, n.ID)
+		if e != nil {
+			return e
+		}
+		h.Agreement.Deleted = deleted[n.ID].Revision
 	}
 	// IDs are global. Directory scopes within a project share its portable paths.
 	notes, err := s.list(ctx, "SELECT payload FROM cairn_notes WHERE id=$1 OR project=$2", n.ID, n.Scope.Project)

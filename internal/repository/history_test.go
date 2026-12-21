@@ -51,6 +51,92 @@ func TestPortablePullScope(t *testing.T) {
 	}
 }
 
+func TestPortablePullAfterLibraryMove(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			checkPortablePullAfterLibraryMove(t, open(t, driver))
+		})
+	}
+}
+
+func checkPortablePullAfterLibraryMove(t *testing.T, db *repository.Notes) {
+	t.Helper()
+	ctx := t.Context()
+	root, moved := t.TempDir(), t.TempDir()
+	scope := models.Scope{Project: uuid.NewString()}
+	n, err := service.NewMemories(db).Add(ctx, scope, "initial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.ConfirmPortable(ctx, root, n); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Delete(ctx, n.ID, n.Revision); err != nil {
+		t.Fatal(err)
+	}
+	changed := n
+	changed.Revision++
+	changed.Content = "changed in the moved library"
+	for _, incoming := range []models.Memory{n, changed} {
+		err = db.PullPortable(ctx, moved, incoming, "")
+		if err == nil || err.Error() != "local note was deleted, review before restoring" {
+			t.Errorf("pull revision %d should require review, got %v", incoming.Revision, err)
+		}
+	}
+	if notes, err := db.List(ctx, scope); err != nil || len(notes) != 0 {
+		t.Fatal("pull restored a deleted note", err)
+	}
+	if digest, err := db.Baseline(ctx, moved, n.ID); err != nil || digest != "" {
+		t.Fatal("pull recorded a baseline for the moved library", err)
+	}
+	if h := sourceHistory(t, db, n.ID); h.Root != root || h.Agreement.Deleted != n.Revision {
+		t.Fatal("pull changed the original deletion")
+	}
+}
+
+func TestPortableDeletions(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			checkPortableDeletions(t, open(t, driver))
+		})
+	}
+}
+
+func checkPortableDeletions(t *testing.T, db *repository.Notes) {
+	t.Helper()
+	ctx := t.Context()
+	n, err := service.NewMemories(db).Add(ctx, models.Scope{Project: uuid.NewString()}, "private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.ConfirmVaultAgreement(ctx, t.TempDir(), n); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Delete(ctx, n.ID, n.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, e := db.PortableDeletions(ctx, n.ID); e != nil || len(deleted) != 0 {
+		t.Fatal("vault baseline counted as a portable deletion", e)
+	}
+	if err = db.RecordBaseline(ctx, t.TempDir(), n); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := db.PortableDeletions(ctx, "")
+	if err != nil || deleted[n.ID].Revision != 1 || len(deleted[n.ID].Fingerprints) != 1 {
+		t.Fatal("expected one legacy portable fingerprint", err)
+	}
+	if err = db.Save(ctx, []service.Change{{Memory: n}}); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, e := db.PortableDeletions(ctx, n.ID); e != nil || len(deleted) != 0 {
+		t.Fatal("a restored note still counted as deleted", e)
+	}
+}
+
 func checkAgreementTransaction(t *testing.T, db *repository.Notes) {
 	t.Helper()
 	ctx, root := t.Context(), t.TempDir()

@@ -14,6 +14,10 @@ The private database holds the accepted source text, identity, fingerprint and r
 
 `memory pull` uses the same comparison as `sync`. If the checkout is unchanged, sync quietly preserves a private edit or deletion. Pull reports a conflict so the user knows the requested copy was not restored. A successful pull commits the note, source agreement and checkout fingerprint together. A failed write leaves all three unchanged for retry.
 
+If you move the portable library and keep the private database, Cairn checks deleted note IDs against fingerprints from earlier checkouts. An exact match stays deleted. A different version of the same note requires [review](../usage.md#review-a-memory-conflict). This check gives the new checkout no authority to update a live note. A fresh database has no deletion history and imports the portable copy normally.
+
+After upgrading from 0.1.0, Cairn uses the saved checkout fingerprint to recognise a deleted copy. That version did not retain the deleted private revision. A private edit can still appear under **Needs review** even when the portable copy is unchanged. Choose **Mine** to retain the edit and acknowledge that copy.
+
 After conflict review, the private revision may be ahead of the checkout revision. Cairn compares incoming revisions with the last accepted checkout revision. An older checkout requires review even if the text matches. If the text matches and the checkout revision is newer than the private revision, Cairn brings the private revision up to date so the next edit can be pushed.
 
 ## Personal defaults
@@ -74,6 +78,8 @@ Preserve the upgraded database and library. They contain changes made since the 
 1. In a separate profile, restore the pre-upgrade library and settings. Version 0.1.0 rejects the empty provider list newer versions allow.
 2. Set `sqlite_path` to a working copy of the snapshot or `postgres_service` to the restored database. Check the target with `cairn settings list`, including any environment overrides.
 3. Use the older binary to verify a familiar note in each scope before resuming work.
+
+When rolling back to 0.1.0 or 0.2.0-rc.66, keep the portable library at its original absolute path. Those versions can reimport deleted notes after a move. If you cannot preserve that path, verify the restored notes with `memory list` and `memory search` before opening the terminal app or running `sync`.
 
 ### Concurrent edits
 

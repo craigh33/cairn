@@ -123,6 +123,52 @@ func TestDeleteRestore(t *testing.T) {
 	}
 }
 
+func TestConflictAfterLibraryMove(t *testing.T) {
+	home, _ := switchHome(t)
+	root, moved := filepath.Join(home, ".cairn"), filepath.Join(home, "moved")
+	send := machine(t)
+	id := strings.Fields(send(0, "add", "first"))[0]
+	send(0, "push", "--root", root, id)
+	runRefresh(t)
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "private")
+	runProject(t, 0, "memory", "delete", "--revision", "2", id)
+	send(0, "update", "--revision", "1", id, "second")
+	send(0, "push", "--root", root, id)
+	if err := os.Rename(root, moved); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CAIRN_ROOT", moved)
+	m := pendingMemory(t)
+	if m.ID != id || m.Reason != "deleted locally" || m.Blocked {
+		t.Fatal("expected a reviewable deletion", m)
+	}
+	if r := runRefresh(t); r.New != 0 || len(r.Conflicts) != 1 {
+		t.Fatal("changed copy bypassed review", r)
+	}
+	runProject(t, 1, "memory", "show", id)
+	stale := approvalArgs(t, m.Key, "--keep", "incoming")
+	runProject(t, 0, approvalArgs(t, m.Key, "--keep", "mine")...)
+	runProject(t, 1, stale...)
+	if r := runRefresh(t); r.Unchanged != 1 || len(r.Conflicts) != 0 {
+		t.Fatal("did not retain deletion", r)
+	}
+	// The copy acknowledged with Mine must stay deleted after another move.
+	again := filepath.Join(home, "again")
+	if err := os.Rename(moved, again); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CAIRN_ROOT", again)
+	if r := runRefresh(t); r.Unchanged != 1 || len(r.Conflicts) != 0 {
+		t.Fatal("forgot the reviewed version", r)
+	}
+	write(t, again, "personal/notes/"+id+".md", "third")
+	m = pendingMemory(t)
+	runProject(t, 0, approvalArgs(t, m.Key, "--keep", "incoming")...)
+	if n := privateVersion(t, id); n.Content != "third" || n.Revision != 3 {
+		t.Fatal("restore did not advance the deleted revision", n.Revision)
+	}
+}
+
 func TestReviewedMerge(t *testing.T) {
 	for _, tool := range []string{"codex", "cursor", "kiro", "antigravity"} {
 		t.Run(tool, func(t *testing.T) {
