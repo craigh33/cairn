@@ -12,7 +12,7 @@ Check `cairn --version`. This guide follows `main`. If you use 0.1.0, see the [v
 
 ### Try a release candidate
 
-Use the latest [release candidate](https://github.com/craigh33/cairn/releases) for switching agents, handoffs and project preferences. If you already have the stable formula, [switch channels](releases/homebrew.md#switch-channels) instead of installing both.
+Version 0.2.0 includes switching agents, handoffs and project preferences. To test upcoming changes, use a [release candidate](https://github.com/craigh33/cairn/releases). If you already use the stable formula, [switch channels](releases/homebrew.md#switch-channels) before installing the candidate.
 
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git
@@ -103,6 +103,8 @@ To connect several agents at once, [set up project memory](#set-up-several-agent
 2. On Overview, press **w** and choose the next agent. Enable it in **Settings → Providers** if needed. Press **p** to cycle to the project with your notes.
 3. Press **m**, then **Enter**. Check the project, searchable note count, permissions and files. Press **y** to approve or **Esc** to cancel.
 4. Start a new session in that checkout. Try `/cairn What did we decide about migrations?` in Antigravity or Claude Code, or `$cairn What did we decide about migrations?` in Codex. For Cursor and Kiro, [share a decision as guidance](#share-a-memory).
+
+Automatic recall is experimental. A model can skip the search or overlook a preference even when its client received the startup instructions. To verify a decision, use the explicit prompt above or run `cairn agent search -- migrations` in the approved checkout.
 
 Press **i** in Switch agent to check existing access and installed files, or run `cairn agent status` (add `--json` for scripts). Preview options start unchecked even if access is already approved. Check hook trust in the client.
 

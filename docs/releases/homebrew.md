@@ -45,7 +45,17 @@ brew "craigh33/cairn/cairn"
 
 [Back up the full database](../architecture/storage.md#upgrades-and-concurrent-edits) first. Both channels use the same data. The next launch can upgrade the database. Version 0.1.0 rejects newer schemas.
 
-To switch from stable to a release candidate, run the following commands. The tap can lag GitHub releases.
+### From a release candidate to stable
+
+The tap can lag GitHub releases. Run `brew update` and check `brew info craigh33/cairn/cairn` before removing the candidate. For switching agents, handoffs and project preferences, look for stable 0.2.0 or later.
+
+```sh
+brew uninstall craigh33/cairn/cairn-rc
+brew install craigh33/cairn/cairn
+cairn --version
+```
+
+### From stable to a release candidate
 
 ```sh
 brew update
@@ -56,7 +66,7 @@ cairn --version
 
 ## Roll back or remove
 
-To return to stable, check its version and reverse the package names above. If it is older, [verify a restored copy of your data](../architecture/storage.md#rolling-back) before launching it. For a specific earlier version, [download and verify its archive](README.md#choose-a-download).
+Before launching an older version, [verify a restored copy of your data](../architecture/storage.md#rolling-back). For a specific earlier version, [download and verify its archive](README.md#choose-a-download).
 
 To remove the candidate and tap, run the following commands. Your library and settings stay in your account. For stable, replace the package name with `craigh33/cairn/cairn`.
 
