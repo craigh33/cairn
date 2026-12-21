@@ -69,14 +69,13 @@ func Build(ctx context.Context, prefs config.Settings, choice Selection, extra [
 	}
 	out.References = m.Plugins
 	for _, note := range extra {
-		if sensitiveEntry(note.Entry) {
-			return Inventory{}, errors.New("remove sensitive metadata before export")
-		}
 		if _, err = service.Fingerprint(note); err != nil {
 			return Inventory{}, err
 		}
+		if err = out.addEntry(note.Entry, []models.File{{Data: []byte(note.Content)}}); err != nil {
+			return Inventory{}, err
+		}
 		m.Entries = append(m.Entries, note.Entry)
-		out.Files = append(out.Files, models.File{Path: note.Path, Data: []byte(note.Content)})
 	}
 	if err = m.Validate(); err != nil {
 		return Inventory{}, err
@@ -98,6 +97,16 @@ func Build(ctx context.Context, prefs config.Settings, choice Selection, extra [
 	return out, ctx.Err()
 }
 
+func entryPaths(entries []models.Entry) map[string]int {
+	paths := make(map[string]int)
+	for _, entry := range entries {
+		for name := strings.ToLower(entry.Path); name != "."; name = path.Dir(name) {
+			paths[name]++
+		}
+	}
+	return paths
+}
+
 func (out *Inventory) selectEntries(
 	ctx context.Context,
 	root string,
@@ -108,6 +117,7 @@ func (out *Inventory) selectEntries(
 	for _, id := range s.Entries {
 		wanted[id] = true
 	}
+	paths := entryPaths(entries)
 	selected := make([]models.Entry, 0, len(entries))
 	all := s.All || s.Local
 	for _, entry := range entries {
@@ -116,8 +126,8 @@ func (out *Inventory) selectEntries(
 			continue
 		}
 		delete(wanted, entry.ID)
-		if sensitiveEntry(entry) {
-			return nil, errors.New("remove sensitive metadata before export")
+		if paths[strings.ToLower(entry.Path)] > 1 {
+			return nil, errors.New("separate overlapping manifest entries before export")
 		}
 		item, err := dotfiles.ReadEntry(ctx, root, entry)
 		if err != nil {
@@ -126,15 +136,10 @@ func (out *Inventory) selectEntries(
 		if len(item.Warnings) > 0 {
 			return nil, errors.New("review the skill's references before export")
 		}
-		selected = append(selected, entry)
-		for _, file := range item.Files {
-			if entry.Kind == models.Bundle {
-				file.Path = path.Join(entry.Path, file.Path)
-			} else {
-				file.Path = entry.Path
-			}
-			out.Files = append(out.Files, file)
+		if err = out.addEntry(entry, item.Files); err != nil {
+			return nil, err
 		}
+		selected = append(selected, entry)
 	}
 	if len(wanted) != 0 {
 		return nil, errors.New("choose existing local entry IDs")
@@ -150,13 +155,21 @@ func (out *Inventory) skip(label string) {
 	out.SkippedItems = append(out.SkippedItems, label)
 }
 
-func sensitiveEntry(entry models.Entry) bool {
+func (out *Inventory) addEntry(entry models.Entry, files []models.File) error {
 	for key, value := range entry.Extensions {
 		if filepath.IsAbs(value) || service.Sensitive(models.File{Path: value, Data: []byte(key + "=" + value)}) {
-			return true
+			return errors.New("remove sensitive metadata before export")
 		}
 	}
-	return false
+	for _, file := range files {
+		if entry.Kind == models.Bundle {
+			file.Path = path.Join(entry.Path, file.Path)
+		} else {
+			file.Path = entry.Path
+		}
+		out.Files = append(out.Files, file)
+	}
+	return nil
 }
 
 func (out *Inventory) selectModules(plugins []models.Plugin, s Selection) ([]models.Plugin, error) {

@@ -59,3 +59,32 @@ func TestExportExclusions(t *testing.T) {
 		}
 	}
 }
+
+func TestExportNestedEntry(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const manifest = `{"version":1,"entries":[
+		{"id":"cedar","kind":"skill","scope":{},"source":{"tool":"kiro","format":"skill"},"path":"personal/skills/cedar","revision":1,"updated":"2026-12-12T00:00:00Z"},
+		{"id":"note","kind":"note","scope":{},"source":{"tool":"cairn","format":"markdown"},"path":"personal/skills/cedar/note.md","revision":1,"updated":"2026-12-12T00:00:00Z"}
+	]}`
+	if err := os.MkdirAll(filepath.Join(root, "personal/skills/cedar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"cairn.json":                     manifest,
+		"personal/skills/cedar/SKILL.md": "---\nname: cedar\ndescription: Cedar guide\n---\nGuide",
+		"personal/skills/cedar/note.md":  "Separate note",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prefs := config.Settings{Config: config.Config{Root: root}}
+	if _, err := backup.Build(t.Context(), prefs, backup.Selection{Entries: []string{"cedar"}}, nil); err == nil {
+		t.Fatal("exported an unselected note as a skill asset")
+	}
+	got, err := backup.Build(t.Context(), prefs, backup.Selection{Entries: []string{"note"}}, nil)
+	if err != nil || len(got.Files) != 2 || string(got.Files[0].Data) != "Separate note" {
+		t.Fatal("could not export just the note", err)
+	}
+}

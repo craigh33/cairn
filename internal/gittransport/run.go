@@ -15,14 +15,16 @@ import (
 )
 
 const (
-	maxOutput   = 8 << 20
-	maxTransfer = 128 << 20
+	// MaxOutput limits one Git command's output, including a restored blob.
+	MaxOutput = 8 << 20
+	// MaxTransfer limits the size of the fetched object store.
+	MaxTransfer = 128 << 20
 )
 
 type output struct{ data []byte }
 
 func (o *output) Write(p []byte) (int, error) {
-	if len(o.data)+len(p) > maxOutput {
+	if len(o.data)+len(p) > MaxOutput {
 		return 0, errors.New("source Git output exceeds limit")
 	}
 	o.data = append(o.data, p...)
@@ -109,7 +111,7 @@ func checkSize(dir string) error {
 			return err
 		}
 		size += info.Size()
-		if size > maxTransfer {
+		if size > MaxTransfer {
 			return errors.New("source Git transfer too large")
 		}
 		return nil

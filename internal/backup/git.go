@@ -157,7 +157,6 @@ func (g *checkout) load(ctx context.Context) error {
 	}
 	g.tips = tips
 	g.files = map[string]string{}
-	g.owned = map[string]bool{}
 	if tips == (Tips{}) {
 		return nil
 	}
@@ -193,11 +192,20 @@ func (g *checkout) load(ctx context.Context) error {
 	if err = g.index(raw); err != nil {
 		return err
 	}
-	return g.ownership(ctx)
+	if _, ok := g.files[manifestName]; !ok {
+		return nil
+	}
+	manifest, err := g.blob(ctx, manifestName)
+	if err != nil {
+		return err
+	}
+	g.owned, err = ownership(manifest, g.files)
+	return err
 }
 
 func (g *checkout) index(raw []byte) error {
 	folder := g.binding.Folder
+	folded := strings.ToLower(folder)
 	names := make(map[string]bool)
 	for line := range bytes.SplitSeq(raw, []byte{0}) {
 		if len(line) == 0 {
@@ -208,11 +216,15 @@ func (g *checkout) index(raw []byte) error {
 		if !ok || len(fields) != 3 {
 			return errors.New("invalid backup index")
 		}
-		if name == folder || strings.HasPrefix(folder, name+"/") {
+		key := strings.ToLower(name)
+		if key == folded || strings.HasPrefix(folded, key+"/") {
 			return errors.New("backup folder collides with an existing file")
 		}
 		relative, under := strings.CutPrefix(name, folder+"/")
 		if !under {
+			if strings.HasPrefix(key, folded+"/") {
+				return errors.New("backup folder differs from an existing path only by case")
+			}
 			continue
 		}
 		if !safePath(relative) || names[strings.ToLower(relative)] ||
@@ -237,40 +249,42 @@ func (g *checkout) blob(ctx context.Context, name string) ([]byte, error) {
 	return raw, nil
 }
 
-func (g *checkout) ownership(ctx context.Context) error {
-	if _, ok := g.files[manifestName]; !ok {
-		return nil
-	}
-	raw, err := g.blob(ctx, manifestName)
-	if err != nil {
-		return err
-	}
+func ownership(raw []byte, files map[string]string) (map[string]bool, error) {
 	var m models.Manifest
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if !json.Valid(raw) || dec.Decode(&m) != nil || m.Validate() != nil {
-		return errors.New("review the invalid remote manifest before pushing")
+		return nil, errors.New("invalid backup manifest")
 	}
-	g.owned[manifestName] = true
-	g.owned[config.PreferencesFile] = true
+	paths := entryPaths(m.Entries)
+	roots := map[string]string{manifestName: manifestName, config.PreferencesFile: config.PreferencesFile}
 	bundles := make(map[string]bool)
 	for _, entry := range m.Entries {
-		if !safePath(entry.Path) || !strings.HasPrefix(entry.Path, entry.Scope.Prefix()+"/") {
-			return errors.New("unsafe path in remote manifest")
+		key := strings.ToLower(entry.Path)
+		if paths[key] > 1 || !safePath(entry.Path) || !strings.HasPrefix(entry.Path, entry.Scope.Prefix()+"/") {
+			return nil, errors.New("unsafe path in backup manifest")
 		}
-		if entry.Kind == models.Bundle {
-			bundles[entry.Path] = true
-		} else {
-			g.owned[entry.Path] = true
-		}
+		roots[key] = entry.Path
+		bundles[entry.Path] = entry.Kind == models.Bundle
 	}
-	for name := range g.files {
-		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
-			if bundles[dir] {
-				g.owned[name] = true
-				break
+	owned := make(map[string]bool)
+	for name := range files {
+		key := strings.ToLower(name)
+		if paths[key] != 0 && roots[key] == "" {
+			return nil, errors.New("backup directory collides with a remote file")
+		}
+		for part := name; part != "."; part = path.Dir(part) {
+			root := roots[strings.ToLower(part)]
+			if root == "" {
+				continue
 			}
+			descendant := part != name
+			if root != part || bundles[root] != descendant {
+				return nil, errors.New("remote file conflicts with a backup path")
+			}
+			owned[name] = true
+			break
 		}
 	}
-	return nil
+	return owned, nil
 }

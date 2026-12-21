@@ -43,20 +43,41 @@ func (g *checkout) plan(ctx context.Context, inventory Inventory) (Push, map[str
 			"backup branch moved, reconcile the remote and review the binding with cairn repo set",
 		)
 	}
+	var manifest []byte
+	remaining := gittransport.MaxTransfer
+	for _, f := range inventory.Files {
+		if len(f.Data) > gittransport.MaxOutput || len(f.Data) > remaining {
+			return Push{}, nil, errors.New("backup exceeds restore limits, reduce file sizes before pushing")
+		}
+		remaining -= len(f.Data)
+		if f.Path == manifestName {
+			manifest = f.Data
+		}
+	}
 	if err := inventory.validate(); err != nil {
 		return Push{}, nil, err
 	}
+	unrelated := make(map[string]string)
+	for name, fingerprint := range g.files {
+		if !g.owned[name] {
+			unrelated[name] = fingerprint
+		}
+	}
+	claimed, err := ownership(manifest, unrelated)
+	if err != nil {
+		return Push{}, nil, err
+	}
+	if len(claimed) > 0 {
+		return Push{}, nil, errors.New("backup would include an unrelated file, review the working branch")
+	}
 	proposed := make(map[string]string, len(inventory.Files))
+	modes := map[bool]string{false: plainFile, true: executableFile}
 	for _, f := range inventory.Files {
 		hash, err := gittransport.Run(ctx, g.dir, g.protocol, f.Data, "hash-object", "--no-filters", "-w", "--stdin")
 		if err != nil {
 			return Push{}, nil, errors.New("cannot stage reviewed backup")
 		}
-		mode := plainFile
-		if f.Executable {
-			mode = executableFile
-		}
-		proposed[f.Path] = mode + "," + strings.TrimSpace(string(hash))
+		proposed[f.Path] = modes[f.Executable] + "," + strings.TrimSpace(string(hash))
 	}
 	changes, err := service.CompareBackup(g.files, proposed, g.owned)
 	if err != nil {
@@ -170,7 +191,6 @@ func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
 		return Inventory{}, "", errors.New("backup branch has no portable configuration")
 	}
 	var inv Inventory
-	const limit = 128 << 20
 	var size int
 	for name, fingerprint := range g.files {
 		if !g.owned[name] {
@@ -178,7 +198,7 @@ func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
 		}
 		data, readErr := g.blob(ctx, name)
 		size += len(data)
-		if readErr != nil || size > limit {
+		if readErr != nil || size > gittransport.MaxTransfer {
 			return Inventory{}, "", errors.New("cannot restore backup within file limits")
 		}
 		inv.Files = append(

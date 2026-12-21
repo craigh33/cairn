@@ -25,6 +25,8 @@ cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
 
 A reference can expose a private repository name. Anyone with the exported directory can read the selected files. Review them before sharing. Cairn checks for suspected secrets and unsafe paths, validates the staged library and leaves the current profile, Git index and agents alone. To distribute an original collection as a module, use `cairn source --help`.
 
+A skill includes its whole directory. Move separate manifest entries outside that directory and update their paths before exporting the skill.
+
 ## Back up to a Git branch
 
 Choose a repository you control. Use a private one for personal material. Configure SSH or HTTPS credentials through Git. Omit tokens and passwords from the URL. Replace the example remote with your own.
@@ -35,6 +37,8 @@ cairn repo push --dry-run
 ```
 
 Review the remote, branch, file changes and repository references. The backup includes manifest entries, their files and validated portable settings. It excludes unrelated dotfiles, upstream snapshots, unexported corrections, databases, local paths, approvals, hooks and schedule state. The destination stays in the local user profile. `cairn memory push` only writes to the local library.
+
+Git backup and restore allow up to 8 MiB per file and 128 MiB of portable files in total. The Git fetch also has a 128 MiB limit including unrelated repository content. If an existing file conflicts with a backup path, even by case alone, move it or choose another backup path.
 
 The preview prints a command for a direct push to the working branch. Use its approval code only after review.
 
