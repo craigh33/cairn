@@ -3,15 +3,18 @@ package cli
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/craigh33/cairn/internal/agentskills"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
@@ -23,6 +26,7 @@ import (
 
 // SourceOptions selects one reviewed subset of a catalogue.
 type SourceOptions struct {
+	Selections                      map[string]models.ModuleSelection
 	Repo, Alias, Ref, Path, Project string
 	Modules, Providers, Entries     []string
 	Skills                          bool
@@ -30,6 +34,7 @@ type SourceOptions struct {
 
 // SourcePlan binds an approval to a specific revision, destination and selection.
 type SourcePlan struct {
+	SkillReview  []string          `json:"skill_review,omitempty"`
 	Descriptions map[string]string `json:"descriptions,omitempty"`
 	Disconnected []string          `json:"disconnected,omitempty"`
 	Alias        string            `json:"alias"`
@@ -87,12 +92,7 @@ func PrepareSource(ctx context.Context, prefs config.Settings, o SourceOptions) 
 	if len(plan.subs) == 0 {
 		return plan, nil
 	}
-	connected := SyncProviders(prefs)
-	for _, name := range o.Providers {
-		if !slices.Contains(connected, name) {
-			plan.Disconnected = append(plan.Disconnected, name)
-		}
-	}
+	plan.reviewRecipients(ctx, prefs)
 	plan.Upgrade = manifest.Version == 1
 	manifest.Version = 2
 	if err = addPlugin(&manifest, plan.plugin); err != nil {
@@ -107,6 +107,7 @@ func PrepareSource(ctx context.Context, prefs config.Settings, o SourceOptions) 
 		raw,
 		plan.Warnings,
 		plan.Disconnected,
+		plan.SkillReview,
 	}
 	for _, sub := range plan.subs {
 		parts = append(parts, sub.State)
@@ -146,6 +147,9 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 			Skills:    opts.Skills,
 			Entries:   opts.Entries,
 			Project:   opts.Project,
+		}
+		if choice, ok := opts.Selections[m.ID]; ok {
+			c.Providers, c.Skills = choice.Providers, choice.Skills
 		}
 		version := service.SelectModule(p.Commit, m.Entries, c)
 		if len(version.Entries) == 0 {
@@ -217,10 +221,8 @@ func (p *SourcePlan) Summary() string {
 	if len(p.Disconnected) > 0 {
 		fmt.Fprintf(&b, "\nAwaiting local sync approval · %s", strings.Join(p.Disconnected, ", "))
 	}
-	if p.options.Skills {
-		b.WriteString(
-			"\nPersonal skills only. Skip unsupported agents, project skills and shared paths visible to unselected agents. Claude skills are visible to Cursor. Codex shares .agents/skills with Cursor, Kiro and Antigravity.",
-		)
+	for _, line := range p.SkillReview {
+		fmt.Fprintf(&b, "\n%s", line)
 	}
 	if p.Upgrade {
 		b.WriteString("\nUpgrade cairn.json to v2 with a backup. Older clients cannot read v2.")
@@ -416,20 +418,91 @@ func (s *subscription) describe(b *strings.Builder) {
 				entry.Revision,
 			)
 		}
-		if entry.Kind == models.Bundle {
-			executable := 0
-			for _, f := range entry.Files {
-				if f.Executable || strings.HasPrefix(f.Path, "scripts/") {
-					executable++
-				}
+	}
+}
+
+// Use the same renderer and reader checks as installation, without writing files.
+func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings) {
+	connected := SyncProviders(prefs)
+	for _, sub := range p.subs {
+		for _, name := range sub.Choice.Providers {
+			if !slices.Contains(connected, name) && !slices.Contains(p.Disconnected, name) {
+				p.Disconnected = append(p.Disconnected, name)
 			}
-			fmt.Fprintf(
-				b,
-				"\nSkill  %s · %d files · %d scripts or executables",
-				entry.ID,
-				len(entry.Files),
-				executable,
+		}
+	}
+	if !slices.ContainsFunc(p.Selected, func(m ModuleInfo) bool { return m.Skills }) {
+		return
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		p.SkillReview = append(p.SkillReview, "Skills unavailable · Cannot check the user directory")
+		return
+	}
+	s := moduleSkills{home: home, wanted: map[string]skillInstall{}}
+	s.access, _, _ = readAccess(prefs)
+	data, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(moduleReceipts)
+	if err != nil || found && json.Unmarshal(data, &s.receipts) != nil {
+		p.SkillReview = append(p.SkillReview, "Skills unavailable · Check local skill ownership")
+		return
+	}
+	for _, sub := range p.subs {
+		s.collect(ctx, sub)
+	}
+	for _, sub := range p.subs {
+		for _, id := range slices.Sorted(maps.Keys(sub.State.Current.Entries)) {
+			entry := sub.State.Current.Entries[id]
+			if entry.Kind == models.Bundle {
+				p.SkillReview = append(p.SkillReview, s.previewSkill(sub, entry)...)
+			}
+		}
+	}
+}
+
+func (s *moduleSkills) previewSkill(sub subscription, entry service.ModuleEntry) []string {
+	var scripts, executable int
+	var files []models.File
+	for _, f := range entry.Files {
+		files = append(files, models.File{Path: f.Path, Data: f.Data})
+		if f.Executable {
+			executable++
+		}
+		if strings.HasPrefix(f.Path, "scripts/") {
+			scripts++
+		}
+	}
+	links, err := agentskills.InspectReferences(files)
+	lines := []string{fmt.Sprintf("Skill %s/%s · Files %d · Scripts %d · Executable %d · External links %d",
+		sub.key(), entry.ID, len(files), scripts, executable, links)}
+	if err != nil {
+		return append(lines, "Skip · Invalid skill references")
+	}
+	var served []string
+	for _, dir := range slices.Sorted(maps.Keys(s.wanted)) {
+		next := s.wanted[dir].receipt
+		if next.Module != sub.key() || next.Entry != entry.ID {
+			continue
+		}
+		prior := s.receipts[dir]
+		if filesystem.NewPlan(s.home).Exists(dir) && (prior.Module != next.Module || prior.Entry != next.Entry) {
+			lines = append(lines, "Skip ~/"+dir+" · Name already in use")
+			continue
+		}
+		readers := skillReaders(next.Tool)
+		lines = append(lines, "~/"+dir+" · "+strings.Join(readers, ", "))
+		served = append(served, readers...)
+	}
+	for _, tool := range sub.Choice.Providers {
+		if !slices.Contains(served, tool) {
+			lines = append(
+				lines,
+				fmt.Sprintf(
+					"Skip %s · Check approval, compatibility and access for %s",
+					tool,
+					strings.Join(skillReaders(tool), ", "),
+				),
 			)
 		}
 	}
+	return lines
 }

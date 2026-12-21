@@ -89,8 +89,10 @@ func TestConfigExportReferences(t *testing.T) {
 	write(t, home, ".cairn/cairn.json", string(data))
 	target := t.TempDir()
 	review := runProject(t, 0, "config", "export", target, "--references", "--apply")
-	if !strings.Contains(review, p.Repo) {
-		t.Fatal(review)
+	for _, want := range []string{p.Repo, "team/one · enabled · codex · project garden · skills", "team/two · disabled"} {
+		if !strings.Contains(review, want) {
+			t.Fatal(review)
+		}
 	}
 	var got models.Manifest
 	raw, err := os.ReadFile(filepath.Join(target, "cairn.json"))
@@ -98,10 +100,105 @@ func TestConfigExportReferences(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	subset := t.TempDir()
+	preview := runProject(t, 0, "config", "export", subset, "--module", "team/two", "--json")
+	if !strings.Contains(preview, "Reference team/one") || !strings.Contains(preview, `"enabled":false`) {
+		t.Fatal(preview)
+	}
 	runProject(t, 0, "config", "export", subset, "--module", "team/two", "--apply")
 	raw, err = os.ReadFile(filepath.Join(subset, "cairn.json"))
 	if err != nil || bytes.Contains(raw, []byte("one")) || !bytes.Contains(raw, []byte("two")) {
 		t.Fatal(string(raw), err)
 	}
 	checkFile(t, filepath.Join(home, ".cairn/cairn.json"), string(data))
+}
+
+func TestConfigChoices(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Earlier copy"))[0]
+	runProject(t, 0, "memory", "push", id)
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Private revision")
+	choices, err := cli.ConfigChoices(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range choices {
+		if c.Explicit && strings.Contains(c.Label, id) {
+			if !strings.Contains(c.Label, "r2") || strings.Contains(c.Label, "Private revision") || c.Selected {
+				t.Fatal(c.Label, c.Selected)
+			}
+			choices[i].Selected = true
+		}
+	}
+	selected := cli.SelectedConfig(choices)
+	if len(selected.Private) != 1 || selected.Private[0] != id || len(selected.Entries) > 0 {
+		t.Fatal(selected)
+	}
+	target := t.TempDir()
+	runProject(t, 1, "config", "export", target, "--entry", id, "--private", id, "--apply")
+	runProject(t, 0, "config", "export", target, "--all", "--private", id, "--apply")
+	note := privateVersion(t, id)
+	checkFile(t, filepath.Join(target, note.Path), "Private revision")
+	checkFile(t, filepath.Join(home, ".cairn", note.Path), "Earlier copy")
+}
+
+func TestConfigExportCorrection(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "author")
+	file := noteFile(t, home, "recipe.md", "Original recipe")
+	approvedSource(t, "source", "init", dir, "--module", "team", "--file", "recipe="+file)
+	approvedSource(t, "source", "add", dir, "--module", "team", "--to", "codex")
+	const key = "author/team/recipe"
+	approvedSource(t, "module", "correct", key, "--text", "Local recipe")
+	original, err := os.ReadFile(filepath.Join(home, ".cairn", "cairn.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := t.TempDir()
+	review := runProject(t, 0, "config", "export", target, "--references", "--correction", key)
+	if !strings.Contains(review, "Detached correction · "+key) || strings.Contains(review, "Local recipe") ||
+		strings.Contains(review, home) {
+		t.Fatal(review)
+	}
+	runProject(t, 0, "config", "export", target, "--references", "--correction", key, "--apply")
+	raw, err := os.ReadFile(filepath.Join(target, "cairn.json"))
+	var got models.Manifest
+	if err != nil || json.Unmarshal(raw, &got) != nil || got.Validate() != nil ||
+		len(got.Entries) != 1 || len(got.Plugins) != 1 || !got.Plugins[0].Modules[0].Enabled ||
+		got.Entries[0].Extensions["cairn.module"] != key || bytes.Contains(raw, []byte(home)) {
+		t.Fatal(string(raw), err)
+	}
+	checkFile(t, filepath.Join(target, got.Entries[0].Path), "Local recipe")
+	checkFile(t, filepath.Join(home, ".cairn", "cairn.json"), string(original))
+	if text := runProject(t, 0, "memory", "show", key); !strings.Contains(text, "Local recipe") {
+		t.Fatal(text)
+	}
+	references := t.TempDir()
+	runProject(t, 0, "config", "export", references, "--references", "--apply")
+	if files, e := os.ReadDir(references); e != nil || len(files) != 1 || files[0].Name() != "cairn.json" {
+		t.Fatal("exported an unselected correction", files, e)
+	}
+}
+
+func TestConfigExportLocal(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Public decision"))[0]
+	runProject(t, 0, "memory", "push", id)
+	runProject(t, 0, "memory", "add", "Hidden decision")
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	dir := filepath.Join(home, "author")
+	file := noteFile(t, home, "recipe.md", "Shared recipe")
+	approvedSource(t, "source", "init", dir, "--module", "team", "--file", "recipe="+file)
+	approvedSource(t, "source", "add", dir, "--module", "team")
+	target := t.TempDir()
+	runProject(t, 0, "config", "export", target, "--module", "local", "--apply")
+	raw, err := os.ReadFile(filepath.Join(target, "cairn.json"))
+	var got models.Manifest
+	if err != nil || json.Unmarshal(raw, &got) != nil || got.Validate() != nil || len(got.Entries) != 1 ||
+		got.Entries[0].ID != id || len(got.Plugins) > 0 {
+		t.Fatal(string(raw), err)
+	}
+	checkFile(t, filepath.Join(target, got.Entries[0].Path), "Public decision")
+	if _, err = os.Stat(filepath.Join(target, "settings.toml")); !os.IsNotExist(err) {
+		t.Fatal("included unselected preferences")
+	}
 }

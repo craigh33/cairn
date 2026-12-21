@@ -61,6 +61,7 @@ func TestFetchCatalogue(t *testing.T) {
 	for _, tc := range []struct{ label, from, to string }{
 		{"duplicate root", "modules/go-standards", "modules/onboarding"},
 		{"case", "modules/go-standards", "MODULES/Onboarding"},
+		{"parent case", "modules/go-standards", "Modules/go-standards"},
 		{"nested", "modules/go-standards", "modules/onboarding/other"},
 		{"parent", "modules/go-standards", "modules"},
 		{"id", `"id": "go-standards"`, `"id": "Onboarding"`},

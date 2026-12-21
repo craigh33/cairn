@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func TestReconcileModuleSkills(t *testing.T) {
@@ -101,6 +103,10 @@ func TestModuleSkillDrift(t *testing.T) {
 				write(t, bundle, "notes.md", "Other module")
 				approvedSource(t, "source", "init", dir, "--module", "two", "--bundle", bundle)
 				approvedSource(t, "source", "add", dir, "--as", "team", "--module", "two", "--skills", "--to", "cursor")
+				checkFile(t, notes, "Read me")
+				approvedSource(t, "source", "add", dir, "--as", "team", "--module", "one", "--skills")
+				checkFile(t, notes, "Other module")
+				return
 			case "mode":
 				if err := os.Chmod(notes, 0o700); err != nil {
 					t.Fatal(err)
@@ -140,5 +146,40 @@ func TestModuleSkillPolicy(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
 			t.Fatal("installed a skill despite a native restriction", name)
 		}
+	}
+}
+
+func TestModuleSkillUpgrade(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "sync", "--to", "cursor", "--apply")
+	projectSkill(t, home, "exports", "check", "")
+	dir := filepath.Join(home, "team")
+	bundle := filepath.Join(home, "exports/check")
+	publish := []string{"source", "init", dir, "--module", "review", "--bundle", bundle}
+	approvedSource(t, publish...)
+	approvedSource(t, "source", "add", dir, "--module", "review", "--skills", "--to", "cursor")
+	skill := filepath.Join(home, ".cursor/skills/check")
+	write(t, bundle, "notes.md", "Updated reference")
+	write(t, bundle, "references/example.md", "Additional asset")
+	approvedSource(t, publish...)
+	if r := runRefresh(t); r.ModuleReview != 1 {
+		t.Fatal(r)
+	}
+	checkFile(t, filepath.Join(skill, "notes.md"), "Read me")
+	id := models.StableID("cairn", models.Scope{}, "check")
+	const blocked = ".local/state/cairn/backups/skills"
+	write(t, home, blocked, "Unavailable")
+	approvedSource(t, "module", "accept", "team/review/"+id)
+	checkFile(t, filepath.Join(skill, "notes.md"), "Read me")
+	if err := os.Remove(filepath.Join(home, blocked)); err != nil {
+		t.Fatal(err)
+	}
+	runRefresh(t)
+	checkFile(t, filepath.Join(skill, "notes.md"), "Updated reference")
+	checkFile(t, filepath.Join(skill, "references/example.md"), "Additional asset")
+	approvedSource(t, "module", "rollback", "team/review")
+	checkFile(t, filepath.Join(skill, "notes.md"), "Read me")
+	if _, err := os.Stat(filepath.Join(skill, "references/example.md")); !os.IsNotExist(err) {
+		t.Fatal("rolled back skill retained an asset")
 	}
 }

@@ -17,13 +17,14 @@ const kiroName = "kiro"
 const autoSync = "Enable automatic memory sync?"
 const changeSync = "Change memory sync?"
 const stopSync = "Stop automatic memory sync?"
+const localSync = "Sync to .cairn only?"
 const filterReview = "Change delivery to "
 
 func (m *Model) openSync() tea.Cmd {
 	m.goTo(providerSync)
 	m.filters = nil
 	m.choices = slices.Clone(m.receivers)
-	if len(m.choices) == 0 {
+	if len(m.choices) == 0 && !m.syncEnabled {
 		m.choices = m.prefs.Enabled()
 	}
 	return nil
@@ -84,8 +85,12 @@ func (m *Model) syncKey(key string) tea.Cmd {
 		m.choices = config.Providers()
 	case "x":
 		m.choices = nil
-	case keyEnter:
+	case keyEnter, "l":
 		prefs, tools, open, filters := m.prefs, slices.Clone(m.choices), m.open, maps.Clone(m.filters)
+		if key == "l" {
+			tools = []string{cli.LocalModule}
+			filters = nil
+		}
 		return m.run("Checking memories and provider files", false, func(ctx context.Context) result {
 			plan, err := cli.PrepareConnections(ctx, prefs, open, tools)
 			if err == nil {
@@ -100,10 +105,14 @@ func (m *Model) syncKey(key string) tea.Cmd {
 func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
 	title := autoSync
 	message := "Sync configured · Review hooks in your clients and start a new session"
-	if len(tools) == 0 {
+	switch {
+	case len(tools) == 0:
 		title = stopSync
 		message = "Automatic sync off"
-	} else if len(m.receivers) > 0 {
+	case slices.Contains(tools, cli.LocalModule):
+		title = localSync
+		message = "Syncing local notes to .cairn · No connected agents"
+	case len(m.receivers) > 0:
 		title = changeSync
 		message = "Sync updated · Start a new session"
 	}
@@ -117,11 +126,11 @@ func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
 			if err != nil {
 				return result{err: err}
 			}
-			receivers, filters := cli.SyncSettings(updated)
+			receivers, filters, enabled := cli.SyncSettings(updated)
 			return result{apply: func(ui *Model) {
 				ui.prefs = updated
 				ui.receivers, ui.savedFilters = receivers, filters
-				ui.syncEnabled = len(tools) > 0
+				ui.syncEnabled = enabled
 				ui.goTo(home)
 				ui.status = message
 			}}
@@ -131,6 +140,9 @@ func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
 
 func (m *Model) syncHint() string {
 	if len(m.receivers) == 0 {
+		if m.syncEnabled {
+			return "g  Local → .cairn only"
+		}
 		return "g  Off · Connect providers"
 	}
 	return "g  .cairn → " + strings.Join(m.receivers, ", ")

@@ -37,7 +37,7 @@ func (m *Model) automationView() string {
 	rows := len(actions)
 	height := m.bodyHeight()
 	if choices != nil {
-		b.WriteString("New config · Space toggle · a portable · Enter review\n")
+		b.WriteString("New config · Space toggle · l local · a portable · x clear · Enter review\n")
 		height--
 		rows = len(choices)
 	}
@@ -192,10 +192,18 @@ func (m *Model) exportKey(key string) tea.Cmd {
 	choices := m.automationState.choices
 	switch key {
 	case keySpace, " ":
-		choices[m.pos].Selected = !choices[m.pos].Selected
-	case "a":
-		for i := range choices {
-			choices[i].Selected = !choices[i].Explicit
+		choice := &choices[m.pos]
+		choice.Selected = !choice.Selected
+		if choice.Selected && choice.EntryID != "" {
+			for i := range choices {
+				if i != m.pos && choices[i].EntryID == choice.EntryID {
+					choices[i].Selected = false
+				}
+			}
+		}
+	case "a", "l", "x":
+		for i, c := range choices {
+			choices[i].Selected = !c.Explicit && (key == "a" || key == "l" && c.EntryID != "")
 		}
 	case keyEnter, keyRight:
 		return m.input("New configuration directory", "", func(path string) tea.Cmd {

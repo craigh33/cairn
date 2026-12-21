@@ -41,6 +41,10 @@ func TestAutomationExport(t *testing.T) {
 	s.press('b')
 	s.complete(s.press('e'))
 	s.show("[ ] Portable settings")
+	s.press('a')
+	s.show("[x] Portable settings")
+	s.press('x')
+	s.show("[ ] Portable settings")
 	s.press(' ')
 	s.show("[x] Portable settings")
 	for _, confirm := range []bool{false, true} {
@@ -84,4 +88,35 @@ func TestAutomationBackup(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".local/state/cairn/repo.json")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestExportSelection(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Check reviews"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.press('s')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press('e')
+	s.model.Update(tea.PasteMsg{Content: " before merging"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.press('b')
+	s.complete(s.press('e'))
+	s.press('l')
+	s.show("[x] personal · note")
+	s.show("[ ] personal · Private copy")
+	s.show("[ ] Portable settings")
+	s.press(' ')
+	s.show("[ ] personal · note")
+	s.show("[x] personal · Private copy")
+	s.press('a')
+	s.show("[x] personal · note")
+	s.show("[ ] personal · Private copy")
+	s.show("[x] Portable settings")
 }

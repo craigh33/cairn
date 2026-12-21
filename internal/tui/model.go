@@ -112,6 +112,7 @@ type Model struct {
 	delivery        map[string]cli.MemoryDelivery
 	moduleNotes     map[string]cli.ModuleMemory
 	syncEnabled     bool
+	localNotes      bool
 	receivers       []string
 	sharePos        int
 
@@ -274,7 +275,7 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 	if err != nil {
 		return result{err: err}
 	}
-	receivers, filters := cli.SyncSettings(prefs)
+	receivers, filters, enabled := cli.SyncSettings(prefs)
 	last, offline := cli.DeliveryStatus(prefs)
 	if !last.IsZero() {
 		message += " · Last sync " + last.Local().Format("02 Jan 15:04")
@@ -283,7 +284,7 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 		message += " · Last startup used offline copy"
 	}
 	return result{apply: func(ui *Model) {
-		ui.receivers, ui.savedFilters = receivers, filters
+		ui.receivers, ui.savedFilters, ui.syncEnabled = receivers, filters, enabled
 		ui.overview = overviewLines(sources, report)
 		ui.reviewHint = ""
 		ui.prefs = prefs
@@ -300,6 +301,7 @@ func (m *Model) goTo(page string) {
 		m.filters = nil
 	}
 	if page == home || page == providers {
+		m.localNotes = false
 		m.noteProvider = ""
 	}
 	if page == home || page == notes {
@@ -465,7 +467,19 @@ func (m *Model) keys(key string) tea.Cmd {
 	case "q":
 		return tea.Quit
 	case keyEsc, keyLeft:
-		return m.escape()
+		switch m.page {
+		case filterPicker:
+			m.page, m.pos, m.status = customise, m.selection.group, ""
+			m.selection.keys, m.selection.labels = nil, nil
+		case customise:
+			m.page, m.pos, m.status = m.selection.page, m.selection.pos, ""
+		case moduleRecipients:
+			m.page, m.pos, m.status = cataloguePage, m.modules.pos, ""
+		case pendingPage, cataloguePage:
+			m.goTo(modulesPage)
+		default:
+			return m.escape()
+		}
 	case keyDown, "j":
 		m.move(1)
 	case keyUp, "k":
@@ -520,7 +534,7 @@ func (m *Model) shortcut(key string) tea.Cmd {
 	switch m.page {
 	case customise, filterPicker:
 		return m.filterKey(key)
-	case modulesPage, cataloguePage, pendingPage:
+	case modulesPage, cataloguePage, moduleRecipients, pendingPage:
 		return m.moduleKey(key)
 	case importGroups:
 		return m.importKey(key)
@@ -657,7 +671,7 @@ func (m *Model) enter() tea.Cmd {
 	switch m.page {
 	case customise, filterPicker:
 		return m.filterKey(keyEnter)
-	case modulesPage, cataloguePage, pendingPage:
+	case modulesPage, cataloguePage, moduleRecipients, pendingPage:
 		return m.moduleKey(keyEnter)
 	case importGroups:
 		return m.importKey(keyEnter)
@@ -774,13 +788,6 @@ func (m *Model) cancelInput() {
 
 func (m *Model) escape() tea.Cmd {
 	switch m.page {
-	case filterPicker:
-		m.page, m.pos, m.status = customise, m.selection.group, ""
-		m.selection.keys, m.selection.labels = nil, nil
-	case customise:
-		m.page, m.pos, m.status = m.selection.page, m.selection.pos, ""
-	case pendingPage, cataloguePage:
-		m.goTo(modulesPage)
 	case unavailable:
 		return tea.Quit
 	case confirm:
@@ -812,9 +819,7 @@ func (m *Model) escape() tea.Cmd {
 		if m.page == targets {
 			m.pos = 0
 		}
-		m.page = m.back
-		m.offset = 0
-		m.status = ""
+		m.page, m.offset, m.status = m.back, 0, ""
 	case switchAgent:
 		if m.switcher.levels == nil {
 			m.goTo(home)
@@ -822,6 +827,12 @@ func (m *Model) escape() tea.Cmd {
 			m.pos, m.switcher.index = m.switcher.singlePos, m.switcher.singleIndex
 			m.switcher.levels, m.status = nil, ""
 		}
+	case notes:
+		if m.localNotes {
+			m.localNotes = false
+			return m.openModules()
+		}
+		m.goTo(home)
 	case vaultPage:
 		m.leaveVault()
 	case scan, importGroups:

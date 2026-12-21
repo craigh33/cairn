@@ -19,8 +19,8 @@ func TestMarkdownReferences(t *testing.T) {
 		{Path: "refs/read me.md", Data: []byte("![diagram](../image.png) [index](../SKILL.md) [local](#heading)")},
 		{Path: "image.png"},
 	}
-	if err := agentskills.ValidateReferences(files); err != nil {
-		t.Fatal(err)
+	if count, err := agentskills.InspectReferences(files); err != nil || count != 1 {
+		t.Fatal(count, err)
 	}
 	for _, target := range []string{"%2e%2e/private", "file:///tmp/private", "/absolute", "missing.md", "../secret", "..%5Cprivate", "//host/share"} {
 		files[0].Data = []byte("[bad](" + target + ")")

@@ -18,6 +18,10 @@ func TestExportFailure(t *testing.T) {
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	prefs := config.Settings{Config: config.Config{Root: filepath.Join(home, "library")}}
+	t.Setenv("KIRO_HOME", filepath.Join(home, "custom-kiro"))
+	if _, err := backup.NewDestination(prefs, filepath.Join(home, "custom-kiro", ".cairn")); err == nil {
+		t.Fatal("accepted the active Kiro profile")
+	}
 	parent := t.TempDir()
 	destination := filepath.Join(parent, "copy")
 	d, err := backup.NewDestination(prefs, destination)

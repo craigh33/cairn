@@ -29,7 +29,7 @@ const manifestName = "cairn.json"
 
 // Selection never includes private rows implicitly, including when All is set.
 type Selection struct {
-	All, Settings, References              bool
+	All, Local, Settings, References       bool
 	Entries, Modules, Private, Corrections []string
 	Pin                                    bool
 	Accepted                               map[string]string
@@ -37,14 +37,18 @@ type Selection struct {
 
 // Inventory holds only reviewed file bytes and references, never source snapshots.
 type Inventory struct {
-	Files        []models.File `json:"files"`
-	Repositories []string      `json:"repositories,omitempty"`
-	Skipped      int           `json:"skipped"`
+	Files        []models.File   `json:"files"`
+	Repositories []string        `json:"repositories,omitempty"`
+	Skipped      int             `json:"skipped"`
+	SkippedItems []string        `json:"skipped_items,omitempty"`
+	References   []models.Plugin `json:"references,omitempty"`
+	Private      []string        `json:"private,omitempty"`
+	Corrections  []string        `json:"corrections,omitempty"`
 }
 
 // Build takes explicit private copies separately from the portable files on disk.
 func Build(ctx context.Context, prefs config.Settings, choice Selection, extra []models.Memory) (Inventory, error) {
-	var out Inventory
+	out := Inventory{Private: slices.Clone(choice.Private), Corrections: slices.Clone(choice.Corrections)}
 	root := prefs.Config.Root
 	plan := filesystem.NewPlan(root)
 	m, raw, err := dotfiles.Load(plan)
@@ -63,6 +67,7 @@ func Build(ctx context.Context, prefs config.Settings, choice Selection, extra [
 	if err != nil {
 		return Inventory{}, err
 	}
+	out.References = m.Plugins
 	for _, note := range extra {
 		if sensitiveEntry(note.Entry) {
 			return Inventory{}, errors.New("remove sensitive metadata before export")
@@ -104,9 +109,10 @@ func (out *Inventory) selectEntries(
 		wanted[id] = true
 	}
 	selected := make([]models.Entry, 0, len(entries))
+	all := s.All || s.Local
 	for _, entry := range entries {
-		if !s.All && !wanted[entry.ID] {
-			out.Skipped++
+		if !all && !wanted[entry.ID] || slices.Contains(s.Private, entry.ID) {
+			out.skip("Portable entry " + entry.ID)
 			continue
 		}
 		delete(wanted, entry.ID)
@@ -136,6 +142,14 @@ func (out *Inventory) selectEntries(
 	return selected, nil
 }
 
+func (out *Inventory) skip(label string) {
+	out.Skipped++
+	if service.Sensitive(models.File{Data: []byte(label)}) {
+		label = "Sensitive item"
+	}
+	out.SkippedItems = append(out.SkippedItems, label)
+}
+
 func sensitiveEntry(entry models.Entry) bool {
 	for key, value := range entry.Extensions {
 		if filepath.IsAbs(value) || service.Sensitive(models.File{Path: value, Data: []byte(key + "=" + value)}) {
@@ -156,7 +170,7 @@ func (out *Inventory) selectModules(plugins []models.Plugin, s Selection) ([]mod
 		for _, m := range plugin.Modules {
 			key := plugin.ID + "/" + m.ID
 			if !s.All && !s.References && !wanted[key] {
-				out.Skipped++
+				out.skip("Reference " + key)
 				continue
 			}
 			delete(wanted, key)
@@ -276,8 +290,32 @@ func (out *Inventory) Summary() string {
 		len(out.Files),
 		out.Skipped,
 	)
-	for _, repo := range out.Repositories {
-		fmt.Fprintf(&b, "Repository reference · %s\n", repo)
+	for _, id := range out.Private {
+		fmt.Fprintf(&b, "Private note · %s\n", id)
+	}
+	for _, key := range out.Corrections {
+		fmt.Fprintf(&b, "Detached correction · %s\n", key)
+	}
+	if len(out.References) > 0 {
+		b.WriteString("References need approval on the new machine. Repository names travel with this copy.\n")
+	}
+	states := map[bool]string{true: "enabled", false: "disabled"}
+	for _, repo := range out.References {
+		fmt.Fprintf(&b, "Repository reference · %s @ %s\n", repo.Repo, cmp.Or(repo.Ref, "default"))
+		for _, module := range repo.Modules {
+			destinations := cmp.Or(strings.Join(module.Providers, ", "), "private")
+			fmt.Fprintf(&b, "%s/%s · %s · %s", repo.ID, module.ID, states[module.Enabled], destinations)
+			if module.Project != "" {
+				fmt.Fprintf(&b, " · project %s", module.Project)
+			}
+			if len(module.Entries) > 0 {
+				fmt.Fprintf(&b, " · entries %s", strings.Join(module.Entries, ", "))
+			}
+			if module.Skills {
+				b.WriteString(" · skills")
+			}
+			b.WriteByte('\n')
+		}
 	}
 	for _, f := range out.Files {
 		b.WriteString(f.Path)
@@ -285,6 +323,9 @@ func (out *Inventory) Summary() string {
 			b.WriteString(" (executable)")
 		}
 		b.WriteByte('\n')
+	}
+	for _, item := range out.SkippedItems {
+		fmt.Fprintf(&b, "Skipped · %s\n", item)
 	}
 	return b.String()
 }

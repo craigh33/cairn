@@ -266,7 +266,11 @@ func moduleCommand(open OpenStore) *cobra.Command {
 	group := &cobra.Command{Use: "module", Short: "Manage private module subscriptions"}
 	var jsonOut bool
 	group.PersistentFlags().BoolVar(&jsonOut, "json", false, "print a redacted review")
-	list := &cobra.Command{Use: cmdList, Args: cobra.NoArgs, Short: "Show subscriptions and pending changes"}
+	list := &cobra.Command{
+		Use:   cmdList,
+		Args:  cobra.NoArgs,
+		Short: "Show the writable local library and subscribed modules",
+	}
 	list.RunE = func(cmd *cobra.Command, _ []string) error {
 		prefs, err := config.ReadSettings("")
 		if err != nil {
@@ -279,7 +283,6 @@ func moduleCommand(open OpenStore) *cobra.Command {
 		if jsonOut {
 			return writeJSON(cmd.OutOrStdout(), items)
 		}
-		cmd.Println("local · writable")
 		for _, i := range items {
 			cmd.Println(i.Summary(), i.Commit, strings.Join(i.Pending, ", "))
 		}

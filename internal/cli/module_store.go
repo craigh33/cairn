@@ -128,8 +128,11 @@ func stageModuleGrant(plan *filesystem.Plan, path string, grant moduleGrant) err
 	return plan.Add(models.File{Path: path, Data: data}, prev)
 }
 
-// ModuleInfo describes a subscription without exposing the repository path or note content.
+// ModuleInfo describes the writable library or a subscription without exposing paths or note content.
 type ModuleInfo struct {
+	Writable  bool     `json:"writable,omitempty"`
+	Portable  int      `json:"portable,omitempty"`
+	Automatic bool     `json:"automatic,omitempty"`
 	Key       string   `json:"key"`
 	Commit    string   `json:"commit,omitempty"`
 	Status    string   `json:"status"`
@@ -170,6 +173,20 @@ func (s *subscription) info() ModuleInfo {
 
 // Summary reports effective availability, separately from actual provider delivery.
 func (i ModuleInfo) Summary() string {
+	if i.Writable {
+		mode := "manual"
+		if i.Automatic {
+			mode = "auto"
+		}
+		if i.Status == "offline" {
+			return fmt.Sprintf("local · database offline · %d in .cairn · %s", i.Portable, mode)
+		}
+		noun := "notes"
+		if i.Memories == 1 {
+			noun = "note"
+		}
+		return fmt.Sprintf("local · writable · %d %s · %d in .cairn · %s", i.Memories, noun, i.Portable, mode)
+	}
 	to := strings.Join(i.Providers, ", ")
 	if to == "" {
 		to = "private"
@@ -177,7 +194,7 @@ func (i ModuleInfo) Summary() string {
 	return fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
 }
 
-// Modules returns declared modules, including those awaiting approval after restore.
+// Modules lists the built-in local library first, followed by declared subscriptions.
 func Modules(ctx context.Context, prefs config.Settings, open OpenStore) ([]ModuleInfo, error) {
 	cfg := prefs.Config
 	cfg.ReadOnly = true
@@ -191,7 +208,26 @@ func Modules(ctx context.Context, prefs config.Settings, open OpenStore) ([]Modu
 	if err != nil {
 		return nil, err
 	}
-	result := make([]ModuleInfo, 0, len(lib.items))
+	local := ModuleInfo{Key: LocalModule, Writable: true, Status: "writable"}
+	local.Providers, _, local.Automatic = SyncSettings(prefs)
+	for _, entry := range lib.manifest.Entries {
+		if entry.Kind == models.Note {
+			local.Portable++
+		}
+		if entry.Kind == models.Bundle {
+			local.Skills = true
+		}
+	}
+	if db == nil {
+		local.Status = "offline"
+	} else {
+		notes, listErr := db.ListAll(ctx)
+		if listErr != nil {
+			return nil, listErr
+		}
+		local.Memories = len(notes)
+	}
+	result := []ModuleInfo{local}
 	for _, s := range lib.items {
 		info := s.info()
 		if db == nil && s.trusted {

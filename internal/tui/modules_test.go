@@ -1,11 +1,15 @@
 package tui_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func TestModules(t *testing.T) {
@@ -21,20 +25,56 @@ func TestModules(t *testing.T) {
 	s.complete(s.model.Init())
 	s.complete(s.press('u'))
 	s.show("Add repository")
-	s.press(tea.KeyEnter)
+	s.show("local")
+	s.press('a')
 	s.model.Update(tea.PasteMsg{Content: dir})
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Choose modules")
 	s.press(' ')
+	s.press('t')
+	s.show("Module recipients · onboarding")
+	s.press(' ')
+	s.press(tea.KeyEnter)
+	s.show("claude · skills off")
 	s.press('j')
 	s.press(' ')
+	s.press('t')
+	s.show("[ ] claude")
+	s.press('j')
+	s.press(' ')
+	s.press(tea.KeyEnter)
+	s.press('s')
+	s.show("codex · skills on")
+	s.press('t')
+	s.press(' ')
+	s.press(tea.KeyEsc)
+	s.press('t')
+	s.show("[ ] claude")
+	s.show("[✓] codex")
+	s.press(tea.KeyEsc)
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Connect these modules?")
 	s.press(tea.KeyEsc)
 	s.show("[✓] go-standards")
+	s.show("claude · skills off")
+	s.show("codex · skills on")
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.show("Modules updated")
+	raw, err := os.ReadFile(filepath.Join(home, ".cairn", "cairn.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest models.Manifest
+	if err = json.Unmarshal(raw, &manifest); err != nil || len(manifest.Plugins) != 1 {
+		t.Fatal("expected one repository", err)
+	}
+	choices := manifest.Plugins[0].Modules
+	if len(choices) != 2 ||
+		choices[0].ID != "onboarding" || !slices.Equal(choices[0].Providers, []string{"claude"}) || choices[0].Skills ||
+		choices[1].ID != "go-standards" || !slices.Equal(choices[1].Providers, []string{"codex"}) || !choices[1].Skills {
+		t.Fatalf("unexpected module selections: %+v", choices)
+	}
 	s.complete(s.press('u'))
 	s.show("team/onboarding")
 	s.show("team/go-standards")
@@ -45,4 +85,29 @@ func TestModules(t *testing.T) {
 	s.complete(s.press('y'))
 	s.complete(s.press('u'))
 	s.show("disabled")
+}
+
+func TestLocalModule(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Initial local note")
+	s.complete(s.model.Init())
+	s.complete(s.press('u'))
+	s.show("1 note · 0 in .cairn · manual")
+	s.complete(s.press('l'))
+	s.show("Sync to .cairn only?")
+	s.press(tea.KeyEsc)
+	s.show("0 in .cairn")
+	s.complete(s.press('l'))
+	s.complete(s.press('y'))
+	s.show("No connected agents")
+	fixture(t, home, ".claude/projects/garden/memory/next.md", "New note")
+	s.complete(s.model.Init())
+	s.complete(s.press('u'))
+	s.show("2 notes · 2 in .cairn · auto")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Memories · local")
+	s.show("New note")
+	s.show("Initial local note")
+	s.complete(s.press(tea.KeyEsc))
+	s.show("Add repository")
 }

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/craigh33/cairn/internal/agentskills"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -130,8 +131,18 @@ func compatibleUpdate(old, in ModuleEntry) bool {
 		if f.Path != old.Files[i].Path || f.Executable != old.Files[i].Executable {
 			return false
 		}
-		if (f.Executable || !strings.HasSuffix(f.Path, ".md")) && !slices.Equal(f.Data, old.Files[i].Data) {
+		if slices.Equal(f.Data, old.Files[i].Data) {
+			continue
+		}
+		if f.Executable || strings.HasPrefix(f.Path, "scripts/") || !strings.HasSuffix(f.Path, ".md") {
 			return false
+		}
+		if f.Path == "SKILL.md" {
+			before, oldErr := agentskills.Frontmatter(old.Files[i].Data)
+			after, err := agentskills.Frontmatter(f.Data)
+			if oldErr != nil || err != nil || !slices.Equal(before, after) {
+				return false
+			}
 		}
 	}
 	return true

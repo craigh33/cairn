@@ -281,3 +281,53 @@ func TestProviderSyncInvalidSettings(t *testing.T) {
 	checkFile(t, filepath.Join(home, ".codex/hooks.json"), codex)
 	checkSyncProviders(t)
 }
+
+func TestLocalSync(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "pond", "Protect the pond"))[0]
+	note := privateVersion(t, id)
+	runProject(t, 0, "memory", "add", "token=SYNTHETIC_PRIVATE")
+	preview := runProject(t, 0, "sync", "--to", "local")
+	if !strings.Contains(preview, "1 eligible") || !strings.Contains(preview, "1 skipped") ||
+		strings.Contains(preview, "SYNTHETIC_PRIVATE") {
+		t.Fatal(preview)
+	}
+	path := filepath.Join(home, ".cairn", note.Path)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("preview copied a note")
+	}
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	checkFile(t, path, note.Content)
+	for _, file := range []string{".cairn/local", ".codex/hooks.json", ".claude/settings.json"} {
+		if _, err := os.Stat(filepath.Join(home, file)); !os.IsNotExist(err) {
+			t.Fatal("unexpected installation", file, err)
+		}
+	}
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Updated decision")
+	checkFile(t, path, "Updated decision")
+	runProject(t, 0, "sync")
+	if got := runProject(
+		t,
+		0,
+		"module",
+		"list",
+	); !strings.Contains(
+		got,
+		"local · writable · 2 notes · 1 in .cairn · auto",
+	) {
+		t.Fatal(got)
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	if !strings.Contains(startWithStore(t, "codex", unavailable), "Updated decision") {
+		t.Fatal("approved recipient missing")
+	}
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	if got := startWithStore(t, "codex", unavailable); got != "{}" {
+		t.Fatal("stopped recipient still received notes", got)
+	}
+	runProject(t, 0, "sync", "--to", "none", "--apply")
+	checkSyncProviders(t)
+	runProject(t, 0, "memory", "update", "--revision", "2", id, "Private draft")
+	runProject(t, 0, "sync")
+	checkFile(t, path, "Updated decision")
+}

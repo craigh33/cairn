@@ -21,7 +21,7 @@ Usage: cairn [--help | --version]
        cairn vault review [ID]
        cairn vault review ID (--keep local|vault|both|unselect|defer | --moved-to RELATIVE.md) [--approve CODE]
        cairn vault status | disconnect [--apply]
-       cairn sync [--json] | sync --to PROVIDERS|none [--apply]
+       cairn sync [--json] | sync --to PROVIDERS|local|none [--apply]
        cairn filters PROVIDER [--project NAME | --source NAME | --entry ID] [--apply]
        cairn source add REPOSITORY [--module IDS] [--to PROVIDERS] [--skills] [--approve CODE]
        cairn source init|check DIRECTORY

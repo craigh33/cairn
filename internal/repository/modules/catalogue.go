@@ -167,7 +167,7 @@ func (r *reader) index() (catalogue, error) {
 		len(list.Modules) > maxModules {
 		return catalogue{}, errors.New("invalid cairn.modules.json, expected a v1 catalogue")
 	}
-	ids, paths := map[string]bool{}, map[string]bool{}
+	ids, paths := map[string]bool{}, map[string]string{}
 	for _, d := range list.Modules {
 		id := strings.ToLower(d.ID)
 		if !models.ValidName(d.ID) || ids[id] || strings.TrimSpace(d.Name) == "" || !printable(d.Name) ||
@@ -211,20 +211,20 @@ func safePath(name string) bool {
 	return true
 }
 
-// Reserve the leaf and its implicit parent directories. A leaf can never be
-// another record's parent, including on a case-insensitive checkout.
-func reserve(used map[string]bool, name string) bool {
-	name = strings.ToLower(name)
-	if _, ok := used[name]; ok {
+// Store each directory's exact spelling and reserve the empty value for leaves.
+func reserve(used map[string]string, name string) bool {
+	key := strings.ToLower(name)
+	if _, ok := used[key]; ok {
 		return false
 	}
 	for p := path.Dir(name); p != "."; p = path.Dir(p) {
-		if used[p] {
+		parent := strings.ToLower(p)
+		if prior, ok := used[parent]; ok && prior != p {
 			return false
 		}
-		used[p] = false
+		used[parent] = p
 	}
-	used[name] = true
+	used[key] = ""
 	return true
 }
 
@@ -269,7 +269,7 @@ func (r *reader) readModule(mod *Module) {
 		mod.Warnings = []string{name + ": supply a readable v1 content manifest"}
 		return
 	}
-	ids, paths := map[string]bool{}, map[string]bool{manifestFile: true}
+	ids, paths := map[string]bool{}, map[string]string{manifestFile: ""}
 	for i, raw := range manifest.Entries {
 		if r.ctx.Err() != nil {
 			return
@@ -417,7 +417,7 @@ func (r *reader) skill(name, tool string) ([]models.File, error) {
 	if err != nil {
 		return nil, errors.New("review missing or invalid skill files and SKILL.md")
 	}
-	paths := map[string]bool{}
+	paths := map[string]string{}
 	for _, f := range files {
 		if !safePath(f.Path) || !reserve(paths, f.Path) || !r.record(path.Join(full, f.Path), f.Data, f.Executable) {
 			return nil, errors.New("review unsafe, duplicate or oversized skill assets")

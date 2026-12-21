@@ -38,11 +38,11 @@ func (c Config) CheckPrivateDatabase() error {
 	if c.Driver != SQLite {
 		return nil
 	}
-	root, err := resolved(c.Root)
+	root, err := ResolvePath(c.Root)
 	if err != nil {
 		return err
 	}
-	db, err := resolved(c.Database)
+	db, err := ResolvePath(c.Database)
 	if err != nil {
 		return err
 	}
@@ -52,7 +52,8 @@ func (c Config) CheckPrivateDatabase() error {
 	return nil
 }
 
-func resolved(name string) (string, error) {
+// ResolvePath follows existing ancestors while preserving paths yet to be created.
+func ResolvePath(name string) (string, error) {
 	absolute, err := filepath.Abs(name)
 	if err != nil {
 		return "", errors.New("cannot locate storage")

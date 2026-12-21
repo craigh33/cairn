@@ -225,7 +225,7 @@ func (g *gitTree) file(ctx context.Context, name string) ([]byte, bool, error) {
 // No checkout, attribute expansion, filters or repository helpers are used.
 func (g *gitTree) materialize(ctx context.Context, dir string) error {
 	plan := filesystem.NewPlan(filepath.Join(g.dir, "selected"))
-	paths := map[string]bool{}
+	paths := map[string]string{}
 	var size int
 	for name, b := range g.blobs {
 		if !strings.HasPrefix(name, dir+"/") {

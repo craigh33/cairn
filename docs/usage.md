@@ -93,9 +93,21 @@ cairn sync --json
 
 A filter command replaces that agent's selection. Review the full set before adding `--apply`. Use `--clear --apply` to allow every eligible note again. For a regular refresh while Cairn is closed, see [background sync](backup.md).
 
-### Follow a shared module
+### Your local module
 
-Your own library is writable as `local`. Press **u** → **Add repository**, paste a trusted Git address and choose modules with **Space**. Press **t** for recipients, **f** for a branch, tag or commit and **s** to include eligible skills. Skills start off. **Enter** previews the selected revision. Review the scope, recipients and v2 upgrade before confirming. A source can only supply notes to agents you already approved.
+Press **u** and open **local** to see your own notes. The list shows how many are in the database and how many are in `~/.cairn`. Your writable module uses the existing `entries` in `cairn.json`. Your files keep their paths and IDs.
+
+Connecting agents automatically keeps eligible notes in your dotfiles. For dotfiles alone, press **u** → **l** and review the change. This stops delivery to any connected agents. Existing imports continue. Saving a note, opening Cairn or running a sync updates eligible copies. A private import stays private until you approve copying. Git backup is separate.
+
+```sh
+cairn module list --json
+cairn sync --to local
+cairn sync --to local --apply
+```
+
+## Follow a shared module
+
+Press **u** → **a**, paste a trusted Git address and choose modules with **Space**. For each highlighted module, press **t** to pick recipients with **Space** and confirm with **Enter**. Press **s** to include its eligible skills. Use **f** for a branch, tag or commit. Skills start off. **Enter** previews the selected revision. Review the scope, recipients and v2 upgrade before confirming. A source can only supply notes to agents you already approved.
 
 ```sh
 cairn source add example/team

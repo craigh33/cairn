@@ -22,6 +22,7 @@ import (
 
 func (m *Model) searchNotes(query string) tea.Cmd {
 	prefs, open := m.prefs, m.open
+	local := m.page == modulesPage || m.localNotes
 	return m.run("Loading memories", false, func(ctx context.Context) result {
 		db, err := open(ctx, prefs.Config)
 		if err != nil {
@@ -31,6 +32,12 @@ func (m *Model) searchNotes(query string) tea.Cmd {
 		list, err := db.ListAll(ctx)
 		if err != nil {
 			return result{err: err}
+		}
+		if local {
+			return loadedMemories(ctx, prefs, nil, list, func(ui *Model) {
+				ui.localNotes = true
+				ui.query = query
+			})
 		}
 		return loadedMemories(ctx, prefs, db, list, func(ui *Model) { ui.query = query })
 	})
@@ -107,7 +114,7 @@ func (m *Model) editor(existing bool) tea.Cmd {
 		title, detail := "Save private memory?", value
 		if m.syncEnabled {
 			title = "Save memory for sync?"
-			detail = "Saving also copies eligible memories to .cairn for your providers.\n\n" + value
+			detail = "Saving also copies eligible memories to .cairn.\n\n" + value
 		}
 		return m.ask(title, detail, func() tea.Cmd { return m.writeNote(note, value) })
 	}
@@ -188,6 +195,9 @@ func (m *Model) noteRows() []row {
 	groups := map[key]int{}
 	var rows []row
 	for i, n := range m.memories {
+		if m.localNotes && strings.Contains(n.ID, "/") {
+			continue
+		}
 		location := scopeLabel(n.Scope)
 		source := n.Source.Tool
 		if !m.matches(n.Content + " " + location + " " + source + " " + n.Extensions["native.path"] + " " + n.ID) {

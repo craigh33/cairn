@@ -141,7 +141,7 @@ func (d *Draft) prepare(ctx context.Context) error {
 }
 
 func (d *Draft) stageIndex(list catalogue, old []byte, exists bool) error {
-	paths := map[string]bool{}
+	paths := map[string]string{}
 	for _, m := range list.Modules {
 		if !reserve(paths, m.Path) {
 			return errors.New("overlapping module root")
@@ -224,7 +224,7 @@ func (d *Draft) stage(prior []byte) error {
 			oldFiles[file.Path] = file
 		}
 	}
-	paths := map[string]bool{manifestFile: true}
+	paths := map[string]string{manifestFile: ""}
 
 	for i, item := range d.Module.Entries {
 		if !safePath(item.Path) || !reserve(paths, item.Path) || len(item.Files) == 0 {

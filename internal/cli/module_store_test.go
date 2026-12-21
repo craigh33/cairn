@@ -27,7 +27,7 @@ func TestModules(t *testing.T) {
 	}
 	ctx := t.Context()
 	items, err := cli.Modules(ctx, prefs, unavailable)
-	if err != nil || len(items) != 2 || items[0].Memories != 1 {
+	if err != nil || len(items) != 3 || !items[0].Writable || items[0].Status != "offline" || items[1].Memories != 1 {
 		t.Fatal(items, err)
 	}
 	change := cli.ModuleChange{Action: "disable", Key: "team/go-standards"}
@@ -42,7 +42,8 @@ func TestModules(t *testing.T) {
 		t.Fatal("replayed approval after disable")
 	}
 	items, err = cli.Modules(ctx, prefs, testStore)
-	if err != nil || len(items) != 2 || items[0].Status != "enabled" || items[1].Status != "disabled" {
+	if err != nil || len(items) != 3 || items[0].Key != "local" || items[1].Status != "enabled" ||
+		items[2].Status != "disabled" {
 		t.Fatal(items, err)
 	}
 }

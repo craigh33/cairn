@@ -219,11 +219,12 @@ func checkRecoveredModules(t *testing.T) {
 	t.Helper()
 	var modules []cli.ModuleInfo
 	list := execute(t, testStore, 0, "module", "list", "--json")
-	if json.Unmarshal([]byte(list), &modules) != nil || len(modules) != 2 {
+	if json.Unmarshal([]byte(list), &modules) != nil || len(modules) != 3 || modules[0].Key != "local" ||
+		!modules[0].Writable {
 		t.Fatal("missing declarations", list)
 	}
 	status := map[string]string{"team/rules": "review source", "team/setup": "disabled"}
-	for _, m := range modules {
+	for _, m := range modules[1:] {
 		if status[m.Key] != m.Status || m.Commit != "" || m.Memories != 0 {
 			t.Fatal("restored module data or permissions", list)
 		}
@@ -303,5 +304,29 @@ func TestSourceSelection(t *testing.T) {
 				t.Fatal("unexpected delivery", session)
 			}
 		})
+	}
+}
+
+func TestSourceSkillReview(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "sync", "--to", "claude,cursor,codex", "--apply")
+	projectSkill(t, home, "exports", "check", "")
+	write(t, home, "exports/check/notes.md", "[guide](https://example.org/guide)")
+	write(t, home, "exports/check/scripts/example.sh", "exit 1")
+	dir := filepath.Join(home, "team")
+	approvedSource(t, "source", "init", dir, "--module", "review", "--bundle", filepath.Join(home, "exports/check"))
+	args := []string{"source", "add", dir, "--module", "review", "--skills", "--to", "claude,cursor,codex"}
+	preview := runProject(t, 0, args...)
+	for _, want := range []string{"Skill team/review/", "Scripts 1", "External links 1", "~/.claude/skills/check · claude, cursor", "Skip codex"} {
+		if !strings.Contains(preview, want) {
+			t.Fatal(want, preview)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude/skills/check")); !os.IsNotExist(err) {
+		t.Fatal("preview installed a skill")
+	}
+	projectSkill(t, home, ".claude/skills", "check", "")
+	if out := runProject(t, 0, append(args, "--json")...); !strings.Contains(out, "Name already in use") {
+		t.Fatal(out)
 	}
 }

@@ -21,7 +21,7 @@ type ExportOptions = backup.Selection
 
 // ExportChoice is a single, initially unchecked row of the configuration picker.
 type ExportChoice struct {
-	Label              string
+	Label, EntryID     string
 	Selected, Explicit bool
 	selection          ExportOptions
 }
@@ -37,20 +37,36 @@ func ConfigChoices(ctx context.Context, open OpenStore) ([]ExportChoice, error) 
 		return nil, err
 	}
 	var choices []ExportChoice
-	portable := make(map[string]bool)
 	for _, entry := range manifest.Entries {
-		portable[entry.ID] = true
 		choices = append(
 			choices,
-			ExportChoice{Label: entry.Scope.Prefix() + " · " + string(entry.Kind) + " · " + entry.ID,
-				selection: ExportOptions{Entries: []string{entry.ID}}},
+			ExportChoice{
+				Label: fmt.Sprintf(
+					"%s · %s · %s · r%d",
+					entry.Scope.Prefix(),
+					entry.Kind,
+					entry.ID,
+					entry.Revision,
+				),
+				EntryID:   entry.ID,
+				selection: ExportOptions{Entries: []string{entry.ID}},
+			},
 		)
 	}
-	private, err := privateChoices(ctx, prefs, open, portable)
+	private, err := privateChoices(ctx, prefs, open)
 	if err == nil {
 		choices = append(choices, private...)
 	}
-	slices.SortFunc(choices, func(a, b ExportChoice) int { return strings.Compare(a.Label, b.Label) })
+	slices.SortFunc(choices, func(a, b ExportChoice) int {
+		switch {
+		case a.EntryID == "" && b.EntryID != "":
+			return 1
+		case a.EntryID != "" && b.EntryID == "":
+			return -1
+		default:
+			return strings.Compare(a.Label, b.Label)
+		}
+	})
 	choices = append(choices, ExportChoice{Label: "Portable settings", selection: ExportOptions{Settings: true}})
 	for _, p := range manifest.Plugins {
 		for _, m := range p.Modules {
@@ -78,7 +94,6 @@ func privateChoices(
 	ctx context.Context,
 	prefs config.Settings,
 	open OpenStore,
-	portable map[string]bool,
 ) ([]ExportChoice, error) {
 	if open == nil {
 		return nil, nil
@@ -94,16 +109,18 @@ func privateChoices(
 	if err != nil {
 		return nil, err
 	}
+	copies := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, notes)
 	var choices []ExportChoice
 	for _, n := range notes {
-		if portable[n.ID] {
+		if copies[n.ID] == CopyCurrent {
 			continue
 		}
 		choices = append(
 			choices,
 			ExportChoice{
-				Label:     n.Scope.Prefix() + " · Private copy · " + n.ID,
+				Label:     fmt.Sprintf("%s · Private copy · %s · r%d", n.Scope.Prefix(), n.ID, n.Revision),
 				Explicit:  true,
+				EntryID:   n.ID,
 				selection: ExportOptions{Private: []string{n.ID}},
 			},
 		)
@@ -117,6 +134,9 @@ func privateChoices(
 			continue
 		}
 		for id := range sub.State.Overrides {
+			if _, ok := sub.State.Memory(id); !ok {
+				continue
+			}
 			key := sub.key() + "/" + id
 			choices = append(
 				choices,
@@ -178,7 +198,20 @@ func PrepareConfigExport(
 		return ConfigExport{}, err
 	}
 	selection.Entries = slices.Clone(selection.Entries)
-	selection.Modules = slices.Clone(selection.Modules)
+	var references []string
+	for _, key := range selection.Modules {
+		if key == LocalModule {
+			selection.Local = true
+		} else {
+			references = append(references, key)
+		}
+	}
+	selection.Modules = references
+	for _, id := range selection.Private {
+		if slices.Contains(selection.Entries, id) {
+			return ConfigExport{}, errors.New("choose either the private or portable revision of each note")
+		}
+	}
 	selection.Private = slices.Clone(selection.Private)
 	selection.Corrections = slices.Clone(selection.Corrections)
 	p := ConfigExport{destination: target, choice: selection, open: open, storage: storage}
@@ -243,7 +276,7 @@ func (p ConfigExport) Summary() string {
 			len(p.choice.Corrections),
 		)
 	}
-	return header + p.inventory.Summary()
+	return header + "Unselected private notes and corrections stay in this profile.\n" + p.inventory.Summary()
 }
 
 // Apply refuses stale selections and never activates the exported configuration.
@@ -271,9 +304,10 @@ func configCommand(open OpenStore) *cobra.Command {
 	var apply, jsonOut bool
 	group := &cobra.Command{Use: "config", Short: "Create a standalone configuration"}
 	cmd := &cobra.Command{
-		Use:   "export DESTINATION",
-		Short: "Preview selected files and references in a new configuration",
-		Args:  cobra.ExactArgs(1),
+		Use:     "export DESTINATION",
+		Example: "  cairn config export ./team/.cairn --entry NOTE_ID --module team/style",
+		Short:   "Preview selected files and references in a new configuration",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := PrepareConfigExport(cmd.Context(), open, args[0], choice)
 			if err == nil && apply {
@@ -303,7 +337,12 @@ func configCommand(open OpenStore) *cobra.Command {
 	f.BoolVar(&choice.References, "references", false, "include all module references")
 	f.BoolVar(&choice.Pin, "pin", false, "pin selected references to their locally accepted commits")
 	f.StringSliceVar(&choice.Entries, "entry", nil, "portable local entry ID")
-	f.StringSliceVar(&choice.Modules, "module", nil, "include an alias/module reference")
+	f.StringSliceVar(
+		&choice.Modules,
+		"module",
+		nil,
+		"choose local for portable entries or alias/module for a reference",
+	)
 	f.StringSliceVar(&choice.Private, "private", nil, "make this private note ID portable in the new config")
 	f.StringSliceVar(&choice.Corrections, "correction", nil, "detach an attributed alias/module/entry correction")
 	f.BoolVar(&apply, "apply", false, "write the selected configuration")

@@ -33,7 +33,7 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 			return result{err: err}
 		}
 	}
-	_, filters := cli.SyncSettings(prefs)
+	_, filters, _ := cli.SyncSettings(prefs)
 	return result{apply: func(ui *Model) {
 		ui.savedFilters = filters
 		ui.prefs = prefs
@@ -115,7 +115,7 @@ func finishSetup(
 	if review != nil {
 		syncErr = review.ApplyAfterRefresh(ctx, open)
 	}
-	receivers, filters := cli.SyncSettings(prefs)
+	receivers, filters, enabled := cli.SyncSettings(prefs)
 	return result{apply: func(ui *Model) {
 		out.apply(ui)
 		ui.reviewHint = configurationHint(a, scanErr)
@@ -125,7 +125,7 @@ func finishSetup(
 		}
 		if review != nil {
 			ui.receivers, ui.savedFilters = receivers, filters
-			ui.syncEnabled = true
+			ui.syncEnabled = enabled
 			ui.status = "Sync configured · Review hook trust and start a new session"
 		} else {
 			ui.status += " · Private only"

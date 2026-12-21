@@ -74,7 +74,13 @@ func checkExportPath(prefs config.Settings, target string) error {
 	if err != nil {
 		return errors.New("cannot determine active profile")
 	}
-	protected := []string{prefs.Config.Root, prefs.PrivateDir, os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("CODEX_HOME")}
+	protected := []string{
+		prefs.Config.Root,
+		prefs.PrivateDir,
+		os.Getenv("CLAUDE_CONFIG_DIR"),
+		os.Getenv("CODEX_HOME"),
+		os.Getenv("KIRO_HOME"),
+	}
 	if prefs.Config.Driver == config.SQLite {
 		protected = append(protected, prefs.Config.Database)
 	}
@@ -85,11 +91,8 @@ func checkExportPath(prefs config.Settings, target string) error {
 		if source == "" {
 			continue
 		}
-		resolved, e := filepath.EvalSymlinks(source)
-		if e == nil {
-			source = resolved
-		}
-		if containsPath(source, target) || containsPath(target, source) {
+		resolved, e := config.ResolvePath(source)
+		if e != nil || containsPath(resolved, target) || containsPath(target, resolved) {
 			return errors.New("choose a directory separate from the current library and private profiles")
 		}
 	}
@@ -97,11 +100,7 @@ func checkExportPath(prefs config.Settings, target string) error {
 }
 
 func containsPath(base, name string) bool {
-	full, err := filepath.Abs(base)
-	if err != nil {
-		return true
-	}
-	relative, err := filepath.Rel(full, name)
+	relative, err := filepath.Rel(base, name)
 	return err == nil && filepath.IsLocal(relative)
 }
 

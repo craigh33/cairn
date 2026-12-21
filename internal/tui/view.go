@@ -92,7 +92,7 @@ func (m *Model) rows() []row {
 		return m.filterRows()
 	case customise:
 		return m.selection.rows()
-	case modulesPage, cataloguePage, pendingPage:
+	case modulesPage, cataloguePage, moduleRecipients, pendingPage:
 		return m.moduleRows()
 	case home, advanced:
 		return m.overviewRows()
@@ -224,7 +224,7 @@ func (m *Model) detailLines() []string {
 	if m.page == confirm && m.prompt == reviewSetup && (m.width < narrow || m.bodyHeight() < 10) {
 		body = m.setupWarning() + body
 	}
-	summaries := []string{confirmReplacement, reviewSetup, autoSync, changeSync, stopSync}
+	summaries := []string{confirmReplacement, reviewSetup, autoSync, changeSync, stopSync, localSync, connectModules}
 	prose := slices.Contains(summaries, m.prompt) || strings.HasPrefix(m.prompt, filterReview)
 	if m.illustrated() || (m.page == confirm && prose) {
 		body = ansi.Wrap(body, m.bodyWidth(), "")
@@ -325,7 +325,8 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 	} else {
 		label = "  " + label
 	}
-	if m.width < narrow && (m.page == customise || m.page == providerSync || m.page == choose && m.source == firstRun) {
+	if m.width < narrow &&
+		(m.page == modulesPage || m.page == cataloguePage || m.page == moduleRecipients || m.page == customise || m.page == providerSync || m.page == choose && m.source == firstRun) {
 		label += "  " + clean(r.hint)
 	}
 	if m.width < narrow && m.page == settings {
@@ -352,12 +353,6 @@ func (m *Model) contextFooter() string {
 			return "Enter Pick  e Type  Esc Back"
 		}
 		return "Enter Choose or toggle  e Type IDs  Esc Back"
-	case modulesPage:
-		return "a Add  Space Enable/disable  p Pause/resume  r Rollback  d Remove  Enter Review"
-	case pendingPage:
-		return "Enter Use incoming  m Keep mine  c Make local copy  Esc Back"
-	case cataloguePage:
-		return "Space Select  Enter Review  s Skills  t Recipients  f Follow/pin  Esc Back"
 	case automationScreen:
 		return "↑↓ Move  Enter Choose  Esc Back"
 	case switchAgent:
@@ -403,11 +398,27 @@ func (m *Model) contextFooter() string {
 }
 
 func (m *Model) pageFooter() string {
+	switch m.page {
+	case modulesPage:
+		if m.pos == 0 {
+			return "Enter Notes  l Dotfiles only  g Agents  a Add repository  Esc Back"
+		}
+		if m.pos == 1 {
+			return "Enter Add repository  Esc Back"
+		}
+		return "a Add  Space Enable/disable  p Pause/resume  r Rollback  d Remove  Enter Review"
+	case pendingPage:
+		return "Enter Use incoming  m Keep mine  c Make local copy  Esc Back"
+	case moduleRecipients:
+		return "Space Pick  Enter Done  Esc Back"
+	case cataloguePage:
+		return "Space Select  Enter Review  s Skills  t Recipients  f Follow/pin  Esc Back"
+	}
 	if m.page == providerSync {
 		if m.width < narrow {
-			return "Space Pick  c Customise  Enter Review  Esc Back"
+			return "Space Pick  c Filter  l Local  Enter Review  Esc"
 		}
-		return "Space Toggle  c Customise  a All  x Clear  Enter Review  Esc Back"
+		return "Space Pick  c Customise  l Dotfiles only  x Clear  Enter Review  Esc"
 	}
 	if m.page == preferences {
 		return m.preferenceFooter()
@@ -442,7 +453,7 @@ func (m *Model) confirmFooter() string {
 		return "y Connect  Esc Cancel  ↑↓ Scroll"
 	case stopSync:
 		return "y Stop  Esc Cancel"
-	case changeSync:
+	case changeSync, localSync:
 		return "y Save  Esc Cancel  ↑↓ Scroll"
 	}
 	if m.toggleDuplicates != nil {
@@ -516,6 +527,8 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
+	case moduleRecipients:
+		return moduleRecipients + " · " + m.modules.available[m.modules.pos]
 	case filterPicker:
 		return m.selection.groups()[m.selection.group].label + " · " + m.selection.provider
 	case customise:
@@ -780,7 +793,7 @@ func (m *Model) rowHint(value, label string, width int) string {
 	if m.page == notes && m.width >= wideMemories {
 		return ansi.Truncate(hint, width*2/3, "…")
 	}
-	if m.page == notes || m.page == scan || m.page == filterPicker || m.page == customise {
+	if m.page == notes || m.page == scan || m.page == filterPicker || m.page == customise || m.page == cataloguePage {
 		return ansi.Truncate(hint, width/2, "…")
 	}
 	if m.hasRoom() || m.page == providerSync || m.page == choose {

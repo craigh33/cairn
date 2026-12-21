@@ -409,7 +409,7 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 		},
 	}
 	cmd.Flags().
-		StringVar(&to, "to", "", "preview automatic memory sync to a comma-separated list of providers, or none")
+		StringVar(&to, "to", "", "preview sync to providers, local for dotfiles only, or none")
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply provider sync settings with --to")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "show counts and conflicting IDs as JSON")
 	return cmd

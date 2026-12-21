@@ -71,9 +71,12 @@ func (m *Model) providerNotes(tool string) tea.Cmd {
 func (m *Model) libraryTitle() string {
 	title := m.page
 	if m.page == notes {
-		if m.noteProvider != "" {
+		switch {
+		case m.localNotes:
+			title += " · local · Your writable notes"
+		case m.noteProvider != "":
 			title += " · " + m.noteProvider
-		} else if m.query == "" {
+		case m.query == "":
 			return "Memories · All projects and personal"
 		}
 	}

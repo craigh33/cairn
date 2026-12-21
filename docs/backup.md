@@ -4,7 +4,7 @@ Press **b** on Overview for **Backup & automation**. Export creates a separate l
 
 ## Export a new configuration
 
-Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **a** selects the portable items. Private notes and detached corrections each need a separate selection. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
+Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings and references. **x** clears the selection. Private notes and detached corrections each need a separate selection. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
 
 ```sh
 cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
@@ -14,12 +14,13 @@ cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
 | Selection | Result |
 | --- | --- |
 | No selection flags | An empty manifest |
+| `--module local` | All portable local entries, including complete skills. Add settings or external references separately. |
 | `--entry ID` | A portable entry with its original scope, restrictions and relative files |
 | `--settings` | The validated version, theme and provider list |
 | `--references` or `--module ALIAS/MODULE` | All references or just the selected modules, preserving enabled flags and intended recipients |
 | `--pin` | Pin the selected references to accepted commits. Each repository needs a consistent reviewed revision with no pending changes. |
 | `--all` | All portable entries, preferences and references |
-| `--private ID` | Make a private note portable in the exported library |
+| `--private ID` | Make a private note portable in the new library. With `--all` or `--module local`, its private revision replaces the older portable copy there. |
 | `--correction ALIAS/MODULE/ENTRY` | Detach a correction as an attributed local copy. The original stays private. |
 
 A reference can expose a private repository name. Anyone with the exported directory can read the selected files. Review them before sharing. Cairn checks for suspected secrets and unsafe paths, validates the staged library and leaves the current profile, Git index and agents alone. To distribute an original collection as a module, use `cairn source --help`.

@@ -72,3 +72,35 @@ func TestModuleStateResolve(t *testing.T) {
 		t.Fatal("project changed silently")
 	}
 }
+
+func TestModuleStateSkillUpdates(t *testing.T) {
+	t.Parallel()
+	const header = "---\nname: check\ndescription: Check migrations\n"
+	const body = "---\nReview changes."
+	for _, tc := range []struct {
+		file, before, after string
+		review              bool
+	}{
+		{"SKILL.md", header + body, header + body + " Include tests.", false},
+		{"SKILL.md", header + body, header + "disable-model-invocation: true\n" + body, true},
+		{"SKILL.md", header + body, header + "allowed-tools: Bash\n" + body, true},
+		{"references/guide.md", "Original", "Revised", false},
+		{"scripts/guide.md", "Original", "Revised", true},
+	} {
+		old := service.ModuleEntry{
+			Entry: models.Entry{ID: "check", Kind: models.Bundle, Revision: 1},
+			Files: []service.ModuleFile{{Path: tc.file, Data: []byte(tc.before)}},
+		}
+		next := old
+		next.Revision++
+		next.Files = []service.ModuleFile{{Path: tc.file, Data: []byte(tc.after)}}
+		state := service.ModuleState{
+			Current: service.ModuleVersion{Entries: map[string]service.ModuleEntry{"check": old}},
+		}
+		state.Refresh(service.ModuleVersion{Entries: map[string]service.ModuleEntry{"check": next}}, false)
+		if _, pending := state.Pending["check"]; pending != tc.review ||
+			(state.Current.Entries["check"].Revision == 1) != tc.review {
+			t.Errorf("unexpected approval for %s with %q", tc.file, tc.after)
+		}
+	}
+}

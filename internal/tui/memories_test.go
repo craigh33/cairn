@@ -158,7 +158,7 @@ func TestModuleDelivery(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.complete(s.press('u'))
-	s.press(tea.KeyEnter)
+	s.press('a')
 	s.model.Update(tea.PasteMsg{Content: dir})
 	s.complete(s.press(tea.KeyEnter))
 	s.press(' ')
@@ -219,7 +219,7 @@ func TestMemorySources(t *testing.T) {
 	}
 	s.complete(s.model.Init())
 	s.complete(s.press('u'))
-	s.press(tea.KeyEnter)
+	s.press('a')
 	s.model.Update(tea.PasteMsg{Content: dir})
 	s.complete(s.press(tea.KeyEnter))
 	s.press(' ')

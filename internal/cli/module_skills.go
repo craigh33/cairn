@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/craigh33/cairn/internal/agentskills"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
@@ -276,8 +278,9 @@ func (s *moduleSkills) apply(ctx context.Context) error {
 			return err
 		}
 		next, keep := s.wanted[dir]
-		if !keep || next.receipt.Module == "" {
+		if !keep || next.receipt.Module != prior.Module || next.receipt.Entry != prior.Entry {
 			if !s.withdraw(ctx, root, dir, prior) {
+				delete(s.wanted, dir)
 				s.skipped++
 				continue
 			}
@@ -336,32 +339,45 @@ func (s *moduleSkills) withdraw(ctx context.Context, root *os.Root, dir string, 
 
 func (s *moduleSkills) install(ctx context.Context, root *os.Root, dir string, next skillInstall) bool {
 	plan := filesystem.NewPlan(s.home)
-	old, recorded := s.receipts[dir]
-	previous := map[string]models.File{}
+	dest := dir
+	var previous []models.File
 	if plan.Exists(dir) {
+		old, recorded := s.receipts[dir]
 		if !recorded || old.Module != next.receipt.Module || old.Entry != next.receipt.Entry {
 			return false
 		}
 		files, ok := s.owned(ctx, root, dir, old)
-		if !ok || len(files) != len(next.files) {
+		if !ok {
 			return false
-		}
-		for _, f := range files {
-			previous[f.Path] = f
 		}
 		if old == next.receipt {
 			return true
 		}
+		previous = files
+		dest = path.Join(".local/state/cairn/backups/skills", uuid.NewString(), ".next")
 	}
 	for _, f := range next.files {
-		file, exists := previous[f.Path]
-		if len(previous) > 0 && (!exists || file.Executable != f.Executable) {
-			return false
-		}
-		f.Path = path.Join(dir, f.Path)
-		if err := plan.Add(f, file.Data); err != nil {
+		f.Path = path.Join(dest, f.Path)
+		if err := plan.Add(f, nil); err != nil {
 			return false
 		}
 	}
-	return applyPlan(plan) == nil
+	if ctx.Err() != nil || applyPlan(plan) != nil || plan.CheckBundle(dest, next.files, true) != nil {
+		return false
+	}
+	if dest == dir {
+		return true
+	}
+	// Verify the complete replacement before moving the working bundle out of discovery.
+	backup := path.Join(path.Dir(dest), path.Base(dir))
+	if ctx.Err() != nil || plan.CheckBundle(dir, previous, true) != nil || root.Rename(dir, backup) != nil {
+		return false
+	}
+	if err := root.Rename(dest, dir); err != nil {
+		if !plan.Exists(dir) {
+			_ = root.Rename(backup, dir)
+		}
+		return false
+	}
+	return true
 }
