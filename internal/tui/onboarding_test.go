@@ -111,7 +111,7 @@ func TestAutoCompactImport(t *testing.T) {
 	fixture(t, home, "review.md", "Personal excerpt")
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 16})
 	s.complete(s.model.Init())
-	s.show("Enter Sync  Esc Quit")
+	s.show("Enter Review")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Enable automatic")
 	s.complete(s.press('p'))

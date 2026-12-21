@@ -24,7 +24,7 @@ func isPin(ref string) bool {
 
 func afterModuleChange(ctx context.Context, prefs config.Settings, db *repository.Notes) error {
 	if db != nil {
-		if err := publishMemories(ctx, prefs, db, &SyncReport{}); err != nil {
+		if err := SyncAfterSave(ctx, prefs.Config, db); err != nil {
 			return err
 		}
 	}

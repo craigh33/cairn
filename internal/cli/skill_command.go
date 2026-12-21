@@ -179,6 +179,11 @@ func (a *providerAccess) recall(
 	if err != nil || !bytes.Equal(prior, raw) || a.Storage != current.Storage {
 		return errors.New("command access changed, retry")
 	}
+	if a.prune(records) {
+		if err = a.save(prefs, raw); err != nil {
+			return err
+		}
+	}
 	var local []models.Memory
 	for _, n := range records {
 		if n.Module == "" {

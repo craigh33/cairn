@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
@@ -13,9 +15,13 @@ import (
 
 const kiroName = "kiro"
 const autoSync = "Enable automatic memory sync?"
+const changeSync = "Change memory sync?"
+const stopSync = "Stop automatic memory sync?"
+const filterReview = "Change delivery to "
 
 func (m *Model) openSync() tea.Cmd {
 	m.goTo(providerSync)
+	m.filters = nil
 	m.choices = slices.Clone(m.receivers)
 	if len(m.choices) == 0 {
 		m.choices = m.prefs.Enabled()
@@ -30,15 +36,32 @@ func syncDirection(name string) string {
 	return "Receive at startup"
 }
 
+func (m *Model) selectionLabel(tool string) string {
+	if f, ok := m.filters[tool]; ok {
+		return cli.FilterSummary(f)
+	}
+	if f, ok := m.savedFilters[tool]; ok {
+		return cli.FilterSummary(f)
+	}
+	return ""
+}
+
 func (m *Model) syncRows() []row {
 	var rows []row
 	for _, tool := range config.Providers() {
-		label := mark(slices.Contains(m.choices, tool)) + tool
+		selected := slices.Contains(m.choices, tool)
+		active := slices.Contains(m.receivers, tool)
+		label := mark(selected) + tool
 		hint := "Off"
-		if slices.Contains(m.receivers, tool) {
-			hint = "Configured"
+		switch {
+		case selected && active:
+			hint = "On · " + cli.FilterSummary(m.savedFilters[tool])
+		case selected:
+			hint = "Connect · " + cmp.Or(m.selectionLabel(tool), "All synced notes")
+		case active:
+			hint = "Disconnect"
 		}
-		if tool == claudeName && slices.Contains(m.receivers, tool) &&
+		if tool == claudeName && active &&
 			!slices.Contains(m.prefs.Portable.Providers, tool) {
 			rows = append(rows, row{label: label, hint: hint + " · Receive at startup"})
 			continue
@@ -62,9 +85,12 @@ func (m *Model) syncKey(key string) tea.Cmd {
 	case "x":
 		m.choices = nil
 	case keyEnter:
-		prefs, tools, open := m.prefs, slices.Clone(m.choices), m.open
+		prefs, tools, open, filters := m.prefs, slices.Clone(m.choices), m.open, maps.Clone(m.filters)
 		return m.run("Checking memories and provider files", false, func(ctx context.Context) result {
 			plan, err := cli.PrepareConnections(ctx, prefs, open, tools)
+			if err == nil {
+				err = plan.Customise(filters)
+			}
 			return result{err: err, apply: func(ui *Model) { ui.reviewSync(plan, tools) }}
 		})
 	}
@@ -75,8 +101,11 @@ func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
 	title := autoSync
 	message := "Sync configured · Review hooks in your clients and start a new session"
 	if len(tools) == 0 {
-		title = "Stop automatic memory sync?"
+		title = stopSync
 		message = "Automatic sync off"
+	} else if len(m.receivers) > 0 {
+		title = changeSync
+		message = "Sync updated · Start a new session"
 	}
 	m.ask(title, plan.Summary(), func() tea.Cmd {
 		open := m.open
@@ -88,9 +117,10 @@ func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
 			if err != nil {
 				return result{err: err}
 			}
+			receivers, filters := cli.SyncSettings(updated)
 			return result{apply: func(ui *Model) {
 				ui.prefs = updated
-				ui.receivers = slices.Clone(tools)
+				ui.receivers, ui.savedFilters = receivers, filters
 				ui.syncEnabled = len(tools) > 0
 				ui.goTo(home)
 				ui.status = message

@@ -17,6 +17,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const (
@@ -87,7 +88,9 @@ type Model struct {
 	discoveryState
 	artwork
 
-	selection syncOptions
+	selection    syncOptions
+	filters      map[string]service.DeliveryFilter
+	savedFilters map[string]service.DeliveryFilter
 
 	modules         moduleState
 	automationState automationState
@@ -107,6 +110,7 @@ type Model struct {
 	shareVault      cli.VaultPlan
 	shareNote       models.Memory
 	delivery        map[string]cli.MemoryDelivery
+	moduleNotes     map[string]cli.ModuleMemory
 	syncEnabled     bool
 	receivers       []string
 	sharePos        int
@@ -270,7 +274,7 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 	if err != nil {
 		return result{err: err}
 	}
-	receivers := cli.SyncProviders(prefs)
+	receivers, filters := cli.SyncSettings(prefs)
 	last, offline := cli.DeliveryStatus(prefs)
 	if !last.IsZero() {
 		message += " · Last sync " + last.Local().Format("02 Jan 15:04")
@@ -279,7 +283,7 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 		message += " · Last startup used offline copy"
 	}
 	return result{apply: func(ui *Model) {
-		ui.receivers = receivers
+		ui.receivers, ui.savedFilters = receivers, filters
 		ui.overview = overviewLines(sources, report)
 		ui.reviewHint = ""
 		ui.prefs = prefs
@@ -292,6 +296,9 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 
 func (m *Model) goTo(page string) {
 	m.page = page
+	if page == home || page == choose {
+		m.filters = nil
+	}
 	if page == home || page == providers {
 		m.noteProvider = ""
 	}
@@ -511,6 +518,8 @@ func (m *Model) shortcut(key string) tea.Cmd {
 		return m.toggleDuplicates()
 	}
 	switch m.page {
+	case customise, filterPicker:
+		return m.filterKey(key)
 	case modulesPage, cataloguePage, pendingPage:
 		return m.moduleKey(key)
 	case importGroups:
@@ -646,8 +655,8 @@ func (m *Model) homeKey(key string) tea.Cmd {
 
 func (m *Model) enter() tea.Cmd {
 	switch m.page {
-	case customise:
-		return m.editSelection()
+	case customise, filterPicker:
+		return m.filterKey(keyEnter)
 	case modulesPage, cataloguePage, pendingPage:
 		return m.moduleKey(keyEnter)
 	case importGroups:
@@ -723,6 +732,9 @@ func (m *Model) noteKey(key string) tea.Cmd {
 }
 
 func (m *Model) pickKey(key string) tea.Cmd {
+	if key == "c" && m.page == choose && m.source == firstRun {
+		return m.customiseSync(config.Providers()[m.pos])
+	}
 	if key == "p" && m.page == choose && m.source == firstRun {
 		prefs := m.prefs
 		value := strings.Join(m.choices, ",")
@@ -762,8 +774,11 @@ func (m *Model) cancelInput() {
 
 func (m *Model) escape() tea.Cmd {
 	switch m.page {
+	case filterPicker:
+		m.page, m.pos, m.status = customise, m.selection.group, ""
+		m.selection.keys, m.selection.labels = nil, nil
 	case customise:
-		return m.openSync()
+		m.page, m.pos, m.status = m.selection.page, m.selection.pos, ""
 	case pendingPage, cataloguePage:
 		m.goTo(modulesPage)
 	case unavailable:

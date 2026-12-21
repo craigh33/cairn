@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -32,7 +33,9 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 			return result{err: err}
 		}
 	}
+	_, filters := cli.SyncSettings(prefs)
 	return result{apply: func(ui *Model) {
+		ui.savedFilters = filters
 		ui.prefs = prefs
 		ui.loadArtwork()
 		ui.providerPicker(firstRun)
@@ -55,10 +58,13 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 	if len(prefs.Enabled()) == 0 {
 		return m.startSync(prefs, nil)
 	}
-	open := m.open
+	open, filters := m.open, maps.Clone(m.filters)
 	return m.run("Reviewing local sources and startup hooks", false, func(ctx context.Context) result {
 		plan, err := cli.PrepareProviderSync(ctx, prefs, open, prefs.Enabled())
 		if err != nil {
+			return result{err: err}
+		}
+		if err = plan.Customise(filters); err != nil {
 			return result{err: err}
 		}
 		return result{apply: func(ui *Model) {
@@ -107,12 +113,9 @@ func finishSetup(
 	a, scanErr := w.Adoption(ctx, prefs.Enabled())
 	var syncErr error
 	if review != nil {
-		var plan cli.ProviderPlan
-		plan, syncErr = cli.PrepareProviderSync(ctx, prefs, open, prefs.Enabled())
-		if syncErr == nil {
-			syncErr = plan.Apply(ctx, open)
-		}
+		syncErr = review.ApplyAfterRefresh(ctx, open)
 	}
+	receivers, filters := cli.SyncSettings(prefs)
 	return result{apply: func(ui *Model) {
 		out.apply(ui)
 		ui.reviewHint = configurationHint(a, scanErr)
@@ -121,7 +124,7 @@ func finishSetup(
 			return
 		}
 		if review != nil {
-			ui.receivers = prefs.Enabled()
+			ui.receivers, ui.savedFilters = receivers, filters
 			ui.syncEnabled = true
 			ui.status = "Sync configured · Review hook trust and start a new session"
 		} else {

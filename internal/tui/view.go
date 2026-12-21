@@ -15,6 +15,8 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 )
 
+const compactPickerWidth = 54
+
 const helpText = `↑ ↓ or k j   Navigate
 Enter         Open the highlighted item
 Esc           Back or cancel
@@ -86,6 +88,8 @@ type row struct {
 
 func (m *Model) rows() []row {
 	switch m.page {
+	case filterPicker:
+		return m.filterRows()
 	case customise:
 		return m.selection.rows()
 	case modulesPage, cataloguePage, pendingPage:
@@ -220,7 +224,9 @@ func (m *Model) detailLines() []string {
 	if m.page == confirm && m.prompt == reviewSetup && (m.width < narrow || m.bodyHeight() < 10) {
 		body = m.setupWarning() + body
 	}
-	if m.illustrated() || (m.page == confirm && (m.prompt == confirmReplacement || m.prompt == reviewSetup)) {
+	summaries := []string{confirmReplacement, reviewSetup, autoSync, changeSync, stopSync}
+	prose := slices.Contains(summaries, m.prompt) || strings.HasPrefix(m.prompt, filterReview)
+	if m.illustrated() || (m.page == confirm && prose) {
 		body = ansi.Wrap(body, m.bodyWidth(), "")
 	}
 	return strings.Split(ansi.Hardwrap(body, m.bodyWidth(), true), "\n")
@@ -246,10 +252,6 @@ func (m *Model) body(p palette) string {
 		return m.field.View()
 	case edit:
 		return m.area.View()
-	case inspect, review, confirm, groupPreview:
-		lines := m.detailLines()
-		start := min(m.offset, max(0, len(lines)-m.bodyHeight()))
-		return strings.Join(lines[start:min(len(lines), start+m.bodyHeight())], "\n")
 	}
 	return m.listView(p)
 }
@@ -295,16 +297,15 @@ func (m *Model) listView(p palette) string {
 				lines,
 				"",
 				"Your choices stay on this machine. No checkout required.",
-				"All synced memories go to every session, across projects.",
+				"All synced notes across projects unless you set filters.",
 			)
 		}
 	}
 	if m.page == choose && m.source == firstRun {
 		lines = append(
 			lines,
-			"Claude topics sync both ways.",
-			"Others receive at startup.",
-			"Clear all to stay private.",
+			"c Customise for one agent · p Import privately",
+			"Claude imports topics. All receive at startup.",
 		)
 	}
 	if m.page == home && count > len(rows) {
@@ -324,6 +325,9 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 	} else {
 		label = "  " + label
 	}
+	if m.width < narrow && (m.page == customise || m.page == providerSync || m.page == choose && m.source == firstRun) {
+		label += "  " + clean(r.hint)
+	}
 	if m.width < narrow && m.page == settings {
 		label = strings.Split(r.hint, " · ")[0] + " " + label
 	}
@@ -341,8 +345,13 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 
 func (m *Model) contextFooter() string {
 	switch m.page {
+	case filterPicker:
+		return "Space Pick  Enter Done  Esc Back"
 	case customise:
-		return "Enter Edit or toggle  ·  @personal for personal notes  Esc Back"
+		if m.width < narrow {
+			return "Enter Pick  e Type  Esc Back"
+		}
+		return "Enter Choose or toggle  e Type IDs  Esc Back"
 	case modulesPage:
 		return "a Add  Space Enable/disable  p Pause/resume  r Rollback  d Remove  Enter Review"
 	case pendingPage:
@@ -377,7 +386,7 @@ func (m *Model) contextFooter() string {
 		if len(m.choices) == 0 {
 			return "Space Toggle  Enter Continue  Esc Quit"
 		}
-		return "Space Toggle  Enter Review  p Import privately  Esc Quit"
+		return "Space Pick  c Customise  Enter Review  p Import privately  Esc Quit"
 	}
 
 	if m.page == providers {
@@ -396,7 +405,7 @@ func (m *Model) contextFooter() string {
 func (m *Model) pageFooter() string {
 	if m.page == providerSync {
 		if m.width < narrow {
-			return "Space Pick  c Customise  Enter"
+			return "Space Pick  c Customise  Enter Review  Esc Back"
 		}
 		return "Space Toggle  c Customise  a All  x Clear  Enter Review  Esc Back"
 	}
@@ -425,8 +434,16 @@ func (m *Model) pageFooter() string {
 }
 
 func (m *Model) confirmFooter() string {
-	if m.prompt == autoSync {
-		return "y Enable  Esc Cancel  ↑↓ Scroll"
+	switch m.prompt {
+	case autoSync:
+		if m.privateSetup != nil {
+			return "y Connect  p Private  Esc Back"
+		}
+		return "y Connect  Esc Cancel  ↑↓ Scroll"
+	case stopSync:
+		return "y Stop  Esc Cancel"
+	case changeSync:
+		return "y Save  Esc Cancel  ↑↓ Scroll"
 	}
 	if m.toggleDuplicates != nil {
 		return "y Confirm  d Duplicates  Esc"
@@ -499,6 +516,8 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
+	case filterPicker:
+		return m.selection.groups()[m.selection.group].label + " · " + m.selection.provider
 	case customise:
 		return customise + " · " + m.selection.provider
 	case home:
@@ -587,9 +606,21 @@ func (m *Model) View() tea.View {
 			header = p.accent.Render(fmt.Sprintf("p %d/%d", m.switcher.index+1, n)) + " · " + clean(m.scopeName())
 		}
 	}
+	var body []string
+	progress := ""
+	switch m.page {
+	case inspect, review, confirm, groupPreview:
+		body = m.detailLines()
+		start := min(m.offset, max(0, len(body)-m.bodyHeight()))
+		if m.page == confirm && len(body) > m.bodyHeight() {
+			progress = fmt.Sprintf("Lines %d–%d of %d · PgUp/PgDn", start+1, start+m.bodyHeight(), len(body))
+		}
+		body = body[start:]
+	default:
+		body = strings.Split(m.body(p), "\n")
+	}
 	status := m.pageStatus()
-	lines := []string{header, rule, p.accent.Render(clean(m.title())), ""}
-	body := strings.Split(m.body(p), "\n")
+	lines := []string{header, rule, p.accent.Render(clean(m.title())), p.quiet.Render(progress)}
 	for i := range m.bodyHeight() {
 		line := ""
 		if i < len(body) {
@@ -617,7 +648,10 @@ func (m *Model) choiceStatus() string {
 	case len(m.choices) == 0:
 		return "No providers · Library only"
 	case m.source == firstRun:
-		return "Change providers in Settings"
+		if m.width < compactPickerWidth {
+			return "c Filters  p Private  Esc Quit"
+		}
+		return "All projects by default · g Sync setup on Overview"
 	default:
 		return "Order  ·  " + strings.Join(m.choices, ", ")
 	}
@@ -644,6 +678,9 @@ func (m *Model) providerRows() []row {
 		hint := map[string]string{kiroName: "v3", "antigravity": "CLI", "cursor": "Project · preview only"}[name]
 		if m.page == choose && m.source == firstRun {
 			hint = m.sources[i].Status + " · " + syncDirection(name)
+			if label := m.selectionLabel(name); label != "" && slices.Contains(m.choices, name) {
+				hint = label + " · " + syncDirection(name)
+			}
 		}
 		if m.page == share || m.page == guidance {
 			hint = shareHint(name)
@@ -700,7 +737,10 @@ func (m *Model) smallFooter() string {
 			if len(m.choices) == 0 {
 				return "Space Pick  Enter Start  Esc Quit"
 			}
-			return "Space Pick  Enter Sync  Esc Quit"
+			if m.width < compactPickerWidth {
+				return "Space  c Filter  Enter Review"
+			}
+			return "Space Pick  c Customise  Enter Review  p Private  Esc"
 		}
 		return "Space Toggle  Ctrl+S Review"
 	case settings:
@@ -719,6 +759,9 @@ func (m *Model) smallFooter() string {
 
 func (m *Model) rowLabel(r row) string {
 	if m.width < narrow {
+		if m.page == home && r.label == providerSync && len(m.receivers) > 0 {
+			return "g  Sync → " + strings.Join(m.receivers, ", ")
+		}
 		if m.page == home && r.label == providerSync {
 			return "g  " + providerSync
 		}
@@ -737,10 +780,10 @@ func (m *Model) rowHint(value, label string, width int) string {
 	if m.page == notes && m.width >= wideMemories {
 		return ansi.Truncate(hint, width*2/3, "…")
 	}
-	if m.page == notes || m.page == scan {
+	if m.page == notes || m.page == scan || m.page == filterPicker || m.page == customise {
 		return ansi.Truncate(hint, width/2, "…")
 	}
-	if m.hasRoom() {
+	if m.hasRoom() || m.page == providerSync || m.page == choose {
 		return ansi.Truncate(hint, max(1, width-lipgloss.Width(label)-3), "…")
 	}
 	return hint

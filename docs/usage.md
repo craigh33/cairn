@@ -22,7 +22,7 @@ brew install craigh33/cairn/cairn-rc
 ## Open the terminal app
 
 1. On a new machine, [restore your trusted library](#restore-on-another-machine) first. Run `cairn` from any directory. With a saved provider list, [refresh starts immediately](#automatic-memory-sync).
-2. If prompted, check the suggested providers. **Space** toggles each one. Leave all unchecked for a standalone library. **Enter** previews the supported directions. With no agents selected, it starts a standalone library.
+2. If prompted, check the suggested providers. **Space** toggles each one. Press **c** to limit the highlighted agent before connecting. Leave all unchecked for a standalone library. **Enter** previews the supported directions. With no agents selected, it starts a standalone library.
 3. Review [automatic sync to providers](#sync-to-your-providers). Press **y** to connect, **p** to import privately or **Esc** to go back without saving. The provider list lives in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
 4. For personal notes, leave the project blank. For a named project, press **p** on Overview, set the name and repository and confirm with **y**. Cairn remembers the choice on this machine.
 
@@ -51,7 +51,7 @@ Use the arrows or **j** and **k** to move, **Enter** to open, **?** for help and
 | Manage skills and rules | Press **a** to adopt configuration and **m** to [review destinations](#update-providers-from-cairn). |
 | Connect an Obsidian folder | Press **s**, then **o** to [choose notes from a vault](#connect-an-optional-obsidian-folder). |
 | Sync to providers | Press **g**. Check who receives your memories, use **Space** to change the selection, then **Enter** to review. |
-| Filter delivery | Press **g**, highlight a connected agent and press **c** to choose projects, sources and notes. |
+| Filter delivery | Press **g**, highlight a selected agent and press **c** to choose projects, sources and notes. |
 | Use the optional command | Under **g** → **c**, enable [recall and refresh](providers/command.md). Allow personal saves separately. |
 | Follow shared memories | Press **u** for [Modules](#follow-a-shared-module). |
 | Run in the background or move machines | Press **b** to [schedule refresh, export or back up](backup.md). |
@@ -61,22 +61,23 @@ Use the arrows or **j** and **k** to move, **Enter** to open, **?** for help and
 
 On first launch, Cairn offers to send memories to the providers you just selected. On an existing installation or a restored machine, press **g** on Overview or in Providers. This works from any directory.
 
-1. Choose who receives memories on **this machine**. Press **Space** to toggle, **a** to select all or **x** to clear. Press **Enter** to review the count, library and startup files.
-2. Press **y** only if you want **every connected provider to receive all eligible synced notes in every new session, across projects**. This includes personal notes and future imports. Anyone with access to your dotfiles can read the copies. Hosted models may receive their contents. Review sensitive material first. Press **Esc** to cancel.
+1. Choose who receives memories on **this machine**. Press **Space** to toggle. Each agent starts with all eligible notes across projects. To limit one, press **c**, open **Only projects**, select with **Space** and press **Enter**. Press **Esc** to return.
+2. Press **Enter** to review the selection and count for each agent. **y** connects them and includes future matches. **Esc** goes back. Cairn saves all eligible local notes to your dotfiles, even those filtered out for an agent. Anyone with access to your dotfiles can read the copies. Hosted models may receive the notes sent to their clients.
 3. Keep `cairn` on PATH. Check [hook support and trust](providers/README.md) in each client. In Codex, open `/hooks` and review the user hook. Start a fresh session. Older sessions keep the context they already have.
 4. Reopen **Memories** or press **Enter** on a note to check delivery. **Source** identifies the original provider. **Private + .cairn** means the current revision also exists in your dotfiles. **Ready for** means the hook is configured and waiting. **Active in** means Cairn passed this revision to that provider's startup hook. A client can save or shorten long output and the model may ignore a memory.
 
 Cairn copies eligible local notes into your dotfiles first, preserving project and source labels. Sync leaves project files, generated memories and Git history alone. Approval stays local. Cairn checks the private record and portable copy against the approved revision on every delivery. An edit clears the old delivery status. Deleting a private note stops future delivery from this database. A portable copy can still be restored on a new machine.
 
-Cairn skips notes with directory or recipient restrictions, suspected secrets, conflicts, unsafe destinations and linked vault notes. A note in the list may therefore stay private. Use **g** → **c** for a narrower startup selection. Select **Only projects** and enter a project label or `@personal`. Use a tool name or `alias/module` for a source and the full ID from a memory's details for an entry. Exclusions win. These choices also apply to future matches. Use [Switch agent](#switch-agents) for checkout-specific access.
+Cairn skips notes with directory or recipient restrictions, suspected secrets, conflicts, unsafe destinations and linked vault notes. A note in the list may therefore stay private. Use **g** → **c** for a narrower startup selection. Choose projects, sources or individual memories from the list. To type a future match, press **e**. Use a project label or `@personal`, a tool name or `alias/module` for a source, or the full ID from a memory’s details for an entry. Exclusions win. These choices also apply to future matches. Use [Switch agent](#switch-agents) for checkout-specific access.
 
 If the private database is unreachable, approved hooks can use the last verified copy on this machine. Check the last sync on Overview. Disabling an agent or module and narrowing a filter work offline. Wider access requires a successful review with the database available. A deletion made elsewhere can reach this machine only after it reconnects.
 
 ### Automate delivery
 
-Run `cairn sync` to refresh the library. Preview your destinations and apply the same list to replace the local selection.
+Run `cairn sync` to refresh the library. You can save a filter before connecting an agent. The filter alone grants no access. Review the full list of destinations before applying it.
 
 ```sh
+cairn filters antigravity --only-project garden --apply
 cairn sync --to codex,antigravity
 cairn sync --to codex,antigravity --apply
 ```

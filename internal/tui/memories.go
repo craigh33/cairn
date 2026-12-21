@@ -43,6 +43,11 @@ func loadedMemories(
 	list []models.Memory,
 	after func(*Model),
 ) result {
+	// Sharing reuses the displayed list, including the previous module rows.
+	if i := slices.IndexFunc(list, func(n models.Memory) bool { return strings.Contains(n.ID, "/") }); i >= 0 {
+		list = slices.Clip(list[:i])
+	}
+	var moduleNotes map[string]cli.ModuleMemory
 	delivery := cli.MemoryDeliveries(ctx, prefs, list)
 	if db != nil {
 		items, err := cli.LibraryModules(ctx, prefs, db)
@@ -50,14 +55,18 @@ func loadedMemories(
 			return result{err: err}
 		}
 		maps.Copy(delivery, cli.ModuleDeliveries(prefs, items))
+		moduleNotes = make(map[string]cli.ModuleMemory, len(items))
 		for _, item := range items {
-			list = append(list, item.Qualified())
+			note := item.Qualified()
+			moduleNotes[note.ID] = item
+			list = append(list, note)
 		}
 	}
 	enabled := cli.ProviderSyncEnabled(prefs)
 	return result{apply: func(ui *Model) {
 		ui.goTo(notes)
 		ui.memories, ui.delivery, ui.syncEnabled = list, delivery, enabled
+		ui.moduleNotes = moduleNotes
 		after(ui)
 	}}
 }
@@ -273,19 +282,31 @@ func (m *Model) inspectNote() tea.Cmd {
 		return nil
 	}
 	note := m.memories[rows[m.pos].index]
-	var sources []models.Memory
+	var sources, local []models.Memory
+	var modules []cli.ModuleMemory
 	for _, n := range m.memories {
-		if n.Scope == note.Scope && n.Content == note.Content && (!m.expanded || n.ID == note.ID) {
-			sources = append(sources, n)
+		if n.Scope != note.Scope || n.Content != note.Content || m.expanded && n.ID != note.ID {
+			continue
+		}
+		sources = append(sources, n)
+		if item, ok := m.moduleNotes[n.ID]; ok {
+			modules = append(modules, item)
+		} else {
+			local = append(local, n)
 		}
 	}
 	prefs := m.prefs
-	prior := maps.Clone(m.delivery)
-	return m.run("Checking portable copies", false, func(ctx context.Context) result {
-		delivery := cli.MemoryDeliveries(ctx, prefs, sources)
+	return m.run("Checking memory delivery", false, func(ctx context.Context) result {
+		delivery := make(map[string]cli.MemoryDelivery, len(sources))
+		if len(local) > 0 {
+			maps.Copy(delivery, cli.MemoryDeliveries(ctx, prefs, local))
+		}
+		if len(modules) > 0 {
+			maps.Copy(delivery, cli.ModuleDeliveries(prefs, modules))
+		}
 		var b strings.Builder
 		fmt.Fprintln(&b, scopeLabel(note.Scope))
-		describeSources(&b, prefs, sources, delivery, prior)
+		describeSources(&b, prefs, sources, delivery)
 		return result{apply: func(ui *Model) {
 			maps.Copy(ui.delivery, delivery)
 			ui.show("Memory details", b.String()+"\nChanges apply to new sessions.\n\n"+note.Content)
@@ -311,15 +332,17 @@ func describeSources(
 	b *strings.Builder,
 	prefs config.Settings,
 	sources []models.Memory,
-	delivery, prior map[string]cli.MemoryDelivery,
+	delivery map[string]cli.MemoryDelivery,
 ) {
 	tools := cli.SyncProviders(prefs)
 	for _, n := range sources {
-		if strings.Contains(n.ID, "/") {
-			delivery[n.ID] = prior[n.ID]
-		}
 		d := delivery[n.ID]
-		fmt.Fprintf(b, "Source %s · revision %d · Private · %s\n", n.Source.Tool, n.Revision, copyLabel(d.Copy))
+		fmt.Fprintf(b, "Source %s · revision %d\n", n.Source.Tool, n.Revision)
+		if i := strings.LastIndexByte(n.ID, '/'); i >= 0 {
+			fmt.Fprintf(b, "Module %s · Local snapshot\n", n.ID[:i])
+		} else {
+			fmt.Fprintf(b, "Stored locally · %s\n", copyLabel(d.Copy))
+		}
 		if len(d.Active) > 0 {
 			fmt.Fprintf(b, "Active in %s · sent as startup memory\n", strings.Join(d.Active, ", "))
 		}

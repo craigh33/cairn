@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -84,8 +85,17 @@ func readAccess(prefs config.Settings) (providerAccess, []byte, error) {
 
 // SyncProviders lists locally authorized destinations. A restored library has none.
 func SyncProviders(prefs config.Settings) []string {
+	providers, _ := SyncSettings(prefs)
+	return providers
+}
+
+// SyncSettings reads the active recipients and saved selections together.
+func SyncSettings(prefs config.Settings) ([]string, map[string]service.DeliveryFilter) {
 	access, _, _ := readAccess(prefs)
-	return access.Providers
+	if access.Filters == nil {
+		access.Filters = make(map[string]service.DeliveryFilter)
+	}
+	return access.Providers, access.Filters
 }
 
 // ProviderSyncEnabled reports whether automatic publication was approved locally.
@@ -135,6 +145,7 @@ type ProviderPlan struct {
 	hooks     *filesystem.Plan
 	localOnly bool
 	access    providerAccess
+	filters   map[string]service.DeliveryFilter
 	modules   []ModuleMemory
 	database  string
 	portable  PortableSync
@@ -192,6 +203,7 @@ func PrepareProviderSync(
 	if err != nil {
 		return ProviderPlan{}, err
 	}
+	p.filters = p.access.Filters
 	for i, tool := range tools {
 		if !slices.Contains(config.Providers(), tool) || slices.Contains(tools[:i], tool) {
 			return ProviderPlan{}, errors.New("choose each supported provider once")
@@ -314,14 +326,40 @@ func (a *providerAccess) bind(ctx context.Context, prefs config.Settings, db *re
 	return err
 }
 
-func (p *ProviderPlan) eligible() int {
-	seen := make(map[string]bool)
+// Customise limits newly selected recipients before their first delivery.
+// Existing connections have a separate review, including offline revocation.
+func (p *ProviderPlan) Customise(choices map[string]service.DeliveryFilter) error {
+	filters := make(map[string]service.DeliveryFilter)
+	maps.Copy(filters, p.access.Filters)
+	for tool, selection := range choices {
+		if !slices.Contains(p.providers, tool) {
+			continue
+		}
+		if slices.Contains(p.access.Providers, tool) {
+			return errors.New("provider already connected, review its filters again")
+		}
+		if err := selection.Validate(); err != nil {
+			return err
+		}
+		filters[tool] = selection
+	}
+	p.filters = filters
+	return nil
+}
+
+func (p *ProviderPlan) candidates() map[string]ModuleMemory {
+	items := make(map[string]ModuleMemory)
 	for _, n := range slices.Concat(p.portable.Notes, p.portable.incoming) {
 		if portableCandidate(n) {
-			seen[n.ID] = true
+			items[n.ID] = ModuleMemory{Note: n}
 		}
 	}
-	return len(seen)
+	for _, n := range p.modules {
+		if portableCandidate(n.Note) {
+			items[n.key()] = n
+		}
+	}
+	return items
 }
 
 // Unchanged checks the source and hook preview before first-time setup.
@@ -347,36 +385,40 @@ func (p *ProviderPlan) Summary() string {
 			direction = "Automatic topic import off. "
 		}
 	}
+	var b strings.Builder
+	removed := slices.DeleteFunc(slices.Clone(p.access.Providers), func(tool string) bool {
+		return slices.Contains(p.providers, tool)
+	})
+	if len(removed) > 0 {
+		fmt.Fprintf(&b, "Stop delivery to %s. Their hooks stay installed and inactive.\n", strings.Join(removed, ", "))
+	}
 	if len(p.providers) == 0 {
-		return direction + "Stop automatic copies and delivery on this machine. Existing .cairn copies and inactive startup hooks stay in place."
+		return b.String() + direction + "Stop automatic copies. Existing .cairn copies stay in place."
 	}
 	if p.localOnly {
-		return direction + "Limit automatic delivery to " + strings.Join(
-			p.providers,
-			", ",
-		) + ". Existing portable copies stay in place."
+		return b.String() + direction + "Keep delivery to " + strings.Join(p.providers, ", ") +
+			". Existing filters and portable copies stay in place."
 	}
-	var b strings.Builder
+	items := p.candidates()
+	fmt.Fprintf(&b, "Sync to %s\n", strings.Join(p.providers, ", "))
+	for _, tool := range p.providers {
+		fmt.Fprintf(&b, "%s · %s\n", tool, p.access.preview(tool, p.filters[tool], items))
+	}
+	b.WriteString("Future matches arrive in every session, across projects.\n")
 	changes := fmt.Sprintf("%d to copy", p.portable.Changed)
 	if len(p.portable.incoming) > 0 {
 		changes = fmt.Sprintf("%d incoming before copying", len(p.portable.incoming))
 	}
 	fmt.Fprintf(
 		&b,
-		"Sync to %s\nAll synced notes in every session, across projects.\n\n%d eligible memories · %s · %d skipped\n%s\n\n",
-		strings.Join(p.providers, ", "),
-		p.eligible(),
+		"%d eligible memories · %s · %d skipped\n%s\n",
+		len(items),
 		changes,
 		p.portable.Skipped,
 		p.prefs.Config.Root,
 	)
 	if len(p.modules) > 0 {
-		fmt.Fprintf(&b, "%d approved module memories stay private.\n", len(p.modules))
-	}
-	for _, tool := range p.providers {
-		if f := p.access.Filters[tool]; !reflect.DeepEqual(f, service.DeliveryFilter{}) {
-			fmt.Fprintf(&b, "%s has a narrower selection.\n", tool)
-		}
+		fmt.Fprintf(&b, "%d approved module memories stay outside .cairn.\n", len(p.modules))
 	}
 	if direction == "" && slices.Contains(p.prefs.Portable.Providers, claudeTool) {
 		direction = "Import Claude Code project topics. "
@@ -468,6 +510,11 @@ func (p *ProviderPlan) refreshConnections(ctx context.Context, open OpenStore) e
 	if report.Coalesced {
 		return errors.New("refresh already in progress, review connections again")
 	}
+	return p.ApplyAfterRefresh(ctx, open)
+}
+
+// ApplyAfterRefresh installs the reviewed selection after the first import.
+func (p *ProviderPlan) ApplyAfterRefresh(ctx context.Context, open OpenStore) error {
 	next, err := PrepareProviderSync(ctx, p.prefs, open, p.providers)
 	if err != nil {
 		return err
@@ -483,6 +530,7 @@ func (p *ProviderPlan) refreshConnections(ctx context.Context, open OpenStore) e
 		) || !reflect.DeepEqual(p.access.Filters, next.access.Filters) {
 		return errors.New("connections changed during refresh, review again")
 	}
+	next.filters = p.filters
 	return next.Apply(ctx, open)
 }
 
@@ -584,7 +632,7 @@ func (p *ProviderPlan) install(ctx context.Context, prefs config.Settings, open 
 		Store:      p.database,
 		Providers:  p.providers,
 		Generation: uuid.NewString(),
-		Filters:    p.access.Filters,
+		Filters:    p.filters,
 	}
 	if a.Store != "" && a.Store == p.access.Store {
 		a.Skills = p.access.Skills
