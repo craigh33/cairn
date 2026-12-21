@@ -21,9 +21,10 @@ brew install craigh33/cairn/cairn-rc
 
 ## Open the terminal app
 
-1. On a new machine, [restore your trusted library](#restore-on-another-machine) first. Run `cairn` in your project. With a saved provider list, [refresh starts immediately](#automatic-memory-sync).
+1. On a new machine, [restore your trusted library](#restore-on-another-machine) first. Run `cairn` from any directory. With a saved provider list, [refresh starts immediately](#automatic-memory-sync).
 2. If prompted, check the suggested providers. **Space** toggles each one. Leave all unchecked for a standalone library. **Enter** saves the list in `~/.cairn/settings.toml` and refreshes your memories. **Esc** quits without saving.
-3. For personal notes, leave the project blank. For a named project, press **p** on Overview, set the name and repository and confirm with **y**. Cairn remembers the choice on this machine.
+3. Review [automatic sync to providers](#sync-to-your-providers). Press **y** to approve or **Esc** to keep your notes local.
+4. For personal notes, leave the project blank. For a named project, press **p** on Overview, set the name and repository and confirm with **y**. Cairn remembers the choice on this machine.
 
 Use the arrows or **j** and **k** to move, **Enter** to open, **?** for help and **q** to quit. **Esc** goes back or cancels a read or preview. Writes finish before Cairn accepts more input.
 
@@ -32,10 +33,10 @@ Use the arrows or **j** and **k** to move, **Enter** to open, **?** for help and
 | Your starting point | First thing to try |
 | --- | --- |
 | New agents | Open **Memories**, press **a** and write a decision. Review with **Ctrl+S** and save with **y**. |
-| Existing agents | Press **/** to find a decision, then **w** on Overview to [use it with another agent](#switch-agents). [Import missing notes](#bring-in-existing-memories) or press **a** to review skills and rules. |
+| Existing agents | Press **/** to find a decision, then **g** on Overview to [sync with your providers](#sync-to-your-providers). [Import missing notes](#bring-in-existing-memories) or press **a** to review skills and rules. |
 | Existing Cairn setup | Cairn reuses your settings and refreshes supported sources. Press **r** to refresh again or **x** to [compare conflicts](#review-a-memory-conflict). |
 
-**Private Memories** uses a local, unencrypted SQLite database by default. If you choose PostgreSQL, that server receives the notes. **Portable Library** is the `.cairn` folder containing settings, imported configuration and the notes you choose to put there. Launch leaves agent files and Git untouched.
+**Private Memories** uses a local, unencrypted SQLite database by default. If you choose PostgreSQL, that server receives the notes. **Portable Library** is the `.cairn` folder containing settings, imported configuration and the notes you choose to put there. Enabling sync installs user-level startup hooks. Cairn leaves Git operations to you.
 
 ## Everyday tasks
 
@@ -49,7 +50,32 @@ Use the arrows or **j** and **k** to move, **Enter** to open, **?** for help and
 | Reuse a habit | Press **v** to [find project rules](#project-preferences) in memories. For a rule you want in several projects, use **s** → **p** for [personal defaults](#personal-defaults). |
 | Manage skills and rules | Press **a** to adopt configuration and **m** to [review destinations](#update-providers-from-cairn). |
 | Connect an Obsidian folder | Press **s**, then **o** to [choose notes from a vault](#connect-an-optional-obsidian-folder). |
-| Change providers | Press **s** on Overview for **Settings → Providers**. Toggle with **Space**, review with **Ctrl+S** and confirm with **y**. Saving refreshes memories. |
+| Sync to providers | Press **g**. Check who receives your memories, use **Space** to change the selection, then **Enter** to review. |
+| Change import sources | Press **s** on Overview for **Settings → Providers**. Toggle with **Space**, review with **Ctrl+S** and confirm with **y**. Saving refreshes memories. |
+
+## Sync to your providers
+
+On first launch, Cairn offers to send memories to the providers you just selected. On an existing installation or a restored machine, press **g** on Overview or in Providers. This works from any directory.
+
+1. Choose who receives memories on **this machine**. Press **Space** to toggle, **a** to select all or **x** to clear. Press **Enter** to review the count, library and startup files.
+2. Press **y** only if you want **every connected provider to receive all eligible synced notes in every new session, across projects**. This includes personal notes and future imports. Anyone with access to your dotfiles can read the copies. Hosted models may receive their contents. Review sensitive material first. Press **Esc** to cancel.
+3. Keep `cairn` on PATH. Check [hook support and trust](providers/README.md) in each client. In Codex, open `/hooks` and review the user hook. Start a fresh session. Older sessions keep the context they already have.
+4. Reopen **Memories** or press **Enter** on a note to check delivery. **Source** identifies the original provider. **Private + .cairn** means the current revision also exists in your dotfiles. **Ready for** means the hook is configured and waiting. **Active in** means Cairn passed this revision to that provider's startup hook. A client can save or shorten long output and the model may ignore a memory.
+
+Cairn copies eligible notes into your dotfiles first, preserving project and source labels. It installs no project files, changes no generated memories and never pushes to Git. Approval stays local. Cairn checks the private record and portable copy against the approved revision on every delivery. An edit clears the old delivery status. Deleting a private note stops future delivery from this database. A portable copy can still be restored on a new machine.
+
+Cairn skips notes with directory or recipient restrictions, suspected secrets, conflicts, unsafe destinations and linked vault notes. A note in the list may therefore stay private. To restrict access to a single project, leave automatic provider sync off and use [Switch agent](#switch-agents).
+
+### Automate delivery
+
+Run `cairn sync` to refresh the library. Preview your destinations and apply the same list to replace the local selection.
+
+```sh
+cairn sync --to codex,antigravity
+cairn sync --to codex,antigravity --apply
+```
+
+Cairn publishes eligible changes on refresh and when saving a memory. Future sessions use the latest synced copies. To stop, use **g** → **x** → **Enter** → **y** or `cairn sync --to none --apply`. Copies and disabled hook entries remain. You can remove the `cairn agent portable` entries in [your provider settings](providers/README.md). Import sources and project access have separate controls.
 
 ## Automatic memory sync
 
@@ -82,7 +108,7 @@ Save just the decision in a separate Markdown file outside generated memory dire
 2. Press **f**, enter an absolute path or a path starting with `~/`, then press **Enter**. For Claude Code topics in a project, press **m** on the Claude row instead and confirm the directory.
 3. Press **Enter** to inspect the path, status, scope and text. **Esc** returns to the list. Use **/** to filter by filename, provider, scope or action. Start with nothing selected.
 4. Select with **Space** and press **r** to review. Selections hidden by the filter still count. Cairn skips repeated text only when the scope and sharing restrictions match. Press **d** to include duplicates or toggle back.
-5. Press **y** to confirm or **Esc** to revise. Cairn highlights the first saved note in **Memories**. An unchanged or fully skipped selection writes nothing. Notes stay private and inactive.
+5. Press **y** to confirm or **Esc** to revise. Cairn highlights the first saved note in **Memories**. An unchanged or fully skipped selection writes nothing. With provider sync enabled, eligible imports also go to your dotfiles and selected providers.
 
 Cairn hides suspected secrets and blocks invalid topics. Fix or redact the original and press **s** in the results to rescan. This clears the selection and filter. For an unreadable file, check permissions and reopen it with **f**. Automatic refresh leaves manual excerpts alone.
 
@@ -144,7 +170,7 @@ Memory access covers the checkout. Codex and Antigravity share a skill file. Oth
 
 The `agent` commands exclude personal notes, subdirectory notes, restricted targets and detected secrets. Secret detection is best effort. These limits do not restrict other shell commands. Keep a trusted `cairn` on the agent’s PATH and grant permission to run it.
 
-To revoke access for all agents in this checkout, run `cairn agent disconnect` there. This revokes startup and capture approvals too. Notes, handoffs, preferences and installed files remain. Remove the Cairn hook entry to stop client launches. Check for edits and shared users before deleting the skill under `.agents/skills/cairn/` or `.claude/skills/cairn/`. Deleting the skill alone leaves CLI access enabled.
+To revoke Switch agent access for all agents in this checkout, run `cairn agent disconnect` there. This revokes project startup and capture approvals too. Stop machine-wide sync separately with `cairn sync --to none --apply`. Notes, handoffs, preferences and installed files remain. Remove the Cairn hook entry to stop client launches. Check for edits and shared users before deleting the skill under `.agents/skills/cairn/` or `.claude/skills/cairn/`. Deleting the skill alone leaves CLI access enabled.
 
 ### Wrap up and resume
 
@@ -158,7 +184,7 @@ Enable **m** for both clients in the same checkout. Use **s** instead for automa
 
 Review progress, a decision and the next step before approving the wrap-up. Cairn saves one private line of up to 2,048 bytes per checkout and project, shared across branches. Check the branch and files before continuing. Keep lasting decisions as separate memories. Replace or clear the handoff when finished.
 
-Startup refreshes the active project’s portable notes and enabled Claude topics. It can send approved preferences, a handoff notice and a search hint. Note text and the handoff wait for a request. Cairn reads no transcript. If you see **Cairn refresh incomplete**, run `cairn sync` for a full refresh and check **x** on Overview. Existing memories remain searchable.
+Startup refreshes the active project’s portable notes and enabled Claude topics. It can send approved preferences, a handoff notice and a search hint. This project hook leaves notes and handoffs for explicit requests. [Provider sync](#sync-to-your-providers) has its own user hook. Cairn reads no transcript. If you see **Cairn refresh incomplete**, run `cairn sync` for a full refresh and check **x** on Overview. Existing memories remain searchable.
 
 ### Project preferences
 
@@ -255,7 +281,7 @@ cairn switch antigravity --project demo --with-memory --apply
 cairn agent search -- migrations
 ```
 
-Run `cairn agent disconnect` to revoke access. Your private search still works.
+Run `cairn agent disconnect` to revoke project access. Your private search still works.
 
 ### Switch from Claude Code to Codex
 
@@ -300,15 +326,15 @@ For a manual excerpt append `--from codex --file decision.md` to each command, s
 
 ## Share a memory
 
-In **Memories**, highlight a note and press **s**. Choose what the recipient should get.
+For automatic delivery, use **g** on Overview to [sync to your providers](#sync-to-your-providers). For one manual copy, highlight a note in **Memories** and press **s**.
 
 | Destination | Result |
 | --- | --- |
 | **.cairn** | A portable, inactive note. Anyone with access to the library can read it. |
 | **Obsidian** | A [Markdown note](providers/obsidian.md#publish-a-memory) in the connected folder. A vault sync service may share it further. |
-| A provider | **Active guidance** that can influence future sessions. The private original stays inactive. |
+| **e** then a provider | Explicitly export active instructions that can influence future sessions. |
 
-Confirm the repository when prompted. Check scope, activation, path and diff before pressing **y**. **Esc** cancels. Cairn backs up changes and updates only its marked block on subsequent shares. External edits to the block stop the write. Repeat sharing to send a later edit.
+Only project instruction export needs a repository directory. Check scope, activation, path and diff before pressing **y**. **Esc** cancels. Cairn backs up changes and updates only its marked block on subsequent shares. External edits to the block stop the write. Repeat sharing to send a later edit.
 
 | Provider | Project guidance | Personal guidance under home |
 | --- | --- | --- |
@@ -326,7 +352,7 @@ If you use 0.1.0, follow its [restore steps](https://github.com/craigh33/cairn/b
 
 1. Share each note you want to keep to **.cairn**. Press **Enter** on the note to check **Matches .cairn** for each source. Investigate missing, different or unverifiable copies before moving. This checks the local files only.
 2. Restore the trusted `~/.cairn` directory on the new machine. Run `cairn` and use **/** to verify a decision. The original agent can be absent.
-3. In the new Git checkout, press **w** and select the project with **p** before granting access. Use **m** on Overview to review [managed files](#update-providers-from-cairn) and establish local approvals.
+3. Press **g** to review the receiving providers on this machine. For separate checkout access, press **w** and select the project with **p** before granting access. Use **m** on Overview to review [managed files](#update-providers-from-cairn) and establish local approvals.
 
 Portable settings, notes, rules, skills and selected preferences travel in `.cairn`. Handoffs, machine paths and approvals stay behind. Use a [separate backup](architecture/storage.md#transfer-and-recovery) for private notes. Cairn leaves Git operations to you.
 
@@ -376,7 +402,8 @@ Without `--project`, list, search and backup select personal notes. Use `cairn m
 | See effective settings | `cairn settings list --json` |
 | Set the theme | `cairn settings set theme heather` supports `auto`, `heather`, `ocean` or `plain`. |
 | Replace the provider list | `cairn settings set providers kiro,cursor,antigravity` |
-| Disconnect all providers | `cairn settings set providers none` writes an empty list. Version 0.1.0 rejects this setting. See [rollback guidance](architecture/storage.md#rolling-back). |
+| Stop automatic provider delivery | `cairn sync --to none --apply` |
+| Disable import sources | `cairn settings set providers none` writes an empty list. Version 0.1.0 rejects this setting. See [rollback guidance](architecture/storage.md#rolling-back). |
 | Set the active project locally | `cairn settings set project "demo=$HOME/src/demo"` |
 | Return to personal scope | `cairn settings reset project` |
 
@@ -386,7 +413,7 @@ The active project, library path and [database settings](architecture/storage.md
 
 Use `cairn --help` for syntax. Put flags before positional arguments. Bare `cairn` prints help outside an interactive terminal. Generate shell completions with `cairn completion bash`, `zsh`, `fish` or `powershell`.
 
-Check a Markdown excerpt before saving it. This example uses a file containing “review”.
+Check a Markdown excerpt before saving it. When automatic sync is on, eligible imports become portable on refresh. This example uses a file containing “review”.
 
 ```sh
 cairn import --private --from kiro --file review.md --report --json

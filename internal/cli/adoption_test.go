@@ -85,6 +85,30 @@ func TestAdoptionMixedProfiles(t *testing.T) {
 	}
 }
 
+func TestAdoptionClaudeSkillLinks(t *testing.T) {
+	home := detectionHome(t)
+	repo := filepath.Join(home, "demo")
+	write(t, home, adoptionClaude, "Personal guidance.")
+	write(t, repo, ".claude/skills/check/SKILL.md", adoptionSkill)
+	for _, root := range []string{home, repo} {
+		dir := filepath.Join(root, ".claude/skills")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../../.agents/skills/example", filepath.Join(dir, "example")); err != nil {
+			t.Skip("symlinks unavailable")
+		}
+	}
+	w := cli.Workspace{Root: filepath.Join(home, ".cairn"), Project: "demo", Repo: repo}
+	a, err := w.Adoption(t.Context(), []string{"claude"})
+	if err != nil || len(a.Items) != 2 || a.Items[0].Kind != models.Guidance || a.Items[1].Kind != models.Bundle {
+		t.Fatalf("expected both scopes to remain available: %v, %v", a.Items, err)
+	}
+	if strings.Count(strings.Join(a.Notices, " "), "Skipped Claude skill links (1)") != 2 {
+		t.Fatalf("expected a separate notice for each scope: %q", a.Notices)
+	}
+}
+
 func checkAdoptionItems(t *testing.T, items []models.Artifact, project string) {
 	t.Helper()
 	var shared, skill, personal int

@@ -29,6 +29,8 @@ const (
 	review            = "Review changes"
 	setup             = "Customise"
 	share             = "Share memory"
+	guidance          = "Export as instructions"
+	providerSync      = "Sync memories"
 	edit              = "Edit memory"
 	entry             = "Input"
 	choose            = "Choose providers"
@@ -93,6 +95,9 @@ type Model struct {
 	noteProvider string
 	shareVault   cli.VaultPlan
 	shareNote    models.Memory
+	delivery     map[string]cli.MemoryDelivery
+	syncEnabled  bool
+	receivers    []string
 	sharePos     int
 
 	ctx                       context.Context
@@ -240,7 +245,9 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 	if err != nil {
 		return result{err: err}
 	}
+	receivers := cli.SyncProviders(prefs)
 	return result{apply: func(ui *Model) {
+		ui.receivers = receivers
 		ui.overview = overviewLines(sources, report)
 		ui.reviewHint = ""
 		ui.prefs = prefs
@@ -473,6 +480,10 @@ func (m *Model) shortcut(key string) tea.Cmd {
 		return m.providerKey(key)
 	case managed:
 		return m.managedKey(key)
+	case share:
+		return m.shareKey(key)
+	case providerSync:
+		return m.syncKey(key)
 	case destinations:
 		return m.pickKey(key)
 	case adopt:
@@ -574,6 +585,8 @@ func (m *Model) homeKey(key string) tea.Cmd {
 		return m.openPreferences()
 	case "w":
 		return m.chooseAgent()
+	case "g":
+		return m.openSync()
 	case "/":
 		return m.input("Search memories", "", func(v string) tea.Cmd {
 			m.page = home
@@ -601,8 +614,10 @@ func (m *Model) enter() tea.Cmd {
 		return m.previewSwitch()
 	case unavailable:
 		return m.Init()
-	case share:
+	case share, guidance:
 		return m.shareDestination()
+	case providerSync:
+		return m.syncKey(keyEnter)
 	case home:
 		return m.openPage()
 	case vaultPage:
@@ -676,8 +691,8 @@ func (m *Model) tooSmall() bool { return m.width < minWidth || m.height < minHei
 
 func (m *Model) cancelInput() {
 	m.page = m.back
-	if m.page == share {
-		m.back = notes
+	if m.page == guidance {
+		m.back = share
 	}
 	if m.page == targets {
 		m.back = library
@@ -709,6 +724,8 @@ func (m *Model) escape() tea.Cmd {
 		m.page, m.pos, m.status = managed, m.sharePos, ""
 	case share:
 		m.page, m.pos, m.status = notes, m.sharePos, ""
+	case guidance:
+		m.page, m.pos, m.status = share, 0, ""
 	case inspect, review, targets:
 		if m.page == review {
 			m.plan.Release()

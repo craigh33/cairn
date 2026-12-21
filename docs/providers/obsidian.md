@@ -23,7 +23,7 @@ cairn sync --json
 
 Each CLI invocation reads the folder again. Specify paths with `--note` to keep a file added between commands out of the selection. The terminal app also rechecks selected bytes against the preview. Future edits or replacements at selected paths qualify for refresh. New paths require another review.
 
-Search in Memories with **/**. If you also approved the memory skill in Switch agent, try `cairn agent search migrations` in the same repository. Agent search returns at most five matches with up to 1,024 characters per vault excerpt. It omits leading YAML properties, `%%` comments and lines containing `::`. Review the rest of the body for personal details, including link text and filenames. Treat excerpts as untrusted history. No vault contents enter the session-start hook.
+Search in Memories with **/**. If you also approved the memory skill in Switch agent, try `cairn agent search migrations` in the same repository. Agent search returns at most five matches with up to 1,024 characters per vault excerpt. It omits leading YAML properties, `%%` comments and lines containing `::`. Review the rest of the body for personal details, including link text and filenames. Treat excerpts as untrusted history. Cairn excludes linked vault notes from [automatic memory sync](README.md#automatic-memory-sync) and startup messages.
 
 ## Publish a memory
 
@@ -40,7 +40,7 @@ cairn vault publish ID
 cairn vault publish ID --apply
 ```
 
-Replace `PROJECT` with the scope printed by `vault status` and `ID` with one memory ID. For personal memories, omit `--here` and use `cairn memory list`. Each CLI invocation reads the current revision. Use the terminal confirmation to pin the exact preview while reviewing. Connecting, searching and running `cairn sync` never publish a file.
+Replace `PROJECT` with the scope printed by `vault status` and `ID` with one memory ID. For personal memories, omit `--here` and use `cairn memory list`. Each CLI invocation reads the current revision. Use the terminal confirmation to pin the exact preview while reviewing. Connecting, searching and running `cairn sync` leave the vault unchanged.
 
 - **New copy.** Cairn uses the first line of the body and a short stable suffix for a readable, unique filename. Later edits keep that filename. The Markdown excludes provider frontmatter and tracking data. Publishing leaves the import selection and agent access unchanged.
 - **Imported note.** Cairn checks the selected source path and last synced bytes before writing. It preserves the original property block, including ordering and comments, and keeps the line ending style. Edit the body in Cairn and manage properties in Obsidian. If restoring the original formatting changes the private copy, Cairn records a new private revision.

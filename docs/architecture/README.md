@@ -41,7 +41,8 @@ flowchart TD
     Compare -->|Diverged| Review["cairn conflicts"]
     Save --> DB[("Private database")]
     DB -.->|memory push| Copy["Inactive .cairn copy"]
-    DB -.->|Share to provider| Active["Active guidance"]
+    Copy -.->|Approved user hooks| Context[Startup memories across projects]
+    DB -.->|Export instructions| Active["Active guidance"]
 ```
 
 1. [SyncMemories](../../internal/cli/sync.go) reads portable notes and, when Claude Code is enabled, its supported project topics. [SyncTopics](../../pkg/provider/claude/memory.go) uses the [Topic mapper](../../internal/mappers/claude/memory.go) to preserve the origin, scope and bytes. Cairn skips suspected secrets and constructs an inactive `models.Memory`. A [reviewed Markdown file](../../internal/cli/conflict_file.go) requires explicit selection for each import.
@@ -53,6 +54,10 @@ For manual imports, [PrepareImport](../../pkg/service/private_import.go) compare
 [Push a note](../../internal/cli/exchange.go) to make it portable or [share a copy](../../internal/cli/share.go) as active provider guidance. The private original stays inactive. [Comparison history](storage.md#memory-comparisons) stays in the database.
 
 ## What an agent can see
+
+[Automatic provider sync](../../internal/cli/provider_sync.go) is a machine-wide opt-in. [PortableSync](../../internal/cli/portable.go) publishes eligible notes and confirms baselines before any hook becomes active. The private grant binds the selected providers, storage and exact revisions to this machine. [Delivery](../../internal/cli/delivery.go) rechecks the local grant, current copies and user hook before emitting labelled records across projects. Receipts record revision fingerprints after writing the response. They cannot attest to model behaviour. This mechanism gives no write access.
+
+### Optional checkout access
 
 [Switch agent](../providers/switching.md) supports Claude Code, Codex and Antigravity. [PrepareProjectSetup](../../internal/cli/project_setup.go) stages one checkout grant, deduplicates shared skill files and records separate hook choices for each client. It rechecks the entire selection before writing. This example connects a second agent to the `garden` checkout. The skill calls Cairn locally when the agent needs a decision.
 

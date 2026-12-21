@@ -29,6 +29,8 @@ func (m *Model) openPage() tea.Cmd {
 		return m.openPreferences()
 	case switchAgent:
 		return m.chooseAgent()
+	case providerSync:
+		return m.openSync()
 	case managed:
 		return m.managedFiles()
 	case adopt:
@@ -44,7 +46,7 @@ func (m *Model) openPage() tea.Cmd {
 func (m *Model) workspaceFor(tool string) cli.Workspace {
 	w := cli.Workspace{Root: m.prefs.Config.Root, Project: m.project, Repo: m.repo, Tool: tool}
 	switch tool {
-	case "kiro":
+	case kiroName:
 		w.Client = "v3"
 	case "antigravity":
 		w.Client = "cli"

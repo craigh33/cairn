@@ -23,6 +23,7 @@ Space         Select an item
 r             Review selected changes
 b             Add picks from scan results · review them in Providers
 a             Adopt existing agent configuration
+g             Sync portable memories with your providers
 w             Switch agent for this repository
 w then a      Set up project memory for multiple agents
 v             Review project preferences
@@ -45,7 +46,7 @@ s             Settings from Overview
 Ctrl+S        Save edits or providers
 Ctrl+C        Cancel a read or quit
 
-Memories refresh on launch. Use s on a memory to review a portable copy or active provider guidance. The library holds portable rules, guidance, skills and selected notes. Use Providers to scan a source. Select items with Space and press r to review the destination before writing.`
+Use g on Overview to sync all eligible memories to providers across projects. Use s on a memory to save one copy, then e only to export instructions. The library holds portable rules, guidance, skills and selected notes. Use Providers to scan a source. Select items with Space and press r to review the destination before writing.`
 
 const preferenceHelp = `Project preferences
 o      Open portable copies
@@ -88,7 +89,8 @@ func (m *Model) rows() []row {
 		return []row{
 			{label: notes, hint: "/  Search private memories"},
 			{label: library, hint: "Browse and stage context"},
-			{label: providers, hint: "i  Import existing context"},
+			{label: providers, hint: "i  Import notes, rules and skills"},
+			{label: providerSync, hint: m.syncHint()},
 			{label: "Project", hint: "Personal or project scope"},
 			{label: settings, hint: "Preferences and storage"},
 			{label: adopt, hint: review},
@@ -102,6 +104,8 @@ func (m *Model) rows() []row {
 		return m.settingsRows()
 	case providers:
 		return m.sourceRows()
+	case providerSync:
+		return m.syncRows()
 	case importGroups:
 		return m.importRows()
 	case portablePreferences:
@@ -120,7 +124,7 @@ func (m *Model) rows() []row {
 		return m.switchRows()
 	case managed:
 		return m.managedRows()
-	case share, targets, choose, destinations:
+	case share, guidance, targets, choose, destinations:
 		return m.providerRows()
 	case notes:
 		return m.noteRows()
@@ -234,6 +238,9 @@ func (m *Model) body(p palette) string {
 		}
 		return ansi.Wrap("Check your local profile and settings.toml, then press Enter to retry.", m.contentWidth(), "")
 	case entry:
+		if m.back == guidance || m.back == managed {
+			return m.repositoryEntry()
+		}
 		return m.field.View()
 	case edit:
 		return m.area.View()
@@ -252,29 +259,21 @@ func (m *Model) listView(p palette) string {
 	}
 	width := m.bodyWidth()
 	count := m.bodyHeight()
+	if m.page == notes && m.width < wideMemories {
+		count /= 2
+	}
 	start := max(0, m.pos-count+1)
 	lines := make([]string, 0, count)
 	for i := start; i < min(len(rows), start+count); i++ {
 		r := rows[i]
-		label := m.rowLabel(r)
-		if i == m.pos {
-			label = "› " + label
-		} else {
-			label = "  " + label
+		var meta string
+		if m.page == notes {
+			r, meta = m.memoryRow(r)
 		}
-		if m.width < narrow && m.page == settings {
-			label = strings.Split(r.hint, " · ")[0] + " " + label
+		lines = append(lines, m.listLine(r, i == m.pos, width, p))
+		if meta != "" {
+			lines = append(lines, p.quiet.Render(ansi.Truncate("  "+clean(meta), width, "…")))
 		}
-		if m.width >= narrow && r.hint != "" {
-			hint := m.rowHint(r.hint, label, width)
-			left := max(width-lipgloss.Width(hint)-3, 1)
-			label = lipgloss.NewStyle().Width(left).Render(ansi.Truncate(label, left, "…")) + "  " + hint
-		}
-		label = ansi.Truncate(label, width, "…")
-		if i == m.pos {
-			label = p.focus.Width(width).Render(label)
-		}
-		lines = append(lines, label)
 	}
 	if m.page == switchAgent {
 		lines = m.switchDetails(lines, p)
@@ -282,13 +281,29 @@ func (m *Model) listView(p palette) string {
 	if m.page == providers {
 		lines = m.providerDetails(lines, count)
 	}
+	if m.page == providerSync {
+		lines = append(
+			lines,
+			"",
+			"1  Save memories in .cairn",
+			"2  Sync to selected providers",
+			"3  Start a new session",
+		)
+		if m.width >= narrow {
+			lines = append(
+				lines,
+				"",
+				"Your choices stay on this machine. No checkout required.",
+				"All synced memories go to every session, across projects.",
+			)
+		}
+	}
 	if m.page == choose && m.source == firstRun {
 		lines = append(
 			lines,
-			"Claude · Auto-sync if selected",
-			"Others · Import Markdown",
-			"Review skills and rules later.",
-			"Agent files stay untouched.",
+			"Import Claude topics or notes.",
+			"Next, review automatic sync",
+			"from .cairn to these providers.",
 		)
 	}
 	if m.page == home && count >= 10 {
@@ -302,6 +317,28 @@ func (m *Model) listView(p palette) string {
 		lines = append(lines, m.overview...)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m *Model) listLine(r row, selected bool, width int, p palette) string {
+	label := m.rowLabel(r)
+	if selected {
+		label = "› " + label
+	} else {
+		label = "  " + label
+	}
+	if m.width < narrow && m.page == settings {
+		label = strings.Split(r.hint, " · ")[0] + " " + label
+	}
+	if m.width >= narrow && r.hint != "" {
+		hint := m.rowHint(r.hint, label, width)
+		left := max(width-lipgloss.Width(hint)-3, 1)
+		label = lipgloss.NewStyle().Width(left).Render(ansi.Truncate(label, left, "…")) + "  " + hint
+	}
+	label = ansi.Truncate(label, width, "…")
+	if selected {
+		return p.focus.Width(width).Render(label)
+	}
+	return label
 }
 
 func (m *Model) contextFooter() string {
@@ -337,9 +374,9 @@ func (m *Model) contextFooter() string {
 
 	if m.page == providers {
 		if m.width < narrow {
-			return "s Scan  f File  n Notes  ?"
+			return "g Sync  s Scan  f File  n Notes"
 		}
-		return "Enter Open  s Scan  n Notes  m Topics  f File  p Project  r Refresh  ?"
+		return "g Sync memories  s Scan  n Notes  m Topics  f File  p Project  r Refresh  ?"
 	}
 	if m.privateScan() {
 		return "Space Pick  r Review  / Filter  s Rescan  f File  Enter View  Esc"
@@ -349,6 +386,12 @@ func (m *Model) contextFooter() string {
 }
 
 func (m *Model) pageFooter() string {
+	if m.page == providerSync {
+		if m.width < narrow {
+			return "Space Pick  x None  Enter Review"
+		}
+		return "Space Toggle  a All  x Clear  Enter Review  Esc Back"
+	}
 	if m.page == preferences {
 		return m.preferenceFooter()
 	}
@@ -374,6 +417,9 @@ func (m *Model) pageFooter() string {
 }
 
 func (m *Model) confirmFooter() string {
+	if m.prompt == autoSync {
+		return "y Enable  Esc Cancel  ↑↓ Scroll"
+	}
 	if m.toggleDuplicates != nil {
 		return "y Confirm  d Duplicates  Esc"
 	}
@@ -389,7 +435,7 @@ func (m *Model) footer() string {
 	}
 	switch m.page {
 	case share:
-		return "Enter Preview   Esc Back"
+		return m.shareFooter()
 	case unavailable:
 		if m.cancel != nil {
 			return ""
@@ -434,7 +480,7 @@ func (m *Model) footer() string {
 		}
 		return "Space Pick  a All  p Project  g Agents  r Review  Enter View  Esc Back"
 	case home:
-		return "Enter Open  w Switch  / Search  i Import  r Sync  x Review  ? Help  q Quit"
+		return "Enter Open  g Sync setup  / Search  i Import  r Refresh  x Review  ? Help"
 	default:
 		return "↑↓  Move    Enter  Select    Esc  Back"
 	}
@@ -456,13 +502,7 @@ func (m *Model) title() string {
 			return "Choose a saved suggestion"
 		}
 	case share:
-		if m.shareVault.CanPublish(m.shareNote) {
-			return "Share memory"
-		}
-		if len(m.prefs.Enabled()) == 0 {
-			return "Save a portable memory"
-		}
-		return "Portable memory or active rule?"
+		return "Save a portable memory"
 	case choose:
 		if m.source == firstRun {
 			return firstRun
@@ -577,6 +617,7 @@ func (m *Model) providerRows() []row {
 	var rows []row
 	list := m.prefs.Enabled()
 	if m.page == share {
+		list = nil
 		if m.shareVault.CanPublish(m.shareNote) {
 			list = append([]string{vaultPage}, list...)
 		}
@@ -590,11 +631,11 @@ func (m *Model) providerRows() []row {
 		if m.page == choose || m.page == destinations {
 			label = mark(slices.Contains(m.choices, name)) + name
 		}
-		hint := map[string]string{"kiro": "v3", "antigravity": "CLI", "cursor": "Project · preview only"}[name]
+		hint := map[string]string{kiroName: "v3", "antigravity": "CLI", "cursor": "Project · preview only"}[name]
 		if m.page == choose && m.source == firstRun {
 			hint = m.sources[i].Status
 		}
-		if m.page == share {
+		if m.page == share || m.page == guidance {
 			hint = shareHint(name)
 		}
 		rows = append(rows, row{label: label, hint: hint, index: i})
@@ -634,7 +675,7 @@ func (m *Model) smallFooter() string {
 	case notes:
 		return "a Add  e Edit  v Suggest  s Share"
 	case home:
-		return "/ Search  w Switch  i Import  ?"
+		return "g Sync  / Search  w Switch  ?"
 	case adopt:
 		return "s Skills only  r Review  Esc"
 	case scan:
@@ -668,10 +709,13 @@ func (m *Model) smallFooter() string {
 
 func (m *Model) rowLabel(r row) string {
 	if m.width < narrow {
+		if m.page == home && r.label == providerSync {
+			return "g  " + providerSync
+		}
 		if m.page == home && r.label == adopt && m.reviewHint != "" {
 			return "Review · " + m.reviewHint
 		}
-		if m.page == share {
+		if m.page == share || m.page == guidance {
 			return clean(r.label + " · " + r.hint)
 		}
 	}
@@ -680,6 +724,9 @@ func (m *Model) rowLabel(r row) string {
 
 func (m *Model) rowHint(value, label string, width int) string {
 	hint := clean(value)
+	if m.page == notes && m.width >= wideMemories {
+		return ansi.Truncate(hint, width*2/3, "…")
+	}
 	if m.page == notes || m.page == scan {
 		return ansi.Truncate(hint, width/2, "…")
 	}

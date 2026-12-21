@@ -45,25 +45,26 @@ func (m *Model) providerNotes(tool string) tea.Cmd {
 		m.status = "No saved notes here for " + tool
 		return nil
 	}
-	cfg, open := m.prefs.Config, m.open
-	cfg.ReadOnly = true
+	prefs, open := m.prefs, m.open
+	prefs.Config.ReadOnly = true
 	scope := models.Scope{Project: m.project}
 	return m.run("Loading memories", false, func(ctx context.Context) result {
-		db, err := open(ctx, cfg)
+		db, err := open(ctx, prefs.Config)
 		if err != nil {
 			return result{err: err}
 		}
 		defer db.DB.Close()
 		list, err := db.ListBySource(ctx, scope, tool)
-		return result{err: err, apply: func(ui *Model) {
-			if len(list) == 0 {
+		if err != nil {
+			return result{err: err}
+		}
+		if len(list) == 0 {
+			return result{apply: func(ui *Model) {
 				ui.saved[tool] = 0
 				ui.status = "No saved notes here for " + tool
-				return
-			}
-			ui.goTo(notes)
-			ui.noteProvider, ui.memories = tool, list
-		}}
+			}}
+		}
+		return loadedMemories(ctx, prefs, list, func(ui *Model) { ui.noteProvider = tool })
 	})
 }
 

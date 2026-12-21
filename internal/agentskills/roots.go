@@ -55,17 +55,19 @@ func Roots(ctx context.Context, base, tool string, scope models.Scope, roots []s
 	return items, nil
 }
 
-// Ancestors keeps every same-name candidate at its authored scope.
-func Ancestors(ctx context.Context, base, tool, dir string, scope models.Scope) ([]models.Artifact, error) {
+// Ancestors keeps candidates at their authored scope and counts skipped skill links.
+func Ancestors(ctx context.Context, base, tool, dir string, scope models.Scope) ([]models.Artifact, int, error) {
 	if err := scope.Validate(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var result []models.Artifact
 	names := map[string]int{}
+	d := discovery{tool: tool}
 	for _, level := range scope.Levels() {
-		items, err := Discover(ctx, base, tool, dir, level)
+		d.scope = level
+		items, err := d.scan(ctx, base, dir)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		for _, item := range items {
 			names[path.Base(item.Path)]++
@@ -77,5 +79,5 @@ func Ancestors(ctx context.Context, base, tool, dir string, scope models.Scope) 
 			result[i].Warnings = append(result[i].Warnings, "Multiple scopes supply this skill. Review shadowing.")
 		}
 	}
-	return result, nil
+	return result, d.skippedLinks, nil
 }

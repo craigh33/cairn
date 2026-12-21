@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -27,7 +28,7 @@ func (m *Model) chooseDestination() tea.Cmd {
 		connection = cli.VaultPlan{}
 	}
 	m.shareVault = connection
-	m.page, m.pos, m.status = share, 0, scopeLabel(note.Scope)+" · Choose a destination to preview"
+	m.page, m.pos, m.status = share, 0, scopeLabel(note.Scope)+" · Choose how to use this note"
 	return nil
 }
 
@@ -41,19 +42,46 @@ func (m *Model) shareDestination() tea.Cmd {
 	if project == "" {
 		w.Project, w.Repo = "", ""
 	}
-	if tool == portable || w.Project == project {
+	if tool == portable || project == "" || w.Project == project && w.Repo != "" {
 		return m.previewShare(w)
 	}
 	w.Project = project
-	return m.input("Repository directory for "+project, "", func(dir string) tea.Cmd {
+	return m.repositoryDirectory(w, "Preview "+tool+" instructions", func(dest cli.Workspace) tea.Cmd {
+		m.page = m.back
+		return m.previewShare(dest)
+	})
+}
+
+func (m *Model) repositoryDirectory(w cli.Workspace, purpose string, submit func(cli.Workspace) tea.Cmd) tea.Cmd {
+	var dir string
+	if current, err := (cli.Workspace{Root: w.Root}).AdoptionScope(); err == nil && current.Project == w.Project {
+		dir = current.Repo
+	}
+	m.detail = purpose
+	return m.input("Repository directory for "+w.Project, dir, func(dir string) tea.Cmd {
+		if strings.HasPrefix(dir, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				m.status = "Enter an absolute path"
+				return nil
+			}
+			dir = filepath.Join(home, dir[2:])
+		}
 		if !filepath.IsAbs(dir) {
-			m.status = "Enter an absolute repository path"
+			m.status = "Enter an absolute path or use ~/"
 			return nil
 		}
 		w.Repo = filepath.Clean(dir)
-		m.page = share
-		return m.previewShare(w)
+		if _, err := w.ManagedRoot(); err != nil {
+			m.status = err.Error()
+			return nil
+		}
+		return submit(w)
 	})
+}
+
+func (m *Model) repositoryEntry() string {
+	return m.detail + "\nEnter the project root path.\nExample · ~/Repos/my-project\n" + m.field.View()
 }
 
 func (m *Model) previewShare(w cli.Workspace) tea.Cmd {
@@ -69,7 +97,7 @@ func (m *Model) previewShare(w cli.Workspace) tea.Cmd {
 			}
 			defer db.DB.Close()
 			plan, err = w.PreparePortable(ctx, db, note)
-			warning = "This inactive copy can be shared by your dotfiles repository."
+			warning = "Your dotfiles can share this memory. Connected providers can receive it on startup."
 		} else {
 			plan, warning, err = w.ShareMemory(ctx, note)
 		}
@@ -96,29 +124,35 @@ func (m *Model) confirmShare(w cli.Workspace, plan cli.Review, note models.Memor
 		appendChange(&b, plan, file)
 	}
 	m.ask(title, b.String(), func() tea.Cmd {
-		open, cfg := m.open, m.prefs.Config
-		return m.run("Sharing the reviewed copy", true, func(ctx context.Context) result {
-			db, err := open(ctx, cfg)
-			if err != nil {
+		return m.applyShare(w, plan, note, files[0].Path)
+	})
+}
+
+func (m *Model) applyShare(w cli.Workspace, plan cli.Review, note models.Memory, path string) tea.Cmd {
+	open, prefs, list := m.open, m.prefs, m.memories
+	return m.run("Sharing the reviewed copy", true, func(ctx context.Context) result {
+		db, err := open(ctx, prefs.Config)
+		if err != nil {
+			return result{err: err}
+		}
+		defer db.DB.Close()
+		current, err := db.Get(ctx, note.ID)
+		if err != nil || !reflect.DeepEqual(current, note) {
+			return result{err: errors.New("memory changed, cancel and reopen Memories")}
+		}
+		if err = plan.Apply(); err != nil {
+			return result{err: err}
+		}
+		if w.Tool == portable {
+			if err = db.ConfirmPortable(ctx, w.Root, note); err != nil {
 				return result{err: err}
 			}
-			defer db.DB.Close()
-			current, err := db.Get(ctx, note.ID)
-			if err != nil || !reflect.DeepEqual(current, note) {
-				return result{err: errors.New("memory changed, cancel and reopen Memories")}
-			}
-			if err = plan.Apply(); err != nil {
+			if err = cli.SyncAfterSave(ctx, prefs.Config, db); err != nil {
 				return result{err: err}
 			}
-			if w.Tool == portable {
-				if err = db.ConfirmPortable(ctx, w.Root, note); err != nil {
-					return result{err: err}
-				}
-			}
-			return result{apply: func(ui *Model) {
-				ui.goTo(notes)
-				ui.status = "Saved to " + filepath.Join(plan.Destination, files[0].Path)
-			}}
+		}
+		return loadedMemories(ctx, prefs, list, func(ui *Model) {
+			ui.status = "Saved to " + filepath.Join(plan.Destination, path)
 		})
 	})
 }
@@ -176,4 +210,14 @@ func shareHint(name string) string {
 	default:
 		return "Active guidance"
 	}
+}
+
+func (m *Model) shareFooter() string {
+	if len(m.prefs.Enabled()) == 0 {
+		return "Enter Preview  g Sync  Esc Back"
+	}
+	if m.width < narrow {
+		return "Enter  g Sync  e Instructions"
+	}
+	return "Enter Preview  g Sync to providers  e Export as instructions  Esc Back"
 }

@@ -45,6 +45,6 @@ On Windows or without Homebrew, [verify and run the binary](docs/releases/README
 
 ### First launch
 
-Run `cairn` in your project. If prompted, choose providers with **Space** and save with **Enter**. Cairn reuses saved choices automatically. Open **Memories** and press **/** to search, or press **i** on Overview to [import a memory](docs/usage.md#bring-in-existing-memories).
+Run `cairn` from any directory. Choose providers with **Space** and **Enter**, then review [automatic memory sync](docs/usage.md#sync-to-your-providers). On an existing installation, press **g** on Overview. With your approval, Cairn saves eligible memories in `.cairn` and sends personal and project notes to your chosen providers in every new session. Open **Memories** and press **/** to search, or press **i** on Overview to [import a memory](docs/usage.md#bring-in-existing-memories).
 
 [User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Architecture](docs/architecture/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

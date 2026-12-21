@@ -166,7 +166,7 @@ func (m *Model) providerDetails(lines []string, count int) []string {
 				saved += "   n Open"
 			}
 		}
-		lines = append(lines, "", saved, memory)
+		lines = append(lines, "", "g  Sync memories with providers", saved, memory)
 	}
 	if !p.NeedsProject {
 		lines = append(
@@ -185,6 +185,13 @@ func (m *Model) providerDetails(lines []string, count int) []string {
 }
 
 func (m *Model) providerKey(key string) tea.Cmd {
+	if key == "g" {
+		if m.pendingImports() || len(m.selected) > 0 {
+			m.status = "Finish imports or clear selections before sharing"
+			return nil
+		}
+		return m.openSync()
+	}
 	if m.pendingImports() && key == "n" {
 		m.status = "b Review imports before opening saved notes"
 		return nil
@@ -328,7 +335,11 @@ func (m *Model) finishScan(work []cli.Workspace, results map[string]inventoryRes
 		}
 		return
 	}
-	m.status = fmt.Sprintf("%d scanned · %d failed · Enter opens results", len(work)-failed, failed)
+	detail := "Enter opens results"
+	if r := results[claudeName]; r.err == nil && r.warnings != "" {
+		detail = strings.TrimSpace(r.warnings)
+	}
+	m.status = fmt.Sprintf("%d scanned · %d failed · %s", len(work)-failed, failed, detail)
 }
 
 func (m *Model) openInventory(w cli.Workspace, r inventoryResult, src noteSource) {

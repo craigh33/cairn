@@ -1,0 +1,140 @@
+package tui_test
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
+)
+
+func TestMemoryRows(t *testing.T) {
+	s, home := fresh(t)
+	const dir = ".claude/projects/alpha/memory/"
+	fixture(t, home, dir+"topic.md", "---\nname: example\ndescription: Use local fixtures\n---\nKeep tests isolated.")
+	fixture(t, home, dir+"other.md", "---\nname: Another topic\n---\nMore details.")
+	fixture(t, home, dir+"third.md", "Check generated files")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	for _, width := range []int{80, 120} {
+		s.model.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		s.show("Use local fixtures")
+		s.show("Another topic")
+		s.show("Source claude · Private")
+		s.show("alpha-")
+		s.show("revision 1")
+		if strings.Contains(s.model.View().Content, "---") {
+			t.Fatal("frontmatter shown in list")
+		}
+	}
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.press('j')
+	s.press('j')
+	s.show("Source claude · Private")
+	for line := range strings.SplitSeq(s.model.View().Content, "\n") {
+		if ansi.StringWidth(line) > 36 {
+			t.Fatal("memory list overflowed narrow terminal")
+		}
+	}
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "isolated"})
+	s.press(tea.KeyEnter)
+	s.show("Use local fixtures")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Source claude · revision 1")
+	s.show("name: example")
+	s.show("Keep tests isolated.")
+}
+
+func TestMemoryCopy(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Check reviews"})
+	s.press('\x13')
+	s.show("Save private memory?")
+	s.complete(s.press('y'))
+	s.show("Source cairn · Private")
+	s.press('s')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.show("Private + .cairn")
+	s.press('e')
+	s.model.Update(tea.PasteMsg{Content: " before merging"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.show("revision 2")
+	if strings.Contains(s.model.View().Content, "Private + .cairn") {
+		t.Fatal("old copy shown as current")
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Differs from .cairn")
+	s.press(tea.KeyEsc)
+	s.press('d')
+	s.complete(s.press('y'))
+	s.show("No notes")
+}
+
+func TestMemoryDelivery(t *testing.T) {
+	s, home := fresh(t)
+	run := func(args ...string) {
+		t.Helper()
+		var diagnostics strings.Builder
+		cmd := cli.Command(
+			"test",
+			io.Discard,
+			&diagnostics,
+			func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+				if cfg.ReadOnly {
+					return sqlite.Preview(ctx, cfg.Database)
+				}
+				return sqlite.Open(ctx, cfg.Database)
+			},
+			nil,
+		)
+		cmd.SetArgs(args)
+		cmd.SetIn(strings.NewReader(fmt.Sprintf(`{"cwd":%q,"hook_event_name":"SessionStart"}`, home)))
+		if err := cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err, diagnostics.String())
+		}
+	}
+	run("sync", "--to", "claude,codex", "--apply")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Review the test plan"})
+	s.press('\x13')
+	s.show("Save memory for sync?")
+	s.show("copies eligible memories")
+	s.complete(s.press('y'))
+	s.show("Ready for claude, codex")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('r'))
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Private + .cairn")
+	s.show("Ready for claude, codex")
+	run("agent", "portable", "codex")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Active in codex · sent as startup memory")
+	s.show("Ready for claude · awaiting a new session")
+	s.press(tea.KeyEsc)
+	s.show("Active in codex · Ready for claude")
+	s.press('e')
+	s.model.Update(tea.PasteMsg{Content: " again"})
+	s.press('\x13')
+	s.show("Save memory for sync?")
+	s.complete(s.press('y'))
+	if strings.Contains(s.model.View().Content, "Active in") {
+		t.Fatal("new revision inherited a delivery")
+	}
+}

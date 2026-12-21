@@ -11,6 +11,12 @@ This is a documentation review of local Kiro IDE and CLI behaviour on
 12 December 2026. Cairn reads steering and local skill candidates. The paths and version
 thresholds below come from Kiro's documentation. The CLI version check below covers the terminal surface only.
 
+## Automatic memory sync
+
+For **Kiro CLI v3**, choose `kiro` under [**g** on Overview](README.md#automatic-memory-sync). Review `cairn agent portable kiro` before enabling it. The CLI loads [global hooks](https://kiro.dev/docs/hooks/) automatically from `~/.kiro/hooks/`. Cairn writes `cairn.json` there using the `v1` file format. Setup requires the default `KIRO_HOME`.
+
+The [`SessionStart` trigger](https://kiro.dev/docs/hooks/types/) adds synced notes across projects as context. For output over 3,000 characters, Kiro CLI 3.6 and later save the full text to a file and give the agent a preview and the file path. Tests cover the file and output format. Live delivery remains unverified. This setup excludes Kiro IDE and CLI v2.
+
 ## Transfer plan
 
 | Content | Planned read into Cairn | Planned write to Kiro |

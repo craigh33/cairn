@@ -170,9 +170,6 @@ func (a *adoptionScan) read(ctx context.Context, o transfer, label string) {
 		a.Notices = append(a.Notices, label+err.Error())
 		return
 	}
-	if diagnostics.Len() > 0 && o.project == "" {
-		a.Notices = append(a.Notices, label+strings.TrimSpace(diagnostics.String()))
-	}
 	scope := models.Scope{Project: o.project}
 	docs, err := reader.Instructions(ctx, scope)
 	if err != nil {
@@ -181,6 +178,9 @@ func (a *adoptionScan) read(ctx context.Context, o transfer, label string) {
 		a.Items = append(a.Items, docs...)
 	}
 	skills, err := reader.Skills(ctx, scope)
+	if diagnostics.Len() > 0 && (o.project == "" || o.from == claudeTool) {
+		a.Notices = append(a.Notices, label+strings.TrimSpace(diagnostics.String()))
+	}
 	if err != nil {
 		a.Notices = append(a.Notices, label+"skills skipped · "+err.Error())
 	} else {

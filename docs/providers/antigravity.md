@@ -12,6 +12,12 @@ Reviewed Google’s live documentation on 12 December 2026. The sources describe
 | Learned knowledge | Read approved rules and skills created by `/learn` through the same paths. A separately supplied note stays inactive. | No verified interface for a private memory store. Never restore a note as an active rule implicitly. |
 | Workflows and managed content | Report naming collisions with legacy workflows. Exclude plugin content, generated scripts, session history and proposal artefacts from automatic import. | No workflow migration, execution, plugin or cloud writes. |
 
+## Automatic memory sync
+
+Choose `antigravity` under [**g** on Overview](README.md#automatic-memory-sync). Cairn adds `cairn agent portable antigravity` to the `cairn` group's `SessionStart` handlers in `~/.gemini/config/hooks.json`. [Google's global file](https://antigravity.google/docs/hooks/) is shared by the App, CLI and IDE. Review the command for every client that can load it. Inspect active hooks with `/hooks` in the CLI or **Customizations → Hooks** in the IDE.
+
+Cairn requires matching root and current conversation IDs. It skips subagents and events missing those IDs. The user hook returns notes across projects in an `injectSteps` user message. Tests cover the file and response format. Signed-in delivery remains unverified.
+
 ## Project memory and hooks
 
 [Switch agent](../usage.md#use-antigravity) installs the project skill at `.agents/skills/cairn/SKILL.md`. Codex can read the same file. Ordinary project decisions and the handoff remain in Cairn. Keep a trusted `cairn` on PATH. Review any competing personal skill through `/skills`. CLI-only global skills can shadow the workspace. Custom hooks, competing local skill paths and excluded or conflicting destinations require review.
@@ -20,7 +26,7 @@ Reviewed Google’s live documentation on 12 December 2026. The sources describe
 
 | Event | Cairn behaviour |
 | --- | --- |
-| `SessionStart` | Refresh eligible project notes. Return one `injectSteps` user message with approved preferences, search and handoff hints as applicable. Raw notes and handoff text stay private until requested. |
+| `SessionStart` | Refresh eligible project notes. Return one `injectSteps` user message with approved preferences, search and handoff hints as applicable. This project hook omits note and handoff text. |
 | `PreInvocation` | With capture enabled, check `lastUserInput` locally only when `invocationNum` is zero. Skip later invocations and duplicate wording. Return an empty object so capture adds no conversation steps. Review suggestions in Cairn with **v**. |
 
 Both events require matching nonempty `conversationId` and `rootConversationId`, one workspace path and a client working directory equal to the approved repository root. Google documents the root ID from CLI 1.5.22 and App 2.38.0. The hook process can start elsewhere. Cairn ignores missing identity, multiple workspaces, subagents and events over 64 KiB. It never opens transcript or artifact paths from the payload. The client may retain an injected message in conversation history. Withdrawals apply to new sessions.

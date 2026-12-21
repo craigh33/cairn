@@ -4,7 +4,15 @@
 
 Reviewed the [memory and instruction guide](https://code.claude.com/docs/en/memory)
 and [skills guide](https://code.claude.com/docs/en/skills) on 12 December 2026
-for the local terminal client. The initial review used published documentation. The subsequent isolated client checks below cover a single build and session configuration.
+for the local terminal client. The initial review used published documentation. Each isolated client check below names the tested configuration.
+
+## Automatic memory sync
+
+Choose `claude` under [**g** on Overview](README.md#automatic-memory-sync). Cairn adds `cairn agent portable claude` to `SessionStart` in `~/.claude/settings.json`. Setup requires the default `CLAUDE_CONFIG_DIR`.
+
+Review the command in `/hooks`. Interactive Claude Code waits for [workspace trust](https://code.claude.com/docs/en/hooks#workspace-trust), including for user hooks. Review the folder before trusting it. Print mode (`claude -p`) can run settings hooks without that prompt. In the [isolated print-mode test](switching.md#user-hook-check), the initial system message included both personal and project notes outside a checkout.
+
+[Claude Code](https://code.claude.com/docs/en/hooks) saves hook output over 10,000 characters in the session directory and sends a preview and path to the model.
 
 ## Optional project startup
 
@@ -79,6 +87,12 @@ Look for `<name>/SKILL.md` under `~/.claude/skills/` and project or nested
 enterprise takes priority over personal, then project. A nested skill can
 remain available under a directory-qualified name. Exclude the reserved
 `synced` cache. Report collisions before installing a second copy.
+
+Cairn skips unsupported symbolic links directly under `skills/` and reports
+how many it skipped. Other skills, instructions and rules remain available.
+For a link to `~/.agents/skills/`, review the original folder and scan Codex
+with `cairn scan --from codex`. Check the invocation controls before importing.
+Cairn never follows these links and rejects links inside a skill bundle.
 
 Keep relative references, supporting files and frontmatter together.
 [Invocation controls](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill)

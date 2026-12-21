@@ -3,8 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -131,17 +129,7 @@ func (m *Model) reviewScope(project string) tea.Cmd {
 		w.Repo = m.repo
 		return m.previewUpdates(w)
 	}
-	wd, _ := os.Getwd()
-	return m.input("Repository directory for "+project, wd, func(path string) tea.Cmd {
-		if !filepath.IsAbs(path) {
-			m.status = "Enter an absolute path"
-			return nil
-		}
-		w.Repo = filepath.Clean(path)
-		if _, err := w.ManagedRoot(); err != nil {
-			m.status = err.Error()
-			return nil
-		}
+	return m.repositoryDirectory(w, "Review provider file updates", func(w cli.Workspace) tea.Cmd {
 		prefs := m.prefs
 		if err := prefs.Change(config.ProjectKey, project+"="+w.Repo); err != nil {
 			m.status = err.Error()

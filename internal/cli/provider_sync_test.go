@@ -1,0 +1,162 @@
+package cli_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+func checkSyncProviders(t *testing.T, want ...string) config.Settings {
+	t.Helper()
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cli.SyncProviders(prefs); !slices.Equal(got, want) || cli.ProviderSyncEnabled(prefs) != (len(want) > 0) {
+		t.Fatalf("sync providers %v, want %v", got, want)
+	}
+	return prefs
+}
+
+func TestProviderSync(t *testing.T) {
+	home, _ := switchHome(t)
+	const original = `{"env":{"API_KEY":"SYNTHETIC_PRIVATE"}}`
+	write(t, home, ".claude/settings.json", original)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "pond", "Use native plants"))[0]
+	runProject(t, 0, "memory", "add", "token=SYNTHETIC_PRIVATE")
+	n := privateVersion(t, id)
+	var output bytes.Buffer
+	cmd := cli.Command("test", &output, &output, switchStore, nil)
+	cmd.SetArgs([]string{"sync", "--to", "claude,codex"})
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	preview := output.String()
+	if strings.Contains(preview, "SYNTHETIC_PRIVATE") || strings.Contains(preview, n.Content) {
+		t.Fatal("preview disclosed credentials or note text")
+	}
+	for _, want := range []string{"Preview only", "claude, codex", "1 to copy", "1 skipped", "every session, across projects"} {
+		if !strings.Contains(preview, want) {
+			t.Fatalf("missing %q in preview", want)
+		}
+	}
+	checkSyncProviders(t)
+	checkFile(t, filepath.Join(home, ".claude/settings.json"), original)
+	for _, path := range []string{".codex/hooks.json", filepath.Join(".cairn", n.Path)} {
+		if _, err := os.Stat(filepath.Join(home, path)); !os.IsNotExist(err) {
+			t.Fatal("preview wrote a file", path)
+		}
+	}
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	checkSyncProviders(t, "claude", "codex")
+	checkFile(t, filepath.Join(home, ".cairn", n.Path), n.Content)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	checkSyncProviders(t, "codex")
+	if strings.TrimSpace(portableStart(t, "claude", startEvent)) != "{}" {
+		t.Fatal("removed provider received memories")
+	}
+}
+
+func TestProviderSyncRevocation(t *testing.T) {
+	home, _ := switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Original note"))[0]
+	n := privateVersion(t, id)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	_ = portableStart(t, "codex", startEvent)
+	runProject(t, 0, "sync", "--to", "none")
+	prefs := checkSyncProviders(t, "codex")
+	if got := cli.MemoryDeliveries(t.Context(), prefs, []models.Memory{n})[id]; !slices.Equal(
+		got.Active,
+		[]string{"codex"},
+	) {
+		t.Fatal("preview revoked the active delivery", got)
+	}
+	runProject(t, 0, "sync", "--to", "none", "--apply")
+	checkSyncProviders(t)
+	if strings.TrimSpace(portableStart(t, "codex", startEvent)) != "{}" {
+		t.Fatal("revoked hook still delivered memories")
+	}
+	next := strings.Fields(runProject(t, 0, "memory", "add", "Later note"))[0]
+	later := privateVersion(t, next)
+	runRefresh(t)
+	checkFile(t, filepath.Join(home, ".cairn", n.Path), n.Content)
+	if _, err := os.Stat(filepath.Join(home, ".cairn", later.Path)); !os.IsNotExist(err) {
+		t.Fatal("revoked sync published a new note")
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	prefs = checkSyncProviders(t, "codex")
+	checkFile(t, filepath.Join(home, ".cairn", later.Path), later.Content)
+	got := cli.MemoryDeliveries(t.Context(), prefs, []models.Memory{n})[id]
+	if !slices.Equal(got.Ready, []string{"codex"}) || len(got.Active) != 0 {
+		t.Fatal("reapproval inherited an old receipt", got)
+	}
+}
+
+func TestProviderSyncDrift(t *testing.T) {
+	switchHome(t)
+	prefs := checkSyncProviders(t)
+	p, err := cli.PrepareProviderSync(t.Context(), prefs, switchStore, []string{"claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	if p.Apply(t.Context(), switchStore) == nil {
+		t.Fatal("stale approval replaced a newer decision")
+	}
+	checkSyncProviders(t, "codex")
+}
+
+func TestProviderSyncRestore(t *testing.T) {
+	home, _ := switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Keep a copy"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	if !strings.Contains(portableStart(t, "codex", startEvent), "Keep a copy") {
+		t.Fatal("missing initial delivery")
+	}
+	checkRestore := func() {
+		t.Helper()
+		runRefresh(t)
+		prefs := checkSyncProviders(t)
+		n := privateVersion(t, id)
+		got := cli.MemoryDeliveries(t.Context(), prefs, []models.Memory{n})[id]
+		if got.Copy != cli.CopyCurrent || len(got.Active)+len(got.Ready) != 0 ||
+			strings.TrimSpace(portableStart(t, "codex", startEvent)) != "{}" {
+			t.Fatal("restored library inherited local approval or receipts", got)
+		}
+	}
+	root, backup := filepath.Join(home, ".cairn"), filepath.Join(home, "backup")
+	if err := os.Rename(root, backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(root, os.DirFS(backup)); err != nil {
+		t.Fatal(err)
+	}
+	checkRestore()
+	fresh := privateHome(t)
+	t.Chdir(fresh)
+	for _, dir := range []string{".cairn", ".codex"} {
+		if err := os.CopyFS(filepath.Join(fresh, dir), os.DirFS(filepath.Join(home, dir))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkRestore()
+}
+
+func TestProviderSyncInvalidSettings(t *testing.T) {
+	home, _ := switchHome(t)
+	const claude = `{"permissions":{"allow":[]}}`
+	const codex = `{"hooks":{"SessionStart":{}},"custom":"SYNTHETIC_PRIVATE"}`
+	write(t, home, ".claude/settings.json", claude)
+	write(t, home, ".codex/hooks.json", codex)
+	runProject(t, 1, "sync", "--to", "claude,codex", "--apply")
+	checkFile(t, filepath.Join(home, ".claude/settings.json"), claude)
+	checkFile(t, filepath.Join(home, ".codex/hooks.json"), codex)
+	checkSyncProviders(t)
+}

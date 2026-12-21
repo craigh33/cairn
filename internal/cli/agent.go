@@ -102,17 +102,17 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 }
 
 func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
-	group := &cobra.Command{Use: "agent", Short: "Work only with memories of the approved repository"}
+	group := &cobra.Command{Use: "agent", Short: "Access approved project or portable memories"}
 	group.AddCommand(agentStatusCommand(out, diagnostics))
 	for _, use := range []string{
 		"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect",
-		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER",
+		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER", "portable PROVIDER",
 	} {
 		words := strings.Fields(use)
 		sub := &cobra.Command{Use: use, Args: cobra.ExactArgs(len(words) - 1)}
 		sub.RunE = func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if words[0] == sessionStart || words[0] == capture {
+			if words[0] == sessionStart || words[0] == capture || words[0] == "portable" {
 				const timeout = 2 * time.Second
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -136,6 +136,9 @@ func runAgent(
 	out, diagnostics io.Writer,
 	open OpenStore,
 ) error {
+	if action == "portable" {
+		return portableSession(ctx, args[0], input, out, open)
+	}
 	if (action == sessionStart || action == capture) && args[0] == antigravityTool {
 		return antigravityHook(ctx, action, input, out, diagnostics, open)
 	}
