@@ -28,6 +28,7 @@ type sourceKey struct{ channel, root, id string }
 type comparisonSet struct {
 	preview bool
 	history map[sourceKey]repository.History
+	deleted map[string]repository.PortableDeletion
 	seen    map[sourceKey]bool
 	pending []MemoryConflict
 	cfg     config.Config
@@ -53,14 +54,9 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 	}
 	key := sourceKey{channel, dir, n.ID}
 	set := r.comparisons
-	h, known := set.history[key]
-	var legacy string
-	if !known {
-		h = repository.History{Channel: channel, Root: dir, ID: n.ID}
-		legacy, err = r.db.Baseline(ctx, dir, n.ID)
-		if err != nil {
-			return err
-		}
+	h, legacy, err := r.sourceHistory(ctx, key, n)
+	if err != nil {
+		return err
 	}
 	// An approved vault move can change the private native path while
 	// the exact, previously accepted portable export stays at the old path.
@@ -108,6 +104,44 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 		}
 	}
 	return nil
+}
+
+func (r *refresh) sourceHistory(
+	ctx context.Context,
+	key sourceKey,
+	n models.Memory,
+) (repository.History, string, error) {
+	set := r.comparisons
+	if h, ok := set.history[key]; ok {
+		return h, "", nil
+	}
+	h := repository.History{Channel: key.channel, Root: key.root, ID: key.id}
+	if key.channel != repository.PortableSource || r.byID[key.id].ID != "" {
+		legacy, err := r.db.Baseline(ctx, key.root, key.id)
+		return h, legacy, err
+	}
+	// A new checkout inherits only the deletion. A previously seen copy stays
+	// quiet, while any other version of the same ID needs a fresh decision.
+	if set.deleted == nil {
+		var err error
+		set.deleted, err = r.db.PortableDeletions(ctx, "")
+		if err != nil {
+			return h, "", err
+		}
+	}
+	d, ok := set.deleted[key.id]
+	if !ok {
+		return h, "", nil
+	}
+	hash, err := service.Fingerprint(n)
+	if err != nil {
+		return h, "", err
+	}
+	h.Agreement.Deleted = d.Revision
+	if slices.Contains(d.Fingerprints, hash) {
+		h.Agreement.Accepted = hash
+	}
+	return h, "", nil
 }
 
 func (r *refresh) reportMissing(prefs config.Settings) {

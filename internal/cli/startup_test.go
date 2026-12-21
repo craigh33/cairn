@@ -136,6 +136,28 @@ func TestSessionRespectsDeletedTopic(t *testing.T) {
 	}
 }
 
+func TestSessionStart_movedLibrary(t *testing.T) {
+	home, _ := switchHome(t)
+	root, moved := filepath.Join(home, ".cairn"), filepath.Join(home, "moved")
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Use cedar"))[0]
+	runProject(t, 0, "memory", "push", id)
+	runProject(t, 0, "memory", "delete", "--revision", "1", id)
+	if err := os.Rename(root, moved); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CAIRN_ROOT", moved)
+	runProject(t, 0, "switch", "codex", "--project", "garden", "--on-start", "--apply")
+	if out := runProject(t, 0, "agent", "session-start", "codex"); strings.TrimSpace(out) != "{}" {
+		t.Fatal("deleted note triggered a startup notice", out)
+	}
+	write(t, moved, "projects/garden/notes/"+id+".md", "Use oak")
+	out := runProject(t, 0, "agent", "session-start", "codex")
+	if !strings.Contains(out, "incomplete") || strings.Contains(out, "cairn agent search") {
+		t.Fatal("expected a review notice without a search hint", out)
+	}
+	runProject(t, 1, "memory", "show", id)
+}
+
 func TestSessionRevocationDuringRefresh(t *testing.T) {
 	for _, change := range []string{"disconnect", "disable provider", "switch database", "disconnect during timeout"} {
 		t.Run(change, func(t *testing.T) {
