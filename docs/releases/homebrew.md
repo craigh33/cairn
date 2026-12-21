@@ -47,7 +47,14 @@ brew "craigh33/cairn/cairn"
 
 ### From a release candidate to stable
 
-The tap can lag GitHub releases. Run `brew update` and check `brew info craigh33/cairn/cairn` before removing the candidate. For switching agents, handoffs and project preferences, look for stable 0.2.0 or later.
+The tap can lag GitHub releases. Check the stable version first.
+
+```sh
+brew update
+brew info craigh33/cairn/cairn
+```
+
+**Only continue if Homebrew reports stable 0.2.0 or later.** If it still offers 0.1.0, keep `cairn-rc` installed. Version 0.1.0 cannot open the upgraded database.
 
 ```sh
 brew uninstall craigh33/cairn/cairn-rc
