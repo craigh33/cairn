@@ -29,16 +29,18 @@ const (
 	removeModule   = "remove"
 	copyModule     = "copy"
 	correctModule  = "correct"
+	shareModule    = "share"
 )
 
 // ModuleChange describes one reviewed operation on a qualified module or entry.
 type ModuleChange struct {
-	Action string     `json:"action"`
-	Key    string     `json:"key"`
-	Text   string     `json:"-"`
-	Code   string     `json:"approval"`
-	Info   ModuleInfo `json:"module"`
-	detail string
+	Action    string     `json:"action"`
+	Key       string     `json:"key"`
+	Text      string     `json:"-"`
+	Code      string     `json:"approval"`
+	Info      ModuleInfo `json:"module"`
+	Providers []string   `json:"providers,omitempty"`
+	detail    string
 }
 
 // Summary returns the private, human-readable review.
@@ -67,10 +69,10 @@ func (c ModuleChange) Review(ctx context.Context, prefs config.Settings, open Op
 	if err != nil {
 		return c, err
 	}
-	return c.preview(l)
+	return c.preview(ctx, prefs, l)
 }
 
-func (c ModuleChange) preview(l moduleLibrary) (ModuleChange, error) {
+func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l moduleLibrary) (ModuleChange, error) {
 	parts := strings.Split(c.Key, "/")
 	if len(parts) < 2 || len(parts) > 3 {
 		return c, errors.New("use alias/module or alias/module/entry")
@@ -88,6 +90,8 @@ func (c ModuleChange) preview(l moduleLibrary) (ModuleChange, error) {
 		return c.entryReview(*sub, parts[2])
 	}
 	switch c.Action {
+	case shareModule:
+		return c.sharingReview(ctx, prefs, *sub)
 	case removeModule:
 		if l.store == "" {
 			c.detail = "Forget the connection while offline. Any private corrections will become inaccessible. Disable instead to preserve your work."
@@ -125,6 +129,42 @@ func (c ModuleChange) preview(l moduleLibrary) (ModuleChange, error) {
 	return c, nil
 }
 
+func (c ModuleChange) sharingReview(
+	ctx context.Context,
+	prefs config.Settings,
+	sub subscription,
+) (ModuleChange, error) {
+	if !sub.Choice.Enabled {
+		return c, errors.New("enable this module before changing sharing")
+	}
+	sub.Choice.Providers = c.Providers
+	sub.Plugin.Modules = []models.ModuleSelection{sub.Choice}
+	manifest := models.Manifest{Version: 2, Entries: []models.Entry{}, Plugins: []models.Plugin{sub.Plugin}}
+	if err := manifest.Validate(); err != nil {
+		return c, err
+	}
+	plan := SourcePlan{subs: []subscription{sub}, Selected: []ModuleInfo{sub.info()}}
+	plan.reviewRecipients(ctx, prefs)
+	var b strings.Builder
+	fmt.Fprintf(&b, "Proposed · %s", sub.info().Summary())
+	sub.describe(&b, plan.Recipients)
+	if len(plan.Disconnected) > 0 {
+		fmt.Fprintf(&b, "\nAwaiting local sync approval · %s", strings.Join(plan.Disconnected, ", "))
+	}
+	if c.Info.Skills {
+		b.WriteString(
+			"\nSkill installation is on. Changing agents also changes skill access. Cairn removes managed copies that lose approval.",
+		)
+		for _, line := range plan.SkillReview {
+			b.WriteString("\n" + line)
+		}
+	}
+	b.WriteString("\nApproved agents may send content to hosted models.")
+	c.detail = b.String()
+	c.Code = digestJSON([]any{c.Code, sub.Choice, c.detail})[:16]
+	return c, ctx.Err()
+}
+
 func (c ModuleChange) entryReview(sub subscription, id string) (ModuleChange, error) {
 	n, ok := sub.State.Memory(id)
 	change, pending := sub.State.Pending[id]
@@ -156,7 +196,7 @@ func (c ModuleChange) entryReview(sub subscription, id string) (ModuleChange, er
 		}
 		c.detail = n.Content
 		if c.Action == correctModule {
-			c.detail += "\nPrivate edit\n" + c.Text
+			c.detail += "\nPrivate edit\n" + c.Text + "\nThe source stays unchanged. Approved agents may receive this correction."
 		}
 		if c.Action == copyModule {
 			c.detail += "\nCreate an independent local note eligible for sharing."
@@ -190,13 +230,16 @@ func (c ModuleChange) Apply(ctx context.Context, open OpenStore) error {
 	if err != nil {
 		return err
 	}
-	next, err := c.preview(l)
+	next, err := c.preview(ctx, prefs, l)
 	if err != nil || c.Code == "" || c.Code != next.Code {
 		return errors.New("module changed, review again")
 	}
 	sub := l.find(next.Info.Key)
 	switch c.Action {
-	case disableModule, enableModule, removeModule:
+	case disableModule, enableModule, removeModule, shareModule:
+		if c.Action == shareModule {
+			sub.Choice.Providers = c.Providers
+		}
 		err = l.configure(ctx, prefs, sub, c.Action)
 	case copyModule:
 		note, _ := sub.State.Memory(strings.TrimPrefix(c.Key, sub.key()+"/"))
@@ -257,7 +300,9 @@ func (l *moduleLibrary) configure(ctx context.Context, prefs config.Settings, s 
 		}
 		s.Grant = moduleGrant{}
 	} else {
-		s.Choice.Enabled = action == enableModule
+		if action != shareModule {
+			s.Choice.Enabled = action == enableModule
+		}
 		p.Modules[j] = s.Choice
 		if s.trusted {
 			s.Grant.Policy = s.policy()

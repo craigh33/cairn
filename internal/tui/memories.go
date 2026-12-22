@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -21,8 +22,15 @@ import (
 )
 
 func (m *Model) searchNotes(query string) tea.Cmd {
+	return m.readNotes("", query)
+}
+
+func (m *Model) moduleMemories(key string) tea.Cmd {
+	return m.readNotes(key, "")
+}
+
+func (m *Model) readNotes(module, query string) tea.Cmd {
 	prefs, open := m.prefs, m.open
-	local := m.page == modulesPage || m.localNotes
 	return m.run("Loading memories", false, func(ctx context.Context) result {
 		db, err := open(ctx, prefs.Config)
 		if err != nil {
@@ -33,13 +41,22 @@ func (m *Model) searchNotes(query string) tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		if local {
-			return loadedMemories(ctx, prefs, nil, list, func(ui *Model) {
-				ui.localNotes = true
-				ui.query = query
-			})
+		var skills []cli.ModuleSkill
+		var skillErr error
+		switch module {
+		case cli.LocalModule:
+			db = nil
+		case "":
+			skills, skillErr = cli.ModuleSkills(ctx, prefs, open)
 		}
-		return loadedMemories(ctx, prefs, db, list, func(ui *Model) { ui.query = query })
+		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+			ui.searchSkills = skills
+			if skillErr != nil && query != "" {
+				ui.status = "Skills unavailable · Showing memories only"
+			}
+			ui.noteModule = module
+			ui.query = query
+		})
 	})
 }
 
@@ -136,7 +153,7 @@ func (m *Model) removeNote() tea.Cmd {
 
 func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 	prefs, open := m.prefs, m.open
-	tool := m.noteProvider
+	tool, query, pos := m.noteProvider, m.query, m.pos
 	return m.run("Saving memory changes", true, func(ctx context.Context) result {
 		db, err := open(ctx, prefs.Config)
 		if err != nil {
@@ -166,6 +183,8 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 			return result{err: err}
 		}
 		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+			ui.query = query
+			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
 			ui.status = "Memory saved"
 			if value == "" {
 				ui.status = "Memory deleted"
@@ -187,6 +206,17 @@ func scopeLabel(scope models.Scope) string {
 	return scope.Project
 }
 
+func (m *Model) inModule(id string) bool {
+	if m.noteModule == "" {
+		return true
+	}
+	module, ok := m.moduleNotes[id]
+	if m.noteModule == cli.LocalModule {
+		return !ok && !strings.Contains(id, "/")
+	}
+	return ok && m.noteModule == module.Module
+}
+
 func (m *Model) noteRows() []row {
 	type key struct {
 		scope models.Scope
@@ -195,12 +225,26 @@ func (m *Model) noteRows() []row {
 	groups := map[key]int{}
 	var rows []row
 	for i, n := range m.memories {
-		if m.localNotes && strings.Contains(n.ID, "/") {
+		if !m.inModule(n.ID) {
 			continue
 		}
 		location := scopeLabel(n.Scope)
 		source := n.Source.Tool
-		if !m.matches(n.Content + " " + location + " " + source + " " + n.Extensions["native.path"] + " " + n.ID) {
+		d := m.delivery[n.ID]
+		if !m.matches(
+			strings.Join(
+				[]string{
+					n.Content,
+					location,
+					source,
+					n.Extensions["native.path"],
+					n.ID,
+					strings.Join(d.Active, " "),
+					strings.Join(d.Ready, " "),
+				},
+				" ",
+			),
+		) {
 			continue
 		}
 		k := key{n.Scope, n.Content}
@@ -217,6 +261,51 @@ func (m *Model) noteRows() []row {
 }
 
 const wideMemories = 120
+
+func (m *Model) memoryRows() []row {
+	if m.page == memoryActions {
+		return m.memoryActionRows()
+	}
+	rows := m.noteRows()
+	switch {
+	case m.query != "" && m.noteModule == "" && m.noteProvider == "":
+		for _, skill := range m.searchSkills {
+			if m.matches(skill.Key + " " + skill.Entry.Path + " " + strings.Join(skill.Installed, " ")) {
+				rows = append(
+					rows,
+					row{
+						label: "Skill · " + path.Base(skill.Entry.Path),
+						hint:  skill.Key,
+						open:  func() tea.Cmd { m.showSkill(skill); return nil },
+					},
+				)
+			}
+		}
+	case m.query == "" && m.noteProvider == "" && (m.noteModule == cli.LocalModule || m.noteModule == ""):
+		hint := scopeLabel(models.Scope{Project: m.project})
+		if len(rows) == 0 {
+			hint = "No notes yet · " + hint
+		}
+		rows = append(rows, row{label: "Add memory", hint: hint, open: func() tea.Cmd { return m.editor(false) }})
+	}
+	return rows
+}
+
+func (m *Model) memoryActionRows() []row {
+	if m.actionGroup {
+		return []row{{label: "Expand sources", open: func() tea.Cmd { m.returnPage(); return m.noteKey("g") }}}
+	}
+	editLabel, deleteLabel, shareLabel := "Edit memory", "Delete memory", "Share a copy"
+	if m.actionExternal {
+		editLabel, deleteLabel, shareLabel = "Correct privately", "Exclude", "Copy to Local"
+	}
+	return []row{
+		{label: editLabel, open: func() tea.Cmd { m.returnPage(); return m.editor(true) }},
+		{label: shareLabel, open: func() tea.Cmd { m.returnPage(); return m.chooseDestination() }},
+		{label: "Suggest a project preference", open: func() tea.Cmd { m.returnPage(); return m.suggestMemory() }},
+		{label: deleteLabel, open: func() tea.Cmd { m.returnPage(); return m.removeNote() }},
+	}
+}
 
 func (m *Model) memoryRow(r row) (row, string) {
 	note := m.memories[r.index]
@@ -265,7 +354,7 @@ func memoryTitle(note models.Memory) string {
 func deliveryLabel(d cli.MemoryDelivery) string {
 	var labels []string
 	if len(d.Active) > 0 {
-		labels = append(labels, "Active in "+strings.Join(d.Active, ", "))
+		labels = append(labels, "Sent to "+strings.Join(d.Active, ", "))
 	}
 	if len(d.Ready) > 0 {
 		labels = append(labels, "Ready for "+strings.Join(d.Ready, ", "))
@@ -275,7 +364,7 @@ func deliveryLabel(d cli.MemoryDelivery) string {
 
 func (m *Model) singleNote() (models.Memory, bool) {
 	rows := m.rows()
-	if len(rows) == 0 {
+	if m.pos >= len(rows) || rows[m.pos].open != nil {
 		return models.Memory{}, false
 	}
 	r := rows[m.pos]
@@ -288,14 +377,17 @@ func (m *Model) singleNote() (models.Memory, bool) {
 
 func (m *Model) inspectNote() tea.Cmd {
 	rows := m.rows()
-	if len(rows) == 0 {
+	if m.pos >= len(rows) {
 		return nil
+	}
+	if rows[m.pos].open != nil {
+		return m.openPage()
 	}
 	note := m.memories[rows[m.pos].index]
 	var sources, local []models.Memory
 	var modules []cli.ModuleMemory
 	for _, n := range m.memories {
-		if n.Scope != note.Scope || n.Content != note.Content || m.expanded && n.ID != note.ID {
+		if !m.inModule(n.ID) || n.Scope != note.Scope || n.Content != note.Content || m.expanded && n.ID != note.ID {
 			continue
 		}
 		sources = append(sources, n)
@@ -319,7 +411,9 @@ func (m *Model) inspectNote() tea.Cmd {
 		describeSources(&b, prefs, sources, delivery)
 		return result{apply: func(ui *Model) {
 			maps.Copy(ui.delivery, delivery)
-			ui.show("Memory details", b.String()+"\nChanges apply to new sessions.\n\n"+note.Content)
+			ui.actionGroup = len(sources) > 1
+			ui.actionExternal = len(modules) > 0
+			ui.show(memoryDetails, b.String()+"\nChanges apply to new sessions.\n\n"+note.Content)
 		}}
 	})
 }
@@ -354,14 +448,14 @@ func describeSources(
 			fmt.Fprintf(b, "Stored locally · %s\n", copyLabel(d.Copy))
 		}
 		if len(d.Active) > 0 {
-			fmt.Fprintf(b, "Active in %s · sent as startup memory\n", strings.Join(d.Active, ", "))
+			fmt.Fprintf(b, "Sent to %s · startup hook response\n", strings.Join(d.Active, ", "))
 		}
 		if len(d.Ready) > 0 {
 			fmt.Fprintf(b, "Ready for %s · awaiting a new session\n", strings.Join(d.Ready, ", "))
 		}
 		for _, tool := range tools {
 			if !slices.Contains(d.Active, tool) && !slices.Contains(d.Ready, tool) {
-				fmt.Fprintf(b, "%s · Withheld · g Check filters, scope and sync status\n", tool)
+				fmt.Fprintf(b, "%s · Withheld · Check Agents for scope and filters\n", tool)
 			}
 		}
 		fmt.Fprintf(b, "%s  %s\n", n.ID, n.Extensions["native.path"])

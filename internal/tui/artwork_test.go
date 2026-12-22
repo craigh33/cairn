@@ -49,6 +49,7 @@ func TestArtworkResizesAndLeavesContentScreens(t *testing.T) {
 	if len(s.model.View().Images) != 1 {
 		t.Fatal("missing Overview artwork")
 	}
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	if len(s.model.View().Images) != 0 {
 		t.Fatal("image carried over to notes")

@@ -187,9 +187,7 @@ func TestSetupAndCancellation(t *testing.T) {
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	s.complete(s.model.Init())
-	s.press('j')
-	s.press('j')
-	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('i'))
 	s.show("› [ ] codex")
 }
 
@@ -197,6 +195,7 @@ func TestPrivateNotes(t *testing.T) {
 	s, home := fresh(t)
 	s.setup(home)
 	s.complete(s.press('y'))
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("No notes")
 	s.press('a')
@@ -218,6 +217,7 @@ func TestPrivateNotes(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.show("No matches")
 	s.press(tea.KeyEsc)
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.press('d')
 	s.press(tea.KeyEsc)
@@ -272,6 +272,7 @@ func TestDefaultStart(t *testing.T) {
 	fixture(t, home, ".claude/projects/demo/memory/test.md", "Unselected memory")
 	s.complete(s.model.Init())
 	s.show("Overview")
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("No notes")
 }

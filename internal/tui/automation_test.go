@@ -93,6 +93,7 @@ func TestAutomationBackup(t *testing.T) {
 func TestExportSelection(t *testing.T) {
 	s, _ := fresh(t)
 	s.complete(s.model.Init())
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.press('a')
 	s.model.Update(tea.PasteMsg{Content: "Check reviews"})

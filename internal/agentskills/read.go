@@ -66,6 +66,9 @@ func collect(ctx context.Context, root *os.Root) ([]models.File, error) {
 			}
 			return nil
 		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return errors.New("unsafe skill file")
+		}
 		info, err := d.Info()
 		if err != nil || !info.Mode().IsRegular() || !models.ValidPath(name) || strings.EqualFold(d.Name(), ".env") {
 			return errors.New("unsafe skill file")

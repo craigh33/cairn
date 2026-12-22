@@ -21,7 +21,7 @@ func TestOpenProviderNotes(t *testing.T) {
 	fixture(t, home, "two.md", "Mentions claude but belongs to Codex")
 	fixture(t, home, ".claude/projects/elsewhere/memory/a.md", "Different scope")
 	s.startDiscovery()
-	s.show("claude · 0 saved")
+	s.show("Configuration")
 	s.reviewFile(filepath.Join(home, "one.md"))
 	s.complete(s.press('y'))
 	s.complete(s.press('i'))
@@ -29,15 +29,16 @@ func TestOpenProviderNotes(t *testing.T) {
 	s.reviewFile(filepath.Join(home, "two.md"))
 	s.complete(s.press('y'))
 	s.complete(s.press('i'))
-	s.show("claude · 1 saved")
-	s.show("codex · 1 saved")
 	s.show("1 private note in this scope")
+	s.press('j')
+	s.show("1 private note in this scope")
+	s.press('k')
 	s.show("Not scanned")
 	if strings.Contains(s.model.View().Content, "Personal example") {
 		t.Fatal("provider detection exposed note text")
 	}
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
-	s.show("claude · 1 saved")
+	s.show("claude · Not scanned")
 	s.show("n Notes")
 	s.complete(s.press('n'))
 	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -49,7 +50,8 @@ func TestOpenProviderNotes(t *testing.T) {
 		}
 	}
 	s.press(tea.KeyEsc)
-	s.complete(s.press(tea.KeyEnter))
+	s.show("Import files")
+	s.press(tea.KeyEsc)
 	s.show("All projects and personal")
 	s.show("Different scope")
 	s.show("Mentions claude")
@@ -66,9 +68,11 @@ func TestProviderCountsChangeScope(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.press(tea.KeyEsc)
-	s.show("claude · 1 saved")
+	s.show("1 private note in this scope")
 	s.complete(s.press('n'))
 	s.show("Personal decision")
+	s.press(tea.KeyEsc)
+	s.show("Import files")
 	s.press(tea.KeyEsc)
 	s.complete(s.press('i'))
 	s.press('p')
@@ -76,7 +80,7 @@ func TestProviderCountsChangeScope(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.press(tea.KeyEnter)
 	s.complete(s.press('y'))
-	s.show("claude · 0 saved")
+	s.show("Configuration")
 	s.press('n')
 	s.show("No saved notes here")
 }
@@ -101,11 +105,11 @@ func TestProviderCountsUnavailable(t *testing.T) {
 		t.Fatal("database details exposed")
 	}
 	s.press('s')
-	s.show("Scan selected sources?")
+	s.show("Scan configuration files?")
 	s.press(tea.KeyEsc)
 	offline = false
 	s.complete(s.press('r'))
-	s.show("claude · 0 saved")
+	s.show("Configuration")
 }
 
 func TestProviderNotesKeepScopeAfterChanges(t *testing.T) {
@@ -125,7 +129,7 @@ func TestProviderNotesKeepScopeAfterChanges(t *testing.T) {
 		}
 	}
 	s.press('a')
-	s.show("Open Memories from Overview")
+	s.show("Open Local → Memories")
 	s.press('e')
 	s.model.Update(tea.PasteMsg{Content: "changed"})
 	s.press('\x13')

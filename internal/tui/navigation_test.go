@@ -1,0 +1,88 @@
+package tui_test
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func TestOverviewRows(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Use small fixtures")
+	s.complete(s.model.Init())
+	s.show("MODULES")
+	s.show("› Local")
+	s.show("1 memory · 0 skills")
+	s.show("ACROSS MODULES")
+	s.press(tea.KeyEnter)
+	s.show("› Memories")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Use small fixtures")
+	s.press(tea.KeyEsc)
+	s.show("› Memories")
+	s.press(tea.KeyEsc)
+	for range 5 {
+		s.press(tea.KeyDown)
+	}
+	s.press(tea.KeyEnter)
+	s.show("› Backup & automation")
+	s.press(tea.KeyEnter)
+	s.show("Export → New config")
+	s.press(tea.KeyEsc)
+	s.show("› Backup & automation")
+	s.press(tea.KeyEsc)
+	s.show("› Settings")
+	s.press(tea.KeyUp)
+	s.show("› Sync now")
+	fixture(t, home, ".claude/projects/demo/memory/other.md", "Another decision")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("2 memories · 0 skills")
+}
+
+func TestReturnPage(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".claude/projects/demo/memory/one.md", "Keep the tests isolated")
+	fixture(t, home, ".claude/projects/demo/memory/two.md", "Other decision")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "isolated"})
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Memory details")
+	s.press(tea.KeyEnter)
+	s.show("› Edit memory")
+	s.press(tea.KeyEsc)
+	s.show("Memory details")
+	s.press(tea.KeyEsc)
+	s.show("Memories / isolated")
+	s.show("› Keep the tests isolated")
+	if strings.Contains(s.model.View().Content, "Other decision") {
+		t.Fatal("lost the search on return")
+	}
+}
+
+func TestConfirmKey(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Use small fixtures")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.show("› Cancel")
+	for range 8 {
+		s.press(tea.KeyPgDown)
+	}
+	s.press(tea.KeyDown)
+	s.show("› Cancel")
+	s.press(tea.KeyEnter)
+	s.show("Choose providers")
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyRight)
+	s.show("› Apply")
+	s.press(tea.KeyRight)
+	s.show("› Private")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Overview")
+	s.show("1 memory")
+	s.show("Connect agents")
+}

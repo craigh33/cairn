@@ -23,48 +23,42 @@ brew install craigh33/cairn/cairn-rc
 
 1. On a new machine, [restore your trusted library](#restore-on-another-machine) first. Run `cairn` from any directory. With a saved provider list, [refresh starts immediately](#automatic-memory-sync).
 2. If prompted, check the suggested providers. **Space** toggles each one. Press **c** to limit the highlighted agent before connecting. Leave all unchecked for a standalone library. **Enter** previews the supported directions. With no agents selected, it starts a standalone library.
-3. Review [automatic sync to providers](#sync-to-your-providers). Press **y** to connect, **p** to import privately or **Esc** to go back without saving. The provider list lives in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
-4. For personal notes, leave the project blank. For a named project, press **p** on Overview, set the name and repository and confirm with **y**. Cairn remembers the choice on this machine.
+3. Review [automatic sync to providers](#sync-to-your-providers). Choose **Apply** to connect, **Private** to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
+4. Leave the project blank for personal notes. **Settings → Project** sets a project for new memories and file imports. You can browse all projects from Overview.
 
-Use the arrows or **j** and **k** to move, **Enter** to open, **?** for help and **q** to quit. **Esc** goes back or cancels a read or preview. Writes finish before Cairn accepts more input.
+Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. **Esc** returns one step or cancels a preview. On confirmation screens, scroll with **↑ ↓**, choose with **← →** and press **Enter**. **Cancel** starts selected. **?** shows help and **q** quits.
 
 ### What happens when you open Cairn
 
-| Your starting point | First thing to try |
-| --- | --- |
-| New agents | Open **Memories**, press **a** and write a decision. Review with **Ctrl+S** and save with **y**. |
-| Existing agents | Press **/** to find a decision, then **g** on Overview to [sync with your providers](#sync-to-your-providers). [Import missing notes](#bring-in-existing-memories) or press **a** to review skills and rules. |
-| Existing Cairn setup | Cairn reuses your settings and refreshes supported sources. Press **r** to refresh again or **x** to [compare conflicts](#review-a-memory-conflict). |
+Overview lists **Local** and each external module with its source. Opening a module shows its memories, skills and sharing settings. **All memories** searches across modules. **Agents** shows what each connected agent can receive.
 
 **Private Memories** uses a local, unencrypted SQLite database by default. If you choose PostgreSQL, that server receives the notes. **Portable Library** is the `.cairn` folder containing settings, imported configuration and the notes you choose to put there. Enabling sync installs user-level startup hooks. [Git backup](backup.md) needs separate approval.
 
 ## Everyday tasks
 
-| From Overview | What to do |
+| Task | From Overview |
 | --- | --- |
-| Find a decision | Press **/** and enter a phrase, project, provider or ID. **Enter** shows the full note and its sources. |
-| Edit one copy | In **Memories**, press **g** to expand identical notes, **e** to edit or **d** to delete. Review edits with **Ctrl+S** and confirm with **y**. |
-| See what came from one tool | Press **i** for Providers, highlight a tool and press **n**. The saved count covers the current scope, excluding subdirectories. **Not scanned** refers to configuration. |
-| Finish the day | Press **r** to refresh and **x** to review differences. [Save a handoff](#wrap-up-and-resume) for unfinished work. |
-| Take a decision elsewhere | Press **s** on a note to [share a copy](#share-a-memory), or **w** on Overview to [switch agents](#switch-agents). |
-| Reuse a habit | Press **v** to [find project rules](#project-preferences) in memories. For a rule you want in several projects, use **s** → **p** for [personal defaults](#personal-defaults). |
-| Manage skills and rules | Press **a** to adopt configuration and **m** to [review destinations](#update-providers-from-cairn). |
-| Connect an Obsidian folder | Press **s**, then **o** to [choose notes from a vault](#connect-an-optional-obsidian-folder). |
-| Sync to providers | Press **g**. Check who receives your memories, use **Space** to change the selection, then **Enter** to review. |
-| Filter delivery | Press **g**, highlight a selected agent and press **c** to choose projects, sources and notes. |
-| Use the optional command | Under **g** → **c**, enable [recall and refresh](providers/command.md). Allow personal saves separately. |
-| Follow shared memories | Press **u** for [Modules](#follow-a-shared-module). |
-| Run in the background or move machines | Press **b** to [schedule refresh, export or back up](backup.md). |
-| Change import sources | Press **s** on Overview for **Settings → Providers**. Toggle with **Space**, review with **Ctrl+S** and confirm with **y**. Saving refreshes memories. |
+| Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review and choose **Apply**. |
+| Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
+| Edit or delete a note | Open the memory, then press **Enter** for actions. Expand identical sources before changing one copy. |
+| Check what Codex can receive | **Agents → Codex → Memories for Codex**. Check **Excluded memories** for missing entries and **Installed skills** for verified installations. |
+| Check what originated in Codex | **Agents → Codex → Memories from Codex**. Generated stores stay private. Use a reviewed Markdown excerpt or the [optional command](providers/command.md). |
+| Import skills or rules | **Local → Import files**. Select a provider, review the scan and choose the files to bring into Local. |
+| Follow a shared collection | **Add source**. A single repository or folder can supply multiple modules. |
+| Refresh approved content | **Sync now**. Use **Settings → Memory conflicts** to resolve conflicting edits. |
+| Set access or filters | **Agents →** choose an agent, then **Change access** or **Memory filters**. |
+| Switch project agents | **Settings → Switch agent**. [Review project access and handoffs](#switch-agents). |
+| Export, back up or schedule | **Settings → Backup & automation**. [Choose a destination](backup.md). |
+| Change import sources | **Settings → Import sources & storage**. Review the provider selection before saving. |
 
 ## Sync to your providers
 
-On first launch, Cairn offers to send memories to the providers you just selected. On an existing installation or a restored machine, press **g** on Overview or in Providers. This works from any directory.
+On first launch, Cairn offers to send memories to the providers you just selected. On an existing installation or a restored machine, open **Agents**, select an agent and choose **Connect** or **Change access**. This works from any directory.
 
 1. Choose who receives memories on **this machine**. Press **Space** to toggle. Each agent starts with all eligible notes across projects. To limit one, press **c**, open **Only projects**, select with **Space** and press **Enter**. Press **Esc** to return.
 2. Press **Enter** to review the selection and count for each agent. **y** connects them and includes future matches. **Esc** goes back. Cairn saves all eligible local notes to your dotfiles, even those filtered out for an agent. Anyone with access to your dotfiles can read the copies. Hosted models may receive the notes sent to their clients.
 3. Keep `cairn` on PATH. Check [hook support and trust](providers/README.md) in each client. In Codex, open `/hooks` and review the user hook. Start a fresh session. Older sessions keep the context they already have.
-4. Reopen **Memories** or press **Enter** on a note to check delivery. **Source** identifies the original provider. **Private + .cairn** means the current revision also exists in your dotfiles. **Ready for** means the hook is configured and waiting. **Active in** means Cairn passed this revision to that provider's startup hook. A client can save or shorten long output and the model may ignore a memory.
+4. Reopen **Memories** or press **Enter** on a note to check delivery. **Source** identifies the original provider. **Private + .cairn** means the current revision also exists in your dotfiles. **Ready for** means the hook is configured and waiting. **Sent to** means Cairn passed this revision to that provider's startup hook. A client can save or shorten long output and the model may ignore a memory.
 
 Cairn copies eligible local notes into your dotfiles first, preserving project and source labels. Sync leaves project files, generated memories and Git history alone. Approval stays local. Cairn checks the private record and portable copy against the approved revision on every delivery. An edit clears the old delivery status. Deleting a private note stops future delivery from this database. A portable copy can still be restored on a new machine.
 
@@ -95,9 +89,9 @@ A filter command replaces that agent's selection. Review the full set before add
 
 ### Your local module
 
-Press **u** and open **local** to see your own notes. The list shows how many are in the database and how many are in `~/.cairn`. Your writable module uses the existing `entries` in `cairn.json`. Your files keep their paths and IDs.
+Open **Local → Memories**. The module shows how many memories are in your database and how many copies are in `~/.cairn`. Each note shows its own copy status. The local module uses the existing `entries` in `cairn.json` and keeps their paths and IDs.
 
-Connecting agents automatically keeps eligible notes in your dotfiles. For dotfiles alone, press **u** → **l** and review the change. This stops delivery to any connected agents. Existing imports continue. Saving a note, opening Cairn or running a sync updates eligible copies. A private import stays private until you approve copying. Git backup is separate.
+Connecting agents keeps eligible notes in your dotfiles. With sync off, choose **Local → Sharing → Sync to .cairn only** for a portable copy without agent access. **Agent access** applies across modules. Review changes to connected agents carefully. The command below stops delivery to existing recipients. Git backup needs separate approval.
 
 ```sh
 cairn module list --json
@@ -107,7 +101,7 @@ cairn sync --to local --apply
 
 ## Follow a shared module
 
-Press **u** → **a**, paste a trusted Git address and choose modules with **Space**. For each highlighted module, press **t** to pick recipients with **Space** and confirm with **Enter**. Press **s** to include its eligible skills. Use **f** for a branch, tag or commit. Skills start off. **Enter** previews the selected revision. Review the scope, recipients and v2 upgrade before confirming. A source can only supply notes to agents you already approved.
+Open **Add source** and enter a Git repository or local folder. Select modules with **Space**. Open any module with **Enter** to review its recipients and skills. New selections start private with skills off. Choose **Review selection** to check the revision, scope, recipients and any manifest upgrade before applying. Only agents approved on this machine can receive memories.
 
 ```sh
 cairn source add example/team
@@ -121,9 +115,9 @@ Replace the example repository and identifiers with your own. Repeat a reviewed 
 
 Downloaded content stays private. Only the [module references](architecture/manifest.md#subscriptions-in-v2) travel in the portable manifest. A restored machine waits for approval before fetching or delivering them. The next startup can use the last verified revision even if the Git host is offline.
 
-- In **Modules**, **Space** disables or enables a selection. **p** pauses refresh while keeping approved content available. **r** reviews a rollback that also pauses updates. Cairn blocks rollback if it would move a private correction into another scope or lose its original entry. **d** removes a connection. If Cairn reports manual cleanup, check the agent’s skills directory for edited copies that are still active.
-- In **Memories**, **e** records a private correction, **d** excludes the entry and **s** creates an independent local copy. Make a copy before removing a module if you want to keep a correction.
-- For a pending change, open the module and review the base, local and upstream versions. **Enter** previews acceptance, **m** keeps your wording and **c** makes an independent copy. New entries, changed restrictions, removals and conflicts wait for review.
+- Open a module’s **Sharing** to review its recipients. Check the effect on approved skills before applying. **Skills** shows installations and lets you review changes from the source.
+- Open **Source & updates** to inspect the revision, review pending changes, pause refresh, roll back, disable or remove a module. Pausing refresh keeps approved content available. Check for edited copies if Cairn reports manual cleanup.
+- Open a module memory and press **Enter** for actions. Corrections stay on this machine and can reach approved agents. **Exclude** hides the entry. **Copy to Local** creates an independent copy that survives removing the module.
 - To publish your own collection, see [module catalogues](architecture/catalogue.md). To move local notes and selected references to another machine, see [backup and export](backup.md).
 
 ## Automatic memory sync
@@ -154,7 +148,7 @@ Save just the decision in a separate Markdown file outside generated memory dire
 
 ### Review a file or select specific topics
 
-1. Press **i** on Overview. Check the scope with **p** and highlight the source provider.
+1. Open **Local → Import files**. Check the scope with **p** and highlight the source provider.
 2. Press **f**, enter an absolute path or a path starting with `~/`, then press **Enter**. For Claude Code topics in a project, press **m** on the Claude row instead and confirm the directory.
 3. Press **Enter** to inspect the path, status, scope and text. **Esc** returns to the list. Use **/** to filter by filename, provider, scope or action. Start with nothing selected.
 4. Select with **Space** and press **r** to review. Selections hidden by the filter still count. Cairn skips repeated text only when the scope and sharing restrictions match. Press **d** to include duplicates or toggle back.
@@ -162,21 +156,23 @@ Save just the decision in a separate Markdown file outside generated memory dire
 
 Cairn hides suspected secrets and blocks invalid topics. Fix or redact the original and press **s** in the results to rescan. This clears the selection and filter. For an unreadable file, check permissions and reopen it with **f**. Automatic refresh leaves manual excerpts alone.
 
+For a partial Claude Code scan, open **Scan details** to review skipped items. You can import the readable files. After fixing a problem, choose **Retry scan**. Cairn rechecks the selection and keeps only unchanged, eligible files selected. File scans run separately from memory sync.
+
 ### Review memories and skills together
 
-1. Select notes as above and press **b** to return to Providers with your picks. Nothing has been saved.
-2. Highlight a provider, press **s** and confirm with **y** to scan configuration. Select rules or skills with **Space**. Press **b** to collect another group or **r** to open **Review imports**. From Providers, **b** opens the same list.
+1. Select notes as above and press **b** to return to **Import files** with your picks. Nothing has been saved.
+2. Highlight a provider or check several with **Space**. Press **Enter** and choose **Scan**. Select rules or skills with **Space**. Press **b** to collect another group or **r** to open **Review imports**. From **Import files**, **b** opens the same list.
 3. **Enter** previews one group. Check the destination, scope and changes. Notes go to **Private Memories** and configuration to **Portable Library**. Press **d** to change the duplicate policy, **y** to confirm that group or **Esc** to go back.
 4. Press **t** for totals by destination. Scroll with the arrows, **PgUp** or **PgDn**. **Esc** returns to the list. Once every group is complete or removed, press **Enter** on a completed row to open its destination.
 
-If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves other new items pending. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to Providers. Scan again. Removing a completed row preserves its results and totals. Leaving Providers clears pending selections. Importing never installs a skill or pushes to Git.
+If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves other new items pending. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to **Import files**. Scan again. Removing a completed row preserves its results and totals. Leaving **Import files** clears pending selections. Importing never installs a skill or pushes to Git.
 
 ## Switch agents
 
 To connect several agents at once, [set up project memory](#set-up-several-agents). To bring over compatible skills as well, choose a single agent. Its default preview covers skills only.
 
 1. Run `cairn` in the Git checkout. Press **/** to find the decision and note its project label.
-2. On Overview, press **w** and choose the next agent. Enable it in **Settings → Providers** if needed. Press **p** to cycle to the project with your notes.
+2. On Overview, press **w** and choose the next agent. Enable it in **Settings → Import sources & storage → Providers** if needed. Press **p** to cycle to the project with your notes.
 3. Press **m**, then **Enter**. Check the project, searchable note count, permissions and files. Press **y** to approve or **Esc** to cancel.
 4. Start a new session in that checkout. Try `/cairn What did we decide about migrations?` in Antigravity or Claude Code, or `$cairn What did we decide about migrations?` in Codex. For Cursor and Kiro, [share a decision as guidance](#share-a-memory).
 
@@ -257,7 +253,7 @@ To edit directly, press **e** and approve recipients again. **d** removes a rule
 | --- | --- |
 | Use an existing memory | Press **v** on Overview. Cairn checks up to 128 project notes. On a **Found** row, use **g** to change sources, **Enter** to preview and **y** to save a suggestion. **d** hides this wording in the checkout. |
 | Find a missing or hidden rule | In **Memories**, expand a group with **g** and press **v** on an unrestricted project note. Confirm with **y**. Later note edits leave the rule alone. |
-| Set up a recipient | Enable agents in **Settings → Providers**. For **Startup off**, use **w** on Overview, select the agent and press **s**, **Enter**, **y**. Paused recipients stay approved until you replace the list. For a changed or missing hook, use **w** then **i** to inspect the files. Review commands in the agent’s `/hooks` screen. |
+| Set up a recipient | Enable agents in **Settings → Import sources & storage → Providers**. For **Startup off**, use **w** on Overview, select the agent and press **s**, **Enter**, **y**. Paused recipients stay approved until you replace the list. For a changed or missing hook, use **w** then **i** to inspect the files. Review commands in the agent’s `/hooks` screen. |
 | Stop capture | Apply **s** in **Switch agent** to keep startup only. Re-enabling startup resumes delivery. |
 
 Cairn checks short English requests locally. You can put a rule like “Always run tests” on the line after “Remember for this repo”. Use one rule per prompt, up to 320 bytes total. Detection is best effort. Keep sensitive details out. Your configured database (SQLite or PostgreSQL) stores up to 64 rules per checkout. Memory backups omit preferences. [Export a portable copy](#take-a-preference-to-another-machine) to reuse one elsewhere.

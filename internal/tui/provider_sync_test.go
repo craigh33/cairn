@@ -26,6 +26,7 @@ func TestProviderSync(t *testing.T) {
 	}
 	s.complete(s.press('y'))
 	s.show("Sync configured")
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Source claude")
 	s.show("Private + .cairn")
@@ -40,6 +41,7 @@ func TestProviderSync(t *testing.T) {
 	s.show("Stop automatic memory sync?")
 	s.complete(s.press('y'))
 	s.show("Automatic sync off")
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Private + .cairn")
 	if strings.Contains(s.model.View().Content, "Ready for") {
@@ -66,6 +68,7 @@ func TestSyncProviders(t *testing.T) {
 			t.Fatal("unexpected provider write", name)
 		}
 	}
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Ready for codex")
 }

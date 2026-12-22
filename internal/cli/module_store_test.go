@@ -8,6 +8,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func TestLocalModuleCopies(t *testing.T) {
@@ -65,6 +66,12 @@ func TestModules(t *testing.T) {
 	items, err = cli.Modules(ctx, prefs, testStore)
 	if err != nil || len(items) != 3 || items[0].Key != "local" || items[1].Status != "enabled" ||
 		items[2].Status != "disabled" {
+		t.Fatal(items, err)
+	}
+	write(t, dir, "modules/onboarding/memories/decision.md", "Conflicting change")
+	runRefresh(t)
+	items, err = cli.Modules(ctx, prefs, testStore)
+	if err != nil || len(items) != 3 || items[1].PendingBase["decision"] != models.Note || items[1].CanRollback {
 		t.Fatal(items, err)
 	}
 }

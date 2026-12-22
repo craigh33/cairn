@@ -1,0 +1,330 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+)
+
+const (
+	agentsPage    = "Agents"
+	agentPage     = "Agent access"
+	agentItems    = "Agent contents"
+	agentSkills   = "Installed skills"
+	agentExcluded = "Excluded memories"
+	agentCommand  = "Optional Cairn command"
+	cursorName    = "cursor"
+	syncOff       = "Off"
+)
+
+type agentState struct {
+	all      []cli.AgentInfo
+	current  cli.AgentInfo
+	title    string
+	memories []*cli.AgentMemory
+}
+
+func agentName(tool string) string {
+	switch tool {
+	case claudeName, codexName, antigravityName:
+		return switchLabel(tool)
+	case kiroName:
+		return "Kiro"
+	case cursorName:
+		return "Cursor"
+	default:
+		return tool
+	}
+}
+
+func (m *Model) openAgents() tea.Cmd {
+	prefs, open := m.prefs, m.open
+	return m.run("Checking agent access", false, func(ctx context.Context) result {
+		agents, err := cli.AgentInventory(ctx, prefs, open)
+		return result{err: err, apply: func(ui *Model) {
+			ui.goTo(agentsPage)
+			ui.agents = agentState{all: agents}
+		}}
+	})
+}
+
+func (m *Model) refreshAgent() tea.Cmd {
+	prefs, open, tool := m.prefs, m.open, m.agents.current.Tool
+	return m.run("Checking agent access", false, func(ctx context.Context) result {
+		agents, err := cli.AgentInventory(ctx, prefs, open)
+		return result{err: err, apply: func(ui *Model) {
+			ui.agents.all = agents
+			for _, item := range agents {
+				if item.Tool == tool {
+					ui.agents.current = item
+				}
+			}
+			ui.pos = min(ui.pos, len(ui.agentRows())-1)
+		}}
+	})
+}
+
+func (m *Model) agentTitle() string {
+	title := agentsPage + " · All modules and projects"
+	if m.page == agentPage {
+		a := m.agents.current
+		title = agentName(a.Tool) + " · Disconnected"
+		if a.Hook {
+			title = agentName(a.Tool) + " · Connected"
+		} else if a.Connected {
+			title = agentName(a.Tool) + " · Check startup hook"
+		}
+	}
+	if m.page == agentItems {
+		title = m.agents.title
+	}
+	if len(m.agents.all) > 0 && m.agents.all[0].Offline {
+		title = "Offline copy · " + title
+	}
+	return title
+}
+
+func (m *Model) agentFooter() string {
+	const actions = "↑↓ Move  Enter Open  Esc Back"
+	if m.width < narrow || m.page == agentItems && !strings.HasPrefix(m.agents.title, "Memories for ") {
+		return actions
+	}
+	return actions + "   Available = eligible at next startup"
+}
+
+func (m *Model) agentRows() []row {
+	switch m.page {
+	case agentPage:
+		return m.agentMenu()
+	case agentItems:
+		return m.agentContents()
+	}
+	var rows []row
+	for i, a := range m.agents.all {
+		section := ""
+		if i == 0 || a.Connected != m.agents.all[i-1].Connected {
+			section = "Other agents"
+			if a.Connected {
+				section = "Connected"
+			}
+		}
+		hint := "Disconnected"
+		skills := countLabel(len(a.Skills), "skill") + " installed"
+		if a.SkillsUnavailable {
+			skills = "Skills unverified"
+		}
+		switch {
+		case a.Hook:
+			hint = fmt.Sprintf("%d available · %s", len(a.Available), skills)
+		case a.Connected:
+			hint = "Check startup hook · " + skills
+		case len(a.Skills) > 0:
+			hint += " · " + skills
+		}
+		rows = append(rows, row{section: section, label: agentName(a.Tool), hint: hint, open: func() tea.Cmd {
+			m.agents.current = a
+			m.goTo(agentPage)
+			return nil
+		}})
+	}
+	return rows
+}
+
+func (m *Model) agentMenu() []row {
+	a := m.agents.current
+	name := agentName(a.Tool)
+	list := func(title string, memories []*cli.AgentMemory) func() tea.Cmd {
+		return func() tea.Cmd {
+			m.agents.title, m.agents.memories = title, memories
+			m.goTo(agentItems)
+			if title == "Memories from Codex" && len(memories) == 0 && !a.Offline {
+				m.status = "Generated Codex memories are not imported automatically."
+			}
+			return nil
+		}
+	}
+	available := "Memories for " + name
+	from := "Memories from " + name
+	skills := countLabel(len(a.Skills), "skill")
+	if a.SkillsUnavailable {
+		skills = "Cannot verify all skills"
+	}
+	rows := []row{
+		{
+			section: "Across all modules",
+			label:   available,
+			hint:    fmt.Sprintf("%d available", len(a.Available)),
+			open:    list(available, a.Available),
+		},
+		{label: agentExcluded, hint: memoryCount(len(a.Excluded)), open: list(agentExcluded, a.Excluded)},
+		{label: agentSkills, hint: skills, open: list(agentSkills, nil)},
+		{section: "Origin", label: from, hint: memoryCount(len(a.From)), open: list(from, a.From)},
+	}
+	if a.Tool == claudeName {
+		hint := "Instructions, rules and skills"
+		if m.claudeSkipped {
+			hint = "Review skipped files"
+		}
+		rows = append(rows, row{label: "File scan", hint: hint, open: func() tea.Cmd { return m.scanProvider(a.Tool) }})
+	}
+	label := "Change access"
+	if !a.Connected {
+		label = "Connect " + name
+	}
+	rows = append(
+		rows,
+		row{section: manageSection, label: label, hint: "Startup access and filters", open: func() tea.Cmd {
+			cmd := m.openSync()
+			if !a.Connected && !slices.Contains(m.receivers, a.Tool) {
+				m.choices = append(slices.Clone(m.receivers), a.Tool)
+			}
+			m.pos = slices.Index(config.Providers(), a.Tool)
+			return cmd
+		}},
+	)
+	if a.Connected {
+		rows = append(
+			rows,
+			row{
+				label: "Memory filters",
+				hint:  cli.FilterSummary(m.savedFilters[a.Tool]),
+				open:  func() tea.Cmd { return m.customiseSync(a.Tool) },
+			},
+		)
+	}
+	if a.Connected && (a.Tool == codexName || a.Tool == claudeName) {
+		hint := syncOff
+		if a.Command {
+			hint = "Recall + refresh"
+		}
+		if a.Remember {
+			hint += " + remember"
+		}
+		rows = append(
+			rows,
+			row{label: agentCommand, hint: hint, open: func() tea.Cmd { return m.customiseSync(a.Tool) }},
+		)
+	}
+	return rows
+}
+
+func (m *Model) agentContents() []row {
+	a := m.agents.current
+	var rows []row
+	if m.agents.title == agentSkills {
+		for _, skill := range a.Skills {
+			name := path.Base(skill.Entry.Path)
+			rows = append(
+				rows,
+				row{label: name, hint: skill.Key + " · " + scopeLabel(skill.Entry.Scope), open: func() tea.Cmd {
+					m.show(name, fmt.Sprintf(
+						"Module %s\nSource %s · %s\nInstalled for %s\n\n%s",
+						skill.Key,
+						agentName(skill.Entry.Source.Tool),
+						scopeLabel(skill.Entry.Scope),
+						strings.Join(skill.Installed, ", "),
+						skill.Entry.Path,
+					))
+					return nil
+				}},
+			)
+		}
+		if a.SkillsUnavailable {
+			rows = append(
+				rows,
+				row{
+					label: "Unable to verify all skill installations",
+					hint:  "Check sync and retry",
+					open: func() tea.Cmd {
+						m.show(
+							agentSkills,
+							"Check the database connection and saved installation receipts, then reopen Agents.",
+						)
+						return nil
+					},
+				},
+			)
+		}
+		if len(rows) == 0 {
+			rows = append(
+				rows,
+				row{
+					label: "No verified skill installations",
+					hint:  "Back to agent",
+					open:  func() tea.Cmd { m.returnPage(); return nil },
+				},
+			)
+		}
+		return rows
+	}
+	for _, item := range m.agents.memories {
+		hint := item.Module + " · " + scopeLabel(item.Note.Scope)
+		if m.agents.title == agentExcluded {
+			hint = item.Reason
+		}
+		rows = append(rows, row{label: memoryTitle(item.Note), hint: hint, open: func() tea.Cmd {
+			n := item.Note
+			detail := fmt.Sprintf(
+				"Source %s · %s\nModule %s · revision %d\n",
+				agentName(n.Source.Tool),
+				scopeLabel(n.Scope),
+				item.Module,
+				n.Revision,
+			)
+			if item.Reason != "" {
+				detail += agentName(a.Tool) + " · " + item.Reason + "\n"
+			}
+			if status := deliveryLabel(item.Delivery); status != "" {
+				detail += status + "\n"
+			}
+			m.show("Memory details", detail+"\n"+n.Content)
+			return nil
+		}})
+	}
+	if len(rows) == 0 {
+		return m.emptyAgentMemories()
+	}
+	return rows
+}
+
+func (m *Model) emptyAgentMemories() []row {
+	a := m.agents.current
+	name := agentName(a.Tool)
+	if strings.HasPrefix(m.agents.title, "Memories from ") && !a.Offline {
+		message := "No memories imported from " + name
+		detail := "Only notes saved from " + name + " appear here. Incoming memories appear under Memories for " + name + "."
+		if a.Tool == codexName {
+			detail = "Generated Codex memories and session history stay outside automatic imports.\n\n" +
+				"Choose reviewed Markdown or enable the optional Cairn command and grant personal saves " +
+				"to use $cairn remember.\n\nOpen Memories for Codex to see what it can receive."
+		}
+		return []row{
+			{label: message, hint: "Why?", open: func() tea.Cmd { m.show(message, detail); return nil }},
+			{
+				label: "Import reviewed Markdown",
+				hint:  "Choose a file",
+				open:  func() tea.Cmd { return m.importReviewed(a.Tool) },
+			},
+			{label: "Memories for " + name, hint: memoryCount(len(a.Available)) + " available", open: func() tea.Cmd {
+				m.returnPage()
+				m.pos = 0
+				return m.openPage()
+			}},
+		}
+	}
+	message := "No available memories"
+	if m.agents.title == agentExcluded {
+		message = "No excluded memories"
+	}
+	if a.Offline {
+		message = "No matches in the offline copy"
+	}
+	return []row{{label: message, hint: "Back to agent", open: func() tea.Cmd { m.returnPage(); return nil }}}
+}

@@ -394,16 +394,19 @@ func (m *Model) importFooter() string {
 		}
 		return action + "  t Totals  x Remove  Esc Back"
 	case scan:
+		if rows := m.rows(); m.pos < len(rows) && rows[m.pos].open != nil {
+			return "Enter Open  Esc Back"
+		}
 		if m.width < narrow {
 			if m.sourceNote.path != "" {
-				return "Space b / s  r Review  Esc Back"
+				return "Enter View  Space Pick  Esc"
 			}
-			return "Space  b Add  / Filter  r Review"
+			return "Enter View  Space  b Add  Esc"
 		}
 		if m.sourceNote.path != "" {
 			return ""
 		}
-		return "Space Pick  b Add  r Review  / Filter  Enter View  Esc Back"
+		return "Enter View  Space Select  b Add  r Review  / Filter  Esc Back"
 	}
 	return ""
 }

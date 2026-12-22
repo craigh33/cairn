@@ -31,7 +31,7 @@ func TestPreferenceDiscovery(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.press(tea.KeyEsc)
-	s.show("Find rules in memories")
+	s.show("Overview")
 	s.complete(s.press('v'))
 	s.show("Found · Always run tests.")
 	s.show("Found · Always write tests.")

@@ -5,6 +5,8 @@ import (
 	"path"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -43,7 +45,58 @@ func (m *Model) privateRows() []row {
 		}
 		rows = append(rows, row{label: prefix + name, hint: hint, index: i})
 	}
+	return m.scanActions(rows)
+}
+
+func (m *Model) scanActions(rows []row) []row {
+	if m.query != "" && len(rows) == 0 {
+		return nil
+	}
+	if len(m.selected) > 0 {
+		rows = append(rows, row{
+			label: fmt.Sprintf("Review selected (%d)", len(m.selected)),
+			open: func() tea.Cmd {
+				if len(m.groups) > 0 {
+					return m.queueSelection(true)
+				}
+				return m.transfer()
+			},
+		})
+	}
+	if m.privateScan() {
+		return rows
+	}
+	label := "Scan again"
+	if m.diagnostics != "" && (m.workspace.Tool == claudeName || m.results[m.workspace.Tool].err != nil) {
+		label = "Retry scan"
+	}
+	rows = append(rows, row{label: label, open: func() tea.Cmd {
+		return m.scanFiles([]cli.Workspace{m.workspace})
+	}})
+	if m.diagnostics != "" {
+		summary, _, _ := strings.Cut(m.diagnostics, "\n")
+		if _, details, ok := strings.Cut(m.diagnostics, "\n  "); ok {
+			summary, _, _ = strings.Cut(details, "\n")
+		}
+		rows = append(rows, row{
+			label: "Scan details",
+			hint:  summary,
+			open: func() tea.Cmd {
+				m.show("Scan details · "+m.workspace.Tool, m.diagnostics)
+				return nil
+			},
+		})
+	}
 	return rows
+}
+
+func (m *Model) scanEnter() tea.Cmd {
+	rows := m.rows()
+	if m.pos < len(rows) && rows[m.pos].open != nil {
+		return rows[m.pos].open()
+	}
+	m.inspectRow()
+	return nil
 }
 
 func (m *Model) hiddenSelections() int {
@@ -52,7 +105,7 @@ func (m *Model) hiddenSelections() int {
 	}
 	hidden := len(m.selected)
 	for _, r := range m.rows() {
-		if m.selected[m.items[r.index].ID] {
+		if r.open == nil && m.selected[m.items[r.index].ID] {
 			hidden--
 		}
 	}

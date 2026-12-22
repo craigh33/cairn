@@ -53,7 +53,7 @@ func (m *Model) syncRows() []row {
 		selected := slices.Contains(m.choices, tool)
 		active := slices.Contains(m.receivers, tool)
 		label := mark(selected) + tool
-		hint := "Off"
+		hint := syncOff
 		switch {
 		case selected && active:
 			hint = "On · " + cli.FilterSummary(m.savedFilters[tool])
@@ -141,11 +141,15 @@ func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
 func (m *Model) syncHint() string {
 	if len(m.receivers) == 0 {
 		if m.syncEnabled {
-			return "g  Local → .cairn only"
+			return "Dotfiles only · Connect agents"
 		}
-		return "g  Off · Connect providers"
+		return "Connect agents"
 	}
-	return "g  .cairn → " + strings.Join(m.receivers, ", ")
+	var labels []string
+	for _, tool := range m.receivers {
+		labels = append(labels, agentName(tool))
+	}
+	return strings.Join(labels, " · ")
 }
 
 func (m *Model) shareKey(key string) tea.Cmd {

@@ -19,6 +19,7 @@ func TestVaultPublishFromShare(t *testing.T) {
 	s.press(' ')
 	s.press('r')
 	s.complete(s.press('y'))
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.press('e')
 	s.model.Update(tea.PasteMsg{Content: " edited"})

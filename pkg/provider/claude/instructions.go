@@ -60,6 +60,11 @@ func (p Provider) level(ctx context.Context, scope models.Scope) ([]models.Artif
 			file = projectDoc
 		}
 		data, found, err := plan.Read(file)
+		if err != nil && p.skipped != nil {
+			p.skipped.instructions++
+			p.skipped.add(file, "linked or unreadable instruction")
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -93,18 +98,18 @@ func (p Provider) rules(ctx context.Context, scope models.Scope) ([]models.Artif
 		if name == base && errors.Is(walkErr, fs.ErrNotExist) {
 			return nil
 		}
-		if walkErr != nil {
-			return errors.New("cannot enumerate rules")
-		}
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if walkErr != nil || d.Type()&fs.ModeSymlink != 0 {
+			return p.skipped.rule(name, errors.New("linked or inaccessible rule or directory"))
 		}
 		if d.IsDir() || !strings.HasSuffix(name, ".md") {
 			return nil
 		}
 		data, found, readErr := filesystem.NewPlan(dir).Read(name)
 		if readErr != nil || !found {
-			return errors.New("unreadable rule")
+			return p.skipped.rule(name, errors.New("unreadable rule"))
 		}
 		nativePath := name
 		if sub != rulesDir {
@@ -112,7 +117,7 @@ func (p Provider) rules(ctx context.Context, scope models.Scope) ([]models.Artif
 		}
 		rule, mapErr := mapper.Rule(nativePath, scope, data)
 		if mapErr != nil {
-			return mapErr
+			return p.skipped.rule(name, mapErr)
 		}
 		rules = append(rules, rule)
 		return nil
@@ -121,6 +126,15 @@ func (p Provider) rules(ctx context.Context, scope models.Scope) ([]models.Artif
 		return nil, fmt.Errorf("read Claude rules: %w", err)
 	}
 	return rules, nil
+}
+
+func (o *omissions) rule(name string, err error) error {
+	if o == nil {
+		return err
+	}
+	o.rules++
+	o.add(name, err.Error())
+	return nil
 }
 
 func (p Provider) usesFallback(scope models.Scope) bool {
@@ -146,6 +160,11 @@ func (p Provider) fallback(
 		}
 		file := path.Join(level.Directory, sharedDoc)
 		data, found, err := plan.Read(file)
+		if err != nil && p.skipped != nil {
+			p.skipped.instructions++
+			p.skipped.add(file, "linked or unreadable instruction")
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

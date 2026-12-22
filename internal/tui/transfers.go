@@ -17,38 +17,6 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
-func (m *Model) openPage() tea.Cmd {
-	switch m.rows()[m.pos].label {
-	case advanced:
-		m.goTo(advanced)
-	case notes:
-		return m.searchNotes("")
-	case modulesPage:
-		return m.openModules()
-	case automationScreen:
-		m.goTo(automationScreen)
-	case library:
-		return m.inventory()
-	case providers:
-		return m.detect()
-	case preferences:
-		return m.openPreferences()
-	case switchAgent:
-		return m.chooseAgent()
-	case providerSync:
-		return m.openSync()
-	case managed:
-		return m.managedFiles()
-	case adopt:
-		return m.discoverConfig()
-	case settings:
-		m.goTo(settings)
-	case "Project":
-		return m.scope()
-	}
-	return nil
-}
-
 func (m *Model) workspaceFor(tool string) cli.Workspace {
 	w := cli.Workspace{Root: m.prefs.Config.Root, Project: m.project, Repo: m.repo, Tool: tool}
 	switch tool {
@@ -82,7 +50,7 @@ func (m *Model) inventory() tea.Cmd {
 
 func (m *Model) toggleItem() {
 	rows := m.rows()
-	if len(rows) == 0 {
+	if len(rows) == 0 || rows[m.pos].open != nil {
 		return
 	}
 	id := m.items[rows[m.pos].index].ID
@@ -137,7 +105,9 @@ func (m *Model) prepare(w cli.Workspace, output, from string) tea.Cmd {
 	labels := make(map[string]string, len(m.selected))
 	items := m.items
 	var diagnostics strings.Builder
-	diagnostics.WriteString(m.diagnostics)
+	if m.diagnostics != "" {
+		diagnostics.WriteString(strings.TrimSpace(m.diagnostics) + "\n")
+	}
 	for _, item := range items {
 		if !m.selected[item.ID] {
 			continue

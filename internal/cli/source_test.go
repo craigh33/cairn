@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
 )
 
 func sourceGit(t *testing.T, dir string, args ...string) string {
@@ -394,6 +395,40 @@ func TestSourceSelectionRestore(t *testing.T) {
 	approvedSource(t, append(add, "--project", "")...)
 	if got := sourceSession(t); !strings.Contains(got, "Personal decision") {
 		t.Fatal("explicit widening failed", got)
+	}
+}
+
+func TestPrepareModuleSkills(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	approvedSource(t, "source", "add", dir, "--module", "go-standards,onboarding", "--to", "codex")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cli.PrepareModuleSkills(t.Context(), prefs, testStore, "team/onboarding", true); err == nil {
+		t.Fatal("offered skill approval for a module without skills")
+	}
+	const key = "team/go-standards"
+	for _, enabled := range []bool{true, false} {
+		plan, reviewErr := cli.PrepareModuleSkills(t.Context(), prefs, testStore, key, enabled)
+		if reviewErr != nil {
+			t.Fatal(reviewErr)
+		}
+		if len(plan.Selected) != 1 || plan.Selected[0].Key != key || plan.Selected[0].Skills != enabled ||
+			strings.Join(plan.Selected[0].Providers, ",") != "codex" || plan.Selected[0].Memories != 1 {
+			t.Fatal(plan.Summary())
+		}
+		if err = plan.Apply(t.Context(), testStore); err != nil {
+			t.Fatal(err)
+		}
+	}
+	approvedSource(t, "module", "disable", key)
+	if _, err = cli.PrepareModuleSkills(t.Context(), prefs, testStore, key, true); err == nil {
+		t.Fatal("re-enabled a disabled module")
 	}
 }
 

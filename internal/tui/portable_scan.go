@@ -46,15 +46,15 @@ func (m *Model) portableRows() []row {
 		}
 		rows = append(rows, row{label: label, hint: hint, index: i})
 	}
-	return rows
+	return m.scanActions(rows)
 }
 
 func (m *Model) scanTitle() string {
-	label := "Portable Library estimates"
+	label := "Configuration files"
 	if m.privateScan() {
 		label = "Private Memories"
 	} else if m.width < narrow {
-		label = "Estimates"
+		label = "Files"
 	}
 	title := m.workspace.Tool + " · " + label
 	if m.query != "" {

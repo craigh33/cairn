@@ -1,0 +1,261 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/cli"
+)
+
+type location struct {
+	notes       memoryList
+	page, query string
+	pos         int
+	selected    map[string]bool
+}
+
+func (m *Model) rememberPage(next string) {
+	if next == home {
+		m.history = nil
+		return
+	}
+	from := m.page
+	if from == confirm {
+		from = m.askFrom
+	}
+	if from == entry {
+		from = m.back
+	}
+	if from == next {
+		return
+	}
+	switch from {
+	case settings:
+		if next != choose {
+			return
+		}
+		fallthrough
+	case home,
+		advanced,
+		agentsPage,
+		agentPage,
+		agentItems,
+		modulesPage,
+		moduleUpdates,
+		moduleSharing,
+		moduleSkills,
+		moduleRules,
+		moduleOptions,
+		cataloguePage,
+		pendingPage,
+		notes,
+		providers:
+		if next == customise || next == filterPicker || next == scan && from == providers || next == importGroups {
+			return
+		}
+		to := location{page: from, pos: m.pos, query: m.query, selected: m.selected}
+		if from == notes {
+			to.notes = m.memoryList
+		}
+		m.history = append(m.history, to)
+	}
+}
+
+func (m *Model) returnPage() {
+	if len(m.history) == 0 {
+		m.goTo(home)
+		return
+	}
+	last := len(m.history) - 1
+	to := m.history[last]
+	m.history[last] = location{}
+	m.history = m.history[:last]
+	if to.page == notes {
+		m.memoryList = to.notes
+	}
+	if to.page == home {
+		m.goTo(home)
+	} else {
+		m.page = to.page
+		m.offset, m.status, m.detail = 0, "", ""
+		m.plan.Release()
+		m.plan = cli.Review{}
+	}
+	m.selected, m.query = to.selected, to.query
+	m.pos = max(0, min(to.pos, len(m.rows())-1))
+}
+
+func (m *Model) localModule() cli.ModuleInfo {
+	if len(m.modules.items) > 0 {
+		return m.modules.items[0]
+	}
+	return cli.ModuleInfo{Key: cli.LocalModule, Writable: true, Status: moduleOffline}
+}
+
+func (m *Model) toolsRows() []row {
+	return []row{
+		{
+			label: automationScreen,
+			hint:  "Export, Git backup and schedules",
+			open:  func() tea.Cmd { m.goTo(automationScreen); return nil },
+		},
+		{label: "Project", hint: "Set scope for new memories", open: m.scope},
+		{label: switchAgent, hint: "Project access and handoffs", open: m.chooseAgent},
+		{label: preferences, hint: "Review project rules", open: m.openPreferences},
+		{
+			label: "Import sources & storage",
+			hint:  "Preferences on this machine",
+			open:  func() tea.Cmd { m.goTo(settings); return nil },
+		},
+		{label: "Library location", hint: "Change local directory", open: m.setupRoot},
+		{label: "Portable files", hint: "Browse this scope", open: m.inventory},
+		{label: adopt, hint: "Review existing skills and files", open: m.discoverConfig},
+		{label: managed, hint: "Update agent files", open: m.managedFiles},
+		{label: "Memory conflicts", hint: "Resolve pending changes", open: m.openConflicts},
+	}
+}
+
+func (m *Model) overviewRows() []row {
+	if m.page == advanced {
+		return m.toolsRows()
+	}
+	items := m.modules.items
+	if len(items) == 0 {
+		items = []cli.ModuleInfo{m.localModule()}
+	}
+	var rows []row
+	total := 0
+	offline := items[0].Status == moduleOffline
+	for _, item := range items {
+		alias, label, _ := strings.Cut(item.Key, "/")
+		hint := memoryCount(item.Memories) + " · " + countLabel(item.SkillCount, "skill")
+		switch {
+		case item.Writable:
+			label = "Local"
+			if offline {
+				hint = fmt.Sprintf("Database offline · %d in .cairn", item.Portable)
+			}
+			if m.moduleProblem != "" {
+				hint = "Module data unavailable"
+			}
+		case offline:
+			hint = alias + " · " + item.Status + " · Offline"
+		case item.Status != "enabled":
+			hint = alias + " · " + item.Status + " · " + hint
+		default:
+			hint = alias + " · " + hint
+		}
+		if item.Status != moduleDisabled {
+			total += item.Memories
+		}
+		rows = append(rows, row{label: label, hint: hint, open: func() tea.Cmd { m.openModule(item); return nil }})
+	}
+	rows[0].section = "Modules"
+	count := memoryCount(total) + " · All projects"
+	if offline {
+		count = allProjects
+	}
+	rows = append(
+		rows,
+		row{label: "Add source", hint: "Git repository or folder", open: m.addSource},
+		row{
+			section: "Across modules",
+			label:   "All memories",
+			hint:    count,
+			open:    func() tea.Cmd { return m.searchNotes("") },
+		},
+		row{label: "Agents", hint: m.syncHint(), open: m.openAgents},
+		row{label: "Sync now", hint: "Auto-sync on open", open: m.Init},
+		row{
+			label: settings,
+			hint:  "Backup, automation and projects",
+			open:  func() tea.Cmd { m.goTo(advanced); return nil },
+		},
+	)
+	attention := len(rows)
+	if m.claudeSkipped {
+		rows = append(
+			rows,
+			row{
+
+				label: "Claude Code · File scan",
+				hint:  "Retry skipped files",
+				open:  func() tea.Cmd { return m.scanProvider(claudeName) },
+			},
+		)
+	}
+	if m.reviewHint != "" {
+		rows = append(
+			rows,
+			row{
+
+				label: "Review configuration",
+				hint:  strings.TrimPrefix(m.reviewHint, "a  "),
+				open:  m.discoverConfig,
+			},
+		)
+	}
+	if m.moduleProblem != "" {
+		rows = append(
+			rows,
+			row{
+				label: "Module error",
+				hint:  "Open for details",
+				open:  func() tea.Cmd { m.show("Module error", m.moduleProblem); return nil },
+			},
+		)
+	}
+	if len(rows) > attention {
+		rows[attention].section = "Needs attention"
+	}
+	return rows
+}
+
+func memoryCount(n int) string {
+	if n == 1 {
+		return "1 memory"
+	}
+	return fmt.Sprintf("%d memories", n)
+}
+
+func (m *Model) openPage() tea.Cmd {
+	rows := m.rows()
+	if m.pos >= 0 && m.pos < len(rows) && rows[m.pos].open != nil {
+		return rows[m.pos].open()
+	}
+	return nil
+}
+
+func (m *Model) confirmChoices() []string {
+	labels := []string{"Cancel", "Apply"}
+	if m.prompt == scanPrompt {
+		labels[1] = "Scan"
+	}
+	if m.privateSetup != nil {
+		labels = append(labels, "Private")
+	}
+	return labels
+}
+
+func (m *Model) confirmKey(key string) tea.Cmd {
+	switch key {
+	case keyLeft:
+		m.confirmPos = max(0, m.confirmPos-1)
+	case keyRight:
+		m.confirmPos = min(len(m.confirmChoices())-1, m.confirmPos+1)
+	case keyEnter:
+		switch m.confirmPos {
+		case 1:
+			return m.accept()
+		case 2:
+			return m.privateSetup()
+		default:
+			m.cancelPrompt()
+		}
+	case "y":
+		return m.accept()
+	}
+	return nil
+}

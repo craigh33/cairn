@@ -52,6 +52,8 @@ func TestHillWeather(t *testing.T) {
 	s.complete(work)
 	s.show("Cancelled")
 	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
 	load, _ := pendingWork(t, s.press(tea.KeyEnter))
 	if _, cmd := s.model.Update(tick()); cmd != nil {
 		t.Fatal("old frame started a new timer")
@@ -94,7 +96,7 @@ func TestHillWeatherFastRead(t *testing.T) {
 	if _, cmd := s.model.Update(delay()); cmd != nil {
 		t.Fatal("started animation for completed task")
 	}
-	s.show("Providers")
+	s.show("Import files")
 	if strings.Contains(s.model.View().Content, "Waiting on the hill") {
 		t.Fatal("late frame visible")
 	}

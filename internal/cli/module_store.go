@@ -163,16 +163,20 @@ func stageModuleGrant(plan *filesystem.Plan, path string, grant moduleGrant) err
 
 // ModuleInfo describes the writable library or a subscription without exposing paths or note content.
 type ModuleInfo struct {
-	Writable  bool     `json:"writable,omitempty"`
-	Portable  int      `json:"portable,omitempty"`
-	Automatic bool     `json:"automatic,omitempty"`
-	Key       string   `json:"key"`
-	Commit    string   `json:"commit,omitempty"`
-	Status    string   `json:"status"`
-	Memories  int      `json:"memories"`
-	Pending   []string `json:"pending,omitempty"`
-	Providers []string `json:"providers,omitempty"`
-	Skills    bool     `json:"skills,omitempty"`
+	Ref         string                 `json:"-"`
+	CanRollback bool                   `json:"-"`
+	PendingBase map[string]models.Kind `json:"-"`
+	Writable    bool                   `json:"writable,omitempty"`
+	Portable    int                    `json:"portable,omitempty"`
+	Automatic   bool                   `json:"automatic,omitempty"`
+	Key         string                 `json:"key"`
+	Commit      string                 `json:"commit,omitempty"`
+	Status      string                 `json:"status"`
+	Memories    int                    `json:"memories"`
+	Pending     []string               `json:"pending,omitempty"`
+	Providers   []string               `json:"providers,omitempty"`
+	Skills      bool                   `json:"skills,omitempty"`
+	SkillCount  int                    `json:"skill_count,omitempty"`
 }
 
 func (s *subscription) info() ModuleInfo {
@@ -190,16 +194,30 @@ func (s *subscription) info() ModuleInfo {
 		i.Status = "pinned"
 	}
 	if s.trusted {
+		i.Ref = s.Plugin.Ref
+		i.CanRollback = s.State.Previous != nil
 		i.Commit = s.State.Current.Commit
 		for id, v := range s.State.Current.Entries {
-			if v.Kind == models.Note && !s.State.Excluded[id] {
+			if s.State.Excluded[id] {
+				continue
+			}
+			switch v.Kind {
+			case models.Note:
 				i.Memories++
+			case models.Bundle:
+				i.SkillCount++
+			case models.Conditional, models.Guidance:
+				continue
 			}
 		}
-		for id := range s.State.Pending {
-			i.Pending = append(i.Pending, id)
+		if len(s.State.Pending) > 0 {
+			i.PendingBase = make(map[string]models.Kind, len(s.State.Pending))
+			for id := range s.State.Pending {
+				i.Pending = append(i.Pending, id)
+				i.PendingBase[id] = s.State.Current.Entries[id].Kind
+			}
+			slices.Sort(i.Pending)
 		}
-		slices.Sort(i.Pending)
 	}
 	return i
 }
@@ -237,6 +255,10 @@ func Modules(ctx context.Context, prefs config.Settings, open OpenStore) ([]Modu
 	} else if !errors.Is(err, repository.ErrDatabaseUnavailable) {
 		return nil, err
 	}
+	return moduleInventory(ctx, prefs, db)
+}
+
+func moduleInventory(ctx context.Context, prefs config.Settings, db *repository.Notes) ([]ModuleInfo, error) {
 	lib, err := loadModules(ctx, prefs, db)
 	if err != nil {
 		return nil, err
@@ -251,6 +273,7 @@ func Modules(ctx context.Context, prefs config.Settings, open OpenStore) ([]Modu
 			}
 		case models.Bundle:
 			local.Skills = true
+			local.SkillCount++
 		case models.Guidance, models.Conditional:
 			continue
 		}

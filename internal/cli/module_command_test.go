@@ -5,7 +5,60 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
 )
+
+func TestModuleSharing(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "onboarding,go-standards", "--skills")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := cli.ModuleChange{Action: "share", Key: "team/go-standards", Providers: []string{"codex"}}
+	plan, err := change.Review(t.Context(), prefs, testStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"team/go-standards/decision", "Skill installation is on", "check-migrations"} {
+		if !strings.Contains(plan.Summary(), want) {
+			t.Fatalf("missing %s in %s", want, plan.Summary())
+		}
+	}
+	if strings.Contains(portableStart(t, "codex", startEvent), "team/") {
+		t.Fatal("preview changed access")
+	}
+	tampered := plan
+	tampered.Providers = []string{"claude"}
+	if err = tampered.Apply(t.Context(), testStore); err == nil {
+		t.Fatal("accepted unreviewed recipients")
+	}
+	if err = plan.Apply(t.Context(), testStore); err != nil {
+		t.Fatal(err)
+	}
+	got := portableStart(t, "codex", startEvent)
+	if !strings.Contains(got, "team/go-standards/decision") || strings.Contains(got, "team/onboarding") {
+		t.Fatal(got)
+	}
+	change.Providers = nil
+	plan, err = change.Review(t.Context(), prefs, testStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = plan.Apply(t.Context(), testStore); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(portableStart(t, "codex", startEvent), "team/") {
+		t.Fatal("revoked memory still available")
+	}
+}
 
 func TestModuleRollbackScope(t *testing.T) {
 	home := privateHome(t)
@@ -87,6 +140,10 @@ func TestModuleCommand(t *testing.T) {
 	approvedSource(t, add...)
 	const module = "author/team"
 	const entry = "author/team/recipe"
+	review := execute(t, testStore, 0, "module", "correct", entry, "--text", "Personal recipe")
+	if !strings.Contains(review, "Approved agents may receive this correction") {
+		t.Fatal(review)
+	}
 	approvedSource(t, "module", "correct", entry, "--text", "Personal recipe")
 	approvedSource(t, add...)
 	if got := execute(
@@ -108,7 +165,7 @@ func TestModuleCommand(t *testing.T) {
 	write(t, home, "recipe.md", "New recipe")
 	approvedSource(t, publish...)
 	execute(t, testStore, 0, "sync")
-	review := execute(t, testStore, 0, "module", "keep", entry)
+	review = execute(t, testStore, 0, "module", "keep", entry)
 	for _, version := range []string{"Initial recipe", "Personal recipe", "New recipe"} {
 		if !strings.Contains(review, version) {
 			t.Fatal(review)

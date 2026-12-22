@@ -88,11 +88,23 @@ enterprise takes priority over personal, then project. A nested skill can
 remain available under a directory-qualified name. Exclude the reserved
 `synced` cache. Report collisions before installing a second copy.
 
-Cairn skips unsupported symbolic links directly under `skills/` and reports
-how many it skipped. Other skills, instructions and rules remain available.
-For a link to `~/.agents/skills/`, review the original folder and scan Codex
-with `cairn scan --from codex`. Check the invocation controls before importing.
-Cairn never follows these links and rejects links inside a skill bundle.
+### Reviewing a partial scan
+
+In **Local → Import files**, choose **claude** and press **Enter** to scan
+configuration files. **Scan details** lists counts and up to 20 relative
+paths with reasons. Cairn hides unsafe names and never displays link targets.
+A rule with an invalid selector is excluded. A link inside a skill or an invalid
+`SKILL.md` excludes that entire bundle. Other readable files remain available.
+Cairn refuses a linked Claude profile and skips linked rules and skill
+directories without following them. For skills linked from `~/.agents/skills/`,
+review the originals with `cairn scan --from codex`.
+
+Choose **Retry scan** after fixing a file. Only unchanged, eligible selections
+stay checked. Use **Space** to select files and **Enter** on **Review selected**
+to preview the import. Cairn rechecks those files before saving to the
+Portable Library. Scanning leaves agent files and memory sync unchanged.
+
+### Invocation controls
 
 Keep relative references, supporting files and frontmatter together.
 [Invocation controls](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill)
