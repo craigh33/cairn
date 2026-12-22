@@ -92,7 +92,8 @@ func TestClaudeLinkedSkillScan(t *testing.T) {
 	if items[1].Activation != `["**/*.go"]` || items[2].Activation != "manual" {
 		t.Fatal("lost path selector or invocation policy")
 	}
-	const warning = "Skipped Claude skill links (1). Review the original folders and scan their provider.\n"
+	const warning = "Skipped Claude skill links (1). Review the original folders and scan their provider.\n" +
+		"  .claude/skills/example · linked skill outside the scan or unavailable target\n"
 	if diagnostics.String() != warning {
 		t.Fatalf("expected a safe, actionable diagnostic: %q", diagnostics.String())
 	}
@@ -138,4 +139,29 @@ func verifyAsset(t *testing.T, checkout string) string {
 		t.Fatal("missing asset")
 	}
 	return target
+}
+
+func TestClaudePartialScan(t *testing.T) {
+	home := detectionHome(t)
+	write(t, home, adoptionClaude, "Personal guidance.")
+	write(t, home, ".claude/rules/bad.md", "---\npaths: []\n---\nSkip me")
+	write(t, home, ".claude/skills/check/SKILL.md", adoptionSkill)
+	w := cli.Workspace{Tool: "claude", Root: filepath.Join(home, ".cairn")}
+	var warnings bytes.Buffer
+	items, err := w.Discover(t.Context(), &warnings)
+	if err != nil || len(items) != 2 || !strings.Contains(warnings.String(), "Skipped Claude rules (1)") {
+		t.Fatal(items, warnings.String(), err)
+	}
+	id := items[1].ID
+	plan, err := w.Prepare(t.Context(), items, []string{id}, "", &warnings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Release()
+	write(t, home, ".claude/skills/check/SKILL.md", "No longer a skill")
+	if err := plan.ApplyContext(t.Context()); err == nil {
+		t.Fatal("saved a skill that became invalid after review")
+	}
+	transfer(t, 1, "import", "--from", "claude", id)
+	transfer(t, 0, "import", "--from", "claude", items[0].ID)
 }

@@ -55,19 +55,34 @@ func Roots(ctx context.Context, base, tool string, scope models.Scope, roots []s
 	return items, nil
 }
 
-// Ancestors keeps candidates at their authored scope and counts skipped skill links.
-func Ancestors(ctx context.Context, base, tool, dir string, scope models.Scope) ([]models.Artifact, int, error) {
+// Skipped counts omitted entries without exposing local paths or link targets.
+type Skipped struct {
+	Links, Directories, Bundles int
+}
+
+// Ancestors preserves authored scopes. With an omission handler it reports invalid bundles and directories and continues.
+func Ancestors(
+	ctx context.Context,
+	base, tool, dir string,
+	scope models.Scope,
+	omit func(relative, reason string),
+) ([]models.Artifact, Skipped, error) {
 	if err := scope.Validate(); err != nil {
-		return nil, 0, err
+		return nil, Skipped{}, err
 	}
 	var result []models.Artifact
 	names := map[string]int{}
-	d := discovery{tool: tool}
+	d := discovery{tool: tool, omit: omit}
 	for _, level := range scope.Levels() {
 		d.scope = level
 		items, err := d.scan(ctx, base, dir)
+		if err != nil && omit != nil && ctx.Err() == nil {
+			d.skipped.Directories++
+			omit(path.Join(level.Directory, dir), "linked or inaccessible skill directory")
+			continue
+		}
 		if err != nil {
-			return nil, 0, err
+			return nil, Skipped{}, err
 		}
 		for _, item := range items {
 			names[path.Base(item.Path)]++
@@ -79,5 +94,5 @@ func Ancestors(ctx context.Context, base, tool, dir string, scope models.Scope) 
 			result[i].Warnings = append(result[i].Warnings, "Multiple scopes supply this skill. Review shadowing.")
 		}
 	}
-	return result, d.skippedLinks, nil
+	return result, d.skipped, nil
 }

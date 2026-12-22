@@ -3,6 +3,8 @@ package tui
 import (
 	"cmp"
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -14,181 +16,235 @@ import (
 )
 
 const (
-	disableAction    = "disable"
-	modulesPage      = "Modules"
-	connectModules   = "Connect these modules?"
-	cataloguePage    = "Choose modules"
-	moduleRecipients = "Module recipients"
-	pendingPage      = "Module changes"
+	disableAction     = "disable"
+	moduleOffline     = "offline"
+	moduleDisabled    = "disabled"
+	moduleNeedsReview = "review source"
+	manageSection     = "Manage"
+	nextSection       = "Next"
+	modulesPage       = "Modules"
+	connectModules    = "Connect these modules?"
+	cataloguePage     = "Choose modules"
+	moduleRecipients  = "Module recipients"
+	pendingPage       = "Module changes"
+	moduleOptions     = "Module options"
+	moduleSharing     = "Sharing"
+	moduleRules       = "Rules & instructions"
+	moduleSkills      = "Skills"
+	moduleUpdates     = "Source & updates"
+	importFiles       = "Import files"
 )
 
 type moduleState struct {
 	descriptions map[string]string
 	selections   map[string]models.ModuleSelection
-	pos          int
 	items        []cli.ModuleInfo
 	available    []string
 	source       cli.SourceOptions
 	current      cli.ModuleInfo
+	skills       []cli.ModuleSkill
+	rules        []models.Artifact
+	draft        models.ModuleSelection
+	checked      bool
 }
 
-func (m *Model) openModules() tea.Cmd {
-	open, prefs := m.open, m.prefs
-	return m.run("Checking local modules", false, func(ctx context.Context) result {
-		items, err := cli.Modules(ctx, prefs, open)
-		return result{err: err, apply: func(ui *Model) {
-			ui.goTo(modulesPage)
-			ui.modules = moduleState{items: items}
-		}}
-	})
+func (m *Model) openModule(item cli.ModuleInfo) {
+	m.modules.current = item
+	m.goTo(modulesPage)
+}
+
+func (m *Model) moduleTitle() string {
+	name := m.modules.current.Key
+	if m.modules.current.Writable {
+		name = "Local"
+	}
+	switch m.page {
+	case cataloguePage:
+		return cataloguePage
+	case moduleRecipients, moduleOptions:
+		return m.page + " · " + m.modules.draft.ID
+	case modulesPage:
+		return name
+	default:
+		return m.page + " · " + name
+	}
+}
+
+func (m *Model) moduleFooter() string {
+	switch m.page {
+	case cataloguePage:
+		if m.pos < len(m.modules.available) {
+			return "Space Pick  Enter Options  Esc"
+		}
+	case moduleOptions:
+		if m.pos < 2 {
+			return "Space Toggle  Enter Toggle  Esc"
+		}
+	case moduleRecipients, moduleSharing:
+		if (m.page == moduleRecipients || !m.modules.current.Writable) && m.pos < len(config.Providers()) {
+			return "Space Pick  Enter Toggle  Esc"
+		}
+	}
+	return "↑↓ Move  Enter Open  Esc Back"
 }
 
 func (m *Model) moduleRows() []row {
-	var rows []row
 	switch m.page {
-	case cataloguePage:
-		skills := map[bool]string{false: "skills off", true: "skills on"}
-		for _, id := range m.modules.available {
-			choice := m.modules.selections[id]
-			hint := m.modules.descriptions[id]
-			if m.selected[id] || choice.Skills || !slices.Equal(choice.Providers, m.modules.source.Providers) {
-				hint = cmp.Or(strings.Join(choice.Providers, ", "), "private") + " · " + skills[choice.Skills]
-			}
-			rows = append(rows, row{label: mark(m.selected[id]) + id, hint: hint})
-		}
-	case moduleRecipients:
-		for _, tool := range config.Providers() {
-			hint := "Needs sync approval"
-			if slices.Contains(m.receivers, tool) {
-				hint = "Connected"
-			}
-			rows = append(rows, row{label: mark(slices.Contains(m.choices, tool)) + tool, hint: hint})
-		}
-	case pendingPage:
-		for _, id := range m.modules.current.Pending {
-			rows = append(rows, row{label: id, hint: "Review before sharing"})
-		}
+	case cataloguePage, moduleOptions:
+		return m.catalogueRows()
+	case moduleRecipients, moduleSharing:
+		return m.sharingRows()
+	case moduleUpdates, pendingPage:
+		return m.updateRows()
+	case moduleSkills, moduleRules:
+		return m.contentRows()
 	default:
-		for _, item := range m.modules.items {
-			rows = append(rows, row{label: item.Key, hint: strings.TrimPrefix(item.Summary(), item.Key+" · ")})
-			if item.Writable {
-				rows = append(rows, row{label: "Add repository", hint: "Choose one or more modules"})
-			}
-		}
+		return m.moduleMenu()
 	}
-	return rows
 }
 
 func (m *Model) moduleKey(key string) tea.Cmd {
+	space := key == " " || key == keySpace
 	switch m.page {
-	case cataloguePage, moduleRecipients:
+	case cataloguePage:
 		return m.catalogueKey(key)
-	case pendingPage:
-		action := map[string]string{keyEnter: "accept", "m": "keep", "c": "copy"}[key]
-		if action != "" && len(m.modules.current.Pending) > 0 {
-			return m.reviewModule(
-				cli.ModuleChange{Action: action, Key: m.modules.current.Key + "/" + m.modules.current.Pending[m.pos]},
-			)
+	case moduleRecipients, moduleSharing:
+		if space && (m.page == moduleRecipients || !m.modules.current.Writable) && m.pos < len(config.Providers()) {
+			return m.openPage()
 		}
-		return nil
-	}
-	switch {
-	case key == "g":
-		return m.openSync()
-	case key == "l" && m.pos == 0:
-		return m.syncKey("l")
-	case key == "a" || key == keyEnter && m.pos == 1:
-		return m.input("Git address or local repository", "", func(repo string) tea.Cmd {
-			m.page = modulesPage
-			return m.readSource(cli.SourceOptions{Repo: strings.TrimSpace(repo), Providers: m.receivers})
-		})
-	case key == keyEnter && m.pos == 0:
-		return m.searchNotes("")
-	case m.pos < 2:
-		return nil
-	}
-	item := m.modules.items[m.pos-1]
-	if key == keyEnter {
-		if len(item.Pending) == 0 {
-			m.show(item.Key, item.Summary()+"\n"+item.Commit+"\n\nSearch Memories for "+item.Key+"/")
-			return nil
+	case moduleOptions:
+		if space && m.pos < 2 {
+			return m.openPage()
 		}
-		m.modules.current = item
-		m.goTo(pendingPage)
-		return nil
-	}
-	action := map[string]string{"p": "pause", "d": "remove", "r": "rollback", keySpace: disableAction, " ": disableAction}[key]
-	if action == disableAction && item.Status == "disabled" {
-		action = "enable"
-	}
-	if action == "pause" && item.Status == "paused" {
-		action = "resume"
-	}
-	if action != "" {
-		return m.reviewModule(cli.ModuleChange{Action: action, Key: item.Key})
+	case modulesPage:
+		if key == "g" {
+			return m.openSync()
+		}
+		if key == "l" && m.modules.current.Writable && len(m.receivers) == 0 && !m.syncEnabled {
+			return m.syncKey("l")
+		}
+		if key == "a" {
+			return m.addSource()
+		}
 	}
 	return nil
 }
 
 func (m *Model) catalogueKey(key string) tea.Cmd {
 	s := &m.modules
-	if m.page == moduleRecipients {
+	if key == "f" {
+		return m.selectRef()
+	}
+	if m.pos < len(s.available) {
+		id := s.available[m.pos]
+		choice := s.selections[id]
 		switch key {
-		case " ", keySpace:
-			m.toggleProvider()
-			m.status = "Leave all unchecked for private search"
-		case keyEnter:
-			id := s.available[s.pos]
-			choice := s.selections[id]
-			choice.Providers = m.choices
+		case keySpace, " ":
+			m.selected[id] = !m.selected[id]
+			m.status = ""
+		case "s":
+			choice.Skills = !choice.Skills
 			s.selections[id] = choice
-			m.page, m.pos, m.status = cataloguePage, s.pos, ""
+		case "t":
+			s.draft = choice
+			m.goTo(moduleRecipients)
+			m.choices = slices.Clone(choice.Providers)
 		}
-		return nil
-	}
-	if len(s.available) == 0 {
-		return nil
-	}
-	id := s.available[m.pos]
-	choice := s.selections[id]
-	switch key {
-	case " ", keySpace:
-		m.selected[id] = !m.selected[id]
-		m.status = ""
-	case "s":
-		choice.Skills = !choice.Skills
-		s.selections[id] = choice
-		m.status = ""
-	case "t":
-		s.pos, m.pos, m.page = m.pos, 0, moduleRecipients
-		m.choices = slices.Clone(choice.Providers)
-		m.status = "Leave all unchecked for private search"
-	case "f":
-		return m.input(
-			"Follow branch or pin tag / commit · blank for default",
-			s.source.Ref,
-			func(value string) tea.Cmd {
-				m.page = cataloguePage
-				s.source.Ref = strings.TrimSpace(value)
-				return m.readSource(s.source)
-			},
-		)
-	case keyEnter:
-		opts := s.source
-		opts.Selections = make(map[string]models.ModuleSelection)
-		for _, name := range s.available {
-			if m.selected[name] {
-				opts.Modules = append(opts.Modules, name)
-				opts.Selections[name] = s.selections[name]
-			}
-		}
-		if len(opts.Modules) == 0 {
-			m.status = "Select modules with Space"
-			return nil
-		}
-		return m.readSource(opts)
 	}
 	return nil
+}
+
+func (m *Model) addSource() tea.Cmd {
+	return m.input("Git repository or local folder", "", func(repo string) tea.Cmd {
+		repo = strings.TrimSpace(repo)
+		if repo == "" {
+			m.status = "Enter a Git address or folder"
+			return nil
+		}
+		if strings.HasPrefix(repo, "~/") {
+			dir, err := os.UserHomeDir()
+			if err != nil {
+				m.status = "Enter an absolute path to the source folder"
+				return nil
+			}
+			repo = filepath.Join(dir, repo[2:])
+		}
+		return m.readSource(cli.SourceOptions{Repo: repo})
+	})
+}
+
+func (m *Model) catalogueRows() []row {
+	s := &m.modules
+	if m.page == moduleOptions {
+		return []row{
+			{
+				label: mark(s.checked) + "Include module",
+				hint:  s.descriptions[s.draft.ID],
+				open:  func() tea.Cmd { s.checked = !s.checked; return nil },
+			},
+			{
+				label: mark(s.draft.Skills) + "Include skills",
+				hint:  "Review eligible installations",
+				open:  func() tea.Cmd { s.draft.Skills = !s.draft.Skills; return nil },
+			},
+			{label: "Recipients", hint: cmp.Or(strings.Join(s.draft.Providers, ", "), "Private"), open: func() tea.Cmd {
+				m.goTo(moduleRecipients)
+				m.choices = slices.Clone(s.draft.Providers)
+				return nil
+			}},
+			{label: "Done", open: func() tea.Cmd {
+				m.returnPage()
+				s.selections[s.draft.ID] = s.draft
+				m.selected[s.draft.ID] = s.checked
+				return nil
+			}},
+		}
+	}
+	var rows []row
+	for _, id := range s.available {
+		choice := s.selections[id]
+		hint := s.descriptions[id]
+		if m.selected[id] || choice.Skills || len(choice.Providers) > 0 {
+			hint = cmp.Or(
+				strings.Join(choice.Providers, ", "),
+				"Private",
+			) + " · " + map[bool]string{false: "skills off", true: "skills on"}[choice.Skills]
+		}
+		rows = append(rows, row{label: mark(m.selected[id]) + id, hint: hint, open: func() tea.Cmd {
+			s.draft, s.checked = choice, m.selected[id]
+			m.goTo(moduleOptions)
+			return nil
+		}})
+	}
+	return append(rows,
+		row{section: nextSection, label: "Review selection", open: m.reviewSelection},
+		row{label: "Branch, tag or commit", hint: cmp.Or(s.source.Ref, "Source default"), open: m.selectRef},
+	)
+}
+
+func (m *Model) selectRef() tea.Cmd {
+	return m.input("Follow a branch or pin a tag or commit", m.modules.source.Ref, func(value string) tea.Cmd {
+		source := m.modules.source
+		source.Ref = strings.TrimSpace(value)
+		return m.readSource(source)
+	})
+}
+
+func (m *Model) reviewSelection() tea.Cmd {
+	s := &m.modules
+	opts := s.source
+	opts.Selections = make(map[string]models.ModuleSelection)
+	for _, name := range s.available {
+		if m.selected[name] {
+			opts.Modules = append(opts.Modules, name)
+			opts.Selections[name] = s.selections[name]
+		}
+	}
+	if len(opts.Modules) == 0 {
+		m.status = "Select modules with Space"
+		return nil
+	}
+	return m.readSource(opts)
 }
 
 func (m *Model) readSource(options cli.SourceOptions) tea.Cmd {
@@ -203,16 +259,11 @@ func (m *Model) readSource(options cli.SourceOptions) tea.Cmd {
 				ui.modules.source = options
 				ui.modules.selections = plan.Saved
 				for _, id := range plan.Available {
-					if _, saved := plan.Saved[id]; saved {
-						continue
-					}
-					ui.modules.selections[id] = models.ModuleSelection{
-						ID:        id,
-						Enabled:   true,
-						Providers: options.Providers,
+					if _, saved := plan.Saved[id]; !saved {
+						ui.modules.selections[id] = models.ModuleSelection{ID: id, Enabled: true}
 					}
 				}
-				ui.status = "Choose modules with Space · s toggles skills"
+				ui.status = "New modules start private · Enter for skills and sharing"
 				return
 			}
 			summary, _, _ := strings.Cut(plan.Summary(), "\nConfirm this review")
@@ -238,6 +289,6 @@ func (m *Model) applyModule(apply func(context.Context, cli.OpenStore) error) te
 		if err := apply(ctx, open); err != nil {
 			return result{err: err}
 		}
-		return refreshed(ctx, "Modules updated · u Manage · / Search", cli.SyncReport{})
+		return refreshed(ctx, "Modules updated", cli.SyncReport{})
 	})
 }

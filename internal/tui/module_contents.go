@@ -1,0 +1,336 @@
+package tui
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/models"
+)
+
+func (m *Model) moduleMenu() []row {
+	item := m.modules.current
+	memoryHint := memoryCount(item.Memories)
+	recipients := cmp.Or(strings.Join(item.Providers, ", "), "Private")
+	if item.Writable {
+		memoryHint += fmt.Sprintf(" · %d in .cairn", item.Portable)
+		if item.Automatic {
+			memoryHint += " · Auto"
+		} else {
+			memoryHint += " · Manual"
+		}
+		if item.Status == moduleOffline {
+			memoryHint = fmt.Sprintf("Offline · %d in .cairn", item.Portable)
+		}
+	} else if item.Status == moduleDisabled || item.Status == moduleNeedsReview {
+		recipients = item.Status
+	}
+	rows := []row{
+		{section: "Contents", label: notes, hint: memoryHint, open: func() tea.Cmd {
+			if item.Status == moduleDisabled || item.Status == moduleNeedsReview {
+				m.goTo(moduleUpdates)
+				m.status = "Review this source to view memories"
+				return nil
+			}
+			return m.moduleMemories(item.Key)
+		}},
+		{label: moduleSkills, hint: countLabel(item.SkillCount, "skill"), open: m.openSkills},
+	}
+	if item.Writable {
+		rows = append(rows, row{label: moduleRules, hint: "All projects and personal", open: m.openRules})
+	}
+	rows = append(rows, row{section: manageSection, label: moduleSharing, hint: recipients, open: func() tea.Cmd {
+		if item.Status == moduleDisabled || item.Status == moduleNeedsReview {
+			m.goTo(moduleUpdates)
+			m.status = "Review this source before sharing"
+			return nil
+		}
+		m.goTo(moduleSharing)
+		m.choices = slices.Clone(item.Providers)
+		return nil
+	}})
+	if item.Writable {
+		rows = append(rows, row{label: importFiles, hint: "Review before adding", open: m.detect})
+	} else {
+		hint := item.Status
+		if len(item.Pending) > 0 {
+			hint += " · " + countLabel(len(item.Pending), "pending change")
+		}
+		rows = append(rows, row{label: moduleUpdates, hint: hint, open: func() tea.Cmd {
+			m.goTo(moduleUpdates)
+			return nil
+		}})
+	}
+	return rows
+}
+
+func (m *Model) openSkills() tea.Cmd {
+	key, prefs, open := m.modules.current.Key, m.prefs, m.open
+	return m.run("Checking skill installations", false, func(ctx context.Context) result {
+		items, err := cli.ModuleSkills(ctx, prefs, open)
+		return result{err: err, apply: func(ui *Model) {
+			ui.modules.skills = slices.DeleteFunc(items, func(skill cli.ModuleSkill) bool { return skill.Key != key })
+			ui.goTo(moduleSkills)
+			if len(ui.modules.skills) == 0 {
+				ui.status = "No saved skills"
+			}
+		}}
+	})
+}
+
+func (m *Model) openRules() tea.Cmd {
+	w := m.workspaceFor("")
+	return m.run("Reading rules and instructions", false, func(ctx context.Context) result {
+		items, err := w.Inventory(ctx)
+		return result{err: err, apply: func(ui *Model) {
+			ui.modules.rules = slices.DeleteFunc(
+				items,
+				func(a models.Artifact) bool { return a.Kind != models.Guidance && a.Kind != models.Conditional },
+			)
+			ui.goTo(moduleRules)
+			if len(ui.modules.rules) == 0 {
+				ui.status = "No saved rules or instructions"
+			}
+		}}
+	})
+}
+
+func (m *Model) contentRows() []row {
+	var rows []row
+	if m.page == moduleRules {
+		for i, item := range m.modules.rules {
+			hint := string(item.Kind) + " · " + item.Source.Tool + " · " + scopeLabel(item.Scope)
+			rows = append(rows, row{label: artifactLabel(item), hint: hint, index: i, open: func() tea.Cmd {
+				m.items = m.modules.rules
+				m.inspectRow()
+				return nil
+			}})
+		}
+	} else {
+		for _, skill := range m.modules.skills {
+			hint := cmp.Or(strings.Join(skill.Installed, ", "), "No verified install")
+			rows = append(rows, row{label: path.Base(skill.Entry.Path), hint: hint, open: func() tea.Cmd {
+				m.showSkill(skill)
+				return nil
+			}})
+		}
+	}
+	item := m.modules.current
+	if item.Writable {
+		return append(
+			rows,
+			row{section: manageSection, label: importFiles, hint: "Review before adding", open: m.detect},
+		)
+	}
+	if item.Status == moduleDisabled || item.Status == moduleNeedsReview {
+		return append(
+			rows,
+			row{label: moduleUpdates, hint: item.Status, open: func() tea.Cmd { m.goTo(moduleUpdates); return nil }},
+		)
+	}
+	if item.Skills && item.Memories == 0 {
+		return append(
+			rows,
+			row{
+				section: manageSection,
+				label:   "Disable module",
+				hint:    "Stop sharing these skills",
+				open: func() tea.Cmd {
+					return m.reviewModule(cli.ModuleChange{Action: disableAction, Key: item.Key})
+				},
+			},
+		)
+	}
+	label := "Review skills from source"
+	if item.Skills {
+		label = "Stop including skills"
+	}
+	return append(rows, row{section: manageSection, label: label, hint: "Check source revision", open: m.reviewSkills})
+}
+
+func (m *Model) showSkill(skill cli.ModuleSkill) {
+	entry := skill.Entry
+	detail := fmt.Sprintf(
+		"Module  %s\nSource  %s\nScope  %s\nPath  %s\nRevision  %d\nVerified installations  %s",
+		skill.Key,
+		entry.Source.Tool,
+		scopeLabel(entry.Scope),
+		entry.Path,
+		entry.Revision,
+		cmp.Or(strings.Join(skill.Installed, ", "), "None"),
+	)
+	if entry.Activation != "" {
+		detail += "\nActivation  " + entry.Activation
+	}
+	if len(entry.Targets) > 0 {
+		detail += "\nTargets  " + strings.Join(entry.Targets, ", ")
+	}
+	m.show(path.Base(entry.Path), detail)
+}
+
+func (m *Model) reviewSkills() tea.Cmd {
+	item, prefs, open := m.modules.current, m.prefs, m.open
+	return m.run("Reviewing source and skills", false, func(ctx context.Context) result {
+		plan, err := cli.PrepareModuleSkills(ctx, prefs, open, item.Key, !item.Skills)
+		return result{err: err, apply: func(ui *Model) {
+			text := "Include eligible skills for approved agents."
+			if item.Skills {
+				text = "Stop including skills and remove managed installations."
+			}
+			summary, _, _ := strings.Cut(plan.Summary(), "\nConfirm this review")
+			ui.ask(
+				"Update module and skills?",
+				text+"\nReview the source revision and memories too.\n\n"+summary,
+				func() tea.Cmd { return ui.applyModule(plan.Apply) },
+			)
+		}}
+	})
+}
+
+func (m *Model) sharingRows() []row {
+	item := m.modules.current
+	if m.page == moduleSharing && item.Writable {
+		rows := []row{
+			{
+				label: "Agent access · All modules",
+				hint:  cmp.Or(strings.Join(m.receivers, ", "), "No connected agents"),
+				open:  m.openSync,
+			},
+			{label: "How sharing works", open: func() tea.Cmd {
+				m.show(
+					"Local sharing",
+					"Agent access applies across modules. Use source, project and memory filters to narrow each agent’s access. External modules also need their own recipients.\n\nOnly eligible synced memories are sent at startup.",
+				)
+				return nil
+			}},
+		}
+		if !m.syncEnabled && len(m.receivers) == 0 {
+			rows = append(
+				rows,
+				row{
+					label: "Sync to .cairn only",
+					hint:  "Keep agents disconnected",
+					open:  func() tea.Cmd { return m.syncKey("l") },
+				},
+			)
+		}
+		return rows
+	}
+	var rows []row
+	for _, tool := range config.Providers() {
+		hint := "Needs sync approval"
+		if slices.Contains(m.receivers, tool) {
+			hint = "Connected"
+		}
+		rows = append(rows, row{label: mark(slices.Contains(m.choices, tool)) + tool, hint: hint, open: func() tea.Cmd {
+			m.toggleChoice(tool)
+			return nil
+		}})
+	}
+	selected := cmp.Or(strings.Join(m.choices, ", "), "Private")
+	if m.page == moduleRecipients {
+		return append(rows, row{section: nextSection, label: "Done", hint: selected, open: func() tea.Cmd {
+			m.modules.draft.Providers = slices.Clone(m.choices)
+			m.returnPage()
+			if m.page == cataloguePage {
+				m.modules.selections[m.modules.draft.ID] = m.modules.draft
+			}
+			return nil
+		}})
+	}
+	return append(rows, row{section: nextSection, label: review, hint: selected, open: func() tea.Cmd {
+		if slices.Equal(item.Providers, m.choices) {
+			m.status = "No changes"
+			return nil
+		}
+		return m.reviewModule(cli.ModuleChange{Action: "share", Key: item.Key, Providers: slices.Clone(m.choices)})
+	}})
+}
+
+func (m *Model) updateRows() []row {
+	item := m.modules.current
+	var rows []row
+	if m.page == pendingPage {
+		for _, id := range item.Pending {
+			type choice struct{ label, action string }
+			choices := []choice{{"Use incoming", "accept"}}
+			switch item.PendingBase[id] {
+			case models.Note:
+				choices = append(choices, choice{"Keep mine", "keep"}, choice{"Copy memory to Local", "copy"})
+			case "":
+				choices = append(choices, choice{"Reject new entry", "keep"})
+			case models.Bundle:
+				choices[0].label = "Review skill change"
+			case models.Conditional, models.Guidance:
+				continue
+			}
+			for _, choice := range choices {
+				rows = append(rows, row{label: choice.label + " · " + id, open: func() tea.Cmd {
+					return m.reviewModule(cli.ModuleChange{Action: choice.action, Key: item.Key + "/" + id})
+				}})
+			}
+		}
+		return rows
+	}
+	rows = append(rows, row{label: "Current revision", hint: item.Status, open: func() tea.Cmd {
+		m.show(
+			"Current revision",
+			item.Summary()+"\n"+item.Ref+"\n"+cmp.Or(item.Commit, "No verified revision available"),
+		)
+		return nil
+	}})
+	if len(item.Pending) > 0 {
+		rows = append(
+			rows,
+			row{
+				label: review,
+				hint:  countLabel(len(item.Pending), "item"),
+				open:  func() tea.Cmd { m.goTo(pendingPage); return nil },
+			},
+		)
+	}
+	if item.Status == moduleNeedsReview {
+		rows = append(rows, row{label: "Review source", hint: "Enter repository or folder", open: m.addSource})
+	}
+	actions := []struct{ label, action string }{{"Disable module", disableAction}, {"Remove module", "remove"}}
+	if item.Status == moduleDisabled {
+		actions[0].label, actions[0].action = "Enable module", "enable"
+	} else if item.Status != moduleNeedsReview {
+		label, action := "Pause refresh", "pause"
+		if item.Status == "paused" {
+			label, action = "Resume refresh", "resume"
+		}
+		rows = append(
+			rows,
+			row{
+				label: label,
+				hint:  "Keep approved content",
+				open:  func() tea.Cmd { return m.reviewModule(cli.ModuleChange{Action: action, Key: item.Key}) },
+			},
+		)
+		if item.CanRollback {
+			rows = append(rows, row{
+				label: "Roll back",
+				hint:  "Previous revision",
+				open:  func() tea.Cmd { return m.reviewModule(cli.ModuleChange{Action: "rollback", Key: item.Key}) },
+			})
+		}
+	}
+	for _, choice := range actions {
+		rows = append(
+			rows,
+			row{
+				label: choice.label,
+				open:  func() tea.Cmd { return m.reviewModule(cli.ModuleChange{Action: choice.action, Key: item.Key}) },
+			},
+		)
+	}
+	return rows
+}

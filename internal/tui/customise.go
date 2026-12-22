@@ -55,6 +55,9 @@ func (m *Model) customiseSync(tool string) tea.Cmd {
 		return result{err: err, apply: func(ui *Model) {
 			ui.goTo(customise)
 			ui.selection = s
+			if s.page == agentPage && ui.agentMenu()[s.pos].label == agentCommand {
+				ui.pos = len(s.groups()) + 1
+			}
 			ui.status = tool + " · Changes include future matches"
 			if s.pending {
 				ui.status = "Esc to return · Review before connecting"
@@ -90,7 +93,7 @@ func (s *syncOptions) rows() []row {
 	if s.pending {
 		return rows
 	}
-	skill := "Off"
+	skill := syncOff
 	if s.enabled {
 		skill = "Recall + refresh"
 	}
@@ -118,6 +121,9 @@ func (m *Model) filterRows() []row {
 func (m *Model) filterKey(key string) tea.Cmd {
 	if m.page == filterPicker {
 		switch key {
+		case keyEsc:
+			m.page, m.pos, m.status = customise, m.selection.group, ""
+			m.selection.keys, m.selection.labels = nil, nil
 		case keySpace, " ":
 			id := m.selection.keys[m.pos]
 			m.selected[id] = !m.selected[id]
@@ -127,6 +133,11 @@ func (m *Model) filterKey(key string) tea.Cmd {
 		return nil
 	}
 	switch key {
+	case keyEsc:
+		m.page, m.pos, m.status = m.selection.page, m.selection.pos, ""
+		if m.page == agentPage {
+			return m.refreshAgent()
+		}
 	case "e":
 		return m.editSelection()
 	case keyEnter:

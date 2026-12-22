@@ -26,8 +26,10 @@ const (
 	automationScreen  = "Backup & automation"
 	home              = "Overview"
 	notes             = "Memories"
+	memoryActions     = "Memory actions"
+	memoryDetails     = "Memory details"
 	library           = "Library"
-	providers         = "Providers"
+	providers         = "Import files"
 	settings          = "Settings"
 	scan              = "Scan results"
 	targets           = "Stage for"
@@ -75,16 +77,29 @@ func Launch(ctx context.Context, version string, open cli.OpenStore) int {
 }
 
 type result struct {
-	discard func()
-	apply   func(*Model)
-	err     error
+	modules     []cli.ModuleInfo
+	moduleError error
+	discard     func()
+	apply       func(*Model)
+	err         error
 }
 type task func(context.Context) result
 
-const advanced = "Advanced"
+const advanced = "Settings & tools"
+
+type memoryList struct {
+	expanded     bool
+	noteProvider string
+	delivery     map[string]cli.MemoryDelivery
+	moduleNotes  map[string]cli.ModuleMemory
+	searchSkills []cli.ModuleSkill
+	noteModule   string
+	memories     []models.Memory
+}
 
 // Model holds terminal navigation and selections for one session.
 type Model struct {
+	memoryList
 	discoveryState
 	artwork
 
@@ -92,29 +107,31 @@ type Model struct {
 	filters      map[string]service.DeliveryFilter
 	savedFilters map[string]service.DeliveryFilter
 
-	modules         moduleState
-	automationState automationState
-	defaults        defaultsState
-	conflicts       []cli.MemoryConflict
-	rules           cli.PreferenceReview
-	pending         cli.PendingPreferences
-	foundRules      []foundRule
-	copies          cli.PortableRules
-	switcher        switchState
-	weather         hillWeather
-	adoption        cli.Adoption
-	overview        []string
-	reviewHint      string
-	expanded        bool
-	noteProvider    string
-	shareVault      cli.VaultPlan
-	shareNote       models.Memory
-	delivery        map[string]cli.MemoryDelivery
-	moduleNotes     map[string]cli.ModuleMemory
-	syncEnabled     bool
-	localNotes      bool
-	receivers       []string
-	sharePos        int
+	history                     []location
+	confirmPos                  int
+	askFrom                     string
+	agents                      agentState
+	moduleProblem               string
+	claudeSkipped               bool
+	modules                     moduleState
+	automationState             automationState
+	defaults                    defaultsState
+	conflicts                   []cli.MemoryConflict
+	rules                       cli.PreferenceReview
+	pending                     cli.PendingPreferences
+	foundRules                  []foundRule
+	copies                      cli.PortableRules
+	switcher                    switchState
+	weather                     hillWeather
+	adoption                    cli.Adoption
+	overview                    []string
+	reviewHint                  string
+	shareVault                  cli.VaultPlan
+	shareNote                   models.Memory
+	syncEnabled                 bool
+	actionGroup, actionExternal bool
+	receivers                   []string
+	sharePos                    int
 
 	ctx                       context.Context
 	open                      cli.OpenStore
@@ -125,7 +142,6 @@ type Model struct {
 	vault                     vaultState
 	prefs                     config.Settings
 	project, repo             string
-	memories                  []models.Memory
 	items                     []models.Artifact
 	selected                  map[string]bool
 	workspace                 cli.Workspace
@@ -183,7 +199,7 @@ func openLibrary(ctx context.Context, open cli.OpenStore) result {
 }
 
 func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) result {
-	report, pending, err := cli.SyncOverview(ctx, prefs, open)
+	report, menu, err := cli.SyncOverview(ctx, prefs, open)
 	if errors.Is(err, repository.ErrDatabaseUnavailable) {
 		return refreshed(ctx, "Database offline · g Manage access · r Retry", report)
 	}
@@ -194,8 +210,8 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) resu
 	if next.err != nil {
 		return next
 	}
-	return result{apply: func(ui *Model) {
-		ui.pending = pending
+	return result{modules: menu.Modules, moduleError: menu.ModuleError, apply: func(ui *Model) {
+		ui.pending = menu.Pending
 		next.apply(ui)
 	}}
 }
@@ -211,7 +227,7 @@ func refreshStatus(report cli.SyncReport) string {
 	if report.ModuleErrors+report.ModuleReview > 0 {
 		parts = append(
 			parts,
-			fmt.Sprintf("u Modules · %d unavailable · %d need review", report.ModuleErrors, report.ModuleReview),
+			fmt.Sprintf("Modules · %d unavailable · %d need review", report.ModuleErrors, report.ModuleReview),
 		)
 	}
 	if report.VaultUnavailable {
@@ -239,7 +255,7 @@ func refreshStatus(report cli.SyncReport) string {
 		parts = append(parts, fmt.Sprintf("%d unchanged", report.Unchanged))
 	}
 	if len(parts) == 0 {
-		return "Ready · 0 new · Enter for notes"
+		return "Ready · 0 new"
 	}
 	return "Memories · " + strings.Join(parts, " · ")
 }
@@ -257,7 +273,20 @@ func (m *Model) run(label string, write bool, job task) tea.Cmd {
 	m.generation++
 	id := m.generation
 	m.weather = hillWeather{action: label}
-	work := func() tea.Msg { defer cancel(); return finished{result: job(ctx), id: id} }
+	open := m.open
+	work := func() tea.Msg {
+		defer cancel()
+		done := finished{result: job(ctx), id: id}
+		if write && done.err == nil && done.modules == nil && done.moduleError == nil {
+			if prefs, err := config.ReadSettings(
+				"",
+			); err == nil &&
+				(prefs.Portable.Providers != nil || cli.ProviderSyncEnabled(prefs)) {
+				done.modules, done.moduleError = cli.Modules(ctx, prefs, open)
+			}
+		}
+		return done
+	}
 	return tea.Batch(work, weatherTick(id, weatherDelay))
 }
 
@@ -290,6 +319,10 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 		ui.receivers, ui.savedFilters, ui.syncEnabled = receivers, filters, enabled
 		ui.overview = overviewLines(sources, report)
 		ui.reviewHint = ""
+		if ui.project != prefs.Machine.Project || ui.repo != prefs.Machine.Repository ||
+			ui.prefs.Config.Root != prefs.Config.Root {
+			ui.claudeSkipped = false
+		}
 		ui.prefs = prefs
 		ui.loadArtwork()
 		ui.project, ui.repo = prefs.Machine.Project, prefs.Machine.Repository
@@ -299,13 +332,13 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 }
 
 func (m *Model) goTo(page string) {
+	m.rememberPage(page)
 	m.page = page
 	if page == home || page == choose {
 		m.filters = nil
 	}
 	if page == home || page == providers {
-		m.localNotes = false
-		m.noteProvider = ""
+		m.memoryList = memoryList{}
 	}
 	if page == home || page == notes {
 		m.vault = vaultState{}
@@ -319,7 +352,10 @@ func (m *Model) goTo(page string) {
 		m.items = nil
 		m.diagnostics = ""
 		m.groupPreview.Portable.Release()
-		m.discoveryState = discoveryState{}
+		if page == home {
+			m.discoveryState = discoveryState{}
+			m.agents = agentState{}
+		}
 	}
 	m.cancelPrompt = nil
 	m.privateSetup = nil
@@ -352,6 +388,18 @@ func (m *Model) finish(done finished) {
 	}
 	if done.apply != nil {
 		done.apply(m)
+	}
+	if done.moduleError != nil {
+		m.modules.items = nil
+		m.moduleProblem = done.moduleError.Error()
+	} else if done.modules != nil {
+		m.modules.items = done.modules
+		m.moduleProblem = ""
+		for _, item := range done.modules {
+			if item.Key == m.modules.current.Key {
+				m.modules.current = item
+			}
+		}
 	}
 }
 
@@ -452,6 +500,7 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 		m.cancelPrompt = nil
 		m.privateSetup = nil
 	}
+	m.askFrom, m.confirmPos = page, 0
 	m.page, m.prompt, m.detail, m.accept = confirm, title, detail, accept
 	m.offset = 0
 	m.status = ""
@@ -459,6 +508,9 @@ func (m *Model) ask(title, detail string, accept func() tea.Cmd) tea.Cmd {
 }
 
 func (m *Model) keys(key string) tea.Cmd {
+	if m.page == confirm && (key == keyLeft || key == keyRight || key == keyEnter || key == "y") {
+		return m.confirmKey(key)
+	}
 	if m.page == automationScreen && key != "q" {
 		_, cmd := m.automation(key)
 		return cmd
@@ -470,19 +522,14 @@ func (m *Model) keys(key string) tea.Cmd {
 	case "q":
 		return tea.Quit
 	case keyEsc, keyLeft:
-		switch m.page {
-		case filterPicker:
-			m.page, m.pos, m.status = customise, m.selection.group, ""
-			m.selection.keys, m.selection.labels = nil, nil
-		case customise:
-			m.page, m.pos, m.status = m.selection.page, m.selection.pos, ""
-		case moduleRecipients:
-			m.page, m.pos, m.status = cataloguePage, m.modules.pos, ""
-		case pendingPage, cataloguePage:
-			m.goTo(modulesPage)
-		default:
-			return m.escape()
+		if m.page == memoryActions {
+			detail, offset := m.detail, m.offset
+			m.returnPage()
+			m.show(memoryDetails, detail)
+			m.offset = offset
+			return nil
 		}
+		return m.escape()
 	case keyDown, "j":
 		m.move(1)
 	case keyUp, "k":
@@ -498,10 +545,6 @@ func (m *Model) keys(key string) tea.Cmd {
 		return m.enter()
 	case keyEnter:
 		return m.enter()
-	case "y":
-		if m.page == confirm {
-			return m.accept()
-		}
 	case "?":
 		m.showShortcuts()
 	default:
@@ -537,7 +580,15 @@ func (m *Model) shortcut(key string) tea.Cmd {
 	switch m.page {
 	case customise, filterPicker:
 		return m.filterKey(key)
-	case modulesPage, cataloguePage, moduleRecipients, pendingPage:
+	case modulesPage,
+		cataloguePage,
+		moduleRecipients,
+		pendingPage,
+		moduleUpdates,
+		moduleSharing,
+		moduleSkills,
+		moduleRules,
+		moduleOptions:
 		return m.moduleKey(key)
 	case importGroups:
 		return m.importKey(key)
@@ -644,7 +695,7 @@ func (m *Model) homeKey(key string) tea.Cmd {
 	case "r":
 		return m.Init()
 	case "u":
-		return m.openModules()
+		m.openModule(m.localModule())
 	case "b":
 		m.goTo(automationScreen)
 	case "c":
@@ -658,7 +709,7 @@ func (m *Model) homeKey(key string) tea.Cmd {
 	case "g":
 		return m.openSync()
 	case "/":
-		return m.input("Search memories", "", func(v string) tea.Cmd {
+		return m.input("Search memories and skills", "", func(v string) tea.Cmd {
 			m.page = home
 			return m.searchNotes(strings.TrimSpace(v))
 		})
@@ -674,8 +725,16 @@ func (m *Model) enter() tea.Cmd {
 	switch m.page {
 	case customise, filterPicker:
 		return m.filterKey(keyEnter)
-	case modulesPage, cataloguePage, moduleRecipients, pendingPage:
-		return m.moduleKey(keyEnter)
+	case home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
+		cataloguePage,
+		moduleRecipients,
+		pendingPage,
+		moduleUpdates,
+		moduleSharing,
+		moduleSkills,
+		moduleRules,
+		moduleOptions:
+		return m.openPage()
 	case importGroups:
 		return m.importKey(keyEnter)
 	case conflictPage, portablePreferences, personalDefaults, defaultAgents, recipients:
@@ -692,8 +751,6 @@ func (m *Model) enter() tea.Cmd {
 		return m.shareDestination()
 	case providerSync:
 		return m.syncKey(keyEnter)
-	case home, advanced:
-		return m.openPage()
 	case vaultPage:
 		return m.vaultEnter()
 	case settings:
@@ -703,23 +760,26 @@ func (m *Model) enter() tea.Cmd {
 	case targets:
 		return m.stage()
 	case destinations:
-		m.toggleProvider()
+		return m.pickKey(keySave)
 	case notes:
 		return m.inspectNote()
-	case library, scan, adopt, managed:
+	case scan:
+		return m.scanEnter()
+	case library, adopt, managed:
 		m.inspectRow()
 	case choose:
-		if m.source == firstRun {
-			return m.saveProviders()
-		}
-		m.toggleProvider()
+		return m.saveProviders()
 	case review:
 		return m.applyReview()
 	case inspect:
+		if m.back == notes && m.prompt == memoryDetails {
+			m.page = notes
+			m.rememberPage(memoryActions)
+			m.page, m.pos = memoryActions, 0
+			return nil
+		}
 		m.page = m.back
 		m.offset = 0
-	case confirm:
-		m.status = "Press y to confirm or Esc to cancel"
 	}
 	return nil
 }
@@ -735,8 +795,8 @@ func (m *Model) noteKey(key string) tea.Cmd {
 		m.pos = 0
 		m.status = ""
 	case "a":
-		if m.noteProvider != "" {
-			m.status = "Open Memories from Overview to add a Cairn note"
+		if m.noteProvider != "" || m.noteModule != "" && m.noteModule != cli.LocalModule {
+			m.status = "Open Local → Memories to add a memory"
 			return nil
 		}
 		return m.editor(false)
@@ -791,6 +851,8 @@ func (m *Model) cancelInput() {
 
 func (m *Model) escape() tea.Cmd {
 	switch m.page {
+	case filterPicker, customise:
+		return m.filterKey(keyEsc)
 	case unavailable:
 		return tea.Quit
 	case confirm:
@@ -802,7 +864,7 @@ func (m *Model) escape() tea.Cmd {
 		if m.back == setup {
 			return m.reload()
 		}
-		m.goTo(settings)
+		m.returnPage()
 	case personalDefaults:
 		return m.leaveDefaults()
 	case defaultAgents:
@@ -825,23 +887,27 @@ func (m *Model) escape() tea.Cmd {
 		m.page, m.offset, m.status = m.back, 0, ""
 	case switchAgent:
 		if m.switcher.levels == nil {
-			m.goTo(home)
+			m.switcher = switchState{}
+			m.returnPage()
 		} else {
 			m.pos, m.switcher.index = m.switcher.singlePos, m.switcher.singleIndex
 			m.switcher.levels, m.status = nil, ""
 		}
 	case notes:
-		if m.localNotes {
-			m.localNotes = false
-			return m.openModules()
+		m.memoryList = memoryList{}
+		m.returnPage()
+	case providerSync:
+		m.filters = nil
+		m.returnPage()
+		if m.page == agentPage {
+			return m.refreshAgent()
 		}
-		m.goTo(home)
 	case vaultPage:
 		m.leaveVault()
 	case scan, importGroups:
 		m.returnToProviders()
 	default:
-		m.goTo(home)
+		m.returnPage()
 	}
 	return nil
 }
@@ -870,7 +936,26 @@ func (m *Model) showShortcuts() {
 		m.show(shortcuts, preferenceHelp)
 	case personalDefaults:
 		m.show(shortcuts, defaultHelp)
-	case home, notes, library, scan, settings, providers:
-		m.show(shortcuts, helpText)
+	case home,
+		advanced,
+		notes,
+		library,
+		scan,
+		settings,
+		providers,
+		agentsPage,
+		agentPage,
+		agentItems,
+		modulesPage,
+		moduleUpdates,
+		moduleSharing,
+		moduleSkills,
+		moduleRules,
+		moduleOptions,
+		providerSync,
+		cataloguePage,
+		moduleRecipients,
+		pendingPage:
+		m.show(shortcuts, m.footer()+"\n\n"+helpText)
 	}
 }

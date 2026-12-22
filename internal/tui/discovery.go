@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -18,6 +19,7 @@ import (
 
 const claudeName = "claude"
 const codexName = "codex"
+const scanPrompt = "Scan configuration files?"
 
 type discoveryState struct {
 	groups           []importSelection
@@ -28,6 +30,7 @@ type discoveryState struct {
 	results      map[string]inventoryResult
 	estimates    map[string]service.PortableDecision
 	sourcePos    int
+	directScan   bool
 	sourceNote   noteSource
 	saved        map[string]int
 }
@@ -62,6 +65,10 @@ func (m *Model) detect() tea.Cmd {
 }
 
 func (m *Model) returnToProviders() {
+	if m.directScan && len(m.groups) == 0 {
+		m.returnPage()
+		return
+	}
 	m.goTo(providers)
 	m.pos = m.sourcePos
 	m.sourceNote = noteSource{}
@@ -70,11 +77,7 @@ func (m *Model) returnToProviders() {
 func (m *Model) sourceRows() []row {
 	rows := make([]row, 0, len(m.sources))
 	for i, p := range m.sources {
-		saved := "store unavailable"
-		if m.saved != nil {
-			saved = fmt.Sprintf("%d saved", m.saved[p.Tool])
-		}
-		name := mark(m.selected[p.Tool]) + p.Tool + " · " + saved
+		name := mark(m.selected[p.Tool]) + p.Tool
 		label := name + " · " + p.Status
 		hint := "Not scanned"
 		if p.NeedsProject {
@@ -82,12 +85,18 @@ func (m *Model) sourceRows() []row {
 		}
 		if r, ok := m.results[p.Tool]; ok {
 			hint = r.summary()
-			if m.width < narrow {
-				label = name + " · " + fmt.Sprintf("%d found", len(r.items))
-				if r.err != nil {
-					label = name + " · Context error"
+			if m.width < narrow && r.err == nil {
+				hint = countLabel(len(r.items), "file")
+			}
+			if p.Tool == claudeName && r.err == nil && r.warnings != "" {
+				label = name + " · Partial scan"
+				if m.width < narrow {
+					hint = "Partial scan"
 				}
 			}
+		}
+		if m.width < narrow {
+			label = name + " · " + hint
 		}
 		rows = append(rows, row{label: label, hint: hint, index: i})
 	}
@@ -96,7 +105,7 @@ func (m *Model) sourceRows() []row {
 
 func (r inventoryResult) summary() string {
 	if r.err != nil {
-		return "Context error"
+		return "Scan failed"
 	}
 	counts := make(map[models.Kind]int)
 	for _, item := range r.items {
@@ -123,32 +132,45 @@ func (m *Model) providerStatus() string {
 	if len(m.groups) > 0 {
 		return fmt.Sprintf("b Review imports (%d) · Esc clears selections", len(m.groups))
 	}
+	if len(m.selected) > 0 {
+		return fmt.Sprintf("Enter to scan %d selected", len(m.selected))
+	}
 	p := m.sources[m.pos]
-	if r, ok := m.results[p.Tool]; ok && r.err != nil {
-		return r.err.Error()
+	if r, ok := m.results[p.Tool]; ok {
+		if r.err != nil {
+			return "Enter for details and retry"
+		}
+		return "Enter to review configuration files"
 	}
 	if p.NeedsProject {
-		return "Press p to select a project"
+		return "Choose a project before scanning"
 	}
-	if p.Reason != "" {
-		return p.Reason
+	if m.width < narrow && m.saved[p.Tool] > 0 {
+		return "n Notes · " + countLabel(m.saved[p.Tool], "private note")
 	}
-	return "Space to select multiple sources · Esc to go back"
+	return "Configuration files only · Memories sync separately"
+}
+
+func (m *Model) providerFooter() string {
+	action := "Scan"
+	p := m.sources[m.pos]
+	if _, ok := m.results[p.Tool]; ok && len(m.selected) == 0 {
+		action = "Open"
+	} else if p.NeedsProject && len(m.selected) == 0 {
+		action = "Project"
+	}
+	if m.width < narrow {
+		return "Enter " + action + "  Space Pick  Esc"
+	}
+	return "Enter " + action + "  Space Select  p Project  r Refresh  Esc Back"
 }
 
 func (m *Model) providerDetails(lines []string, count int) []string {
 	p := m.sources[m.pos]
-	memory := "Memories  ·  f Choose reviewed Markdown"
-	if p.Tool == claudeName && m.project == "" {
-		memory = "Memories  ·  Sync checks all projects. Press f for reviewed Markdown."
+	if p.NeedsProject || len(lines) >= count {
+		return lines
 	}
-	if p.Tool == claudeName && m.project != "" {
-		memory = "Memories  ·  m Find Claude topics or f Choose Markdown"
-		if r, ok := m.results[topicKey]; ok && r.err == nil {
-			memory = "Memories  ·  " + countLabel(len(r.items), "Claude topic") + "   m Open   f Choose Markdown"
-		}
-	}
-	features := []string{}
+	var features []string
 	if p.Instructions {
 		features = append(features, "instructions")
 	}
@@ -158,28 +180,16 @@ func (m *Model) providerDetails(lines []string, count int) []string {
 	if p.Skills {
 		features = append(features, "skills")
 	}
-	if len(lines) < count {
-		saved := "Private store unavailable · r Retry"
-		if m.saved != nil {
-			saved = "In Cairn  ·  " + countLabel(m.saved[p.Tool], "private note") + " in this scope"
-			if m.saved[p.Tool] > 0 {
-				saved += "   n Open"
-			}
-		}
-		lines = append(lines, "", "g  Sync memories with providers", saved, memory)
-	}
-	if !p.NeedsProject {
-		lines = append(
-			lines,
-			"Scan  ·  "+strings.Join(features, ", "),
-			"Space selects multiple providers. Press s to review the scan.",
-		)
-	}
+	lines = append(lines, "", "Configuration  ·  "+strings.Join(features, ", "))
 	if m.width < narrow {
 		if r, ok := m.results[p.Tool]; ok {
 			lines = append(lines, r.summary())
 		}
-		lines = append(lines, "p Project   m Topics   r Refresh")
+	}
+	if m.saved == nil {
+		lines = append(lines, "Private store unavailable · File scans still work")
+	} else if m.saved[p.Tool] > 0 {
+		lines = append(lines, "n Notes  ·  "+countLabel(m.saved[p.Tool], "private note")+" in this scope")
 	}
 	return lines
 }
@@ -228,19 +238,34 @@ func (m *Model) providerKey(key string) tea.Cmd {
 }
 
 func (m *Model) openSource() tea.Cmd {
+	if len(m.selected) > 0 {
+		return m.scanSelected()
+	}
 	p := m.sources[m.pos]
+	if p.NeedsProject {
+		return m.providerKey("p")
+	}
 	if r, ok := m.results[p.Tool]; ok {
-		if r.err != nil {
-			m.show(
-				"Context scan · "+p.Tool,
-				r.err.Error()+"\n\nMemory sync runs separately. Press s to retry the context scan.",
-			)
-			return nil
-		}
 		m.openInventory(m.workspaceFor(p.Tool), r, noteSource{})
 		return nil
 	}
 	return m.askScan([]discovery.Provider{p})
+}
+
+func (m *Model) scanProvider(tool string) tea.Cmd {
+	m.discoveryState = discoveryState{
+		sources: []discovery.Provider{{Tool: tool, NeedsProject: tool == cursorName && m.repo == ""}},
+		results: map[string]inventoryResult{}, directScan: true,
+	}
+	return m.askScan(m.sources)
+}
+
+func (m *Model) importReviewed(tool string) tea.Cmd {
+	m.discoveryState = discoveryState{
+		sources: []discovery.Provider{{Tool: tool}},
+		results: map[string]inventoryResult{}, directScan: true,
+	}
+	return m.chooseNote(m.workspaceFor(tool), "Reviewed .md file for "+tool+" · "+m.scopeName(), "", false)
 }
 
 func (m *Model) scanSelected() tea.Cmd {
@@ -291,65 +316,95 @@ func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
 		fmt.Fprintf(&detail, "%s  ·  %s\n", p.Tool, scanRoot(w))
 	}
 	detail.WriteString(
-		"\nRead instructions, rules, skills and relevant profile settings. Compare with your Portable Library. " +
+		"\nCompare instructions, rules and skills with your Portable Library. " +
 			"Memory sync runs separately. No files will change.",
 	)
-	return m.ask("Scan selected sources?", detail.String(), func() tea.Cmd {
-		return m.run("Scanning provider files", false, func(ctx context.Context) result {
-			results := make(map[string]inventoryResult, len(work))
-			for _, w := range work {
-				if err := ctx.Err(); err != nil {
-					return result{err: err}
-				}
-				var warnings strings.Builder
-				var r inventoryResult
-				r.items, r.err = w.Discover(ctx, &warnings)
-				r.warnings = warnings.String()
-				if r.err == nil && len(r.items) > 0 {
-					r.estimates, r.err = w.InspectPortable(ctx, r.items)
-				}
-				results[w.Tool] = r
+	return m.ask(scanPrompt, detail.String(), func() tea.Cmd {
+		return m.scanFiles(work)
+	})
+}
+
+func (m *Model) scanFiles(work []cli.Workspace) tea.Cmd {
+	return m.run("Scanning configuration files", false, func(ctx context.Context) result {
+		results := make(map[string]inventoryResult, len(work))
+		for _, w := range work {
+			if err := ctx.Err(); err != nil {
+				return result{err: err}
 			}
-			return result{apply: func(ui *Model) { ui.finishScan(work, results) }}
-		})
+			var warnings strings.Builder
+			var r inventoryResult
+			r.items, r.err = w.Discover(ctx, &warnings)
+			r.warnings = strings.TrimSpace(warnings.String())
+			if r.err == nil && len(r.items) > 0 {
+				r.estimates, r.err = w.InspectPortable(ctx, r.items)
+			}
+			if r.err != nil {
+				r.items = nil
+			}
+			results[w.Tool] = r
+		}
+		return result{err: ctx.Err(), apply: func(ui *Model) { ui.finishScan(work, results) }}
 	})
 }
 
 func (m *Model) finishScan(work []cli.Workspace, results map[string]inventoryResult) {
-	m.cancelPrompt()
+	if m.cancelPrompt != nil {
+		m.cancelPrompt()
+	}
 	failed := 0
 	for tool, r := range results {
 		m.results[tool] = r
+		if tool == claudeName {
+			m.claudeSkipped = r.err != nil || r.warnings != ""
+		}
 		if r.err != nil {
 			failed++
 		}
 	}
-	clear(m.selected)
 	if len(work) == 1 {
 		w := work[0]
-		m.pos = slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == w.Tool })
-		if r := results[w.Tool]; r.err == nil {
-			m.openInventory(w, r, noteSource{})
-		} else {
-			m.status = r.err.Error() + " · Enter for details"
+		if m.page == providers {
+			m.pos = slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == w.Tool })
 		}
+		m.openInventory(w, results[w.Tool], noteSource{})
 		return
 	}
+	clear(m.selected)
 	detail := "Enter opens results"
 	if r := results[claudeName]; r.err == nil && r.warnings != "" {
-		detail = strings.TrimSpace(r.warnings)
+		detail, _, _ = strings.Cut(r.warnings, "\n")
 	}
 	m.status = fmt.Sprintf("%d scanned · %d failed · %s", len(work)-failed, failed, detail)
 }
 
 func (m *Model) openInventory(w cli.Workspace, r inventoryResult, src noteSource) {
+	var previous map[string]models.Artifact
+	if m.page == scan && !m.privateScan() && src.path == "" && m.workspace == w {
+		previous = make(map[string]models.Artifact, len(m.selected))
+		for _, item := range m.items {
+			if m.selected[item.ID] {
+				previous[item.ID] = item
+			}
+		}
+	}
 	m.sourcePos = slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == w.Tool })
 	m.goTo(scan)
 	m.workspace, m.items, m.diagnostics, m.sourceNote = w, r.items, r.warnings, src
 	m.estimates = r.estimates
-	m.status = r.warnings
-	if len(r.items) == 0 && m.status == "" {
-		m.status = "No results · f Choose reviewed Markdown"
+	for _, item := range r.items {
+		if old, ok := previous[item.ID]; ok && m.blockedImport(item.ID) == "" && reflect.DeepEqual(item, old) {
+			m.selected[item.ID] = true
+		}
+	}
+	m.status, _, _ = strings.Cut(r.warnings, "\n")
+	if r.err != nil {
+		m.status = "Scan failed · " + r.err.Error()
+		m.diagnostics = m.status
+	} else if len(r.items) == 0 && m.status == "" {
+		m.status = "No configuration files found"
+		if m.privateScan() {
+			m.status = "No memories found"
+		}
 	}
 }
 

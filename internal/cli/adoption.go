@@ -17,6 +17,7 @@ import (
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/provider/claude"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -171,25 +172,38 @@ func (a *adoptionScan) read(ctx context.Context, o transfer, label string) {
 		return
 	}
 	scope := models.Scope{Project: o.project}
-	docs, err := reader.Instructions(ctx, scope)
-	if err != nil {
-		a.Notices = append(a.Notices, label+"instructions and rules skipped · "+err.Error())
-	} else {
-		a.Items = append(a.Items, docs...)
-	}
-	skills, err := reader.Skills(ctx, scope)
-	if diagnostics.Len() > 0 && (o.project == "" || o.from == claudeTool) {
-		a.Notices = append(a.Notices, label+strings.TrimSpace(diagnostics.String()))
-	}
-	if err != nil {
-		a.Notices = append(a.Notices, label+"skills skipped · "+err.Error())
-	} else {
-		for _, skill := range skills {
-			if len(skill.Files) == 1 && skill.Files[0].Path == "SKILL.md" && string(skill.Files[0].Data) == agentSkill {
-				continue
-			}
-			a.Items = append(a.Items, skill)
+	var items []models.Artifact
+	switch provider := reader.(type) {
+	case claude.Provider:
+		items, err = provider.Scan(ctx, scope)
+		if err != nil {
+			a.Notices = append(a.Notices, label+err.Error())
+			return
 		}
+	default:
+		docs, docErr := reader.Instructions(ctx, scope)
+		if docErr != nil {
+			a.Notices = append(a.Notices, label+"instructions and rules skipped · "+docErr.Error())
+		} else {
+			a.Items = append(a.Items, docs...)
+		}
+		items, err = reader.Skills(ctx, scope)
+		if err != nil {
+			a.Notices = append(a.Notices, label+"skills skipped · "+err.Error())
+			items = nil
+		}
+	}
+	if diagnostics.Len() > 0 && (o.project == "" || o.from == claudeTool) {
+		for warning := range strings.SplitSeq(strings.TrimSpace(diagnostics.String()), "\n") {
+			a.Notices = append(a.Notices, label+warning)
+		}
+	}
+	for _, item := range items {
+		if item.Kind == models.Bundle && len(item.Files) == 1 && item.Files[0].Path == "SKILL.md" &&
+			string(item.Files[0].Data) == agentSkill {
+			continue
+		}
+		a.Items = append(a.Items, item)
 	}
 }
 

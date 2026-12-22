@@ -51,7 +51,8 @@ func findAdoption(t *testing.T, w cli.Workspace, want int) cli.Adoption {
 func TestAdoptionMixedProfiles(t *testing.T) {
 	w, repo := mixedAdoption(t)
 	a := findAdoption(t, w, 4)
-	if a.Project == "" || a.Repo != repo || !strings.Contains(strings.Join(a.Notices, " "), "skills skipped") {
+	if a.Project == "" || a.Repo != repo ||
+		!strings.Contains(strings.Join(a.Notices, " "), "Skipped Claude skills (1)") {
 		t.Fatalf("scope %q, notices %q", a.Project, a.Notices)
 	}
 	var ids []string
@@ -90,6 +91,7 @@ func TestAdoptionClaudeSkillLinks(t *testing.T) {
 	repo := filepath.Join(home, "demo")
 	write(t, home, adoptionClaude, "Personal guidance.")
 	write(t, repo, ".claude/skills/check/SKILL.md", adoptionSkill)
+	write(t, repo, ".claude/skills/broken/SKILL.md", "invalid")
 	for _, root := range []string{home, repo} {
 		dir := filepath.Join(root, ".claude/skills")
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -103,6 +105,9 @@ func TestAdoptionClaudeSkillLinks(t *testing.T) {
 	a, err := w.Adoption(t.Context(), []string{"claude"})
 	if err != nil || len(a.Items) != 2 || a.Items[0].Kind != models.Guidance || a.Items[1].Kind != models.Bundle {
 		t.Fatalf("expected both scopes to remain available: %v, %v", a.Items, err)
+	}
+	if !strings.Contains(strings.Join(a.Notices, " "), "Skipped Claude skills (1)") {
+		t.Fatal(a.Notices)
 	}
 	if strings.Count(strings.Join(a.Notices, " "), "Skipped Claude skill links (1)") != 2 {
 		t.Fatalf("expected a separate notice for each scope: %q", a.Notices)

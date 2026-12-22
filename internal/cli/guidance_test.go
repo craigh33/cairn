@@ -82,7 +82,13 @@ func TestClaudeScopes(t *testing.T) {
 		t.Fatal(result)
 	}
 	write(t, dir, "sub/.claude/rules/tests/go.md", "---\npaths: [false]\n---\nUnsafe")
-	transfer(t, 1, opts...)
+	rejected := items[1].ID
+	result = transfer(t, 0, opts...)
+	if json.Unmarshal([]byte(result), &items) != nil || len(items) != 1 || items[0].Kind != models.Guidance {
+		t.Fatal("expected only the valid instruction", result)
+	}
+	opts[0] = "import"
+	transfer(t, 1, append(opts, rejected)...)
 }
 
 func TestClaudeTopics(t *testing.T) {

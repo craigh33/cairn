@@ -21,7 +21,7 @@ func TestPortableEstimatesReflectOnlyReviewedSelection(t *testing.T) {
 	s.startDiscovery()
 	s.press('s')
 	s.complete(s.press('y'))
-	s.show("Portable Library estimates")
+	s.show("Configuration files")
 	s.show("new · Personal")
 	s.show("duplicate · Personal")
 	s.show("0 selected · 0 hidden")

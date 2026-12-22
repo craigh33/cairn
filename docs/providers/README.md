@@ -34,7 +34,7 @@ Cairn adds a command to each selected user file above. It leaves project files a
 - If the database is unavailable, startup can use the last verified local copy. Local revocations and exclusions still apply. A remote edit or deletion can take effect only after this machine reconnects.
 - [Subscribed modules](../architecture/catalogue.md) require local approval and a selected destination. Their content stays in private storage.
 - At startup, Cairn checks each portable copy against the approved revision. It applies the agent’s filters and sends each matching note to the hook, including notes from other projects. Each record includes its source, project label, ID, revision and text. An empty project label means personal.
-- In **Memories**, **Ready for** means a hook is configured. **Active in** means Cairn returned this revision to that hook. Clients may shorten long responses or save them to disk. The [client checks](switching.md#user-hook-check) show which notes reached the first request in a small test.
+- In **Memories**, **Ready for** means a hook is configured. **Sent to** means Cairn returned this revision to that hook. Clients may shorten long responses or save them to disk. The [client checks](switching.md#user-hook-check) show which notes reached the first request in a small test.
 
 To stop automatic copies and delivery, press **g**, **x**, **Enter**, **y** on Overview or run `cairn sync --to none --apply`. Existing copies and inactive hook entries remain. Previous conversations may retain the text.
 

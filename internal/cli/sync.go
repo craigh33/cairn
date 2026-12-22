@@ -91,18 +91,25 @@ func SyncMemories(ctx context.Context, prefs config.Settings, open OpenStore) (S
 	return syncMemories(ctx, prefs, open, nil, true)
 }
 
-// SyncOverview also checks for pending preferences on the open sync connection.
-func SyncOverview(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, PendingPreferences, error) {
-	var pending PendingPreferences
-	report, err := syncMemories(ctx, prefs, open, &pending, true)
-	return report, pending, err
+// Overview holds local menu data read during the same refresh as the memories.
+type Overview struct {
+	Pending     PendingPreferences
+	Modules     []ModuleInfo
+	ModuleError error
+}
+
+// SyncOverview refreshes memories and reads the menu before closing the store.
+func SyncOverview(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, Overview, error) {
+	var menu Overview
+	report, err := syncMemories(ctx, prefs, open, &menu, true)
+	return report, menu, err
 }
 
 func syncMemories(
 	ctx context.Context,
 	prefs config.Settings,
 	open OpenStore,
-	pending *PendingPreferences,
+	menu *Overview,
 	publish bool,
 ) (SyncReport, error) {
 	if err := ctx.Err(); err != nil {
@@ -140,8 +147,9 @@ func syncMemories(
 			report.ModuleErrors++
 		}
 	}
-	if err == nil && pending != nil {
-		*pending = pendingPreferences(ctx, prefs, db)
+	if err == nil && menu != nil {
+		menu.Pending = pendingPreferences(ctx, prefs, db)
+		menu.Modules, menu.ModuleError = moduleInventory(ctx, prefs, db)
 	}
 	return report, err
 }

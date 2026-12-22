@@ -100,6 +100,7 @@ func vaultConflict(t *testing.T) (session, string) {
 	s.press(' ')
 	s.press('r')
 	s.complete(s.press('y'))
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.press('e')
 	s.model.Update(tea.PasteMsg{Content: " edited"})

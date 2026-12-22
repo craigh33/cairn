@@ -19,11 +19,12 @@ func Discover(ctx context.Context, base, tool, dir string, scope models.Scope) (
 }
 
 type discovery struct {
-	tool         string
-	scope        models.Scope
-	roots        []string
-	aliases      map[string]string
-	skippedLinks int
+	tool    string
+	scope   models.Scope
+	roots   []string
+	aliases map[string]string
+	omit    func(relative, reason string)
+	skipped Skipped
 }
 
 func (d *discovery) scan(ctx context.Context, base, dir string) ([]models.Artifact, error) {
@@ -65,6 +66,12 @@ func (d *discovery) scan(ctx context.Context, base, dir string) ([]models.Artifa
 			continue
 		}
 		item, err := Bundle(ctx, root, tool, relative, scope)
+		// Bundle prefixes its error with the untrusted directory name.
+		if cause := errors.Unwrap(err); cause != nil && d.omit != nil && ctx.Err() == nil {
+			d.skipped.Bundles++
+			d.omit(relative, cause.Error())
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -85,7 +92,10 @@ func (d *discovery) skipEntry(root *os.Root, prefix string, entry fs.DirEntry) (
 	if claude && err != nil {
 		// Claude can link to skills owned by a different provider.
 		// Report these separately without reading the linked bundle.
-		d.skippedLinks++
+		d.skipped.Links++
+		if d.omit != nil {
+			d.omit(path.Join(prefix, entry.Name()), "linked skill outside the scan or unavailable target")
+		}
 		err = nil
 	}
 	return true, err

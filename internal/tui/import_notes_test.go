@@ -44,6 +44,7 @@ func TestReviewedFileRequiresUnchangedSource(t *testing.T) {
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("No notes")
 }
@@ -111,7 +112,7 @@ func TestReviewedFileLocalSync(t *testing.T) {
 	s, home := fresh(t)
 	fixture(t, home, "excerpt.md", "Reviewed excerpt")
 	s.complete(s.model.Init())
-	s.complete(s.press('u'))
+	s.press('u')
 	s.complete(s.press('l'))
 	s.complete(s.press('y'))
 	s.complete(s.press('i'))
@@ -124,8 +125,8 @@ func TestReviewedFileLocalSync(t *testing.T) {
 	s.complete(s.press('y'))
 	s.show("1 imported")
 	s.press(tea.KeyEsc)
-	s.complete(s.press('u'))
-	s.show("1 note · 1 in .cairn · auto")
+	s.press('u')
+	s.show("1 memory · 1 in .cairn")
 }
 
 func TestReviewedFileRestore(t *testing.T) {
@@ -147,6 +148,7 @@ func TestReviewedFileRestore(t *testing.T) {
 	s.show("Resolve private memory?")
 	s.complete(s.press('y'))
 	s.show("Memory reviewed")
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Reviewed excerpt")
 }
@@ -299,6 +301,7 @@ func TestPrivateTopicConflictAndDuplicate(t *testing.T) {
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Existing source")
 }

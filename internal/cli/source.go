@@ -61,6 +61,45 @@ func sourceAlias(repo string) string {
 	return strings.TrimSuffix(filepath.Base(strings.TrimRight(repo, "/")), ".git")
 }
 
+// PrepareModuleSkills previews a skill selection against the approved source and recipients.
+func PrepareModuleSkills(
+	ctx context.Context,
+	prefs config.Settings,
+	open OpenStore,
+	key string,
+	enabled bool,
+) (SourcePlan, error) {
+	cfg := prefs.Config
+	cfg.ReadOnly = true
+	db, err := open(ctx, cfg)
+	if err != nil {
+		return SourcePlan{}, err
+	}
+	lib, err := loadModules(ctx, prefs, db)
+	err = errors.Join(err, db.DB.Close())
+	if err != nil {
+		return SourcePlan{}, err
+	}
+	sub := lib.find(key)
+	if sub == nil || !sub.trusted || !sub.Choice.Enabled {
+		return SourcePlan{}, errors.New("review and enable this source before changing its skills")
+	}
+	source := sub.source()
+	plan, err := PrepareSource(ctx, prefs, open, SourceOptions{
+		Alias:     sub.Plugin.ID,
+		Repo:      source.repo,
+		Ref:       source.ref,
+		Path:      source.path,
+		Modules:   []string{sub.Choice.ID},
+		Providers: sub.Choice.Providers,
+		Skills:    enabled,
+	})
+	if err == nil && enabled && len(plan.SkillReview) == 0 {
+		return SourcePlan{}, errors.New("no eligible skills in this module")
+	}
+	return plan, err
+}
+
 // PrepareSource reads the public catalogue and only the chosen private contents.
 func PrepareSource(ctx context.Context, prefs config.Settings, open OpenStore, o SourceOptions) (SourcePlan, error) {
 	plan := SourcePlan{Alias: cmp.Or(o.Alias, sourceAlias(o.Repo)), options: o}
@@ -179,7 +218,7 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 		}
 		version := service.SelectModule(p.Commit, m.Entries, c)
 		if len(version.Entries) == 0 {
-			return fmt.Errorf("no eligible selected entries in %s", m.ID)
+			return fmt.Errorf("no eligible selected entries in %s (skill bundles require approval)", m.ID)
 		}
 		p.Warnings = append(p.Warnings, m.Warnings...)
 		plugin.Modules = append(plugin.Modules, c)

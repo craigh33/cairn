@@ -1,6 +1,6 @@
 # Back up and refresh Cairn
 
-Press **b** on Overview for **Backup & automation**. Export creates a separate local library. Git backup publishes your current portable library to a working branch. Background sync refreshes local copies and approved subscriptions. Only an explicitly approved Git backup publishes to your repository.
+Open **Settings → Backup & automation** on Overview. Export creates a separate local library. Git backup publishes your current portable library to a working branch. Background sync refreshes local copies and approved subscriptions. Only an explicitly approved Git backup publishes to your repository.
 
 ## Export a new configuration
 

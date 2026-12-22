@@ -17,41 +17,26 @@ import (
 
 const compactPickerWidth = 54
 
-const helpText = `↑ ↓ or k j   Navigate
-Enter         Open the highlighted item
-Esc           Back or cancel
-/             Search memories or filter a list
-Space         Select an item
-r             Review selected changes
-b             Add picks from scan results · review them in Providers
-a             Adopt existing agent configuration
-g             Sync portable memories with your providers
-w             Switch agent for this repository
-w then a      Set up project memory for multiple agents
-v             Review project preferences
-Preferences   r Agents · b Export · o Portable copies · p Personal defaults
-x             Compare conflicting memories
-m             Review managed files by scope
-i             Import existing context
-c             Customise library and providers
-r             Refresh memories from Overview
-g             Sync memories · c Customise filters and optional commands
-u             Modules · add a source, review changes and pause refresh
-b             Schedule, export or back up to Git
-Memories      v Suggest preference · s Share · g Group or expand identical notes
-p             Choose a project
-Providers     Space select · s scan · n Saved notes
-              m Claude project topics
-              f Markdown · r refresh
-Scan results  / Filter by file or action · b Add · r Review
-Private notes s Rescan
-s             Settings from Overview
-              o Optional Obsidian folder
-              p Personal defaults
-Ctrl+S        Save edits or providers
-Ctrl+C        Cancel a read or quit
+const helpText = `↑ ↓ or j k   Move
+Enter        Open the selected row
+Space        Check or uncheck
+Esc          Back or cancel
+/            Search or filter
+?            Help for this page
+q            Quit
 
-Use g on Overview to sync all eligible memories to providers across projects. Use s on a memory to save one copy, then e only to export instructions. The library holds portable rules, guidance, skills and selected notes. Use Providers to scan a source. Select items with Space and press r to review the destination before writing.`
+Modules
+Local holds your own memories, skills and configuration. Only memories marked as copied are in your dotfiles. An external source can supply several modules.
+
+Across modules
+All memories searches personal and project notes. Agents shows access, exclusions and origin. Sync now refreshes approved sources. Import files scans configuration separately.
+
+Optional shortcuts on Overview
+/ Search memories   i Import files
+g Set up sync       r Sync now
+x Resolve conflicts b Backup and automation
+
+When editing, use Ctrl+S to review. Select Apply on the confirmation screen to save.`
 
 const preferenceHelp = `Project preferences
 o      Open portable copies
@@ -82,8 +67,9 @@ e      Edit and clear approvals
 d      Remove from all projects`
 
 type row struct {
-	label, hint   string
-	index, copies int
+	label, hint, section string
+	open                 func() tea.Cmd
+	index, copies        int
 }
 
 func (m *Model) rows() []row {
@@ -92,7 +78,17 @@ func (m *Model) rows() []row {
 		return m.filterRows()
 	case customise:
 		return m.selection.rows()
-	case modulesPage, cataloguePage, moduleRecipients, pendingPage:
+	case agentsPage, agentPage, agentItems:
+		return m.agentRows()
+	case modulesPage,
+		cataloguePage,
+		moduleRecipients,
+		pendingPage,
+		moduleUpdates,
+		moduleSharing,
+		moduleSkills,
+		moduleRules,
+		moduleOptions:
 		return m.moduleRows()
 	case home, advanced:
 		return m.overviewRows()
@@ -124,8 +120,8 @@ func (m *Model) rows() []row {
 		return m.managedRows()
 	case share, guidance, targets, choose, destinations:
 		return m.providerRows()
-	case notes:
-		return m.noteRows()
+	case notes, memoryActions:
+		return m.memoryRows()
 	case adopt:
 		return m.adoptionRows()
 	case scan:
@@ -266,19 +262,7 @@ func (m *Model) listView(p palette) string {
 	if m.page == notes && m.width < wideMemories {
 		count /= 2
 	}
-	start := max(0, m.pos-count+1)
-	lines := make([]string, 0, count)
-	for i := start; i < min(len(rows), start+count); i++ {
-		r := rows[i]
-		var meta string
-		if m.page == notes {
-			r, meta = m.memoryRow(r)
-		}
-		lines = append(lines, m.listLine(r, i == m.pos, width, p))
-		if meta != "" {
-			lines = append(lines, p.quiet.Render(ansi.Truncate("  "+clean(meta), width, "…")))
-		}
-	}
+	lines := m.listLines(rows, count, width, p)
 	if m.page == switchAgent {
 		lines = m.switchDetails(lines, p)
 	}
@@ -308,14 +292,41 @@ func (m *Model) listView(p palette) string {
 			"Claude imports topics. All receive at startup.",
 		)
 	}
-	if m.page == home && count > len(rows) {
-		lines = append(lines, "", p.quiet.Render("MEMORY SOURCES"))
-		lines = append(lines, m.overview...)
-		if count > len(lines)+1 {
-			lines = append(lines, p.quiet.Render("LIBRARY"), clean(m.prefs.Config.Root))
+	return strings.Join(lines, "\n")
+}
+
+func (m *Model) listLines(rows []row, count, width int, p palette) []string {
+	extra := 0
+	for i, r := range rows {
+		if r.section != "" {
+			extra++
+			if i > 0 {
+				extra++
+			}
 		}
 	}
-	return strings.Join(lines, "\n")
+	grouped := count >= len(rows)+extra
+	start := max(0, m.pos-count+1)
+	lines := make([]string, 0, count)
+	for i := start; i < min(len(rows), start+count); i++ {
+		r := rows[i]
+		if grouped && r.section != "" {
+			if i > 0 {
+				lines = append(lines, "")
+			}
+			lines = append(lines, p.accent.Render(strings.ToUpper(r.section)))
+		}
+		var meta string
+		if m.page == notes && r.open == nil {
+			r, meta = m.memoryRow(r)
+		}
+		lines = append(lines, m.listLine(r, i == m.pos, width, p))
+		if meta != "" {
+			lines = append(lines, p.quiet.Render(ansi.Truncate("  "+clean(meta), width, "…")))
+		}
+	}
+
+	return lines
 }
 
 func (m *Model) listLine(r row, selected bool, width int, p palette) string {
@@ -325,9 +336,27 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 	} else {
 		label = "  " + label
 	}
-	if m.width < narrow &&
-		(m.page == modulesPage || m.page == cataloguePage || m.page == moduleRecipients || m.page == customise || m.page == providerSync || m.page == choose && m.source == firstRun) {
-		label += "  " + clean(r.hint)
+	if m.width < narrow && r.hint != "" {
+		switch m.page {
+		case home,
+			advanced,
+			agentsPage,
+			agentPage,
+			agentItems,
+			modulesPage,
+			cataloguePage,
+			moduleRecipients,
+			pendingPage,
+			moduleUpdates,
+			moduleSharing,
+			moduleSkills,
+			moduleRules,
+			moduleOptions,
+			customise,
+			providerSync,
+			choose:
+			label += "  " + clean(r.hint)
+		}
 	}
 	if m.width < narrow && m.page == settings {
 		label = strings.Split(r.hint, " · ")[0] + " " + label
@@ -346,6 +375,15 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 
 func (m *Model) contextFooter() string {
 	switch m.page {
+	case notes:
+		if m.noteModule != "" && m.noteModule != "local" {
+			return "Enter View   e Correct   d Exclude   s Copy to Local   / Filter   Esc"
+		}
+		if m.expanded {
+			return "Enter View   g Group   / Filter   Esc Back"
+		}
+		return "Enter View   a Add   g Expand sources   / Filter   Esc Back"
+
 	case filterPicker:
 		return "Space Pick  Enter Done  Esc Back"
 	case customise:
@@ -373,7 +411,7 @@ func (m *Model) contextFooter() string {
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
-		return "Space Toggle  Ctrl+S Review  Esc Back"
+		return "Space Pick  Enter Review  Esc Back"
 	case adopt:
 		return "Space Pick  s Skills only  r Review  n Details  Enter View  Esc Skip"
 	}
@@ -385,10 +423,7 @@ func (m *Model) contextFooter() string {
 	}
 
 	if m.page == providers {
-		if m.width < narrow {
-			return "g Sync  s Scan  f File  n Notes"
-		}
-		return "g Sync memories  s Scan  n Notes  m Topics  f File  p Project  r Refresh  ?"
+		return m.providerFooter()
 	}
 	if m.privateScan() {
 		return "Space Pick  r Review  / Filter  s Rescan  f File  Enter View  Esc"
@@ -399,20 +434,18 @@ func (m *Model) contextFooter() string {
 
 func (m *Model) pageFooter() string {
 	switch m.page {
-	case modulesPage:
-		if m.pos == 0 {
-			return "Enter Notes  l Dotfiles only  g Agents  a Add repository  Esc Back"
-		}
-		if m.pos == 1 {
-			return "Enter Add repository  Esc Back"
-		}
-		return "a Add  Space Enable/disable  p Pause/resume  r Rollback  d Remove  Enter Review"
-	case pendingPage:
-		return "Enter Use incoming  m Keep mine  c Make local copy  Esc Back"
-	case moduleRecipients:
-		return "Space Pick  Enter Done  Esc Back"
-	case cataloguePage:
-		return "Space Select  Enter Review  s Skills  t Recipients  f Follow/pin  Esc Back"
+	case agentsPage, agentPage, agentItems:
+		return m.agentFooter()
+	case modulesPage,
+		cataloguePage,
+		moduleRecipients,
+		pendingPage,
+		moduleUpdates,
+		moduleSharing,
+		moduleSkills,
+		moduleRules,
+		moduleOptions:
+		return m.moduleFooter()
 	}
 	if m.page == providerSync {
 		if m.width < narrow {
@@ -445,24 +478,14 @@ func (m *Model) pageFooter() string {
 }
 
 func (m *Model) confirmFooter() string {
-	switch m.prompt {
-	case autoSync:
-		if m.privateSetup != nil {
-			return "y Connect  p Private  Esc Back"
-		}
-		return "y Connect  Esc Cancel  ↑↓ Scroll"
-	case stopSync:
-		return "y Stop  Esc Cancel"
-	case changeSync, localSync:
-		return "y Save  Esc Cancel  ↑↓ Scroll"
-	}
-	if m.toggleDuplicates != nil {
-		return "y Confirm  d Duplicates  Esc"
-	}
 	if m.width < narrow {
-		return "y Confirm  Esc Cancel  ↑↓ Scroll"
+		return "←→ Pick  Enter   Esc   ↑↓ Scroll"
 	}
-	return "y  Confirm    Esc  Cancel    ↑↓  Scroll"
+	footer := "←→ Choose   Enter Select   Esc Back   ↑↓ Scroll"
+	if m.toggleDuplicates != nil {
+		footer += "   d Duplicates"
+	}
+	return footer
 }
 
 func (m *Model) footer() string {
@@ -484,7 +507,7 @@ func (m *Model) footer() string {
 	case confirm:
 		return m.confirmFooter()
 	case choose:
-		return "Space Toggle  Ctrl+S Review  Esc Back"
+		return "Space Pick  Enter Review  Esc Back"
 	case review:
 		if m.plan.PreviewOnly {
 			return "Preview only    Esc  Back    ↑↓  Scroll"
@@ -494,12 +517,10 @@ func (m *Model) footer() string {
 		}
 		return "Enter  Review write    Esc  Back    ↑↓  Scroll"
 	case inspect:
-		return "↑↓  Scroll    Esc  Back"
-	case notes:
-		if m.expanded {
-			return "a Add  e Edit  d Del  v Suggest  s Share  g Group  / Filter  Enter View"
+		if m.prompt == memoryDetails && m.back == notes {
+			return "Enter Actions  ↑↓ Scroll  Esc"
 		}
-		return "a Add  e Edit  d Del  v Suggest  s Share  g Expand  / Filter  Enter View"
+		return "↑↓  Scroll    Esc  Back"
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
@@ -516,7 +537,7 @@ func (m *Model) footer() string {
 		}
 		return "Space Pick  a All  p Project  g Agents  r Review  Enter View  Esc Back"
 	case home:
-		return "Enter Open  g Sync setup  / Search  i Import  r Refresh  x Review  ? Help"
+		return "↑↓ Move   Enter Open   / Search   ? Help   q Quit"
 	default:
 		return "↑↓  Move    Enter  Select    Esc  Back"
 	}
@@ -527,8 +548,18 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
-	case moduleRecipients:
-		return moduleRecipients + " · " + m.modules.available[m.modules.pos]
+	case agentsPage, agentPage, agentItems:
+		return m.agentTitle()
+	case modulesPage,
+		cataloguePage,
+		moduleRecipients,
+		pendingPage,
+		moduleUpdates,
+		moduleSharing,
+		moduleSkills,
+		moduleRules,
+		moduleOptions:
+		return m.moduleTitle()
 	case filterPicker:
 		return m.selection.groups()[m.selection.group].label + " · " + m.selection.provider
 	case customise:
@@ -601,6 +632,28 @@ func (m *Model) pageStatus() string {
 	return ""
 }
 
+const allProjects = "All projects"
+
+func (m *Model) header(p palette) string {
+	scope := m.scopeName()
+	switch m.page {
+	case home, agentsPage, agentPage, agentItems, modulesPage, moduleSkills, moduleRules, providerSync:
+		scope = allProjects
+	case notes:
+		if m.noteProvider == "" {
+			scope = allProjects
+		}
+	}
+	header := p.accent.Render("◆ CAIRN") + "  " + p.quiet.Render(m.version) + "   /   " + clean(scope)
+	if (m.page == switchAgent || m.page == confirm && m.prompt == reviewSetup) && m.width < narrow {
+		header = p.accent.Render("Project") + " · " + clean(m.scopeName())
+		if n := len(m.switcher.projects); n > 1 {
+			header = p.accent.Render(fmt.Sprintf("p %d/%d", m.switcher.index+1, n)) + " · " + clean(m.scopeName())
+		}
+	}
+	return header
+}
+
 // View renders a size-bounded alternate screen with contextual shortcuts.
 func (m *Model) View() tea.View {
 	screen := tea.NewView("")
@@ -612,13 +665,6 @@ func (m *Model) View() tea.View {
 	p := colours(m.prefs.Portable.Theme)
 	width := m.contentWidth()
 	rule := p.quiet.Render(strings.Repeat("─", width))
-	header := p.accent.Render("◆ CAIRN") + "  " + p.quiet.Render(m.version) + "   /   " + clean(m.scopeName())
-	if (m.page == switchAgent || m.page == confirm && m.prompt == reviewSetup) && m.width < narrow {
-		header = p.accent.Render("Project") + " · " + clean(m.scopeName())
-		if n := len(m.switcher.projects); n > 1 {
-			header = p.accent.Render(fmt.Sprintf("p %d/%d", m.switcher.index+1, n)) + " · " + clean(m.scopeName())
-		}
-	}
 	var body []string
 	progress := ""
 	switch m.page {
@@ -631,9 +677,24 @@ func (m *Model) View() tea.View {
 		body = body[start:]
 	default:
 		body = strings.Split(m.body(p), "\n")
+		switch m.page {
+		case home,
+			advanced,
+			agentsPage,
+			agentPage,
+			moduleOptions,
+			modulesPage,
+			moduleUpdates,
+			moduleSharing,
+			cataloguePage,
+			choose:
+			if n := len(m.rows()); n > m.bodyHeight() {
+				progress = fmt.Sprintf("%d of %d · ↑↓ Scroll", m.pos+1, n)
+			}
+		}
 	}
 	status := m.pageStatus()
-	lines := []string{header, rule, p.accent.Render(clean(m.title())), p.quiet.Render(progress)}
+	lines := []string{m.header(p), rule, p.accent.Render(clean(m.title())), p.quiet.Render(progress)}
 	for i := range m.bodyHeight() {
 		line := ""
 		if i < len(body) {
@@ -648,7 +709,13 @@ func (m *Model) View() tea.View {
 	} else {
 		status = p.alert.Render(clean(m.importStatus(status)))
 	}
-	lines = append(lines, "", status, rule, footer)
+	var choices string
+	if m.page == confirm {
+		labels := m.confirmChoices()
+		labels[m.confirmPos] = p.focus.Render("› " + labels[m.confirmPos])
+		choices = strings.Join(labels, "   ")
+	}
+	lines = append(lines, choices, status, rule, footer)
 	for i, line := range lines {
 		lines[i] = "  " + ansi.Truncate(line, width, "…")
 	}
@@ -688,7 +755,7 @@ func (m *Model) providerRows() []row {
 		if m.page == choose || m.page == destinations {
 			label = mark(slices.Contains(m.choices, name)) + name
 		}
-		hint := map[string]string{kiroName: "v3", "antigravity": "CLI", "cursor": "Project · preview only"}[name]
+		hint := map[string]string{kiroName: "v3", "antigravity": "CLI", cursorName: "Project · preview only"}[name]
 		if m.page == choose && m.source == firstRun {
 			hint = m.sources[i].Status + " · " + syncDirection(name)
 			if label := m.selectionLabel(name); label != "" && slices.Contains(m.choices, name) {
@@ -733,9 +800,9 @@ func (m *Model) smallFooter() string {
 	case personalDefaults:
 		return "a Add  r Use  x Change  f Off  ?"
 	case notes:
-		return "a Add  e Edit  v Suggest  s Share"
+		return "Enter View  / Search  Esc Back"
 	case home:
-		return "g Sync  / Search  w Switch  ?"
+		return "↑↓ Move  Enter Open  / Search  ?"
 	case adopt:
 		return "s Skills only  r Review  Esc"
 	case scan:
@@ -755,7 +822,7 @@ func (m *Model) smallFooter() string {
 			}
 			return "Space Pick  c Customise  Enter Review  p Private  Esc"
 		}
-		return "Space Toggle  Ctrl+S Review"
+		return "Space Pick  Enter Review  Esc"
 	case settings:
 		return "p Defaults  o Obsidian  Enter"
 	case vaultPage:
@@ -772,15 +839,6 @@ func (m *Model) smallFooter() string {
 
 func (m *Model) rowLabel(r row) string {
 	if m.width < narrow {
-		if m.page == home && r.label == providerSync && len(m.receivers) > 0 {
-			return "g  Sync → " + strings.Join(m.receivers, ", ")
-		}
-		if m.page == home && r.label == providerSync {
-			return "g  " + providerSync
-		}
-		if m.page == home && r.label == advanced && m.reviewHint != "" {
-			return "Review · " + m.reviewHint
-		}
 		if m.page == share || m.page == guidance {
 			return clean(r.label + " · " + r.hint)
 		}
@@ -796,10 +854,10 @@ func (m *Model) rowHint(value, label string, width int) string {
 	if m.page == notes || m.page == scan || m.page == filterPicker || m.page == customise || m.page == cataloguePage {
 		return ansi.Truncate(hint, width/2, "…")
 	}
-	if m.hasRoom() || m.page == providerSync || m.page == choose {
+	if m.hasRoom() || m.page == providerSync || m.page == choose || m.page == home || m.page == advanced {
 		return ansi.Truncate(hint, max(1, width-lipgloss.Width(label)-3), "…")
 	}
-	return hint
+	return ansi.Truncate(hint, width*2/3, "…")
 }
 
 func (m *Model) settingsRows() []row {
@@ -831,30 +889,4 @@ func (m *Model) preferenceFooter() string {
 		return "r Agents  x Replace  b Export  ?"
 	}
 	return "r Agents  b Export  o Portable  p Defaults  x Replace  e Edit  d Del  ?"
-}
-
-func (m *Model) overviewRows() []row {
-	if m.page == advanced {
-		return []row{
-			{label: "Project", hint: "p  Set a scope for new notes"},
-			{label: settings, hint: "s  Import sources and storage"},
-			{label: adopt, hint: "a  Review skills and files"},
-			{label: managed, hint: "m  Update agent files"},
-			{label: switchAgent, hint: "w  Project access and handoffs"},
-			{label: preferences, hint: "v  Find rules in memories"},
-		}
-	}
-	review := cmp.Or(m.reviewHint, "Settings, projects and skills")
-	if m.project != "" && m.reviewHint == "" {
-		review = "v  Find rules in memories"
-	}
-	return []row{
-		{label: notes, hint: "/  Search all memories"},
-		{label: library, hint: "Browse portable files"},
-		{label: providers, hint: "i  Import notes, rules and skills"},
-		{label: providerSync, hint: m.syncHint()},
-		{label: modulesPage, hint: "u  Manage shared collections"},
-		{label: automationScreen, hint: "b  Export, Git and scheduling"},
-		{label: advanced, hint: review},
-	}
 }

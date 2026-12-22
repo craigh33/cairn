@@ -75,7 +75,7 @@ func (m *Model) automation(key string) (tea.Model, tea.Cmd) {
 		if choices != nil {
 			m.goTo(automationScreen)
 		} else {
-			m.goTo(home)
+			m.returnPage()
 		}
 	case keyUp, "k":
 		m.pos = max(0, m.pos-1)

@@ -79,6 +79,7 @@ func TestManagedRestoreProject(t *testing.T) {
 	t.Chdir(repo)
 	other.complete(other.model.Init())
 	other.show("Overview")
+	other.press('/')
 	other.complete(other.press(tea.KeyEnter))
 	other.show("No notes")
 	other.press(tea.KeyEsc)

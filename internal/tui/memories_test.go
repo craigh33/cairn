@@ -26,6 +26,7 @@ func TestMemoryRows(t *testing.T) {
 	fixture(t, home, dir+"other.md", "---\nname: Another topic\n---\nMore details.")
 	fixture(t, home, dir+"third.md", "Check generated files")
 	s.complete(s.model.Init())
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	for _, width := range []int{80, 120} {
 		s.model.Update(tea.WindowSizeMsg{Width: width, Height: 24})
@@ -61,6 +62,7 @@ func TestMemoryRows(t *testing.T) {
 func TestMemoryCopy(t *testing.T) {
 	s, _ := fresh(t)
 	s.complete(s.model.Init())
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.press('a')
 	s.model.Update(tea.PasteMsg{Content: "Check reviews"})
@@ -113,6 +115,7 @@ func TestMemoryDelivery(t *testing.T) {
 	}
 	run("sync", "--to", "claude,codex", "--apply")
 	s.complete(s.model.Init())
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.press('a')
 	s.model.Update(tea.PasteMsg{Content: "Review the test plan"})
@@ -123,22 +126,23 @@ func TestMemoryDelivery(t *testing.T) {
 	s.show("Ready for claude, codex")
 	s.press(tea.KeyEsc)
 	s.complete(s.press('r'))
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Private + .cairn")
 	s.show("Ready for claude, codex")
 	run("agent", "portable", "codex")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Stored locally · Matches .cairn")
-	s.show("Active in codex · sent as startup memory")
+	s.show("Sent to codex · startup hook response")
 	s.show("Ready for claude · awaiting a new session")
 	s.press(tea.KeyEsc)
-	s.show("Active in codex · Ready for claude")
+	s.show("Sent to codex · Ready for claude")
 	s.press('e')
 	s.model.Update(tea.PasteMsg{Content: " again"})
 	s.press('\x13')
 	s.show("Save memory for sync?")
 	s.complete(s.press('y'))
-	if strings.Contains(s.model.View().Content, "Active in") {
+	if strings.Contains(s.model.View().Content, "Sent to") {
 		t.Fatal("new revision inherited a delivery")
 	}
 }
@@ -157,13 +161,24 @@ func TestModuleDelivery(t *testing.T) {
 	s.complete(s.model.Init())
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
-	s.complete(s.press('u'))
-	s.press('a')
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
 	s.model.Update(tea.PasteMsg{Content: dir})
 	s.complete(s.press(tea.KeyEnter))
 	s.press(' ')
+	s.press('t')
+	s.press(tea.KeyDown)
+	s.press(' ')
+	for range len(config.Providers()) - 1 {
+		s.press(tea.KeyDown)
+	}
+	s.press(tea.KeyEnter)
+	for range 3 {
+		s.press(tea.KeyDown)
+	}
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Ready for codex")
 
@@ -182,13 +197,13 @@ func TestModuleDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Active in codex · sent as startup memory")
+	s.show("Sent to codex · startup hook response")
 	s.show("Module team/onboarding · Local snapshot")
 	if strings.Contains(s.model.View().Content, ".cairn") {
 		t.Fatal("claimed a portable copy for a module")
 	}
 	s.press(tea.KeyEsc)
-	s.show("Active in codex")
+	s.show("Sent to codex")
 
 	prefs, err := config.ReadSettings("")
 	if err != nil {
@@ -205,7 +220,7 @@ func TestModuleDelivery(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.show("codex · Withheld")
 	s.press(tea.KeyEsc)
-	if strings.Contains(s.model.View().Content, "Active in codex") {
+	if strings.Contains(s.model.View().Content, "Sent to codex") {
 		t.Fatal("stale delivery after excluding the module")
 	}
 }
@@ -222,13 +237,17 @@ func TestMemorySources(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.complete(s.model.Init())
-	s.complete(s.press('u'))
-	s.press('a')
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
 	s.model.Update(tea.PasteMsg{Content: dir})
 	s.complete(s.press(tea.KeyEnter))
 	s.press(' ')
+	for range 3 {
+		s.press(tea.KeyDown)
+	}
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Module team/onboarding")
 	s.press('s')

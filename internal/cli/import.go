@@ -216,6 +216,9 @@ func (o transfer) discover(ctx context.Context, diagnostics io.Writer) ([]models
 	if err != nil {
 		return nil, err
 	}
+	if provider, ok := reader.(claude.Provider); ok {
+		return provider.Scan(ctx, scope)
+	}
 	items, err := reader.Instructions(ctx, scope)
 	if err != nil {
 		return nil, fmt.Errorf("instructions and rules: %w", err)

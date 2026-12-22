@@ -25,6 +25,7 @@ func TestConflictDiffNarrow(t *testing.T) {
 	const topic = ".claude/projects/-Users-example-hill/memory/plan.md"
 	fixture(t, home, topic, "same heading\nagreed")
 	s.complete(s.model.Init())
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.press('e')
 	s.model.Update(tea.PasteMsg{Content: " local"})
@@ -76,6 +77,7 @@ func TestConflictDiffNarrow(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(home, topic)); err != nil || string(b) != "same heading\nlater edit" {
 		t.Fatal("resolution modified the source")
 	}
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press(tea.KeyEnter))
 	s.press(tea.KeyPgDown)
@@ -100,6 +102,7 @@ func TestConflictInspectionAndRestore(t *testing.T) {
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	fixture(t, home, topic, "original")
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.press('d')
 	s.complete(s.press('y'))
@@ -114,6 +117,7 @@ func TestConflictInspectionAndRestore(t *testing.T) {
 	s.press('i')
 	s.show("Restore from incoming")
 	s.complete(s.press('y'))
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("later")
 }
@@ -193,6 +197,7 @@ func TestConflictReloadFailureAfterSave(t *testing.T) {
 	const topic = ".claude/projects/hill/memory/topic.md"
 	fixture(t, home, topic, "original")
 	s.complete(s.model.Init())
+	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.press('d')
 	s.complete(s.press('y'))
