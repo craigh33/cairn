@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "review-pr",
+      "kind": "skill",
+      "path": "skills/review-pr",
+      "scope": {},
+      "source": {
+        "tool": "cairn",
+        "format": "agent-skills"
+      },
+      "revision": 1,
+      "updated": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

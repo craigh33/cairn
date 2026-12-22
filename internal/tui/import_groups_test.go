@@ -66,6 +66,27 @@ func (s session) assertLibrary(want int) {
 	}
 }
 
+func TestImportGroupLocalSync(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "note.md", "Garden decision")
+	s.complete(s.model.Init())
+	s.complete(s.press('u'))
+	s.complete(s.press('l'))
+	s.complete(s.press('y'))
+	s.complete(s.press('i'))
+	s.addFile("note.md")
+	s.press('b')
+	s.show("Review imports")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Eligible notes will also go to .cairn.")
+	s.complete(s.press('y'))
+	s.show("1 saved")
+	entries, err := (cli.Workspace{Root: filepath.Join(home, ".cairn")}).Inventory(t.Context())
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+}
+
 func TestIndependentImportApprovals(t *testing.T) {
 	s, home := mixedImport(t)
 	s.assertLibrary(0)

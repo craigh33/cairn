@@ -1,8 +1,30 @@
-# Decision 1 — Portable manifest v1
+# Portable manifests
 
 Use UTF-8 JSON in `cairn.json` and keep content in separate editable files. JSON has a strict grammar, a standard Go decoder and a small reviewable schema. This replaces the draft YAML filename. A checkout can be restored without a database server. SQLite is the default private index.
 
 The [schema](manifest.schema.json) describes the wire format. See the [valid checkout](testdata/valid/cairn.json) and [invalid rule](testdata/invalid.json). Validate the complete manifest before reading its paths. Reject unknown versions, duplicate IDs or paths, unrecognised fields outside extensions, absolute paths, traversal and links escaping the root. IDs are stable across edits. Paths use slash separators. An empty scope object means personal. An optional project is a logical identifier bound to a checkout on each machine. A directory narrows that project. Never promote an unbound project to personal.
+
+## Subscriptions in v2
+
+A v1 library keeps working in place. Adding a [module](catalogue.md) backs up the existing manifest and changes the subscriber format to v2. The local entries and IDs stay in place. Each `plugins` declaration stores a repository alias, address, optional subdirectory, Git ref and selected modules. A local folder uses `local:ALIAS` with a separate machine binding. An empty provider list keeps the module private. Changing declarations cannot grant a machine access.
+
+```json
+{
+  "version": 2,
+  "entries": [],
+  "plugins": [{
+    "id": "team",
+    "repo": "example/decisions",
+    "ref": "refs/heads/main",
+    "modules": [
+      {"id": "build", "enabled": true, "providers": ["codex"]},
+      {"id": "style", "enabled": false}
+    ]
+  }]
+}
+```
+
+Use `cairn module list --json` to inspect status. The Go validators also check repository syntax, refs, unique aliases and selections. Publisher catalogues keep v1 entry manifests. External entries stay in private snapshots and never enter the subscriber's `entries` array during sync.
 
 ## Translation
 

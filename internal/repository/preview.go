@@ -32,7 +32,7 @@ func emptyStore(ctx context.Context, db *sql.DB, driver string) (bool, error) {
 	}
 	var schema, notes bool
 	if err := db.QueryRowContext(ctx, query).Scan(&schema, &notes); err != nil {
-		return false, failure(ctx)
+		return false, readFailure(ctx, err)
 	}
 	if !schema && !notes {
 		return true, nil
@@ -40,9 +40,13 @@ func emptyStore(ctx context.Context, db *sql.DB, driver string) (bool, error) {
 	var version int
 	scripts, err := migrations.Scripts.ReadDir(".")
 	const latest = "SELECT MAX(version) FROM cairn_schema"
-	if err != nil || !schema || !notes || db.QueryRowContext(ctx, latest).Scan(&version) != nil ||
-		version < 1 ||
-		version > len(scripts) {
+	if err != nil || !schema || !notes {
+		return false, errors.New("cannot preview this database schema")
+	}
+	if err = db.QueryRowContext(ctx, latest).Scan(&version); err != nil {
+		return false, readFailure(ctx, err)
+	}
+	if version < 1 || version > len(scripts) {
 		return false, errors.New("cannot preview this database schema")
 	}
 	return false, nil

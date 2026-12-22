@@ -21,6 +21,7 @@ type PortableSync struct {
 	Notes            []models.Memory
 	Changed, Skipped int
 
+	incoming  []models.Memory
 	root      string
 	directory os.FileInfo
 	plan      *filesystem.Plan

@@ -52,8 +52,9 @@ type Entry struct {
 
 // Manifest indexes the selected content of a portable checkout.
 type Manifest struct {
-	Version int     `json:"version"`
-	Entries []Entry `json:"entries"`
+	Version int      `json:"version"`
+	Entries []Entry  `json:"entries"`
+	Plugins []Plugin `json:"plugins,omitempty"`
 }
 
 // Memory is a reviewed, inactive note.
@@ -145,8 +146,11 @@ func (e Entry) Validate() error {
 
 // Validate rejects unsupported versions, collisions and invalid entries.
 func (m Manifest) Validate() error {
-	if m.Version != 1 || m.Entries == nil {
-		return errors.New("expected v1 manifest with entries")
+	if m.Entries == nil || (m.Version != 1 && m.Version != 2) || (m.Version == 1 && m.Plugins != nil) {
+		return errors.New("unsupported manifest version or missing entries")
+	}
+	if err := validatePlugins(m.Plugins); err != nil {
+		return err
 	}
 	ids, paths := map[string]bool{}, map[string]bool{}
 	for _, e := range m.Entries {

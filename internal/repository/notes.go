@@ -16,6 +16,9 @@ import (
 type Notes struct {
 	DB    *sql.DB
 	empty bool
+
+	// BeforeWrite blocks old local deliveries until the transaction finishes.
+	BeforeWrite func(context.Context, ...string) (release func(), err error)
 }
 
 var errNoteNotFound = errors.New("note not found")
@@ -72,7 +75,7 @@ func (s *Notes) list(ctx context.Context, query string, args ...any) ([]models.M
 	}
 	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, failure(ctx)
+		return nil, readFailure(ctx, err)
 	}
 	defer rows.Close()
 	var result []models.Memory
@@ -88,13 +91,24 @@ func (s *Notes) list(ctx context.Context, query string, args ...any) ([]models.M
 		result = append(result, note)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, failure(ctx)
+		return nil, readFailure(ctx, err)
 	}
 	return result, nil
 }
 
 // Save commits all records together or leaves the old state intact.
 func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
+	if s.BeforeWrite != nil && len(changes) > 0 {
+		ids := make([]string, 0, len(changes))
+		for _, change := range changes {
+			ids = append(ids, change.Memory.ID)
+		}
+		release, err := s.BeforeWrite(ctx, ids...)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return failure(ctx)
@@ -161,6 +175,13 @@ func checkWrite(result sql.Result) error {
 
 // Delete removes only the expected version of a note.
 func (s *Notes) Delete(ctx context.Context, id string, revision int64) error {
+	if s.BeforeWrite != nil {
+		release, err := s.BeforeWrite(ctx, id)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return failure(ctx)

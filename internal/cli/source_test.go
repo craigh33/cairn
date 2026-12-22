@@ -1,0 +1,422 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+
+	"github.com/craigh33/cairn/internal/cli"
+)
+
+func sourceGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + dir,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_AUTHOR_NAME=fixture",
+		"GIT_AUTHOR_EMAIL=test@example.org",
+		"GIT_COMMITTER_NAME=fixture",
+		"GIT_COMMITTER_EMAIL=test@example.org",
+	}
+	data, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func approvedSource(t *testing.T, args ...string) {
+	t.Helper()
+	execute(t, testStore, 0, reviewedSource(t, args...)...)
+}
+
+func reviewedSource(t *testing.T, args ...string) []string {
+	t.Helper()
+	args = append(args, "--json")
+	preview := execute(t, testStore, 0, args...)
+	var result struct {
+		Approval string `json:"approval"`
+	}
+	if json.Unmarshal([]byte(preview), &result) != nil || result.Approval == "" {
+		t.Fatal("missing approval", preview)
+	}
+	return append(args, "--approve", result.Approval)
+}
+
+func sourceSession(t *testing.T) string {
+	t.Helper()
+	var out, diag bytes.Buffer
+	cmd := cli.Command("test", &out, &diag, testStore, nil)
+	cmd.SetIn(strings.NewReader(startEvent))
+	cmd.SetArgs([]string{"agent", "portable", "claude"})
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err, diag.String())
+	}
+	return out.String()
+}
+
+func TestSourceModules(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			if driver == "postgres" && os.Getenv("CAIRN_TEST_POSTGRES") == "" {
+				t.Skip("requires disposable PostgreSQL")
+			}
+			checkSourceModules(t, driver)
+		})
+	}
+}
+
+func checkSourceModules(t *testing.T, driver string) {
+	t.Helper()
+	author := privateHome(t)
+	dir := filepath.Join(author, "team")
+	setup := noteFile(t, author, "setup.md", "Local setup uses Garden")
+	first := noteFile(t, author, "first.md", "Add columns first")
+	hidden := noteFile(t, author, "hidden.md", "UNSELECTED")
+	projectSkill(t, author, "examples", "migrate", "")
+	approvedSource(t, "source", "init", dir, "--module", "setup", "--file", "shared="+setup)
+	mixed := []string{
+		"source",
+		"init",
+		dir,
+		"--module",
+		"rules",
+		"--file",
+		"shared=" + first,
+		"--bundle",
+		filepath.Join(author, "examples/migrate"),
+	}
+	approvedSource(t, mixed...)
+	approvedSource(t, "source", "init", dir, "--module", "hidden", "--file", hidden)
+	sourceGit(t, dir, "init", "--template=", "-b", "main")
+	sourceGit(t, dir, "add", ".")
+	sourceGit(t, dir, "commit", "-m", "initial")
+	home := privateHome(t)
+	if driver == "postgres" {
+		modulePostgres(t)
+	}
+	received := filepath.Join(home, ".cairn")
+	write(t, received, "settings.toml", "version=1\nproviders=['claude','cursor']\n")
+	execute(t, testStore, 0, "memory", "add", "Local memory")
+	execute(t, testStore, 0, "sync", "--to", "claude,cursor", "--apply")
+	sourceGit(t, received, "init", "--template=", "-b", "main")
+	sourceGit(t, received, "add", ".")
+	sourceGit(t, received, "commit", "-m", "local")
+	approvedSource(
+		t,
+		"source",
+		"add",
+		dir,
+		"--as",
+		"team",
+		"--module",
+		"rules,setup",
+		"--to",
+		"claude,cursor",
+		"--skills",
+	)
+	data, err := os.ReadFile(filepath.Join(received, "cairn.json"))
+	if err != nil || !bytes.Contains(data, []byte(`"version": 2`)) || bytes.Contains(data, []byte(author)) ||
+		sourceGit(t, received, "status", "--porcelain") != "M cairn.json" {
+		t.Fatal("unexpected portable changes", err)
+	}
+	sourceGit(t, received, "commit", "-am", "modules")
+	session := sourceSession(t)
+	for _, note := range []string{"Add columns first", "Local setup uses Garden", "Local memory"} {
+		if strings.Count(session, note) != 1 || strings.Contains(session, "UNSELECTED") {
+			t.Fatal("missing or leaked startup notes", session)
+		}
+	}
+	skill := filepath.Join(home, ".claude/skills/migrate/SKILL.md")
+	if _, err = os.Stat(skill); err != nil {
+		t.Fatal("expected compatible personal skill", err)
+	}
+	write(t, author, "first.md", "Use a new column")
+	approvedSource(t, mixed...)
+	write(t, dir, "modules/rules/skills/migrate/SKILL.md", "invalid")
+	sourceGit(t, dir, "commit", "-am", "update note with a broken skill")
+	execute(t, testStore, 0, "sync", "--json")
+	session = sourceSession(t)
+	if !strings.Contains(session, "Use a new column") || strings.Contains(session, "Add columns first") {
+		t.Fatal("broken skill blocked updated memory", session)
+	}
+	if data, err = os.ReadFile(skill); err != nil || !bytes.Contains(data, []byte("Check the guide")) {
+		t.Fatal("broken upgrade lost the accepted skill", err)
+	}
+	if err = os.Rename(dir, dir+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 0, "sync", "--json")
+	if !strings.Contains(sourceSession(t), "Use a new column") ||
+		sourceGit(t, received, "status", "--porcelain") != "" {
+		t.Fatal("failed fetch lost last version or dirtied subscriber files")
+	}
+	checkSourceRecovery(t, driver)
+}
+
+func checkSourceRecovery(t *testing.T, driver string) {
+	t.Helper()
+	approvedSource(t, "module", "disable", "team/setup")
+	exported := filepath.Join(t.TempDir(), ".cairn")
+	execute(t, testStore, 0, "config", "export", exported, "--all", "--apply")
+	repo := t.TempDir()
+	sourceGit(t, repo, "init", "--bare", "--template=", "-b", "main")
+	execute(t, testStore, 0, "repo", "set", repo)
+	approvedSource(t, "repo", "push")
+	if sourceGit(t, repo, "for-each-ref", "--format=%(refname)") != "refs/heads/cairn" {
+		t.Fatal("backup touched unexpected branch")
+	}
+	manifest, err := os.ReadFile(filepath.Join(exported, "cairn.json"))
+	if err != nil || strings.TrimSpace(string(manifest)) != sourceGit(t, repo, "show", "cairn:.cairn/cairn.json") {
+		t.Fatal("export and backup diverged", err)
+	}
+	for _, method := range []string{"export", "restore"} {
+		t.Run(method, func(t *testing.T) {
+			home := privateHome(t)
+			if driver == "postgres" {
+				modulePostgres(t)
+			}
+			recovered := filepath.Join(home, ".cairn")
+			if method == "restore" {
+				execute(t, testStore, 0, "repo", "set", repo)
+				staging := filepath.Join(home, "restored")
+				execute(t, testStore, 0, "repo", "restore", staging, "--apply")
+				if err := os.Rename(staging, recovered); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.CopyFS(recovered, os.DirFS(exported)); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", t.TempDir())
+			if strings.Contains(sourceSession(t), "Local memory") {
+				t.Fatal("restored a provider grant")
+			}
+			execute(t, testStore, 0, "sync", "--to", "claude,cursor", "--apply")
+			execute(t, testStore, 0, "sync", "--json")
+			checkRecoveredModules(t)
+		})
+	}
+}
+
+func checkRecoveredModules(t *testing.T) {
+	t.Helper()
+	var modules []cli.ModuleInfo
+	list := execute(t, testStore, 0, "module", "list", "--json")
+	if json.Unmarshal([]byte(list), &modules) != nil || len(modules) != 3 || modules[0].Key != "local" ||
+		!modules[0].Writable {
+		t.Fatal("missing declarations", list)
+	}
+	status := map[string]string{"team/rules": "review source", "team/setup": "disabled"}
+	for _, m := range modules[1:] {
+		if status[m.Key] != m.Status || m.Commit != "" || m.Memories != 0 {
+			t.Fatal("restored module data or permissions", list)
+		}
+		delete(status, m.Key)
+	}
+	session := sourceSession(t)
+	if strings.Count(session, "Local memory") != 1 || strings.Contains(session, "Use a new column") ||
+		strings.Contains(session, "Local setup uses Garden") {
+		t.Fatal("incorrect startup after restore", session)
+	}
+}
+
+func modulePostgres(t *testing.T) {
+	t.Helper()
+	dsn := os.Getenv("CAIRN_TEST_POSTGRES")
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid test connection")
+	}
+	admin, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal("unavailable test database")
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	schema := "cairn_modules_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	if _, err = admin.ExecContext(t.Context(), "CREATE SCHEMA "+schema); err != nil {
+		t.Fatal("cannot prepare schema")
+	}
+	t.Cleanup(func() { _, _ = admin.ExecContext(context.Background(), "DROP SCHEMA "+schema+" CASCADE") })
+	cfg.RuntimeParams["search_path"] = schema
+	ref := stdlib.RegisterConnConfig(cfg)
+	t.Cleanup(func() { stdlib.UnregisterConnConfig(ref) })
+	t.Setenv("CAIRN_DRIVER", "postgres")
+	t.Setenv("CAIRN_DATABASE", ref)
+}
+
+func TestSourceSelection(t *testing.T) {
+	for _, change := range []string{"narrow", "alias", "invalid"} {
+		t.Run(change, func(t *testing.T) {
+			home := privateHome(t)
+			dir := filepath.Join(home, "first")
+			note := noteFile(t, home, "keep.md", "Selected decision")
+			other := noteFile(t, home, "other.md", "Unselected decision")
+			approvedSource(t, "source", "init", dir, "--module", "rules", "--file", "keep="+note)
+			execute(t, testStore, 0, "sync", "--to", "claude", "--apply")
+			add := []string{"source", "add", dir, "--as", "team", "--module", "rules", "--to", "claude"}
+			approvedSource(t, add...)
+			switch change {
+			case "narrow":
+				approvedSource(t, "source", "init", dir, "--module", "rules", "--file", "later="+other)
+				execute(t, testStore, 0, "sync")
+				execute(t, testStore, 0, "module", "accept", "team/rules/later")
+				approvedSource(t, append(add, "--entry", "keep")...)
+				execute(t, testStore, 1, "module", "accept", "team/rules/later")
+			case "alias":
+				second := filepath.Join(home, "second")
+				approvedSource(t, "source", "init", second, "--module", "setup", "--file", other)
+				execute(
+					t,
+					testStore,
+					1,
+					"source",
+					"add",
+					second,
+					"--as",
+					"team",
+					"--module",
+					"setup",
+					"--to",
+					"claude",
+				)
+			default:
+				write(t, dir, "modules/rules/cairn.json", "invalid")
+				execute(t, testStore, 0, "sync")
+			}
+			session := sourceSession(t)
+			if !strings.Contains(session, "Selected decision") || strings.Contains(session, "Unselected decision") {
+				t.Fatal("unexpected delivery", session)
+			}
+		})
+	}
+}
+
+func TestSourceReviewAfterCorrection(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	note := noteFile(t, home, "one.md", "Shared note")
+	other := noteFile(t, home, "two.md", "Excluded note")
+	approvedSource(t, "source", "init", dir, "--module", "rules", "--file", "one="+note, "--file", "two="+other)
+	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	add := []string{"source", "add", dir, "--module", "rules", "--to"}
+	approvedSource(t, append(add, "codex")...)
+	updated := []string{"source", "add", dir, "--module", "rules", "--to", "claude"}
+	stale := reviewedSource(t, updated...)
+	const id = "team/rules/one"
+	approvedSource(t, "module", "correct", id, "--text", "My correction")
+	execute(t, testStore, 1, stale...)
+	if got := sourceSession(t); strings.Contains(got, "My correction") {
+		t.Fatal("stale review shared a new correction", got)
+	}
+	approvedSource(t, "module", "exclude", "team/rules/two")
+	path := filepath.Join(home, ".cairn", "cairn.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, ".cairn/cairn.json", strings.ReplaceAll(string(raw), `"codex"`, `"claude"`))
+	if got := sourceSession(t); strings.Contains(got, id) {
+		t.Fatal("unreviewed recipient got a correction", got)
+	}
+	review := execute(t, testStore, 0, updated...)
+	if !strings.Contains(review, "local correction · claude") || !strings.Contains(review, "excluded") ||
+		strings.Contains(review, "My correction") {
+		t.Fatal(review)
+	}
+	approvedSource(t, updated...)
+	if got := sourceSession(t); !strings.Contains(got, "My correction") || strings.Contains(got, "Excluded note") {
+		t.Fatal("lost correction or exclusion", got)
+	}
+	stale = reviewedSource(t, updated...)
+	execute(t, testStore, 0, "filters", "claude", "--entry", id, "--apply")
+	execute(t, testStore, 1, stale...)
+	if got := execute(t, testStore, 0, updated...); !strings.Contains(got, "local correction · private") {
+		t.Fatal("did not preview the active exclusion", got)
+	}
+}
+
+func TestSourceSelectionRestore(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	first := noteFile(t, home, "first.md", "Garden rules")
+	other := noteFile(t, home, "other.md", "Another rule")
+	file := noteFile(t, home, "third.md", "Personal decision")
+	approvedSource(t, "source", "init", dir, "--module", "rules", "--file", "third="+file)
+	approvedSource(
+		t,
+		"source",
+		"init",
+		dir,
+		"--module",
+		"rules",
+		"--project",
+		"garden",
+		"--file",
+		"first="+first,
+		"--file",
+		"other="+other,
+	)
+	add := []string{"source", "add", dir, "--module", "rules", "--to", "claude"}
+	approvedSource(t, append(add, "--project", "garden", "--entry", "first")...)
+	target := t.TempDir()
+	execute(t, testStore, 0, "config", "export", target, "--references", "--apply")
+	recovered := privateHome(t)
+	if err := os.CopyFS(filepath.Join(recovered, ".cairn"), os.DirFS(target)); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 0, "sync", "--to", "claude", "--apply")
+	approvedSource(t, add...)
+	if got := sourceSession(t); !strings.Contains(got, "Garden rules") || strings.Contains(got, "Another rule") ||
+		strings.Contains(got, "Personal decision") {
+		t.Fatal("restored selection widened", got)
+	}
+	approvedSource(t, append(add, "--entry", "")...)
+	if got := sourceSession(t); !strings.Contains(got, "Another rule") || strings.Contains(got, "Personal decision") {
+		t.Fatal("lost restored project", got)
+	}
+	approvedSource(t, append(add, "--project", "")...)
+	if got := sourceSession(t); !strings.Contains(got, "Personal decision") {
+		t.Fatal("explicit widening failed", got)
+	}
+}
+
+func TestSourceSkillReview(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "sync", "--to", "claude,cursor,codex", "--apply")
+	projectSkill(t, home, "exports", "check", "")
+	write(t, home, "exports/check/notes.md", "[guide](https://example.org/guide)")
+	write(t, home, "exports/check/scripts/example.sh", "exit 1")
+	dir := filepath.Join(home, "team")
+	approvedSource(t, "source", "init", dir, "--module", "review", "--bundle", filepath.Join(home, "exports/check"))
+	args := []string{"source", "add", dir, "--module", "review", "--skills", "--to", "claude,cursor,codex"}
+	preview := runProject(t, 0, args...)
+	for _, want := range []string{"Skill team/review/", "Scripts 1", "External links 1", "~/.claude/skills/check · claude, cursor", "Skip codex"} {
+		if !strings.Contains(preview, want) {
+			t.Fatal(want, preview)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude/skills/check")); !os.IsNotExist(err) {
+		t.Fatal("preview installed a skill")
+	}
+	projectSkill(t, home, ".claude/skills", "check", "")
+	if out := runProject(t, 0, append(args, "--json")...); !strings.Contains(out, "Name already in use") {
+		t.Fatal(out)
+	}
+}

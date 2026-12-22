@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
@@ -167,8 +168,11 @@ func (o *options) run(ctx context.Context, command string, db *repository.Notes,
 		}
 		return o.message(out, "deleted")
 	case cmdBackup, cmdSearch, cmdList:
-		return o.list(ctx, command, svc, out)
+		return o.list(ctx, command, db, out)
 	default:
+		if command == cmdShow && strings.Contains(o.args[0], "/") {
+			return o.showModule(ctx, db, out)
+		}
 		note, err := o.single(ctx, command, svc)
 		if err != nil {
 			return err
@@ -193,12 +197,12 @@ func (o *options) single(ctx context.Context, command string, svc service.Memori
 	}
 }
 
-func (o *options) list(ctx context.Context, command string, svc service.Memories, out io.Writer) error {
+func (o *options) list(ctx context.Context, command string, db *repository.Notes, out io.Writer) error {
 	var query string
 	if command == cmdSearch {
 		query = o.args[0]
 	}
-	notes, err := svc.Search(ctx, o.scope, query)
+	notes, err := service.NewMemories(db).Search(ctx, o.scope, query)
 	if err != nil {
 		return err
 	}
@@ -207,6 +211,19 @@ func (o *options) list(ctx context.Context, command string, svc service.Memories
 			return err
 		}
 		return o.message(out, "backed up")
+	}
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return err
+	}
+	external, err := LibraryModules(ctx, prefs, db)
+	if err != nil {
+		return err
+	}
+	for _, item := range external {
+		if item.Note.Scope == o.scope && strings.Contains(strings.ToLower(item.Note.Content), strings.ToLower(query)) {
+			notes = append(notes, item.Qualified())
+		}
 	}
 	if o.json {
 		return writeJSON(out, notes)
@@ -244,4 +261,21 @@ func writeJSON(out io.Writer, value any) error {
 		return errors.New("cannot write JSON")
 	}
 	return nil
+}
+
+func (o *options) showModule(ctx context.Context, db *repository.Notes, out io.Writer) error {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return err
+	}
+	items, err := LibraryModules(ctx, prefs, db)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.key() == o.args[0] {
+			return o.print(out, item.Qualified())
+		}
+	}
+	return errors.New("no such enabled module memory")
 }

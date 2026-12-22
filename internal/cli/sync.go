@@ -24,6 +24,11 @@ import (
 
 // SyncReport summarises a private refresh without disclosing note text or local paths.
 type SyncReport struct {
+	Coalesced        bool     `json:"coalesced,omitempty"`
+	SkillCleanup     bool     `json:"skill_cleanup,omitempty"`
+	ModuleErrors     int      `json:"module_errors,omitempty"`
+	Modules          int      `json:"modules,omitempty"`
+	ModuleReview     int      `json:"module_review,omitempty"`
 	VaultConflicts   int      `json:"vault_conflicts,omitempty"`
 	VaultPending     int      `json:"vault_pending,omitempty"`
 	VaultNotes       int      `json:"vault_notes,omitempty"`
@@ -42,9 +47,18 @@ type SyncReport struct {
 
 // Summary is the compact status displayed after launch.
 func (r SyncReport) Summary() string {
+	if r.Coalesced {
+		return "Refresh already running"
+	}
 	hint := ""
+	if r.Modules+r.ModuleReview+r.ModuleErrors > 0 {
+		hint = fmt.Sprintf(" · %d modules · %d need review · %d unavailable", r.Modules, r.ModuleReview, r.ModuleErrors)
+	}
+	if r.SkillCleanup {
+		hint += " · " + errSkillCleanup.Error()
+	}
 	if len(r.Conflicts) > r.VaultConflicts {
-		hint = " · cairn conflicts"
+		hint += " · cairn conflicts"
 	}
 	if r.Published+r.Withheld > 0 {
 		hint += fmt.Sprintf(" · %d copied to .cairn · %d withheld", r.Published, r.Withheld)
@@ -66,6 +80,7 @@ type refresh struct {
 
 	workspace Workspace
 	db        *repository.Notes
+	incoming  []models.Memory
 	byID      map[string]models.Memory
 	paths     map[string]string
 }
@@ -93,6 +108,16 @@ func syncMemories(
 	if err := ctx.Err(); err != nil {
 		return SyncReport{}, err
 	}
+	if prefs.PrivateDir != "" {
+		lock, lockErr := filesystem.TryLock(prefs.PrivateDir, "refresh.lock")
+		if errors.Is(lockErr, filesystem.ErrLocked) {
+			return SyncReport{Coalesced: true}, nil
+		}
+		if lockErr != nil {
+			return SyncReport{}, lockErr
+		}
+		defer lock.Close()
+	}
 	db, err := open(ctx, prefs.Config)
 	if err != nil {
 		return SyncReport{}, err
@@ -103,8 +128,17 @@ func syncMemories(
 		return SyncReport{}, err
 	}
 	report, err := refreshNotes(ctx, prefs, db, current, Workspace{})
+	if err == nil {
+		err = refreshModules(ctx, prefs, db, &report)
+	}
 	if err == nil && publish {
 		err = publishMemories(ctx, prefs, db, &report)
+		skipped, issue := reconcileModuleSkills(ctx, prefs, db)
+		report.Skipped += skipped
+		if issue != nil {
+			report.SkillCleanup = errors.Is(issue, errSkillCleanup)
+			report.ModuleErrors++
+		}
 	}
 	if err == nil && pending != nil {
 		*pending = pendingPreferences(ctx, prefs, db)
@@ -350,19 +384,20 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 			if err != nil {
 				return exitError(report(diagnostics, err))
 			}
-			if to != "" || apply {
+			if cmd.Flags().Changed("to") || apply {
 				if err = syncDestinations(cmd.Context(), prefs, open, to, apply, jsonOut, out); err != nil {
 					return exitError(report(diagnostics, err))
 				}
 				return nil
 			}
-			if prefs.Portable.Providers == nil {
-				if _, err = fmt.Fprintln(
+			if prefs.Portable.Providers == nil && !ProviderSyncEnabled(prefs) {
+				_, err = fmt.Fprintln(
 					diagnostics,
 					"No agent providers selected. Run cairn to choose providers or use cairn settings set providers claude,codex.",
-				); err != nil {
-					return exitError(report(diagnostics, err))
-				}
+				)
+			}
+			if err != nil {
+				return exitError(report(diagnostics, err))
 			}
 			result, err := SyncMemories(cmd.Context(), prefs, open)
 			if err != nil {
@@ -380,7 +415,7 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 		},
 	}
 	cmd.Flags().
-		StringVar(&to, "to", "", "preview automatic memory sync to a comma-separated list of providers, or none")
+		StringVar(&to, "to", "", "preview sync to providers, local for dotfiles only, or none")
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply provider sync settings with --to")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "show counts and conflicting IDs as JSON")
 	return cmd

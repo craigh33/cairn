@@ -34,6 +34,15 @@ func runRefresh(t *testing.T) cli.SyncReport {
 	return summary
 }
 
+func TestSyncEmptyTarget(t *testing.T) {
+	home, _ := switchHome(t)
+	write(t, home, ".claude/projects/one/memory/topic.md", "New topic")
+	runProject(t, 1, "sync", "--to=")
+	if result := runRefresh(t); result.New != 1 {
+		t.Fatal(result)
+	}
+}
+
 func TestAutoPortableAndNative(t *testing.T) {
 	home := detectionHome(t)
 	t.Setenv("CAIRN_DATABASE", "")

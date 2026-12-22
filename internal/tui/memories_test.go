@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestMemoryRows(t *testing.T) {
@@ -125,6 +128,7 @@ func TestMemoryDelivery(t *testing.T) {
 	s.show("Ready for claude, codex")
 	run("agent", "portable", "codex")
 	s.complete(s.press(tea.KeyEnter))
+	s.show("Stored locally · Matches .cairn")
 	s.show("Active in codex · sent as startup memory")
 	s.show("Ready for claude · awaiting a new session")
 	s.press(tea.KeyEsc)
@@ -137,4 +141,99 @@ func TestMemoryDelivery(t *testing.T) {
 	if strings.Contains(s.model.View().Content, "Active in") {
 		t.Fatal("new revision inherited a delivery")
 	}
+}
+
+func TestModuleDelivery(t *testing.T) {
+	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, home := firstSession(t)
+	fixture(t, home, ".codex/config.toml", "")
+	dir := filepath.Join(home, "team")
+	if err = os.CopyFS(dir, os.DirFS(catalogue)); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.complete(s.press('u'))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: dir})
+	s.complete(s.press(tea.KeyEnter))
+	s.press(' ')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Ready for codex")
+
+	cmd := cli.Command(
+		"test",
+		io.Discard,
+		io.Discard,
+		func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			return sqlite.Preview(ctx, cfg.Database)
+		},
+		nil,
+	)
+	cmd.SetArgs([]string{"agent", "portable", "codex"})
+	cmd.SetIn(strings.NewReader(`{"hook_event_name":"SessionStart"}`))
+	if err = cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Active in codex · sent as startup memory")
+	s.show("Module team/onboarding · Local snapshot")
+	if strings.Contains(s.model.View().Content, ".cairn") {
+		t.Fatal("claimed a portable copy for a module")
+	}
+	s.press(tea.KeyEsc)
+	s.show("Active in codex")
+
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := service.DeliveryFilter{Sources: []string{"team/onboarding"}}
+	current, err := cli.ProviderFilters(prefs, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = current.Apply(t.Context(), prefs, nil, filter); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("codex · Withheld")
+	s.press(tea.KeyEsc)
+	if strings.Contains(s.model.View().Content, "Active in codex") {
+		t.Fatal("stale delivery after excluding the module")
+	}
+}
+
+func TestMemorySources(t *testing.T) {
+	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, home := fresh(t)
+	fixture(t, home, ".claude/projects/alpha/memory/topic.md", "Use fixtures")
+	dir := filepath.Join(home, "team")
+	if err = os.CopyFS(dir, os.DirFS(catalogue)); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.model.Init())
+	s.complete(s.press('u'))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: dir})
+	s.complete(s.press(tea.KeyEnter))
+	s.press(' ')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Module team/onboarding")
+	s.press('s')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.show("Private + .cairn")
+	s.show("Module team/onboarding")
 }

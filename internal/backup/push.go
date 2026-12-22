@@ -1,0 +1,222 @@
+package backup
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/gittransport"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+// Push is a review of one specific non-forced update to the user's chosen branch.
+type Push struct {
+	service.BackupChanges
+
+	Tips     Tips   `json:"tips"`
+	Approval string `json:"approval"`
+}
+
+// Preview fetches into a temporary bare repository and never updates a remote.
+func Preview(ctx context.Context, b Binding, files Inventory) (Push, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	g, err := openCheckout(ctx, b)
+	if err != nil {
+		return Push{}, err
+	}
+	defer g.close()
+	p, _, err := g.plan(ctx, files)
+	return p, err
+}
+
+func (g *checkout) plan(ctx context.Context, inventory Inventory) (Push, map[string]string, error) {
+	if g.binding.Published != "" && g.binding.Published != g.tips.Head {
+		return Push{}, nil, errors.New(
+			"backup branch moved, reconcile the remote and review the binding with cairn repo set",
+		)
+	}
+	var manifest []byte
+	remaining := gittransport.MaxTransfer
+	for _, f := range inventory.Files {
+		if len(f.Data) > gittransport.MaxOutput || len(f.Data) > remaining {
+			return Push{}, nil, errors.New("backup exceeds restore limits, reduce file sizes before pushing")
+		}
+		remaining -= len(f.Data)
+		if f.Path == manifestName {
+			manifest = f.Data
+		}
+	}
+	if err := inventory.validate(); err != nil {
+		return Push{}, nil, err
+	}
+	unrelated := make(map[string]string)
+	for name, fingerprint := range g.files {
+		if !g.owned[name] {
+			unrelated[name] = fingerprint
+		}
+	}
+	claimed, err := ownership(manifest, unrelated)
+	if err != nil {
+		return Push{}, nil, err
+	}
+	if len(claimed) > 0 {
+		return Push{}, nil, errors.New("backup would include an unrelated file, review the working branch")
+	}
+	proposed := make(map[string]string, len(inventory.Files))
+	modes := map[bool]string{false: plainFile, true: executableFile}
+	for _, f := range inventory.Files {
+		hash, err := gittransport.Run(ctx, g.dir, g.protocol, f.Data, "hash-object", "--no-filters", "-w", "--stdin")
+		if err != nil {
+			return Push{}, nil, errors.New("cannot stage reviewed backup")
+		}
+		proposed[f.Path] = modes[f.Executable] + "," + strings.TrimSpace(string(hash))
+	}
+	changes, err := service.CompareBackup(g.files, proposed, g.owned)
+	if err != nil {
+		return Push{}, nil, err
+	}
+	data, err := json.Marshal([]any{g.binding, g.tips, inventory.Digest()})
+	if err != nil {
+		return Push{}, nil, errors.New("cannot bind backup approval")
+	}
+	digest := sha256.Sum256(data)
+	return Push{BackupChanges: changes, Tips: g.tips, Approval: hex.EncodeToString(digest[:])}, proposed, nil
+}
+
+// Publish rechecks the branch and file inventory. It only pushes a new child
+// of the reviewed branch tip and never uses force or a base-branch fallback.
+func Publish(ctx context.Context, b Binding, files Inventory, approval string, remove bool) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	g, err := openCheckout(ctx, b)
+	if err != nil {
+		return "", err
+	}
+	defer g.close()
+	p, proposed, err := g.plan(ctx, files)
+	if err != nil {
+		return "", err
+	}
+	if err = p.CheckApproval(p.Approval, approval, remove); err != nil {
+		return "", err
+	}
+	if p.Empty() && p.Tips.Head != "" {
+		return p.Tips.Head, nil
+	}
+	commit, err := g.commit(ctx, p.BackupChanges, proposed)
+	if err != nil {
+		return "", err
+	}
+	if tips, lookupErr := g.lookup(ctx); lookupErr != nil || tips != p.Tips {
+		return "", errors.New("backup repository changed, preview again")
+	}
+	if _, err = g.git(
+		ctx,
+		"push",
+		"--no-verify",
+		"--porcelain",
+		"--recurse-submodules=no",
+		"--",
+		g.address,
+		commit+":"+heads+b.Branch,
+	); err != nil {
+		return "", errors.New("push rejected, inspect branch and authentication, then preview again")
+	}
+	return commit, nil
+}
+
+func (g *checkout) commit(ctx context.Context, d service.BackupChanges, files map[string]string) (string, error) {
+	for _, name := range d.Removed {
+		_, id, _ := strings.Cut(g.files[name], ",")
+		removal := "0 " + strings.Repeat("0", len(id)) + "\t" + path.Join(g.binding.Folder, name) + "\x00"
+		if _, err := gittransport.Run(
+			ctx,
+			g.dir,
+			g.protocol,
+			[]byte(removal),
+			"update-index",
+			"-z",
+			"--index-info",
+		); err != nil {
+			return "", errors.New("cannot stage backup removal")
+		}
+	}
+	for _, names := range [][]string{d.Added, d.Changed} {
+		for _, name := range names {
+			spec := files[name] + "," + path.Join(g.binding.Folder, name)
+			if _, err := g.git(ctx, "update-index", "--add", "--cacheinfo", spec); err != nil {
+				return "", errors.New("cannot stage backup file")
+			}
+		}
+	}
+	tree, err := g.git(ctx, "write-tree")
+	if err != nil {
+		return "", errors.New("cannot prepare backup tree")
+	}
+	args := []string{"-c", "user.name=Cairn", "-c", "user.email=cairn@localhost", "-c", "commit.gpgsign=false",
+		"commit-tree", strings.TrimSpace(string(tree)), "-m", "chore: back up portable Cairn configuration"}
+	parent := g.tips.Head
+	if parent == "" {
+		parent = g.tips.Base
+	}
+	if parent != "" {
+		args = append(args, "-p", parent)
+	}
+	result, err := g.git(ctx, args...)
+	if err != nil {
+		return "", errors.New("cannot create backup commit")
+	}
+	return strings.TrimSpace(string(result)), nil
+}
+
+// Restore inspects one working branch without checking it out. Only files
+// belonging to the manifest are materialised in private temporary storage.
+func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	g, err := openCheckout(ctx, b)
+	if err != nil {
+		return Inventory{}, "", err
+	}
+	defer g.close()
+	if g.tips.Head == "" || !g.owned[manifestName] {
+		return Inventory{}, "", errors.New("backup branch has no portable configuration")
+	}
+	var inv Inventory
+	var size int
+	for name, fingerprint := range g.files {
+		if !g.owned[name] {
+			continue
+		}
+		data, readErr := g.blob(ctx, name)
+		size += len(data)
+		if readErr != nil || size > gittransport.MaxTransfer {
+			return Inventory{}, "", errors.New("cannot restore backup within file limits")
+		}
+		inv.Files = append(
+			inv.Files,
+			models.File{Path: name, Data: data, Executable: strings.HasPrefix(fingerprint, executableFile+",")},
+		)
+	}
+	if err = inv.validate(); err != nil {
+		return Inventory{}, "", err
+	}
+	dir := filepath.Join(g.dir, "restore")
+	if err = writeFiles(ctx, dir, inv); err != nil {
+		return Inventory{}, "", err
+	}
+	prefs, err := config.ReadSettings(dir)
+	if err != nil {
+		return Inventory{}, "", err
+	}
+	clean, err := Build(ctx, prefs, Selection{All: true}, nil)
+	return clean, g.tips.Head, err
+}

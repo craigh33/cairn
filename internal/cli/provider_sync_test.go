@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -74,6 +76,112 @@ func TestProviderSyncPreview(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
 			t.Fatal("preview wrote", name)
 		}
+	}
+}
+
+func TestConnections(t *testing.T) {
+	home := privateHome(t)
+	const topic = ".claude/projects/garden/memory/style.md"
+	write(t, home, topic, "Use native plants")
+	preview := runProject(t, 0, "sync", "--to", "codex,claude")
+	if !strings.Contains(preview, "Import Claude Code") || !strings.Contains(preview, "1 eligible") ||
+		!strings.Contains(preview, "1 incoming before copying") {
+		t.Fatal(preview)
+	}
+	prefs := checkSyncProviders(t)
+	for _, name := range []string{".cairn", ".local/state/cairn", ".codex/hooks.json", ".claude/settings.json"} {
+		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
+			t.Fatal("preview wrote", name)
+		}
+	}
+	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"codex", "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, topic, "Use native flowers")
+	if p.Apply(t.Context(), switchStore) == nil {
+		t.Fatal("approved a changed topic")
+	}
+	checkSyncProviders(t)
+	runProject(t, 0, "sync", "--to", "codex,claude", "--apply")
+	prefs = checkSyncProviders(t, "codex", "claude")
+	if !slices.Contains(prefs.Portable.Providers, "claude") ||
+		!strings.Contains(portableStart(t, "codex", startEvent), "Use native flowers") {
+		t.Fatal("did not connect in both directions")
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	prefs = checkSyncProviders(t, "codex")
+	if slices.Contains(prefs.Portable.Providers, "claude") {
+		t.Fatal("still importing from a disconnected agent")
+	}
+}
+
+func TestConnectionsImportOnly(t *testing.T) {
+	switchHome(t)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	runProject(t, 0, "sync", "--to", "none", "--apply")
+	prefs := checkSyncProviders(t)
+	if !slices.Equal(prefs.Portable.Providers, []string{"claude", "codex"}) {
+		t.Fatal("lost import-only source", prefs.Portable.Providers)
+	}
+}
+
+func TestConnectionsInterrupted(t *testing.T) {
+	home := privateHome(t)
+	runProject(t, 0, "memory", "add", "Old note")
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	write(t, home, ".claude/projects/garden/memory/style.md", "New topic")
+	prefs := checkSyncProviders(t, "codex")
+	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readOnly := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		if cfg.ReadOnly {
+			return switchStore(ctx, cfg)
+		}
+		return unavailable(ctx, cfg)
+	}
+	if p.Apply(t.Context(), readOnly) == nil {
+		t.Fatal("connected without a writable store")
+	}
+	checkSyncProviders(t)
+	runRefresh(t)
+	if startWithStore(t, "codex", unavailable) != "{}" {
+		t.Fatal("an interrupted replacement left the old recipient active")
+	}
+}
+
+func TestConnectionsReplacement(t *testing.T) {
+	home := privateHome(t)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	write(t, home, ".claude/projects/garden/memory/style.md", "New topic")
+	runProject(t, 0, "sync", "--to", "claude", "--apply")
+	checkSyncProviders(t, "claude")
+	if !strings.Contains(startWithStore(t, "claude", unavailable), "New topic") ||
+		startWithStore(t, "codex", unavailable) != "{}" {
+		t.Fatal("replacement delivered to the wrong provider")
+	}
+}
+
+func TestConnectionsReceiveOnly(t *testing.T) {
+	home, _ := switchHome(t)
+	write(t, home, ".cairn/settings.toml", "version = 1\nproviders = ['codex']\n")
+	write(t, home, ".claude/projects/garden/memory/style.md", "Unapproved topic")
+	runRefresh(t)
+	prefs := checkSyncProviders(t)
+	p, err := cli.PrepareProviderSync(t.Context(), prefs, switchStore, []string{"claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.Apply(t.Context(), switchStore); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	prefs = checkSyncProviders(t, "claude", "codex")
+	if slices.Contains(prefs.Portable.Providers, "claude") ||
+		strings.Contains(portableStart(t, "codex", startEvent), "Unapproved topic") {
+		t.Fatal("widened an existing receive-only connection")
 	}
 }
 
@@ -172,4 +280,54 @@ func TestProviderSyncInvalidSettings(t *testing.T) {
 	checkFile(t, filepath.Join(home, ".claude/settings.json"), claude)
 	checkFile(t, filepath.Join(home, ".codex/hooks.json"), codex)
 	checkSyncProviders(t)
+}
+
+func TestLocalSync(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "pond", "Protect the pond"))[0]
+	note := privateVersion(t, id)
+	runProject(t, 0, "memory", "add", "token=SYNTHETIC_PRIVATE")
+	preview := runProject(t, 0, "sync", "--to", "local")
+	if !strings.Contains(preview, "1 eligible") || !strings.Contains(preview, "1 skipped") ||
+		strings.Contains(preview, "SYNTHETIC_PRIVATE") {
+		t.Fatal(preview)
+	}
+	path := filepath.Join(home, ".cairn", note.Path)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("preview copied a note")
+	}
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	checkFile(t, path, note.Content)
+	for _, file := range []string{".cairn/local", ".codex/hooks.json", ".claude/settings.json"} {
+		if _, err := os.Stat(filepath.Join(home, file)); !os.IsNotExist(err) {
+			t.Fatal("unexpected installation", file, err)
+		}
+	}
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Updated decision")
+	checkFile(t, path, "Updated decision")
+	runProject(t, 0, "sync")
+	if got := runProject(
+		t,
+		0,
+		"module",
+		"list",
+	); !strings.Contains(
+		got,
+		"local · writable · 2 notes · 1 in .cairn · auto",
+	) {
+		t.Fatal(got)
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	if !strings.Contains(startWithStore(t, "codex", unavailable), "Updated decision") {
+		t.Fatal("approved recipient missing")
+	}
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	if got := startWithStore(t, "codex", unavailable); got != "{}" {
+		t.Fatal("stopped recipient still received notes", got)
+	}
+	runProject(t, 0, "sync", "--to", "none", "--apply")
+	checkSyncProviders(t)
+	runProject(t, 0, "memory", "update", "--revision", "2", id, "Private draft")
+	runProject(t, 0, "sync")
+	checkFile(t, path, "Updated decision")
 }

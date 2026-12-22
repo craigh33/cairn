@@ -93,6 +93,17 @@ func (s *Notes) saveAgreement(
 	if err != nil {
 		return err
 	}
+	if s.BeforeWrite != nil && !confirm {
+		ids := []string{change.Memory.ID}
+		if copyNote != nil {
+			ids = append(ids, copyNote.ID)
+		}
+		release, guardErr := s.BeforeWrite(ctx, ids...)
+		if guardErr != nil {
+			return guardErr
+		}
+		defer release()
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return failure(ctx)

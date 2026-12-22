@@ -41,6 +41,9 @@ func firstSession(t *testing.T) (session, string) {
 		t.Setenv(key, "")
 	}
 	m := tui.New(t.Context(), "test", func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		if cfg.ReadOnly {
+			return sqlite.Preview(ctx, cfg.Database)
+		}
 		return sqlite.Open(ctx, cfg.Database)
 	})
 	return session{t, m}, home

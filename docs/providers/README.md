@@ -16,21 +16,24 @@ Cairn can import a Markdown excerpt you review from any of these agents. Automat
 
 ## Automatic memory sync
 
-**Each approved user hook receives all synced notes across projects at startup.** Press **g** on Overview to choose which agents receive them. Use **Space** to toggle recipients, **Enter** to review the copies and commands, then **y** to confirm. Each person chooses their own recipients on each machine after restoring a trusted `.cairn` library. You can work outside a Git checkout.
+**By default, approved agents receive eligible synced notes across projects at startup.** Press **g** on Overview to choose which agents receive them. Use **Space** to toggle recipients, **Enter** to review the copies and commands, then **y** to confirm. Each person chooses their own recipients on each machine after restoring a trusted `.cairn` library. You can work outside a Git checkout.
 
-The CLI takes the complete recipient list. Choose from `antigravity`, `claude`, `codex`, `cursor` and `kiro`. The first command refreshes memories using the current settings and previews the new selection.
+The CLI takes the complete recipient list. Choose from `antigravity`, `claude`, `codex`, `cursor` and `kiro`. The first command previews the new selection. Applying it refreshes supported sources.
 
 ```sh
 cairn sync --to codex,claude
 cairn sync --to codex,claude --apply
 ```
 
-**Review who can read your dotfiles.** Enabling sync copies eligible current and future memories into `.cairn` before offering them to agents. This includes eligible notes saved with `import --private`. Anyone with the files can read them. Cairn never pushes them to Git. A hosted model may receive the text.
+**Review who can read your dotfiles.** Enabling sync copies eligible current and future memories into `.cairn` before offering them to agents. This includes eligible notes saved with `import --private`. Anyone with the files can read them. A [Git backup](../backup.md) requires a separate preview and approval. A hosted model may receive the text.
 
 Cairn adds a command to each selected user file above. It leaves project files and instructions alone. Keep a trusted `cairn` on the client's PATH, check the linked approval steps and start a new session. If a hook file conflicts with the command, review the file before trying again.
 
 - Launch Cairn, press **r** on Overview or run `cairn sync` to refresh copies. Cairn skips conflicts, suspected secrets, linked Obsidian notes and notes restricted by folder, recipient or activation condition.
-- At startup, Cairn checks each portable copy against the approved revision. It sends every matching note to the hook, including notes from other projects. Each record includes its source, project label, ID, revision and text. An empty project label means personal.
+- Press **g** then **c** to restrict the highlighted agent or enable the [optional command](command.md). The user command requires explicit invocation. It is independent of project recall.
+- If the database is unavailable, startup can use the last verified local copy. Local revocations and exclusions still apply. A remote edit or deletion can take effect only after this machine reconnects.
+- [Subscribed modules](../architecture/catalogue.md) require local approval and a selected destination. Their content stays in private storage.
+- At startup, Cairn checks each portable copy against the approved revision. It applies the agent’s filters and sends each matching note to the hook, including notes from other projects. Each record includes its source, project label, ID, revision and text. An empty project label means personal.
 - In **Memories**, **Ready for** means a hook is configured. **Active in** means Cairn returned this revision to that hook. Clients may shorten long responses or save them to disk. The [client checks](switching.md#user-hook-check) show which notes reached the first request in a small test.
 
 To stop automatic copies and delivery, press **g**, **x**, **Enter**, **y** on Overview or run `cairn sync --to none --apply`. Existing copies and inactive hook entries remain. Previous conversations may retain the text.

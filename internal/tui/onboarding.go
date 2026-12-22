@@ -2,7 +2,9 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -31,7 +33,9 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 			return result{err: err}
 		}
 	}
+	_, filters, _ := cli.SyncSettings(prefs)
 	return result{apply: func(ui *Model) {
+		ui.savedFilters = filters
 		ui.prefs = prefs
 		ui.loadArtwork()
 		ui.providerPicker(firstRun)
@@ -51,8 +55,42 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 }
 
 func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
+	if len(prefs.Enabled()) == 0 {
+		return m.startSync(prefs, nil)
+	}
+	open, filters := m.open, maps.Clone(m.filters)
+	return m.run("Reviewing local sources and startup hooks", false, func(ctx context.Context) result {
+		plan, err := cli.PrepareProviderSync(ctx, prefs, open, prefs.Enabled())
+		if err != nil {
+			return result{err: err}
+		}
+		if err = plan.Customise(filters); err != nil {
+			return result{err: err}
+		}
+		return result{apply: func(ui *Model) {
+			ui.ask(
+				autoSync,
+				"y Connect  ·  p Import privately  ·  Esc Back\n"+plan.Summary(),
+				func() tea.Cmd { return ui.startSync(prefs, &plan) },
+			)
+			ui.privateSetup = func() tea.Cmd { return ui.startSync(prefs, nil) }
+		}}
+	})
+}
+
+func (m *Model) startSync(prefs config.Settings, review *cli.ProviderPlan) tea.Cmd {
 	open := m.open
+	m.privateSetup = nil
 	return m.run("Setting up and syncing memories", true, func(ctx context.Context) result {
+		if review != nil {
+			check, err := cli.PrepareProviderSync(ctx, prefs, open, prefs.Enabled())
+			if err != nil {
+				return result{err: err}
+			}
+			if !review.Unchanged(check) {
+				return result{err: errors.New("sources changed, press Esc and review again")}
+			}
+		}
 		if err := prefs.Save(config.ProvidersKey); err != nil {
 			return result{err: err}
 		}
@@ -60,22 +98,39 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 		if out.err != nil || len(prefs.Enabled()) == 0 {
 			return out
 		}
-		w := cli.Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: prefs.Machine.Project}
-		a, err := w.Adoption(ctx, prefs.Enabled())
-		plan, syncErr := cli.PrepareProviderSync(ctx, prefs, open, prefs.Enabled())
-		return result{apply: func(ui *Model) {
-			out.apply(ui)
-			ui.reviewHint = configurationHint(a, err)
-			if syncErr != nil {
-				ui.status = "Private only · g Review sync · " + syncErr.Error()
-				return
-			}
-			status := ui.status
-			ui.reviewSync(plan, prefs.Enabled())
-			cancel := ui.cancelPrompt
-			ui.cancelPrompt = func() { cancel(); ui.status = status + " · Provider sync off" }
-		}}
+		return finishSetup(ctx, prefs, open, review, out)
 	})
+}
+
+func finishSetup(
+	ctx context.Context,
+	prefs config.Settings,
+	open cli.OpenStore,
+	review *cli.ProviderPlan,
+	out result,
+) result {
+	w := cli.Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: prefs.Machine.Project}
+	a, scanErr := w.Adoption(ctx, prefs.Enabled())
+	var syncErr error
+	if review != nil {
+		syncErr = review.ApplyAfterRefresh(ctx, open)
+	}
+	receivers, filters, enabled := cli.SyncSettings(prefs)
+	return result{apply: func(ui *Model) {
+		out.apply(ui)
+		ui.reviewHint = configurationHint(a, scanErr)
+		if syncErr != nil {
+			ui.status = "g Review sync · " + syncErr.Error()
+			return
+		}
+		if review != nil {
+			ui.receivers, ui.savedFilters = receivers, filters
+			ui.syncEnabled = enabled
+			ui.status = "Sync configured · Review hook trust and start a new session"
+		} else {
+			ui.status += " · Private only"
+		}
+	}}
 }
 
 // Keep only counts on Overview. A later review always reads the latest files.

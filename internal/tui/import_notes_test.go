@@ -107,6 +107,27 @@ func TestClaudeProjectTopicsPrivateImport(t *testing.T) {
 	}
 }
 
+func TestReviewedFileLocalSync(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "excerpt.md", "Reviewed excerpt")
+	s.complete(s.model.Init())
+	s.complete(s.press('u'))
+	s.complete(s.press('l'))
+	s.complete(s.press('y'))
+	s.complete(s.press('i'))
+	s.reviewFile(filepath.Join(home, "excerpt.md"))
+	s.show("Save memories for sync?")
+	s.show("Eligible notes will also go to .cairn. No connected agents.")
+	if strings.Contains(s.model.View().Content, "Portable Library stays unchanged") {
+		t.Fatal("conflicting destination in review")
+	}
+	s.complete(s.press('y'))
+	s.show("1 imported")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('u'))
+	s.show("1 note · 1 in .cairn · auto")
+}
+
 func TestReviewedFileRestore(t *testing.T) {
 	s, home := fresh(t)
 	path := filepath.Join(home, "excerpt.md")

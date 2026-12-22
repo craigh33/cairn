@@ -3,11 +3,51 @@ package filesystem_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 )
+
+func TestReplaceAsset(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("executable file modes unavailable")
+	}
+	root := t.TempDir()
+	before := models.File{Path: "example", Data: []byte("example"), Executable: true}
+	after := before
+	after.Executable = false
+	name := filepath.Join(root, before.Path)
+	if err := os.WriteFile(name, before.Data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := filesystem.NewPlan(root)
+	if err := p.ReplaceAsset(after, before); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(name, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Apply(t.TempDir()); err == nil {
+		t.Fatal("accepted a mode change after review")
+	}
+	if err := os.Chmod(name, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"collision", "collision/file"} {
+		if err := p.Add(models.File{Path: path, Data: []byte("new")}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := p.Apply(t.TempDir()); err == nil {
+		t.Fatal("expected parent collision")
+	}
+	if info, err := os.Stat(name); err != nil || info.Mode()&0o111 == 0 {
+		t.Fatal("rollback lost executable bit", err)
+	}
+}
 
 func TestDriftPreventsAllWrites(t *testing.T) {
 	t.Parallel()

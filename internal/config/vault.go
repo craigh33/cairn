@@ -54,12 +54,12 @@ func (s *Settings) StorageID() string {
 func (s *Settings) GrantStorageID() (string, error) {
 	target := *s
 	var err error
-	target.Config.Root, err = resolved(s.Config.Root)
+	target.Config.Root, err = ResolvePath(s.Config.Root)
 	if err != nil {
 		return "", err
 	}
 	if s.Config.Driver == SQLite {
-		target.Config.Database, err = resolved(s.Config.Database)
+		target.Config.Database, err = ResolvePath(s.Config.Database)
 		if err != nil {
 			return "", err
 		}
@@ -74,7 +74,7 @@ func (s *Settings) CheckVault(dir string) error {
 		protected = append(protected, s.Config.Database)
 	}
 	for _, name := range protected {
-		target, err := resolved(name)
+		target, err := ResolvePath(name)
 		if err != nil || inside(dir, target) || inside(target, dir) {
 			return errors.New("select a folder separate from the library, private profile and database")
 		}

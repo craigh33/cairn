@@ -1,0 +1,90 @@
+package backup_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/craigh33/cairn/internal/backup"
+	"github.com/craigh33/cairn/internal/config"
+)
+
+func TestPinnedExport(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const data = `{"version":2,"entries":[],"plugins":[{"id":"team","repo":"team/demo","modules":[{"id":"one","enabled":true},{"id":"two","enabled":true}]}]}`
+	if err := os.WriteFile(filepath.Join(root, "cairn.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prefs := config.Settings{Config: config.Config{Root: root}}
+	ref := strings.Repeat("a", 40)
+	s := backup.Selection{References: true, Pin: true, Accepted: map[string]string{"team/one": ref}}
+	if _, err := backup.Build(t.Context(), prefs, s, nil); err == nil {
+		t.Fatal("pinned a missing revision")
+	}
+	s.Accepted["team/two"] = strings.Repeat("b", 40)
+	if _, err := backup.Build(t.Context(), prefs, s, nil); err == nil {
+		t.Fatal("collapsed distinct accepted commits")
+	}
+	s.Accepted["team/two"] = ref
+	got, err := backup.Build(t.Context(), prefs, s, nil)
+	if err != nil || len(got.Files) != 1 || !bytes.Contains(got.Files[0].Data, []byte(ref)) {
+		t.Fatal(got, err)
+	}
+}
+
+func TestExportExclusions(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const data = `{"version":1,"entries":[{"id":"a","kind":"note","scope":{},"source":{"tool":"cairn","format":"markdown"},"path":"personal/notes/a.md","revision":1,"updated":"2026-12-12T00:00:00Z"}]}`
+	if err := os.MkdirAll(filepath.Join(root, "personal/notes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prefs := config.Settings{Config: config.Config{Root: root}}
+	for name, body := range map[string]string{"a.md": "token=SYNTHETIC", "b.md": "SQLite format 3\x00", "c.sqlite": "db", "profile.toml": "private"} {
+		raw := strings.ReplaceAll(data, "a.md", name)
+		if err := os.WriteFile(filepath.Join(root, "cairn.json"), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "personal/notes", name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := backup.Build(t.Context(), prefs, backup.Selection{All: true}, nil); err == nil {
+			t.Fatal("accepted", name)
+		}
+		if out, err := backup.Build(t.Context(), prefs, backup.Selection{}, nil); err != nil || len(out.Files) != 1 {
+			t.Fatal("failed blank selection", err)
+		}
+	}
+}
+
+func TestExportNestedEntry(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const manifest = `{"version":1,"entries":[
+		{"id":"cedar","kind":"skill","scope":{},"source":{"tool":"kiro","format":"skill"},"path":"personal/skills/cedar","revision":1,"updated":"2026-12-12T00:00:00Z"},
+		{"id":"note","kind":"note","scope":{},"source":{"tool":"cairn","format":"markdown"},"path":"personal/skills/cedar/note.md","revision":1,"updated":"2026-12-12T00:00:00Z"}
+	]}`
+	if err := os.MkdirAll(filepath.Join(root, "personal/skills/cedar"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"cairn.json":                     manifest,
+		"personal/skills/cedar/SKILL.md": "---\nname: cedar\ndescription: Cedar guide\n---\nGuide",
+		"personal/skills/cedar/note.md":  "Separate note",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prefs := config.Settings{Config: config.Config{Root: root}}
+	if _, err := backup.Build(t.Context(), prefs, backup.Selection{Entries: []string{"cedar"}}, nil); err == nil {
+		t.Fatal("exported an unselected note as a skill asset")
+	}
+	got, err := backup.Build(t.Context(), prefs, backup.Selection{Entries: []string{"note"}}, nil)
+	if err != nil || len(got.Files) != 2 || string(got.Files[0].Data) != "Separate note" {
+		t.Fatal("could not export just the note", err)
+	}
+}

@@ -19,6 +19,7 @@ func Command(
 	open OpenStore,
 	interactive func(context.Context) int,
 ) *cobra.Command {
+	open = GuardDelivery(open)
 	root := &cobra.Command{
 		Use:           "cairn",
 		Short:         "Portable memory for coding agents",
@@ -65,6 +66,15 @@ func Command(
 		root.AddCommand(sub)
 	}
 	root.AddCommand(
+		sourceCommand(
+			open,
+		),
+		scheduleCommand(open),
+		filtersCommand(open),
+		configCommand(open),
+		repoCommand(),
+		moduleCommand(open),
+		skillCommand(open),
 		settingsCommand(out, diagnostics),
 		installCommand(out, diagnostics),
 		syncCommand(out, diagnostics, open),

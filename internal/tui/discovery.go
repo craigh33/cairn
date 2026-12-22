@@ -98,7 +98,7 @@ func (r inventoryResult) summary() string {
 	if r.err != nil {
 		return "Context error"
 	}
-	counts := map[models.Kind]int{}
+	counts := make(map[models.Kind]int)
 	for _, item := range r.items {
 		counts[item.Kind]++
 	}

@@ -460,6 +460,85 @@ def portable_startup(options, base):
             print(tool, "received personal and project memories with their origins outside a checkout", flush=True)
 
 
+def module_startup(options, base):
+    author, author_env, publish = setup(options, base, "author", checkout=False)
+    home, env, run = setup(options, base, "subscriber", checkout=False)
+    repo = author / "team"
+    skill = author / "check-migrations"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text(
+        "---\nname: check-migrations\ndescription: Review a proposed column change.\n---\nRead the migration.")
+    author_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.org",
+                        "-c", f"core.hooksPath={os.devnull}", *args], cwd=repo, env=author_env,
+                       capture_output=True, check=True)
+
+    def approve(invoke, *args):
+        code = json.loads(invoke(*args, "--json"))["approval"]
+        invoke(*args, "--approve", code)
+
+    def write(module, text):
+        (author / f"{module}.md").write_text(text)
+        bundle = ["--bundle", str(skill)] if module == "rules" else []
+        approve(publish, "source", "init", str(repo), "--module", module,
+                "--file", f"decision={module}.md", *bundle)
+
+    local, project, setup_note, old, new, hidden = [secrets.token_hex(8) for _ in range(6)]
+    run("settings", "set", "providers", "claude,codex,cursor")
+    run("memory", "add", local)
+    run("memory", "add", "--project", "garden", project)
+    run("filters", "codex", "--project", "garden", "--source", "team/rules", "--apply")
+    run("sync", "--to", "claude,codex,cursor", "--apply")
+    write("setup", setup_note)
+    write("rules", old)
+    write("unselected", hidden)
+    publish("source", "check", str(repo), "--json")
+    git("init", "--template=", "-b", "main")
+    git("add", ".")
+    git("commit", "-m", "Fixtures")
+    approve(run, "source", "add", str(repo), "--as", "team", "--module", "rules,setup",
+            "--to", "claude,codex,cursor", "--skills")
+    manifest = home / ".cairn/cairn.json"
+    baseline = manifest.read_bytes()
+
+    def observe(tool, current=None, approved=True):
+        prompt = "What did we decide about column changes?"
+        calls = requests(getattr(options, tool), tool, env, home, prompt, reviewed_hooks=approved)
+        check_question(tool, calls, prompt)
+        initial = json.dumps(calls[0])
+        expected = {local, setup_note} if approved else set()
+        if tool == "claude":
+            expected.add(project)
+            if current:
+                expected.add(current)
+        for note in (local, project, setup_note, old, new, hidden):
+            if initial.count(note) != int(note in expected):
+                raise RuntimeError(f"{tool} received unexpected module or local memory")
+        for module, note in (("team/setup", setup_note), ("team/rules", current)):
+            if note in expected:
+                lines = [line for text in startup_text(tool, calls[0]) for line in text.splitlines() if note in line]
+                if len(lines) != 1 or json.loads(lines[0]).get("module") != module:
+                    raise RuntimeError(f"{tool} lost the module origin")
+        if ("- check-migrations:" in initial) != bool(current):
+            raise RuntimeError(f"{tool} advertised unexpected skills")
+        print(tool, "memories", len(expected), "module skills", int(bool(current)), flush=True)
+
+    observe("codex", approved=False)
+    observe("codex")
+    observe("claude", old)
+    write("rules", new)
+    git("commit", "-am", "Revised decision")
+    run("sync", "--json")
+    if manifest.read_bytes() != baseline:
+        raise RuntimeError("Refreshing changed subscriber declarations")
+    observe("claude", new)
+    repo.rename(author / "offline")
+    approve(run, "module", "disable", "team/rules")
+    observe("claude")
+
+
 def native_topic(options, base):
     repo, env, run = setup(options, base, "existing")
     key = re.sub("[^A-Za-z0-9]", "-", str(repo))
@@ -565,9 +644,14 @@ if __name__ == "__main__":
     mode.add_argument("--discovery-only", action="store_true", help="Inspect skill discovery without tool calls")
     mode.add_argument("--preferences-only", action="store_true", help="Check fresh sessions with project hooks")
     mode.add_argument("--portable-only", action="store_true", help="Check user hooks outside a checkout")
+    mode.add_argument("--modules-only", action="store_true", help="Check module recall, filtering and skills")
     options = parser.parse_args()
     for name in ("cairn", "claude", "codex"):
         setattr(options, name, getattr(options, name).resolve(strict=True))
+    if options.modules_only:
+        with tempfile.TemporaryDirectory() as tmp:
+            module_startup(options, Path(tmp).resolve())
+        raise SystemExit(0)
     directions = [("claude", "codex"), ("codex", "claude")]
     if not (options.discovery_only or options.preferences_only):
         with tempfile.TemporaryDirectory() as tmp:

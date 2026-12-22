@@ -28,9 +28,10 @@ type Plan struct {
 }
 
 type change struct {
-	file     models.File
-	previous []byte
-	exists   bool
+	file               models.File
+	previous           []byte
+	exists             bool
+	previousExecutable *bool
 }
 
 // NewPlan selects a root. Planning never creates or changes files.
@@ -125,13 +126,44 @@ func (p *Plan) Add(file models.File, baseline []byte) error {
 	if exists != (baseline != nil) || !bytes.Equal(old, baseline) {
 		return fmt.Errorf("conflict at %s", file.Path)
 	}
-	file.Data = bytes.Clone(file.Data)
+	p.stage(change{file: file, previous: old, exists: exists})
+	return nil
+}
+
+// ReplaceAsset checks the reviewed bytes and executable bit of an existing skill file.
+func (p *Plan) ReplaceAsset(file, previous models.File) error {
+	if !models.ValidPath(file.Path) || previous.Path != file.Path || p.destinations[file.Path] {
+		return errors.New("invalid or duplicate asset destination")
+	}
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return errors.New("cannot open selected root")
+	}
+	defer root.Close()
+	if err := checkAsset(root, file.Path, previous); err != nil {
+		return err
+	}
+	if bytes.Equal(previous.Data, file.Data) && previous.Executable == file.Executable {
+		return nil
+	}
+	p.stage(
+		change{
+			file:               file,
+			previous:           bytes.Clone(previous.Data),
+			exists:             true,
+			previousExecutable: &previous.Executable,
+		},
+	)
+	return nil
+}
+
+func (p *Plan) stage(c change) {
+	c.file.Data = bytes.Clone(c.file.Data)
 	if p.destinations == nil {
 		p.destinations = make(map[string]bool)
 	}
-	p.destinations[file.Path] = true
-	p.changes = append(p.changes, change{file: file, previous: old, exists: exists})
-	return nil
+	p.destinations[c.file.Path] = true
+	p.changes = append(p.changes, c)
 }
 
 // Paths lists writes in application order.
@@ -217,6 +249,9 @@ func (p *Plan) applyChanges(root *os.Root, backup string, existingRoot bool) err
 }
 
 func (c change) check(root *os.Root) error {
+	if c.previousExecutable != nil {
+		return checkAsset(root, c.file.Path, models.File{Data: c.previous, Executable: *c.previousExecutable})
+	}
 	data, exists, err := read(root, c.file.Path)
 	if err != nil || exists != c.exists || !bytes.Equal(data, c.previous) {
 		return fmt.Errorf("destination changed since preview: %s", c.file.Path)
@@ -294,16 +329,16 @@ func (p *Plan) rollback(root *os.Root, count int) error {
 	var result error
 	for i := count - 1; i >= 0; i-- {
 		item := p.changes[i]
-		data, ok, err := read(root, item.file.Path)
-		if err != nil || !ok || !bytes.Equal(data, item.file.Data) {
+		if err := checkAsset(root, item.file.Path, item.file); err != nil {
 			result = errors.Join(result, errors.New("rollback conflict"))
 			continue
 		}
 		if item.exists {
-			result = errors.Join(
-				result,
-				replace(root, models.File{Path: item.file.Path, Data: item.previous}, nil, false),
-			)
+			previous := models.File{Path: item.file.Path, Data: item.previous}
+			if item.previousExecutable != nil {
+				previous.Executable = *item.previousExecutable
+			}
+			result = errors.Join(result, replace(root, previous, nil, false))
 		} else {
 			result = errors.Join(result, root.Remove(item.file.Path))
 		}

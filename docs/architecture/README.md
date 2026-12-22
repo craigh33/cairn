@@ -117,6 +117,26 @@ go test -count=1 -run '^TestKiroModes$' ./internal/cli
 4. **Connect the reader.** Implement the relevant [reader interface](../../pkg/service/import.go). The CLI uses [`transfer.reader`](../../internal/cli/import.go) to build an inventory and expects both instruction and skill readers.
 5. **Make the provider discoverable.** For a new tool, add its name to [`config.Providers`](../../internal/config/settings.go). Define its supported capabilities and file markers in [discovery](../../internal/discovery/detect.go). Test [detection](../../internal/discovery/detect_test.go) separately from reading files. Record client versions and limitations in the [provider guide](../providers/README.md).
 
+## Refresh and startup
+
+```mermaid
+flowchart LR
+    T[Launch, manual sync or schedule] --> S[SyncMemories]
+    N[Claude topics and portable notes] --> S
+    G[Approved Git catalogues] --> S
+    S --> D[(Private store)]
+    D -->|Eligible local notes| P[.cairn]
+    D -->|Accepted modules| F[Provider filters]
+    P --> F
+    F --> A[Local approvals and last good copy]
+    A --> H[Startup hook]
+    H --> R[Delivery receipts]
+    S -->|After memories| K[Reconcile approved skills]
+    P -->|Explicit approval| B[Git backup]
+```
+
+The [catalogue reader](catalogue.md) verifies one Git revision for the requested modules. [ModuleState](../../pkg/service/module.go) applies compatible updates and holds conflicts for review. [Delivery filters](../../pkg/service/delivery.go) narrow access by source, project and entry. Hook delivery and the [optional command](../providers/command.md) are separate. Startup never fetches Git data. [Backup and export](../backup.md) select portable entries and references independently of runtime grants.
+
 ## Command contract
 
 After [building](../../CONTRIBUTING.md#local-setup), run `./bin/cairn --help`. Keep JSON on stdout and diagnostics on stderr. Return 0 for success, 1 for an operational or validation error and 2 for invalid syntax. Redact credentials.

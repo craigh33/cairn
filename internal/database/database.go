@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/craigh33/cairn/db/migrations"
 )
 
@@ -59,6 +61,12 @@ func migrate(ctx context.Context, db *sql.DB, driver string) error {
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO cairn_schema (version) VALUES ($1)", current+i+1); err != nil {
 			return errors.New("migration version conflict")
+		}
+	}
+	const identityVersion = 8
+	if current < identityVersion {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO cairn_identity (id) VALUES ($1)", uuid.NewString()); err != nil {
+			return errors.New("cannot assign private store identity")
 		}
 	}
 	if err := tx.Commit(); err != nil {

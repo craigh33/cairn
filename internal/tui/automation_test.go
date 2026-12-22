@@ -1,0 +1,122 @@
+package tui_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+func TestAutomationSchedule(t *testing.T) {
+	s, home := fresh(t)
+	s.complete(s.model.Init())
+	s.press('b')
+	s.show("Backup & automation")
+	s.press('s')
+	s.show("Background sync · Off")
+	s.press(tea.KeyEsc)
+	s.press('t')
+	s.press(tea.KeyEnter)
+	s.show("Every 15m")
+	s.press(tea.KeyEsc)
+	if _, err := os.Stat(filepath.Join(home, ".local/state/cairn/schedule.json")); !os.IsNotExist(err) {
+		t.Fatal("cancel registered a timer")
+	}
+	s.press('n')
+	s.show("Sync now?")
+	s.complete(s.press('y'))
+	s.show("Sync finished")
+	s.press('s')
+	s.show("Last success")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	s.show("Overview")
+}
+
+func TestAutomationExport(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	s.complete(s.model.Init())
+	s.press('b')
+	s.complete(s.press('e'))
+	s.show("[ ] Portable settings")
+	s.press('a')
+	s.show("[x] Portable settings")
+	s.press('x')
+	s.show("[ ] Portable settings")
+	s.press(' ')
+	s.show("[x] Portable settings")
+	for _, confirm := range []bool{false, true} {
+		s.press(tea.KeyEnter)
+		for _, r := range "copy" {
+			s.press(r)
+		}
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Write new configuration?")
+		s.show("settings.toml")
+		if confirm {
+			s.complete(s.press('y'))
+			s.show("Configuration saved")
+		} else {
+			s.press(tea.KeyEsc)
+			if _, err := os.Stat(filepath.Join(home, "copy")); !os.IsNotExist(err) {
+				t.Fatal("cancel wrote a config")
+			}
+		}
+	}
+	for _, file := range []string{"settings.toml", "cairn.json"} {
+		if _, err := os.Stat(filepath.Join(home, "copy", file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAutomationBackup(t *testing.T) {
+	s, home := fresh(t)
+	s.complete(s.model.Init())
+	s.press('b')
+	s.press('g')
+	for _, r := range "git@example.org:team/test.git" {
+		s.press(r)
+	}
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyEnter)
+	s.show("Nothing will be pushed")
+	s.complete(s.press('y'))
+	s.show("Git destination saved")
+	if _, err := os.Stat(filepath.Join(home, ".local/state/cairn/repo.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExportSelection(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Check reviews"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.press('s')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press('e')
+	s.model.Update(tea.PasteMsg{Content: " before merging"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.press('b')
+	s.complete(s.press('e'))
+	s.press('l')
+	s.show("[x] personal · note")
+	s.show("[ ] personal · Private copy")
+	s.show("[ ] Portable settings")
+	s.press(' ')
+	s.show("[ ] personal · note")
+	s.show("[x] personal · Private copy")
+	s.press('a')
+	s.show("[x] personal · note")
+	s.show("[ ] personal · Private copy")
+	s.show("[x] Portable settings")
+}

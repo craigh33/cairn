@@ -6,6 +6,12 @@ For PostgreSQL, configure a service in `~/.pg_service.conf` and keep authenticat
 
 `CAIRN_DRIVER` and `CAIRN_DATABASE` override the local profile. The settings display masks an external connection. Use a dedicated database with permission to create tables and indexes. Never commit credentials. Explicit `--driver` and `--database` flags override environment values. Use a path for SQLite and a DSN for PostgreSQL. The CLI reports generic connection errors.
 
+## Subscriptions and startup delivery
+
+Schema 8 adds a store identity and versioned module records keyed by library, repository alias and module. A single database transaction checks the expected versions of all records in a refresh batch. Accepted entries, the previous version, local corrections and pending items stay in private state. The private profile contains local approvals, last approved content and hook receipts. Protect this directory like the database. Keep both out of Git.
+
+A startup hook reads local permissions and the latest approved revision for the calling agent. A database outage permits a verified local copy. A changed identity, missing approval or mismatched content prevents delivery. Local edits invalidate affected records before the database write. An interrupted publication can withhold a note until the next successful refresh. Changes on other machines only become visible after reconnection.
+
 ## Memory comparisons
 
 Schema 7 adds a private history row per source and memory. Existing comparison hashes still protect private changes. Cairn records a full base when the two copies agree, a safe refresh succeeds or you approve a version.
@@ -50,7 +56,7 @@ Adoption records identical source files locally. Restoring a library on a new ma
 
 ## Upgrades and concurrent edits
 
-**Back up the full database before upgrading or changing channels.** Version 0.1.0 uses schema 4. Version 0.2.0-rc.9 introduced schema 7. A normal launch or `cairn sync` can apply the upgrade automatically. Version 0.1.0 refuses to open a newer schema.
+**Back up the full database before upgrading or changing channels.** Version 0.1.0 uses schema 4. Version 0.2.0 uses schema 7. Subscriptions and offline copies use schema 8. Back up the matching library before adding modules. Version 0.2.0 rejects schema 8 and manifest v2. A normal launch or `cairn sync` can apply the upgrade automatically. Version 0.1.0 refuses to open a newer schema.
 
 1. Close Cairn and pause agent hooks and other writers. Check `cairn --version` and `cairn settings list` for the active driver, database and library. Check any masked connection override separately.
 2. Keep private copies of your portable library and machine settings, including `profile.toml` and `defaults/` under `~/.local/state/cairn/` if present.

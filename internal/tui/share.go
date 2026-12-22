@@ -22,6 +22,9 @@ func (m *Model) chooseDestination() tea.Cmd {
 	if !ok {
 		return nil
 	}
+	if strings.Contains(note.ID, "/") {
+		return m.reviewModule(cli.ModuleChange{Action: "copy", Key: note.ID})
+	}
 	m.shareNote, m.sharePos = note, m.pos
 	connection, err := cli.OpenVault()
 	if err != nil {
@@ -151,7 +154,7 @@ func (m *Model) applyShare(w cli.Workspace, plan cli.Review, note models.Memory,
 				return result{err: err}
 			}
 		}
-		return loadedMemories(ctx, prefs, list, func(ui *Model) {
+		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
 			ui.status = "Saved to " + filepath.Join(plan.Destination, path)
 		})
 	})

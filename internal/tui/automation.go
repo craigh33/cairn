@@ -1,0 +1,235 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/backup"
+	"github.com/craigh33/cairn/internal/cli"
+)
+
+type automationState struct {
+	choices []cli.ExportChoice
+}
+
+func automationActions() []struct{ key, title string } {
+	return []struct{ key, title string }{
+		{"e", "Export → New config"},
+		{"g", "Set Git destination"},
+		{"u", "Preview Git backup"},
+		{"s", "Background sync status"},
+		{"t", "Set refresh interval"},
+		{"p", "Pause"},
+		{"r", "Resume"},
+		{"n", "Run now"},
+		{"x", "Disable background sync"},
+	}
+}
+
+func (m *Model) automationView() string {
+	var b strings.Builder
+	choices := m.automationState.choices
+	actions := automationActions()
+	rows := len(actions)
+	height := m.bodyHeight()
+	if choices != nil {
+		b.WriteString("New config · Space toggle · l local · a portable · x clear · Enter review\n")
+		height--
+		rows = len(choices)
+	}
+	start := max(0, m.pos-height+1)
+	for i := start; i < min(rows, start+height); i++ {
+		marker := " "
+		if i == m.pos {
+			marker = "›"
+		}
+		if choices == nil {
+			a := actions[i]
+			fmt.Fprintf(&b, "%s %s   %s\n", marker, a.key, a.title)
+			continue
+		}
+		c := choices[i]
+		check := " "
+		if c.Selected {
+			check = "x"
+		}
+		fmt.Fprintf(&b, "%s [%s] %s\n", marker, check, clean(c.Label))
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func (m *Model) automation(key string) (tea.Model, tea.Cmd) {
+	choices := m.automationState.choices
+	actions := automationActions()
+	count := len(actions)
+	if choices != nil {
+		count = len(choices)
+	}
+	switch key {
+	case keyEsc, keyLeft:
+		m.automationState = automationState{}
+		if choices != nil {
+			m.goTo(automationScreen)
+		} else {
+			m.goTo(home)
+		}
+	case keyUp, "k":
+		m.pos = max(0, m.pos-1)
+	case keyDown, "j":
+		m.pos = min(count-1, m.pos+1)
+	default:
+		if choices != nil {
+			return m, m.exportKey(key)
+		}
+		if key == keyEnter || key == keyRight {
+			key = actions[m.pos].key
+		}
+		return m, m.automationAction(key)
+	}
+	return m, nil
+}
+
+func (m *Model) automationAction(key string) tea.Cmd {
+	open := m.open
+	switch key {
+	case "e":
+		return m.run("Reading export choices", false, func(ctx context.Context) result {
+			choices, err := cli.ConfigChoices(ctx, open)
+			return result{err: err, apply: func(ui *Model) {
+				ui.pos = 0
+				ui.automationState.choices = choices
+			}}
+		})
+	case "g":
+		return m.input("Git repository · no credentials", "", m.backupAddress)
+	case "u":
+		return m.run("Checking backup branch", false, func(ctx context.Context) result {
+			p, err := cli.PrepareRepoPush(ctx)
+			return result{err: err, apply: func(ui *Model) {
+				if p.Empty() && p.Tips.Head != "" {
+					ui.show("Git backup", p.Summary())
+					return
+				}
+				remove := len(p.Removed) > 0
+				label := "Push directly to the working branch?"
+				if remove {
+					label = "Push and remove the listed files?"
+				}
+				ui.ask(label, p.Summary(), func() tea.Cmd {
+					return ui.applyAutomation(
+						"Backup pushed",
+						func(c context.Context) error { return p.Apply(c, remove) },
+					)
+				})
+			}}
+		})
+	case "s":
+		state, err := cli.ScheduleStatus()
+		if err != nil {
+			m.status = err.Error()
+			return nil
+		}
+		m.show("Background sync", state.Summary())
+	case "t":
+		return m.input("Refresh interval · 1m to 24h", "15m", func(text string) tea.Cmd {
+			interval, err := time.ParseDuration(text)
+			if err != nil {
+				m.status = "Use minutes or hours, e.g. 15m"
+				return nil
+			}
+			m.cancelInput()
+			return m.reviewSchedule("enable", interval)
+		})
+	case "p", "r", "n", "x":
+		const pauseSchedule = "pause"
+		return m.reviewSchedule(
+			map[string]string{"p": pauseSchedule, "r": "resume", "n": "run", "x": disableAction}[key],
+			0,
+		)
+	}
+	return nil
+}
+
+func (m *Model) reviewSchedule(action string, every time.Duration) tea.Cmd {
+	p, err := cli.PrepareSchedule(action, every)
+	if err != nil {
+		m.status = err.Error()
+		return nil
+	}
+	open := m.open
+	title, message := "Change background sync?", "Schedule updated"
+	if action == "run" {
+		title, message = "Sync now?", "Sync finished"
+	}
+	return m.ask(title, p.Summary(), func() tea.Cmd {
+		return m.applyAutomation(message, func(ctx context.Context) error { return p.Apply(ctx, open) })
+	})
+}
+
+func (m *Model) backupAddress(remote string) tea.Cmd {
+	m.cancelInput()
+	return m.input("Working branch · base main", "cairn", func(branch string) tea.Cmd {
+		b := backup.Binding{Remote: remote, Base: "main", Branch: branch, Folder: ".cairn"}
+		if err := b.Validate(); err != nil {
+			m.status = err.Error()
+			return nil
+		}
+		m.cancelInput()
+		detail := fmt.Sprintf("%s\nBase main · Working branch %s · .cairn/\nNothing will be pushed.", remote, branch)
+		return m.ask("Save this destination locally?", detail, func() tea.Cmd {
+			return m.applyAutomation("Git destination saved", func(ctx context.Context) error {
+				return cli.SetRepo(ctx, remote, b.Base, branch, b.Folder)
+			})
+		})
+	})
+}
+
+func (m *Model) exportKey(key string) tea.Cmd {
+	choices := m.automationState.choices
+	switch key {
+	case keySpace, " ":
+		choice := &choices[m.pos]
+		choice.Selected = !choice.Selected
+		if choice.Selected && choice.EntryID != "" {
+			for i := range choices {
+				if i != m.pos && choices[i].EntryID == choice.EntryID {
+					choices[i].Selected = false
+				}
+			}
+		}
+	case "a", "l", "x":
+		for i, c := range choices {
+			choices[i].Selected = !c.Explicit && (key == "a" || key == "l" && c.EntryID != "")
+		}
+	case keyEnter, keyRight:
+		return m.input("New configuration directory", "", func(path string) tea.Cmd {
+			m.cancelInput()
+			open := m.open
+			selection := cli.SelectedConfig(choices)
+			return m.run("Preparing new config", false, func(ctx context.Context) result {
+				p, err := cli.PrepareConfigExport(ctx, open, path, selection)
+				return result{err: err, apply: func(ui *Model) {
+					ui.ask("Write new configuration?", p.Summary(), func() tea.Cmd {
+						return ui.applyAutomation("Configuration saved", p.Apply)
+					})
+				}}
+			})
+		})
+	}
+	return nil
+}
+
+func (m *Model) applyAutomation(message string, apply func(context.Context) error) tea.Cmd {
+	m.cancelPrompt()
+	return m.run("Applying your choices", true, func(ctx context.Context) result {
+		return result{err: apply(ctx), apply: func(ui *Model) {
+			ui.automationState = automationState{}
+			ui.goTo(automationScreen)
+			ui.status = message
+		}}
+	})
+}
