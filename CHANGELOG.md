@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/craigh33/cairn/compare/v0.2.0...v0.3.0) (2026-12-22)
+
+
+### Features
+
+* organise Cairn by module and recover partial Claude scans ([aa4c4ae](https://github.com/craigh33/cairn/commit/aa4c4aee4a7cbb00b1b8ab861adf7081df40e308))
+* sync approved memories and shared modules across agents ([#138](https://github.com/craigh33/cairn/issues/138)) ([9102b01](https://github.com/craigh33/cairn/commit/9102b01c321fd2ce14fa8063c885bf8837ec1552))
+
 ## [0.2.0](https://github.com/craigh33/cairn/compare/v0.1.0...v0.2.0) (2026-12-21)
 
 
