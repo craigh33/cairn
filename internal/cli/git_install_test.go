@@ -8,8 +8,62 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/cli"
 )
+
+func TestPrepareInstall(t *testing.T) {
+	repo, first := pinnedCatalogue(t, "Team guidance")
+	sourceGit(t, repo, "commit", "--allow-empty", "-m", "next release")
+	next := sourceGit(t, repo, "rev-parse", "HEAD")
+	add := []string{"source", "add", repo, "--as", "team", "--module", "rules", "--ref"}
+	const id = "team/rules/shared"
+	for _, name := range []string{"enabled", "disabled"} {
+		remote := filepath.Join(t.TempDir(), "dotfiles.git")
+		sourceGit(t, repo, "init", "--bare", "--template=", "-b", "main", remote)
+		var laptop string
+		for _, machine := range []string{"laptop", "desktop"} {
+			home := privateHome(t)
+			t.Chdir(home)
+			runProject(t, 0, "sync", "--to", "local", "--apply")
+			approvedSource(t, append(add, first)...)
+			if machine == "laptop" {
+				laptop = home
+				approvedSource(t, "module", "correct", id, "--text", "My correction")
+			}
+			if name == "disabled" {
+				approvedSource(t, "module", "disable", "team/rules")
+			}
+			approvedSource(t, "repo", "sync", "enable", remote)
+		}
+		approvedSource(t, append(add, next)...)
+		note := strings.Fields(runProject(t, 0, "memory", "add", "Unrelated note"))[0]
+		runProject(t, 0, "sync")
+		approvedSource(t, "repo", "sync", "review")
+
+		t.Setenv("HOME", laptop)
+		t.Setenv("USERPROFILE", laptop)
+		t.Chdir(laptop)
+		_, err := cli.PrepareGitSync(t.Context(), testStore, backup.Binding{})
+		if err == nil || !strings.Contains(err.Error(), "cairn source add") ||
+			!strings.Contains(err.Error(), next) {
+			t.Fatal("expected local pin review instructions", err)
+		}
+		runProject(t, 0, "repo", "sync", "run")
+		if got := privateVersion(t, note).Content; got != "Unrelated note" {
+			t.Fatal(got)
+		}
+		approvedSource(t, append(add, next)...)
+		runProject(t, 0, "repo", "sync", "run")
+		if name == "disabled" {
+			if got := runProject(t, 0, "module", "list"); !strings.Contains(got, "team/rules · disabled") {
+				t.Fatal(got)
+			}
+		} else if got := runProject(t, 0, "memory", "show", id); !strings.Contains(got, "My correction") {
+			t.Fatal(got)
+		}
+	}
+}
 
 func TestGitInstall(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {

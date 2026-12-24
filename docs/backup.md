@@ -142,6 +142,8 @@ cairn repo sync run
 
 Opening Cairn, running `cairn sync` or a scheduled refresh can now publish future portable notes and retirements. Agent startup stays local. Independent edits travel both ways. Changes to settings, skills, module references or restrictions need review. Each item keeps its last agreed version so unrelated edits can still sync.
 
+If another machine updates a module you pinned locally, review the new commit with `cairn source add --ref` as shown above. Include every subscribed module for that source, approve the change, then rerun sync. Unrelated notes can sync while the pin is pending.
+
 If two machines edit the same note, choose **Compare conflicting edits**. Inspect the differences, choose a version, then confirm the new preview. Leaving a conflict pending keeps each copy in place. To keep an independent edit of a retired memory, save it under a new ID first.
 
 ```sh
