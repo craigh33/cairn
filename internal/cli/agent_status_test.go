@@ -129,6 +129,19 @@ func TestPreferenceListsKeepStartupApprovalsSeparateFromHooks(t *testing.T) {
 	}
 }
 
+func TestDisconnect(t *testing.T) {
+	_, repo := switchHome(t)
+	approvedSource(t, "project", "bind", "orchard")
+	runProject(t, 0, "setup", "codex:startup", "--apply")
+	setup, err := cli.InspectProject(t.Context())
+	if err != nil || setup.BoundRepository != repo || !setup.Access {
+		t.Fatal("bound checkout", err)
+	}
+	if err = setup.Disconnect(); err != nil || projectStatus(t).Granted {
+		t.Fatal("disconnect", err)
+	}
+}
+
 func TestInspectProject(t *testing.T) {
 	home, repo := switchHome(t)
 	runRefresh(t)

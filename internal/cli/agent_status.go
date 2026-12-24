@@ -113,12 +113,11 @@ func (w Workspace) connectionState(prefs config.Settings, grant projectGrant) st
 
 func projectSetup(prefs config.Settings, w Workspace) ProjectSetup {
 	setup := ProjectSetup{Project: w.Project, Agents: []AgentSetup{}}
+	if w.bound {
+		setup.BoundRepository = w.Repo
+	}
 	setup.grant, _ = w.grant(prefs)
 	setup.Granted = w.checkGrant(prefs) == nil
-	setup.State = fileCurrent
-	if !setup.Granted {
-		setup.State = w.connectionState(prefs, setup.grant)
-	}
 	plan := filesystem.NewPlan(w.Repo)
 	receipts := filesystem.NewPlan(prefs.PrivateDir)
 	for _, tool := range service.ProjectAgents() {
@@ -157,8 +156,13 @@ func projectSetup(prefs config.Settings, w Workspace) ProjectSetup {
 		a.Attention = strings.Join(changes, ", ")
 		setup.Agents = append(setup.Agents, a)
 	}
-	if setup.Granted && !setup.Access {
+	switch {
+	case !setup.Granted:
+		setup.State = w.connectionState(prefs, setup.grant)
+	case !setup.Access:
 		setup.State = "paused"
+	default:
+		setup.State = fileCurrent
 	}
 	return setup
 }
@@ -292,11 +296,7 @@ func InspectProject(ctx context.Context) (ProjectSetup, error) {
 	if err != nil {
 		return ProjectSetup{}, err
 	}
-	setup := projectSetup(prefs, w)
-	if w.bound {
-		setup.BoundRepository = w.Repo
-	}
-	return setup, ctx.Err()
+	return projectSetup(prefs, w), ctx.Err()
 }
 
 func agentStatusCommand(out, diagnostics io.Writer) *cobra.Command {
