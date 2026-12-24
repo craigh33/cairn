@@ -201,6 +201,72 @@ func TestScheduleHooks(t *testing.T) {
 	checkFile(t, hook, `{"key":"SYNTHETIC_PRIVATE"}`)
 }
 
+func TestScheduleModuleUpdates(t *testing.T) {
+	home, _ := switchHome(t)
+	dir := filepath.Join(home, "team")
+	file := noteFile(t, home, "build.md", "First version")
+	publish := []string{"source", "init", dir, "--module", "tools", "--file", "build=" + file}
+	approvedSource(t, publish...)
+	approvedSource(t, "source", "add", dir, "--module", "tools")
+	write(t, home, "build.md", "Second version")
+	approvedSource(t, publish...)
+	for _, want := range []int{1, 0} {
+		raw := runProject(t, 0, "schedule", "run", "--json")
+		var status scheduler.Status
+		if json.Unmarshal([]byte(raw), &status) != nil || status.Outcome != "Complete" ||
+			status.Result.Changes != want || status.Result.Pending != 0 {
+			t.Fatal(raw)
+		}
+	}
+}
+
+func TestScheduleRetirement(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Old guidance"))[0]
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	t.Run("other machine", func(t *testing.T) {
+		privateHome(t)
+		t.Setenv("CAIRN_ROOT", filepath.Join(home, ".cairn"))
+		runProject(t, 0, "sync")
+		approvedSource(t, "memory", "retire", id)
+	})
+	for _, want := range []int{1, 0} {
+		runProject(t, 0, "schedule", "run")
+		status, err := cli.ScheduleStatus()
+		if err != nil || status.Outcome != "Complete" || status.Result.Changes != want {
+			t.Fatal(status, err)
+		}
+	}
+	runProject(t, 1, "memory", "show", id)
+}
+
+func TestScheduleSkillEdits(t *testing.T) {
+	home, _ := switchHome(t)
+	dir := filepath.Join(home, "team")
+	runProject(t, 0, "sync", "--to", "cursor", "--apply")
+	projectSkill(t, home, "examples", "check", "")
+	approvedSource(t, "source", "init", dir, "--module", "one", "--bundle", filepath.Join(home, "examples/check"))
+	approvedSource(t, "source", "add", dir, "--module", "one", "--skills", "--to", "cursor")
+	const notes = ".cursor/skills/check/notes.md"
+	checkFile(t, filepath.Join(home, notes), "Read me")
+	write(t, home, notes, "Personal edit")
+	runProject(t, 0, "schedule", "run")
+	status, err := cli.ScheduleStatus()
+	if err != nil || status.Outcome != "Needs review" || status.Result.Pending != 1 ||
+		status.Result.Skipped != 1 || status.Failures != 0 {
+		t.Fatal(status, err)
+	}
+	checkFile(t, filepath.Join(home, notes), "Personal edit")
+	write(t, home, notes, "Read me")
+	key := "team/one/" + models.StableID("cairn", models.Scope{}, "check")
+	runProject(t, 0, "filters", "cursor", "--skill", key, "--apply")
+	runProject(t, 0, "schedule", "run")
+	status, err = cli.ScheduleStatus()
+	if err != nil || status.Outcome != "Complete" || status.Result.Pending != 0 {
+		t.Fatal(status, err)
+	}
+}
+
 func TestScheduleVault(t *testing.T) {
 	home, _ := switchHome(t)
 	dir := filepath.Join(home, "Vault")

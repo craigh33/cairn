@@ -220,7 +220,7 @@ func (o *options) single(ctx context.Context, command string, svc service.Memori
 
 func (o *options) archive(ctx context.Context, command string, db *repository.Notes, out io.Writer) error {
 	if command == cmdRestore {
-		known, err := knownRetirements(ctx, db, o.cfg.Root)
+		known, err := KnownRetirements(ctx, db, o.cfg.Root)
 		if err != nil {
 			return err
 		}

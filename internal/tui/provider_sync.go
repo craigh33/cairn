@@ -24,20 +24,18 @@ func (m *Model) openSync() tea.Cmd {
 	m.goTo(providerSync)
 	m.filters = nil
 	m.choices = slices.Clone(m.receivers)
-	m.importTopics = slices.Contains(m.prefs.Portable.Providers, claudeName)
+	m.importTopics = m.prefs.Portable.ImportsClaudeTopics()
 	m.topicsSet = m.importTopics != slices.Contains(m.receivers, claudeName)
 	return nil
 }
 
-func (m *Model) importSources(providers []string) []string {
-	sources := append([]string{}, providers...)
-	if !m.importTopics {
-		return slices.DeleteFunc(sources, func(tool string) bool { return tool == claudeName })
+func (m *Model) initialPreferences() config.Settings {
+	prefs, topics := m.prefs, m.importTopics
+	prefs.Portable.Providers = append([]string{}, m.choices...)
+	if m.topicsSet || len(m.choices) > 0 {
+		prefs.Portable.ClaudeTopics = &topics
 	}
-	if !slices.Contains(sources, claudeName) {
-		sources = append(sources, claudeName)
-	}
-	return sources
+	return prefs
 }
 
 func (m *Model) selectionLabel(tool string) string {
@@ -110,7 +108,7 @@ func (m *Model) syncKey(key string) tea.Cmd {
 		prefs, tools, open, filters := m.prefs, slices.Clone(m.choices), m.open, maps.Clone(m.filters)
 		topics := m.importTopics
 		if m.page != providerSync {
-			topics = slices.Contains(prefs.Portable.Providers, claudeName)
+			topics = prefs.Portable.ImportsClaudeTopics()
 		}
 		if key == "l" {
 			tools = []string{cli.LocalModule}

@@ -178,7 +178,7 @@ func (a *providerAccess) receipts(prefs config.Settings, tool string) (deliveryR
 }
 
 func (a *providerAccess) receiptPath(tool string) string {
-	return "delivery/" + a.Generation + "-" + tool + ".json"
+	return "delivery/" + cmp.Or(a.ReceiptGenerations[tool], a.Generation) + "-" + tool + ".json"
 }
 
 func (a *providerAccess) record(prefs config.Settings, tool string, startup StartupPreview) error {

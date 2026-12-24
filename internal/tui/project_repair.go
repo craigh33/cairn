@@ -55,7 +55,7 @@ func (m *Model) repairRows() []row {
 				"Revoke project access for all agents in "+project.Project+
 					". This leaves private memories, skill and hook files, and user-level sync unchanged.",
 				"Checkout disconnected",
-				project.Disconnect,
+				func(_ context.Context) error { return project.Disconnect() },
 			)
 		}})
 	}
@@ -80,10 +80,13 @@ func (m *Model) previewRepair(agent cli.AgentSetup) tea.Cmd {
 	})
 }
 
-func (m *Model) reviewConnection(title, detail, message string, apply func() error) tea.Cmd {
+func (m *Model) reviewConnection(title, detail, message string, apply func(context.Context) error) tea.Cmd {
 	return m.ask(title, detail, func() tea.Cmd {
 		return m.run("Updating project connection", true, func(ctx context.Context) result {
-			if err := apply(); err != nil {
+			if err := ctx.Err(); err != nil {
+				return result{err: err}
+			}
+			if err := apply(ctx); err != nil {
 				return result{apply: func(ui *Model) {
 					ui.cancelPrompt()
 					ui.show("Check project connections", err.Error()+"\n\nChoose Check again to refresh this checkout.")

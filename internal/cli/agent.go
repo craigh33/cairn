@@ -185,8 +185,9 @@ func runAgent(
 	) {
 		return errors.New("connect Claude, Codex or Antigravity first")
 	}
-	prefs.Config.ReadOnly = action == cmdSearch || action == handoff
-	db, err := open(ctx, prefs.Config)
+	cfg := prefs.Config
+	cfg.ReadOnly = action == cmdSearch || action == handoff
+	db, err := open(ctx, cfg)
 	if err != nil {
 		return err
 	}

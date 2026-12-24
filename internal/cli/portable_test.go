@@ -207,3 +207,37 @@ func TestPortableSyncDrift(t *testing.T) {
 		})
 	}
 }
+
+func TestPortableSyncRetirementDrift(t *testing.T) {
+	prefs, db := portableStore(t)
+	ctx := t.Context()
+	svc := service.NewMemories(db)
+	n, err := svc.Add(ctx, models.Scope{}, "Retired")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := db.RetirementMarker(ctx, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.RestoreMemories(ctx, nil, []models.Retirement{m}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.Add(ctx, models.Scope{}, "New note"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := cli.PreparePortableSync(ctx, prefs, db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Revision++
+	if err = db.RestoreMemories(ctx, nil, []models.Retirement{m}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Apply(ctx, db) == nil {
+		t.Fatal("published a stale retirement")
+	}
+	if _, err = os.Stat(filepath.Join(prefs.Config.Root, "cairn.json")); !os.IsNotExist(err) {
+		t.Fatal("wrote another note before checking retirements")
+	}
+}

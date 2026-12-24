@@ -177,6 +177,7 @@ func PreviewStartup(
 	tool string,
 	change func(*StartupLimit),
 ) (StartupPreview, error) {
+	prefs.Config.ReadOnly = true
 	a, raw, err := readAccess(prefs)
 	if err != nil {
 		return StartupPreview{}, err

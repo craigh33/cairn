@@ -66,7 +66,7 @@ cairn memory history ID --restore 1 --approve CODE
 cairn memory history ID --clear
 ```
 
-Use the version numbers shown for that memory. For a subscription, use `alias/module/entry` as the ID. Several private corrections can share a source revision. Restoring one creates another private correction and leaves the publisher’s files unchanged. A stale preview requires a fresh review.
+Use the version numbers shown for that memory. For a subscription, use `alias/module/entry` as the ID. Several private corrections can share a source revision. Restoring one creates another private correction and leaves the publisher’s files unchanged. Check both startup recipients and **Project recall** before approving a restore. A change to checkout access requires a fresh review.
 
 History remains in the private database until cleared or the local note is deleted. **Clear previous versions** keeps the current version. To confirm a CLI clear, repeat it with `--approve CODE` from its preview. Clearing history leaves source agreements, module rollback data, previous backups and existing conversations intact. Ordinary note exports contain the current version only. Upgrades preserve the available text and flag gaps in older history.
 
@@ -132,7 +132,7 @@ Memory selectors replace that agent's previous memory selection. Review the full
 
 In **Agents → Codex → Memory filters**, choose **Pause memory delivery** to stop new startup deliveries and recall. Imports, portable copies, approved skills and other recipients continue. **Resume memory delivery** needs an online check. Existing sessions can retain earlier notes.
 
-Cairn keeps older skill restrictions on upgrade. **Only skills** replaces previous skill filters with the approved skills you select. **Exclude skills** withholds specific skills. **All approved module skills** clears the skill filters. Every agent that reads a shared skill directory needs access. Review the affected readers before saving.
+Cairn keeps older skill restrictions on upgrade. **Only skills** (`--only-skill`) replaces previous skill filters with the approved skills you select. **Exclude skills** (`--skill`) adds exclusions to the current selection. **All approved module skills** (`--clear-skills`) clears the skill filters. Every agent that reads a shared skill directory needs access. Review the affected readers before saving.
 
 ```sh
 cairn filters codex --pause --apply
@@ -521,7 +521,7 @@ Other clients may read project `AGENTS.md`. Cursor requests always-on attachment
 
 **Remove on this machine** leaves the portable copy available elsewhere. **Retire from my library** stops future startup delivery, recall and search on this machine. It removes the managed copy and records the retirement in `.cairn`. For a subscribed memory, use **Exclude**.
 
-Run `cairn memory retire ID` to check the revision, recipients and portable copy. Repeat with `--approve CODE` after review. Include `--clear-history` in both commands to clear this machine’s private revision history. You can also use that option after retirement.
+Run `cairn memory retire ID` to check the revision, startup recipients, project recall and portable copy. Repeat with `--approve CODE` after review. Include `--clear-history` in both commands to clear this machine’s private revision history. You can also use that option after retirement.
 
 Run `cairn sync` to retry an interrupted cleanup. Share the updated library as usual. Cairn never pushes this change automatically. Offline machines keep their copies until they receive and sync the updated library. Existing conversations, original agent files, Git history and old backups remain. If another machine has an independent edit, review it in `cairn conflicts`. Save it as a separate memory to keep it before retiring that revision.
 
@@ -574,7 +574,9 @@ Without `--project`, list, search and backup select personal notes. Use `cairn m
 
 ## Preferences that travel with you
 
-`~/.cairn/settings.toml` contains the schema version, theme and ordered provider list. In **Settings**, press **Enter** to edit or **r** to reset. To choose another library, press **c** on Overview, enter its directory, select providers with **Space**, then **Ctrl+S** and **y**.
+`~/.cairn/settings.toml` contains the schema version, theme, ordered provider list and optional `claude_topics` setting. Older settings import topics when Claude is in the provider list. An explicit import choice is independent of project access.
+
+In **Settings**, press **Enter** to edit or **r** to reset. To choose another library, press **c** on Overview, enter its directory, select providers with **Space**, then **Ctrl+S** and **y**.
 
 | Task | Command |
 | --- | --- |

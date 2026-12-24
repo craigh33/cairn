@@ -192,6 +192,23 @@ func TestSwitchReverse(t *testing.T) {
 	}
 }
 
+func TestInspectRecall(t *testing.T) {
+	switchHome(t)
+	runRefresh(t)
+	opts := cli.SwitchOptions{Tool: "codex", Recall: true}
+	p, err := cli.PrepareSwitch(t.Context(), opts, switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", p.Project, "Old workaround"))[0]
+	runProject(t, 0, "memory", "add", "--project", p.Project, "Keep this decision")
+	runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--at", "2020-01-01T00:00:00Z")...)
+	p, err = cli.PrepareSwitch(t.Context(), opts, switchStore)
+	if err != nil || p.Memories != 1 {
+		t.Fatal("unexpected recall count", p.Memories, err)
+	}
+}
+
 func TestProjectMemoryAccess(t *testing.T) {
 	home, repo := switchHome(t)
 	key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(repo, "-")

@@ -129,7 +129,7 @@ func (r *refresh) compareFile(ctx context.Context, prefs config.Settings, file R
 		return err
 	}
 	r.comparisons = newComparisons(nil, true, prefs)
-	markers, err := knownRetirements(ctx, r.db, prefs.Config.Root)
+	markers, err := KnownRetirements(ctx, r.db, prefs.Config.Root)
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (r NoteReview) SaveSelection(ctx context.Context, db *repository.Notes, fil
 	if file != "" {
 		store = reviewedStore{Notes: db, file: file}
 	}
-	markers, err := knownRetirements(ctx, db, r.root)
+	markers, err := KnownRetirements(ctx, db, r.root)
 	if err != nil {
 		return err
 	}

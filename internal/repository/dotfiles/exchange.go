@@ -139,6 +139,17 @@ func (b *NoteBatch) push(note models.Memory, baseline string) (bool, error) {
 	return true, nil
 }
 
+// AddRetirement stages a missing marker without replacing an active entry or another retirement.
+func (b *NoteBatch) AddRetirement(marker models.Retirement) bool {
+	if _, found := b.ids[marker.ID]; found {
+		return false
+	}
+	b.ids[marker.ID] = -1
+	b.manifest.Retired = append(b.manifest.Retired, marker)
+	b.changed = true
+	return true
+}
+
 // StageManifest appends the single manifest change after all note writes.
 func (b *NoteBatch) StageManifest() error {
 	if !b.changed {

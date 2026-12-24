@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -11,6 +12,116 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/pkg/models"
 )
+
+func TestRetireCommand(t *testing.T) {
+	privateHome(t)
+	id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Old decision"))[0]
+	for _, args := range [][]string{{"memory", "retire", id}, {"memory", "retire", id, "--json"}} {
+		var diag bytes.Buffer
+		status := cli.Execute(t.Context(), args, "test", failingHookWriter{}, &diag, testStore)
+		if status != 1 || diag.Len() == 0 || strings.Contains(diag.String(), "Invalid arguments") {
+			t.Errorf("write failure returned %d, diagnostics %q", status, diag.String())
+		}
+	}
+	raw := execute(t, testStore, 0, reviewedSource(t, "memory", "retire", id)...)
+	var result cli.Retirement
+	if json.Unmarshal([]byte(raw), &result) != nil || result.ID != id || !result.Retired {
+		t.Fatal("missing retirement confirmation", raw)
+	}
+}
+
+func TestRetirementProjectRecall(t *testing.T) {
+	home, _ := switchHome(t)
+	const text = "Plant cedar"
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", text))[0]
+	other := strings.Fields(runProject(t, 0, "memory", "add", "--project", "orchard", "Grow fruit"))[0]
+	setup := []string{"switch", "codex", "--project", "garden", "--with-memory", "--apply"}
+	runProject(t, 0, setup...)
+	if got := runProject(t, 0, "agent", "search", "cedar"); !strings.Contains(got, text) {
+		t.Fatal("expected project-only recall", got)
+	}
+	preview := runProject(t, 0, "memory", "retire", id)
+	if !strings.Contains(preview, "Project recall · garden") || !strings.Contains(preview, "codex") {
+		t.Error("retirement omitted project recall", preview)
+	}
+	raw := runProject(t, 0, "memory", "retire", id, "--json")
+	var result struct {
+		ProjectRecall string   `json:"project_recall"`
+		ProjectAgents []string `json:"project_agents"`
+	}
+	if json.Unmarshal([]byte(raw), &result) != nil || result.ProjectRecall != "garden" ||
+		strings.Join(
+			result.ProjectAgents,
+			",",
+		) != "codex" || strings.Contains(raw, home) || strings.Contains(raw, text) {
+		t.Error("incorrect project review", raw)
+	}
+	if got := runProject(t, 0, "memory", "retire", other, "--json"); strings.Contains(got, "codex") {
+		t.Error("included another project's reader", got)
+	}
+	stale := reviewedSource(t, "memory", "retire", id)
+	runProject(t, 0, "agent", "disconnect")
+	runProject(t, 1, stale...)
+	runProject(t, 0, setup...)
+	approvedSource(t, "memory", "retire", id)
+	if got := runProject(t, 0, "agent", "search", "cedar"); strings.Contains(got, text) {
+		t.Fatal("retired project decision still available", got)
+	}
+	runProject(t, 0, "memory", "show", other)
+}
+
+func TestRetirementRestoreToEmptyLibrary(t *testing.T) {
+	home := privateHome(t)
+	file := noteFile(t, home, "guide.md", "Old instruction")
+	id := save(t, "--file", file, "--from", "codex").IDs[0]
+	approvedSource(t, "memory", "retire", id)
+	backup := filepath.Join(home, "backup")
+	execute(t, testStore, 0, "memory", "backup", backup)
+
+	historyDrivers(t, func(t *testing.T, next string) {
+		t.Chdir(next)
+		execute(t, testStore, 0, "memory", "restore", backup)
+		execute(t, testStore, 0, "sync")
+		preview := execute(t, testStore, 0, "sync", "--to", "local")
+		if !strings.Contains(preview, "retirement records") || strings.Contains(preview, "Old instruction") {
+			t.Fatal("missing text-free retirement preview", preview)
+		}
+		root := filepath.Join(next, ".cairn")
+		path := filepath.Join(root, "cairn.json")
+		if raw, err := os.ReadFile(path); err != nil || strings.Contains(string(raw), id) {
+			t.Fatal("published a retirement without approval", err)
+		}
+		execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+		var m models.Manifest
+		raw, err := os.ReadFile(path)
+		if err != nil || json.Unmarshal(raw, &m) != nil || len(m.Retired) != 1 || m.Retired[0].ID != id {
+			t.Fatal("restored retirement missing from approved library", err)
+		}
+		execute(t, testStore, 0, "sync")
+		checkFile(t, path, string(raw))
+		t.Run("other library", func(t *testing.T) {
+			other := t.TempDir()
+			t.Setenv("CAIRN_ROOT", other)
+			execute(t, testStore, 0, "sync")
+			if data, err := os.ReadFile(
+				filepath.Join(other, "cairn.json"),
+			); err != nil ||
+				strings.Contains(string(data), id) {
+				t.Fatal("published a retirement to another library", err)
+			}
+		})
+		t.Run("third machine", func(t *testing.T) {
+			fresh := privateHome(t)
+			if err := os.CopyFS(filepath.Join(fresh, ".cairn"), os.DirFS(root)); err != nil {
+				t.Fatal(err)
+			}
+			execute(t, testStore, 0, "sync")
+			if got := save(t, "--file", file, "--from", "codex"); got.Saved != 0 || got.Unchanged != 1 {
+				t.Fatal("restored library revived a retired source", got)
+			}
+		})
+	})
+}
 
 func TestRetirement(t *testing.T) {
 	for _, driver := range []string{"sqlite", "postgres"} {

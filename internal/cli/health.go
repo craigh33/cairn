@@ -64,9 +64,8 @@ func (h *healthReview) scan(ctx context.Context, prefs config.Settings, open Ope
 	if open == nil {
 		return errors.New("private storage unavailable")
 	}
-	cfg := prefs.Config
-	cfg.ReadOnly = true
-	db, err := open(ctx, cfg)
+	prefs.Config.ReadOnly = true
+	db, err := open(ctx, prefs.Config)
 	if err != nil {
 		return err
 	}

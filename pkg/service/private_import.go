@@ -97,6 +97,10 @@ func cloneEntry(e models.Entry) models.Entry {
 	e.Extensions = maps.Clone(e.Extensions)
 	e.Tags = slices.Clone(e.Tags)
 	e.Targets = slices.Clone(e.Targets)
+	if e.Expiry != nil {
+		expiry := *e.Expiry
+		e.Expiry = &expiry
+	}
 	return e
 }
 
@@ -294,11 +298,11 @@ type PrivateNoteStatus string
 const (
 	// NoteNew would create a new private note.
 	NoteNew PrivateNoteStatus = "New"
-	// NoteUnchanged is already stored with matching metadata.
+	// NoteUnchanged matches a stored note or its retirement marker.
 	NoteUnchanged PrivateNoteStatus = "Unchanged"
 	// NoteDuplicate repeats text and restrictions in this scope or selection.
 	NoteDuplicate PrivateNoteStatus = "Duplicate"
-	// NoteConflict cannot replace a different private record.
+	// NoteConflict cannot replace a different private or retired record.
 	NoteConflict PrivateNoteStatus = "Conflict"
 	// NoteBlocked is unsafe or invalid for private import.
 	NoteBlocked PrivateNoteStatus = "Blocked"
@@ -344,9 +348,12 @@ func (s Memories) InspectNotes(
 			states[item.ID] = NoteBlocked
 			continue
 		}
+		marker, retired := s.retired[note.ID]
 		baseline, e := idx.baseline(note)
 		switch {
-		case e != nil:
+		case retired && MatchesRetirement(marker, note):
+			states[item.ID] = NoteUnchanged
+		case retired, e != nil:
 			states[item.ID] = NoteConflict
 		case baseline != "":
 			states[item.ID] = NoteUnchanged

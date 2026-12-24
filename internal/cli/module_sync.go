@@ -114,39 +114,44 @@ func (l *moduleLibrary) update(
 	db *repository.Notes,
 	r *SyncReport,
 ) error {
-	var ids []string
-	for _, s := range subs {
-		if !slices.Contains(ids, s.Choice.ID) {
-			ids = append(ids, s.Choice.ID)
-		}
+	ids := make([]string, len(subs))
+	for i, s := range subs {
+		ids[i] = s.Choice.ID
 	}
 	snapshot, err := source.Read(ctx, path, ids)
 	if err != nil {
 		return err
 	}
 	var changes []subscription
+	var updated int
 	for _, s := range subs {
 		idx := slices.IndexFunc(snapshot.Modules, func(m modules.Module) bool { return m.ID == s.Choice.ID })
-		if idx < 0 {
+		switch {
+		case idx < 0:
 			r.ModuleReview++
 			continue
-		}
-		item := snapshot.Modules[idx]
-		if len(item.Warnings) > 0 {
+		case len(snapshot.Modules[idx].Warnings) > 0:
 			r.ModuleReview++
-			if len(item.Entries) == 0 {
+			if len(snapshot.Modules[idx].Entries) == 0 {
 				continue
 			}
 		}
-		prior := s.State.Current.Commit
+		item := snapshot.Modules[idx]
+		prior := s.State.Current
 		// A sibling's new commit must not invalidate this module's approved copy.
-		next := service.SelectModule(prior, item.Entries, s.Choice)
-		s.State.Refresh(next, snapshot.Ref != "" && !snapshot.IsAncestor(prior))
+		next := service.SelectModule(prior.Commit, item.Entries, s.Choice)
+		s.State.Refresh(next, snapshot.Ref != "" && !snapshot.IsAncestor(prior.Commit))
 		r.ModuleReview += len(s.State.Pending)
-		if digestJSON(s.State) != s.Grant.Digest {
-			s.State.Current.Commit = snapshot.Commit
-			changes = append(changes, s)
+		if digestJSON(s.State) == s.Grant.Digest {
+			continue
 		}
+		for id, entry := range s.State.Current.Entries {
+			if entry.Revision != prior.Entries[id].Revision {
+				updated++
+			}
+		}
+		s.State.Current.Commit = snapshot.Commit
+		changes = append(changes, s)
 	}
 	if len(changes) == 0 {
 		return nil
@@ -156,5 +161,9 @@ func (l *moduleLibrary) update(
 		return err
 	}
 	defer lock.Close()
-	return l.save(ctx, prefs, db, changes)
+	if err = l.save(ctx, prefs, db, changes); err != nil {
+		return err
+	}
+	r.Updated += updated
+	return nil
 }

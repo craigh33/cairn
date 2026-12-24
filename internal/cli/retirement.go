@@ -23,15 +23,17 @@ import (
 
 // Retirement is the review of a single local memory and its portable copies.
 type Retirement struct {
-	ID           string   `json:"id"`
-	Revision     int64    `json:"revision"`
-	Copy         bool     `json:"portable_copy"`
-	Recipients   []string `json:"recipients"`
-	ClearHistory bool     `json:"clear_history"`
-	Retired      bool     `json:"retired"`
-	Code         string   `json:"approval"`
-	note         models.Memory
-	record       repository.Retirement
+	ID            string   `json:"id"`
+	Revision      int64    `json:"revision"`
+	Copy          bool     `json:"portable_copy"`
+	Recipients    []string `json:"recipients"`
+	ProjectRecall string   `json:"project_recall,omitempty"`
+	ProjectAgents []string `json:"project_agents,omitempty"`
+	ClearHistory  bool     `json:"clear_history"`
+	Retired       bool     `json:"retired"`
+	Code          string   `json:"approval"`
+	note          models.Memory
+	record        repository.Retirement
 }
 
 func checkRetirement(root, id string) error {
@@ -105,10 +107,25 @@ func (p Retirement) review(ctx context.Context, prefs config.Settings, db *repos
 	if err != nil {
 		return p, err
 	}
-	return p.copies(prefs, store)
+	var checkout ProjectSetup
+	prefs.Config.ReadOnly = true
+	if project := prefs.Machine.Project; project != "" && eligibleMemory(n, models.Scope{Project: project}) &&
+		len(activeMemories(ctx, prefs, []models.Memory{n})) != 0 {
+		w := Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: project}
+		checkout = projectSetup(prefs, w)
+	}
+	if checkout.Access {
+		p.ProjectRecall = checkout.Project
+	}
+	for _, agent := range checkout.Agents {
+		if checkout.Access && agent.Skill == fileCurrent {
+			p.ProjectAgents = append(p.ProjectAgents, agent.Tool)
+		}
+	}
+	return p.copies(prefs, store, checkout.grant.access)
 }
 
-func (p Retirement) copies(prefs config.Settings, store string) (Retirement, error) {
+func (p Retirement) copies(prefs config.Settings, store string, grant []byte) (Retirement, error) {
 	root := prefs.Config.Root
 	if err := profile().CheckPath(root); err != nil {
 		return p, err
@@ -147,7 +164,7 @@ func (p Retirement) copies(prefs config.Settings, store string) (Retirement, err
 			func(tool string) bool { return !a.approved(tool, n) },
 		)
 	}
-	p.Code = digestJSON([]any{cmdRetire, store, prefs.StorageID(), p.note, p.record, raw, access, p.ClearHistory})[:16]
+	p.Code = digestJSON([]any{cmdRetire, store, prefs.StorageID(), p.note, p.record, raw, access, p, grant})[:16]
 	return p, nil
 }
 
@@ -164,12 +181,20 @@ func (p Retirement) Summary() string {
 	if p.ClearHistory {
 		history = "Clear private history on this machine."
 	}
+	recall := ""
+	if p.ProjectRecall != "" {
+		recall = "\nProject recall · " + p.ProjectRecall + " · Any local process in the approved checkout can search this note."
+		if len(p.ProjectAgents) > 0 {
+			recall += "\nProject skills · " + strings.Join(p.ProjectAgents, ", ")
+		}
+	}
 	return fmt.Sprintf(
-		"Retire %s · revision %d\n%s Save a text-free record in .cairn.\nStop search, recall and future startup delivery. Recipients · %s\n%s\nOffline machines keep their copy until they sync the current library. Existing conversations, source files, Git history and backups remain. No Git push.",
+		"Retire %s · revision %d\n%s Save a text-free record in .cairn.\nStop search, recall and future startup delivery. Startup recipients · %s%s\n%s\nOffline machines keep their copy until they sync the current library. Existing conversations, source files, Git history and backups remain. No Git push.",
 		p.ID,
 		p.Revision,
 		copyStatus,
 		cmp.Or(strings.Join(p.Recipients, ", "), "none"),
+		recall,
 		history,
 	)
 }
@@ -347,16 +372,20 @@ func retireCommand(open OpenStore) *cobra.Command {
 			if err = p.Apply(cmd.Context(), open); err != nil {
 				return exitError(report(cmd.ErrOrStderr(), err))
 			}
+			p.Retired = true
 		}
-		if asJSON {
-			return writeJSON(cmd.OutOrStdout(), p)
-		}
-		if approval == "" {
+		switch {
+		case asJSON:
+			err = writeJSON(cmd.OutOrStdout(), p)
+		case approval == "":
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s\nConfirm with --approve %s\n", p.Summary(), p.Code)
-		} else {
+		default:
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), "Retired", p.ID)
 		}
-		return err
+		if err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
+		}
+		return nil
 	}
 	return cmd
 }

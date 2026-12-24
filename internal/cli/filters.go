@@ -384,18 +384,14 @@ func filtersCommand(open OpenStore) *cobra.Command {
 }
 
 func (o filterOptions) selection(current service.DeliveryFilter) (service.DeliveryFilter, bool, error) {
-	memory, skills := false, false
+	memory := len(o.Sources)+len(o.Projects)+len(o.Entries) > 0 ||
+		len(o.OnlySources)+len(o.OnlyProjects)+len(o.OnlyEntries) > 0
+	skills := len(o.Skills.Entries)+len(o.Skills.OnlyEntries) > 0
 	for _, values := range []*[]string{
 		&o.Sources, &o.Projects, &o.Entries, &o.OnlySources, &o.OnlyProjects, &o.OnlyEntries,
+		&o.Skills.Entries, &o.Skills.OnlyEntries,
 	} {
 		if len(*values) > 0 {
-			memory = true
-			*values = strings.Split(strings.Join(*values, ","), ",")
-		}
-	}
-	for _, values := range []*[]string{&o.Skills.Entries, &o.Skills.OnlyEntries} {
-		if len(*values) > 0 {
-			skills = true
 			*values = strings.Split(strings.Join(*values, ","), ",")
 		}
 	}
@@ -410,9 +406,12 @@ func (o filterOptions) selection(current service.DeliveryFilter) (service.Delive
 		current.Paused = o.pause
 	}
 	if o.resetSkills || len(o.Skills.OnlyEntries) > 0 {
-		current.Skills = o.Skills
-	} else if len(o.Skills.Entries) > 0 {
-		current.Skills.Entries = o.Skills.Entries
+		current.Skills = service.SkillFilter{OnlyEntries: o.Skills.OnlyEntries}
+	}
+	for _, id := range o.Skills.Entries {
+		if !slices.Contains(current.Skills.Entries, id) {
+			current.Skills.Entries = append(current.Skills.Entries, id)
+		}
 	}
 	return current, memory || skills || o.reset || o.resetSkills || o.pause || o.resume, current.Validate()
 }

@@ -323,8 +323,12 @@ func rememberDecision(
 	if !portableCandidate(note) {
 		return result, errors.New("this decision is not eligible for memory sync")
 	}
+	hash, err := service.Fingerprint(note)
+	if err != nil {
+		return result, err
+	}
 	h := repository.History{ID: id, Channel: channel, Root: "command"}
-	comparison := service.Comparison{Change: &service.Change{Memory: note}, Next: service.Agreement{Accepted: id}}
+	comparison := service.Comparison{Change: &service.Change{Memory: note}, Next: service.Agreement{Accepted: hash}}
 	if err = db.CommitComparison(ctx, h, comparison); err != nil {
 		if current, readErr := db.SourceHistories(ctx, channel, id); readErr == nil && len(current) > 0 {
 			return result, nil

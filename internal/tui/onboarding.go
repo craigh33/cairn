@@ -51,7 +51,11 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 				ui.choices = append(ui.choices, p.Tool)
 			}
 		}
-		ui.importTopics, ui.topicsSet = slices.Contains(ui.choices, claudeName), false
+		ui.topicsSet = prefs.Portable.ClaudeTopics != nil
+		ui.importTopics = slices.Contains(ui.choices, claudeName)
+		if ui.topicsSet {
+			ui.importTopics = prefs.Portable.ImportsClaudeTopics()
+		}
 		ui.status = ""
 	}}
 }

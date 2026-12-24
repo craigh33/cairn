@@ -233,9 +233,9 @@ func (s *switchSnapshot) inspectRecall(ctx context.Context, open OpenStore) erro
 	if open == nil {
 		return errors.New("private storage unavailable")
 	}
-	cfg := s.prefs.Config
-	cfg.ReadOnly = true
-	db, err := open(ctx, cfg)
+	prefs := s.prefs
+	prefs.Config.ReadOnly = true
+	db, err := open(ctx, prefs.Config)
 	if err != nil {
 		return err
 	}
@@ -244,7 +244,9 @@ func (s *switchSnapshot) inspectRecall(ctx context.Context, open OpenStore) erro
 	if err != nil {
 		return err
 	}
-	vault := approvedVault(s.prefs, w, cmdSearch)
+	vault := approvedVault(prefs, w, cmdSearch)
+	notes = activeMemories(ctx, prefs, notes)
+	notes = append(notes, projectModules(ctx, prefs, db, models.Scope{Project: w.Project}, cmdSearch)...)
 	for _, n := range notes {
 		if _, ok := vault.candidate(ctx, n, models.Scope{Project: w.Project}, ""); ok {
 			s.memories++
@@ -252,8 +254,8 @@ func (s *switchSnapshot) inspectRecall(ctx context.Context, open OpenStore) erro
 	}
 	s.recall = true
 	if s.memories == 0 {
-		project, dir := checkoutScope(s.prefs, w)
-		if project != "" && hasSyncedTopic(ctx, db, models.Scope{Project: project}, dir) {
+		project, dir := checkoutScope(prefs, w)
+		if project != "" && hasSyncedTopic(ctx, prefs, db, models.Scope{Project: project}, dir) {
 			s.synced = project
 		}
 	}

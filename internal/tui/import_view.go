@@ -17,10 +17,15 @@ func (m *Model) privateScan() bool {
 }
 
 func (src noteSource) blockedReason(id string) string {
-	if src.states[id] == service.NoteBlocked {
+	_, retired := src.retired[id]
+	switch {
+	case src.states[id] == service.NoteBlocked:
 		return "Sensitive or invalid note hidden. Redact or fix the source, then press s to rescan."
-	}
-	if src.topics && src.states[id] == service.NoteConflict {
+	case retired && src.states[id] == service.NoteConflict:
+		return "Source changed after retirement. Review the edit before saving a new memory."
+	case retired:
+		return "Retired from this library. Cairn skips this copy on import."
+	case src.topics && src.states[id] == service.NoteConflict:
 		return "Conflict. Compare with the private copy in Memories before rescanning."
 	}
 	return ""
@@ -30,7 +35,14 @@ func (m *Model) privateRows() []row {
 	var rows []row
 	for i, item := range m.items {
 		name := artifactLabel(item)
-		action := string(m.sourceNote.states[item.ID])
+		state := m.sourceNote.states[item.ID]
+		action := string(state)
+		if _, retired := m.sourceNote.retired[item.ID]; retired && state != service.NoteBlocked {
+			action = "Retired"
+			if state == service.NoteConflict {
+				action = "Changed after retirement"
+			}
+		}
 		scope := scopeLabel(item.Scope)
 		if !m.matches(name + " " + action + " " + scope + " " + item.Source.Tool + " inactive note") {
 			continue

@@ -20,7 +20,8 @@ type NoteReview struct {
 	root               string
 }
 
-func knownRetirements(ctx context.Context, db *repository.Notes, root string) (map[string]models.Retirement, error) {
+// KnownRetirements combines private and portable retirement markers for import review.
+func KnownRetirements(ctx context.Context, db *repository.Notes, root string) (map[string]models.Retirement, error) {
 	records, err := db.Retirements(ctx)
 	if err != nil {
 		return nil, err
@@ -57,7 +58,7 @@ func (w Workspace) PrepareNotes(
 	items []models.Artifact,
 	ids []string,
 ) (NoteReview, error) {
-	markers, err := knownRetirements(ctx, db, w.Root)
+	markers, err := KnownRetirements(ctx, db, w.Root)
 	if err != nil {
 		return NoteReview{}, err
 	}

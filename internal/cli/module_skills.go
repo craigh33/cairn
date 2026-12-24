@@ -62,37 +62,41 @@ type moduleSkills struct {
 	access   providerAccess
 	receipts map[string]skillReceipt
 	wanted   map[string][]skillInstall
-	skipped  int
+	counts   skillCounts
 }
 
-func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repository.Notes) (int, error) {
+type skillCounts struct {
+	skipped, blocked int
+}
+
+func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repository.Notes) (skillCounts, error) {
 	private := filesystem.NewPlan(prefs.PrivateDir)
 	if !private.Exists(moduleReceipts) && !private.Exists(providerFile) {
-		return 0, nil
+		return skillCounts{}, nil
 	}
 	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, "module-skills.lock")
 	if err != nil {
-		return 0, err
+		return skillCounts{}, err
 	}
 	defer lock.Close()
 	access, _, err := readAccess(prefs)
 	if err != nil {
-		return 0, err
+		return skillCounts{}, err
 	}
 	s := moduleSkills{access: access}
 	before, err := s.plan(ctx, prefs, db)
 	if err != nil {
-		return 0, err
+		return skillCounts{}, err
 	}
 	applyErr := s.apply(ctx)
 	if len(s.receipts) == 0 && len(before) == 0 {
-		return s.skipped, applyErr
+		return s.counts, applyErr
 	}
 	data, err := json.Marshal(s.receipts)
 	if err == nil && !bytes.Equal(before, data) {
 		err = filesystem.ReplacePrivate(prefs.PrivateDir, moduleReceipts, data, before)
 	}
-	return s.skipped, errors.Join(applyErr, err)
+	return s.counts, errors.Join(applyErr, err)
 }
 
 func (s *moduleSkills) plan(ctx context.Context, prefs config.Settings, db *repository.Notes) ([]byte, error) {
@@ -201,7 +205,7 @@ func (s *moduleSkills) collect(ctx context.Context, sub subscription) {
 		}
 		item, ok := portableBundle(entry)
 		if !ok {
-			s.skipped++
+			s.counts.skipped++
 			continue
 		}
 		var served []string
@@ -210,7 +214,7 @@ func (s *moduleSkills) collect(ctx context.Context, sub subscription) {
 				continue
 			}
 			if !s.allowed(sub, id, tool) || !s.stage(ctx, sub.key(), tool, item) {
-				s.skipped++
+				s.counts.skipped++
 				continue
 			}
 			served = append(served, skillReaders(tool)...)
@@ -352,18 +356,18 @@ func (s *moduleSkills) apply(ctx context.Context) error {
 		if c.remove {
 			if c.blocked == skillEdited || (len(c.previous) > 0 && !withdrawSkill(root, dir, c.previous)) {
 				cleanup = ErrSkillCleanup
-				s.skipped++
+				s.counts.blocked++
 				continue
 			}
 			delete(s.receipts, dir)
 		}
 		if c.blocked != "" {
-			s.skipped++
+			s.counts.blocked++
 			continue
 		}
 		if c.install != nil {
 			if !c.apply(ctx, root, dir, wanted[0].files) {
-				s.skipped++
+				s.counts.blocked++
 				continue
 			}
 			s.receipts[dir] = wanted[0].receipt

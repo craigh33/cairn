@@ -8,6 +8,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -38,6 +39,19 @@ func TestNoteBatch(t *testing.T) {
 	if changed, err := batch.Add(next, ""); err != nil || !changed {
 		t.Fatal("expected a new note", err)
 	}
+	marker := models.Retirement{
+		ID:           a.ID,
+		ScopeID:      models.StableID("retired", a.Scope, ""),
+		Revision:     1,
+		Fingerprints: []string{base},
+	}
+	if batch.AddRetirement(marker) {
+		t.Fatal("replaced an active note with a retirement")
+	}
+	marker.ID = "old"
+	if !batch.AddRetirement(marker) || batch.AddRetirement(marker) {
+		t.Fatal("expected a missing retirement to be staged once")
+	}
 	if err = batch.StageManifest(); err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +60,10 @@ func TestNoteBatch(t *testing.T) {
 	}
 	if err = plan.Apply(t.TempDir()); err != nil {
 		t.Fatal(err)
+	}
+	m, _, err := dotfiles.Load(plan)
+	if err != nil || len(m.Retired) != 1 || m.Retired[0].ID != marker.ID {
+		t.Fatal("missing retirement in the updated manifest", err)
 	}
 	for id, text := range map[string]string{"a": "next", "b": "second", "c": "next"} {
 		if n, err := dotfiles.SelectedNote(plan, id); err != nil || n.Content != text {

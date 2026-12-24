@@ -78,6 +78,25 @@ func TestMemoryHistory(t *testing.T) {
 	})
 }
 
+func TestRevisionPlanProjectRecall(t *testing.T) {
+	switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Previous decision"))[0]
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Current decision")
+	restore := []string{"memory", "history", id, "--restore", "1"}
+	before := reviewedSource(t, restore...)
+	runProject(t, 0, "switch", "codex", "--project", "garden", "--with-memory", "--apply")
+	runProject(t, 1, before...)
+	if preview := runProject(t, 0, restore...); !strings.Contains(preview, "Project recall · garden") {
+		t.Fatal(preview)
+	}
+	after := reviewedSource(t, restore...)
+	runProject(t, 0, "agent", "disconnect")
+	runProject(t, 1, after...)
+	if got := runProject(t, 0, "memory", "show", id); !strings.Contains(got, "Current decision") {
+		t.Fatal("stale approval restored the earlier text")
+	}
+}
+
 func TestMemoryHistoryRetirement(t *testing.T) {
 	historyDrivers(t, func(t *testing.T, home string) {
 		id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Earlier choice"))[0]

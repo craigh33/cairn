@@ -96,7 +96,9 @@ cairn schedule disable
 
 Choose a whole number of minutes from `1m` through `24h`. The per-user LaunchAgent on macOS, systemd user timer on Linux or scheduled task on Windows checks once per minute while available. The timer runs the installed executable with `schedule tick`. Use persistent machine settings and noninteractive Git access because login jobs may lack your shell environment.
 
-Status shows the last attempt, last success, pending review count and next attempt. With background sync active, **Needs retry** schedules another attempt after 1, 2, 4, 8 and then 16 minutes, capped at the selected interval. Each attempt reads the current selections and approvals. **Refresh already running** leaves the active run and its history alone.
+Status shows the last attempt, last success, pending review count and next attempt. Changes include accepted module updates and retired memories. Pending reviews include edited skills that Cairn cannot safely replace.
+
+With background sync active, **Needs retry** schedules another attempt after 1, 2, 4, 8 and then 16 minutes, capped at the selected interval. Each attempt reads the current selections and approvals. **Refresh already running** leaves the active run and its history alone.
 
 **Needs review** keeps the normal interval. Check conflicts in Cairn and missing or changed startup hooks under **Agents**. Other agents can still receive updates. **Copied** counts updates to `.cairn`. [Compare agents](usage.md#compare-two-agents) to see which revisions reached their startup hooks.
 

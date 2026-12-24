@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,6 +72,30 @@ func TestExpiryPlan(t *testing.T) {
 	runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--reactivate")...)
 	if n := privateVersion(t, id); n.Expiry != nil || n.Revision != 5 {
 		t.Fatal("reactivation did not create a permanent revision")
+	}
+}
+
+func TestExpiryCommand(t *testing.T) {
+	switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Temporary guidance"))[0]
+	args := []string{"memory", "expiry", id, "--at", "2020-01-01T00:00:00Z"}
+	runProject(t, 0, reviewedSource(t, args...)...)
+	reader, output := io.Pipe()
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	for _, command := range [][]string{
+		{"memory", "expiry", id, "--reactivate"},
+		{"memory", "expiry", id, "--reactivate", "--json"},
+		{"memory", "archive"},
+		{"memory", "archive", "--json"},
+	} {
+		cmd := cli.Command("test", output, io.Discard, switchStore, nil)
+		cmd.SetArgs(command)
+		if code := cli.ExitCode(cmd.ExecuteContext(t.Context()), io.Discard); code != 1 {
+			t.Errorf("%v returned %d on write failure", command, code)
+		}
 	}
 }
 

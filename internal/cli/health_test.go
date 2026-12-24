@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
@@ -27,6 +29,23 @@ func TestLibraryHealthEmpty(t *testing.T) {
 		if _, err := os.Stat(root); !os.IsNotExist(err) {
 			t.Fatal("empty scan wrote files", err)
 		}
+	}
+}
+
+func TestLibraryHealthExpiry(t *testing.T) {
+	privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Temporary guidance"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--at", "2100-01-01T00:00:00Z")...)
+	prefs := checkSyncProviders(t, "codex")
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)))
+		if _, err := cli.LibraryHealth(t.Context(), prefs, testStore); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(startWithStore(t, "codex", unavailable), "Temporary guidance") {
+		t.Fatal("health scan changed expiry state")
 	}
 }
 

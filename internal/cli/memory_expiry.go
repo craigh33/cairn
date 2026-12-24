@@ -231,15 +231,18 @@ func expiryCommand(open OpenStore) *cobra.Command {
 				return exitError(report(cmd.ErrOrStderr(), err))
 			}
 		}
-		if asJSON {
-			return writeJSON(cmd.OutOrStdout(), p)
-		}
-		if approval == "" {
+		switch {
+		case asJSON:
+			err = writeJSON(cmd.OutOrStdout(), p)
+		case approval == "":
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), p.Summary()+"\nConfirm with --approve "+p.Code)
-		} else {
+		default:
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), "Updated expiry for", p.ID)
 		}
-		return err
+		if err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
+		}
+		return nil
 	}
 	return cmd
 }
@@ -253,8 +256,9 @@ func archiveCommand(open OpenStore) *cobra.Command {
 		if err != nil {
 			return exitError(report(cmd.ErrOrStderr(), err))
 		}
-		prefs.Config.ReadOnly = true
-		db, err := open(cmd.Context(), prefs.Config)
+		cfg := prefs.Config
+		cfg.ReadOnly = true
+		db, err := open(cmd.Context(), cfg)
 		if err != nil {
 			return exitError(report(cmd.ErrOrStderr(), err))
 		}
@@ -267,10 +271,10 @@ func archiveCommand(open OpenStore) *cobra.Command {
 		entries := []ExpiryPlan{}
 		for _, n := range notes {
 			status := expiries[n.ID]
-			if !status.Withheld {
+			switch {
+			case !status.Withheld:
 				continue
-			}
-			if asJSON {
+			case asJSON:
 				entries = append(
 					entries,
 					ExpiryPlan{
@@ -296,9 +300,12 @@ func archiveCommand(open OpenStore) *cobra.Command {
 			}
 		}
 		if asJSON {
-			return writeJSON(cmd.OutOrStdout(), entries)
+			err = writeJSON(cmd.OutOrStdout(), entries)
 		}
-		return cmd.Context().Err()
+		if err = errors.Join(err, cmd.Context().Err()); err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
+		}
+		return nil
 	}
 	return cmd
 }

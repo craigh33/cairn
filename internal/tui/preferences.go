@@ -69,9 +69,7 @@ func (m *Model) toggleChoice(name string) {
 
 func (m *Model) saveProviders() tea.Cmd {
 	if m.source == firstRun {
-		prefs := m.prefs
-		prefs.Portable.Providers = m.importSources(m.choices)
-		return m.initialSync(prefs)
+		return m.initialSync(m.initialPreferences())
 	}
 	value := strings.Join(m.choices, ",")
 	if value == "" {

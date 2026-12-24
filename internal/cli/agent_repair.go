@@ -46,8 +46,11 @@ func (r RepairPlan) Summary() string {
 }
 
 // Apply revalidates the reviewed checkout, access, file contents and receipts.
-func (r RepairPlan) Apply() error {
-	now, err := r.setup.PrepareRepair(context.Background(), r.agent.Tool)
+func (r RepairPlan) Apply(ctx context.Context) error {
+	now, err := r.setup.PrepareRepair(ctx, r.agent.Tool)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil || now.code != r.code {
 		return errors.New(repairChanged)
 	}
@@ -152,7 +155,7 @@ func agentRepairCommand(out, diagnostics io.Writer) *cobra.Command {
 		case approval != plan.code:
 			err = errors.New(repairChanged)
 		default:
-			if err = plan.Apply(); err == nil {
+			if err = plan.Apply(ctx); err == nil {
 				_, err = fmt.Fprintln(out, "Files repaired. Review client trust and start a fresh session.")
 			}
 		}

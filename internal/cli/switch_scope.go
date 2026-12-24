@@ -15,7 +15,7 @@ import (
 // checkoutScope only suggests an exact checkout match. A custom directory
 // can be shared by unrelated projects, even if it contains a similar name.
 func checkoutScope(prefs config.Settings, w Workspace) (string, string) {
-	if !slices.Contains(prefs.Portable.Providers, claudeTool) {
+	if !prefs.Portable.ImportsClaudeTopics() {
 		return "", ""
 	}
 	relative := checkoutTopics(w.Repo)
@@ -48,18 +48,24 @@ func syncedProject(ctx context.Context, prefs config.Settings, w Workspace, open
 		return ""
 	}
 	defer db.DB.Close()
-	if hasSyncedTopic(ctx, db, models.Scope{Project: project}, dir) {
+	if hasSyncedTopic(ctx, prefs, db, models.Scope{Project: project}, dir) {
 		return project
 	}
 	return ""
 }
 
-func hasSyncedTopic(ctx context.Context, db *repository.Notes, scope models.Scope, dir string) bool {
+func hasSyncedTopic(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	scope models.Scope,
+	dir string,
+) bool {
 	notes, err := db.List(ctx, scope)
 	if err != nil {
 		return false
 	}
-	for _, n := range notes {
+	for _, n := range activeMemories(ctx, prefs, notes) {
 		if n.Source.Tool != claudeTool || n.Source.Format != "auto-memory" || !eligibleMemory(n, scope) {
 			continue
 		}

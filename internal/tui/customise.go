@@ -189,9 +189,10 @@ func (m *Model) pickFilter() tea.Cmd {
 	}
 	switch s.page {
 	case choose:
-		prefs.Portable.Providers = m.importSources(m.choices)
+		prefs = m.initialPreferences()
 	case providerSync:
-		prefs.Portable.Providers = m.importSources(prefs.Portable.Providers)
+		topics := m.importTopics
+		prefs.Portable.ClaudeTopics = &topics
 	}
 	return m.run("Checking provider choices", false, func(ctx context.Context) result {
 		var items map[string]cli.ModuleMemory

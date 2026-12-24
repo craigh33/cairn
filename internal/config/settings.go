@@ -55,6 +55,16 @@ type Preferences struct {
 	Theme   string `toml:"theme,omitempty"`
 	// An omitted list asks on first run. An explicit empty list keeps all agents disconnected.
 	Providers []string `toml:"providers,omitzero"`
+	// ClaudeTopics overrides the legacy default without changing project providers.
+	ClaudeTopics *bool `toml:"claude_topics,omitempty"`
+}
+
+// ImportsClaudeTopics reports whether refresh may read Claude Code project topics.
+func (p Preferences) ImportsClaudeTopics() bool {
+	if p.ClaudeTopics != nil {
+		return *p.ClaudeTopics
+	}
+	return slices.Contains(p.Providers, "claude")
 }
 
 // Local holds only machine-specific, non-secret overrides.

@@ -25,7 +25,7 @@ func (o *options) exchange(ctx context.Context, command string, db *repository.N
 	}
 	plan := filesystem.NewPlan(o.cfg.Root)
 	if command == cmdPull {
-		markers, readErr := knownRetirements(ctx, db, "")
+		markers, readErr := KnownRetirements(ctx, db, "")
 		if readErr != nil {
 			return readErr
 		}

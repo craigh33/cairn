@@ -135,16 +135,29 @@ func TestModuleSkillFilters(t *testing.T) {
 		t.Fatal(preview, err)
 	}
 	execute(t, unavailable, 0, "filters", "cursor", "--skill", skill, "--apply")
+	const other = "team/review-skills/review-pr"
+	approvedSource(t, "source", "add", dir, "--module", "review-skills", "--skills", "--to", "claude,cursor")
+	second := filepath.Join(home, ".claude/skills/review-pr/SKILL.md")
+	if _, err := os.Stat(second); err != nil {
+		t.Fatal(err)
+	}
+	preview = runProject(t, 0, "filters", "cursor", "--skill", other)
+	if !strings.Contains(preview, "Install or update 0 · Remove 1") {
+		t.Fatal(preview)
+	}
+	execute(t, unavailable, 0, "filters", "cursor", "--skill", other, "--apply")
 	runRefresh(t)
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("retained a skill visible to an excluded shared reader", err)
+	for _, file := range []string{path, second} {
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Fatal("retained a skill visible to an excluded shared reader", err)
+		}
 	}
 	if !strings.Contains(startWithStore(t, "claude", unavailable), note) ||
 		!strings.Contains(portableStart(t, "cursor", `{"hook_event_name":"sessionStart"}`), note) {
 		t.Fatal("a skill exclusion removed a module memory")
 	}
 	execute(t, unavailable, 1, "filters", "cursor", "--clear-skills", "--apply")
-	if got := runProject(t, 0, "filters", "cursor", "--clear-skills"); !strings.Contains(got, "Install or update 1") {
+	if got := runProject(t, 0, "filters", "cursor", "--clear-skills"); !strings.Contains(got, "Install or update 2") {
 		t.Fatal(got)
 	}
 	runProject(t, 0, "filters", "cursor", "--clear-skills", "--apply")

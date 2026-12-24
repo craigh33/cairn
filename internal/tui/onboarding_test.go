@@ -17,6 +17,20 @@ import (
 	"github.com/craigh33/cairn/internal/repository/sqlite"
 )
 
+func TestFirstChoice(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".cairn/settings.toml", "version = 1\nclaude_topics = false\n")
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Excluded topic")
+	s.complete(s.model.Init())
+	s.show("[✓] claude")
+	s.show("[ ] Import Claude topics")
+	s.complete(s.press('p'))
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("No notes")
+}
+
 func TestInitialSync(t *testing.T) {
 	s, home := firstSession(t)
 	const topic = ".claude/projects/demo/memory/topic.md"
@@ -66,12 +80,37 @@ func TestInitialSync(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	prefs, err := config.ReadSettings("")
-	if err != nil || !slices.Contains(prefs.Enabled(), "claude") || len(cli.SyncProviders(prefs)) != 0 {
+	if err != nil || slices.Contains(prefs.Enabled(), "claude") || !prefs.Portable.ImportsClaudeTopics() ||
+		len(cli.SyncProviders(prefs)) != 0 {
 		t.Fatal("lost private import when stopping delivery", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".claude/settings.json")); !os.IsNotExist(err) {
 		t.Fatal("unexpected Claude hook", err)
 	}
+}
+
+func TestInitialSyncReceiveOnly(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Excluded topic")
+	s.complete(s.model.Init())
+	s.show("[✓] claude")
+	for range 5 {
+		s.press('j')
+	}
+	s.press(' ')
+	s.show("[ ] Import Claude topics")
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.show("Sync configured")
+	prefs, err := config.ReadSettings("")
+	if err != nil || !slices.Contains(prefs.Enabled(), "claude") || prefs.Portable.ImportsClaudeTopics() ||
+		!slices.Contains(cli.SyncProviders(prefs), "claude") {
+		t.Fatal("topic selection changed the agent", err)
+	}
+	s.complete(s.model.Init())
+	s.press('g')
+	s.show("[✓] claude")
+	s.show("[ ] Import Claude topics")
 }
 
 func TestStartSync(t *testing.T) {

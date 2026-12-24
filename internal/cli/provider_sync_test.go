@@ -111,7 +111,7 @@ func TestConnections(t *testing.T) {
 	}
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
 	prefs = checkSyncProviders(t, "codex")
-	if slices.Contains(prefs.Portable.Providers, "claude") {
+	if prefs.Portable.ImportsClaudeTopics() || !slices.Contains(prefs.Portable.Providers, "claude") {
 		t.Fatal("still importing from a disconnected agent")
 	}
 }
@@ -154,6 +154,43 @@ func TestPrepareConnections(t *testing.T) {
 	checkSyncProviders(t, "codex")
 	if !strings.Contains(portableStart(t, "codex", startEvent), "Use wild flowers") {
 		t.Fatal("missing edited topic")
+	}
+}
+
+func TestPrepareConnectionsProjectAccess(t *testing.T) {
+	for name, active := range map[string]bool{"enabled": true, "disabled": false} {
+		t.Run(name, func(t *testing.T) {
+			home, repo := switchHome(t)
+			runRefresh(t)
+			runProject(t, 0, "switch", "claude", "--capture", "--apply")
+			tools, flag := "claude", "--claude-topics=false"
+			if !active {
+				runProject(t, 0, "settings", "set", "providers", "codex")
+				tools, flag = "codex", "--claude-topics"
+			}
+			runProject(t, 0, "sync", "--to", tools, flag, "--apply")
+			const prompt = "For this repo, always include test results."
+			got := submitPrompt(t, "claude", repo, prompt)
+			if strings.Contains(got, "private suggestion") != active {
+				t.Fatalf("capture changed after topic selection: %q", got)
+			}
+			write(t, home, ".claude/projects/demo/memory/style.md", "Prefer native plants")
+			runRefresh(t)
+			if strings.Contains(portableStart(t, tools, startEvent), "Prefer native plants") == active {
+				t.Fatal("topic import did not follow its own selection")
+			}
+		})
+	}
+}
+
+func TestPrepareConnectionsTopicChoice(t *testing.T) {
+	home := privateHome(t)
+	runProject(t, 0, "sync", "--to", "codex", "--claude-topics=false", "--apply")
+	runProject(t, 0, "settings", "set", "providers", "codex,claude")
+	write(t, home, ".claude/projects/demo/memory/style.md", "Exclude this topic")
+	runRefresh(t)
+	if strings.Contains(portableStart(t, "codex", startEvent), "Exclude this topic") {
+		t.Fatal("changing project providers enabled a disabled topic source")
 	}
 }
 

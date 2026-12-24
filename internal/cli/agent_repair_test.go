@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,7 +68,7 @@ func TestPrepareRepair(t *testing.T) {
 				strings.Contains(plan.Summary(), "SKILL.md") {
 				t.Fatal("expected the approved hook only", err)
 			}
-			if err = plan.Apply(); err != nil {
+			if err = plan.Apply(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			checkFile(t, hook, string(before))
@@ -75,6 +77,30 @@ func TestPrepareRepair(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRepairPlanCancel(t *testing.T) {
+	_, repo := switchHome(t)
+	runRefresh(t)
+	runProject(t, 0, "setup", "claude:startup", "--apply")
+	const hook = ".claude/settings.local.json"
+	if err := os.Remove(filepath.Join(repo, hook)); err != nil {
+		t.Fatal(err)
+	}
+	status, err := cli.InspectProject(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := status.PrepareRepair(t.Context(), "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err = plan.Apply(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal("cancelled repair", err)
+	}
+	requireNoSetupFiles(t, repo, hook)
 }
 
 func TestRepairSkill(t *testing.T) {
@@ -127,7 +153,7 @@ func TestRepairPlanApply(t *testing.T) {
 			case "capture":
 				runProject(t, 0, "switch", "claude", "--capture", "--apply")
 			}
-			if plan.Apply() == nil {
+			if plan.Apply(t.Context()) == nil {
 				t.Fatal("applied a stale repair")
 			}
 			runProject(t, 1, "agent", "repair", "claude")

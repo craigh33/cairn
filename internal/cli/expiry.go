@@ -54,7 +54,8 @@ func expiryStorage(prefs config.Settings) (string, error) {
 }
 
 // MemoryExpiries checks an entire batch using one bounded local Git budget.
-// Once observed, expiry survives later clock changes and missing Git evidence.
+// Read-only previews leave the expiry record untouched. A confirmed expiry
+// survives later clock changes and missing Git evidence.
 func MemoryExpiries(ctx context.Context, prefs config.Settings, notes []models.Memory) map[string]ExpiryStatus {
 	const budget = 350 * time.Millisecond
 	probe, cancel := context.WithTimeout(ctx, budget)
@@ -111,7 +112,7 @@ func memoryExpiry(
 		}
 	}
 	if expired || status.Expired || n.Expiry.Due(time.Now()) {
-		if !expired {
+		if !expired && !prefs.Config.ReadOnly {
 			if err = plan.Add(
 				models.File{Path: base + ".ended", Data: []byte("expired\n")},
 				nil,

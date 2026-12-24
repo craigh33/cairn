@@ -40,9 +40,8 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 	if err != nil {
 		return nil, err
 	}
-	cfg := prefs.Config
-	cfg.ReadOnly = true
-	db, err := open(ctx, cfg)
+	prefs.Config.ReadOnly = true
+	db, err := open(ctx, prefs.Config)
 	if err == nil {
 		defer db.DB.Close()
 	} else if !errors.Is(err, repository.ErrDatabaseUnavailable) {

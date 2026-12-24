@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -157,12 +156,12 @@ func syncMemories(
 	}
 	if err == nil && publish {
 		err = publishMemories(ctx, prefs, db, &report)
-		skipped, issue := reconcileModuleSkills(ctx, prefs, db)
-		report.SkillSkipped = skipped
-		report.Skipped += skipped
+		skills, issue := reconcileModuleSkills(ctx, prefs, db)
+		report.SkillSkipped = skills.skipped + skills.blocked
+		report.Skipped += report.SkillSkipped
+		report.ModuleReview += skills.blocked
 		if errors.Is(issue, ErrSkillCleanup) {
 			report.SkillCleanup = true
-			report.ModuleReview++
 		} else if issue != nil {
 			report.ModuleErrors++
 		}
@@ -202,7 +201,7 @@ func (r *refresh) compareSources(ctx context.Context, prefs config.Settings, pre
 	if err = r.portable(ctx, prefs); err != nil {
 		return err
 	}
-	if slices.Contains(prefs.Portable.Providers, claudeTool) {
+	if prefs.Portable.ImportsClaudeTopics() {
 		if err = r.claude(ctx); err != nil {
 			return err
 		}

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/craigh33/cairn/internal/cli"
 )
@@ -80,6 +82,56 @@ func TestCompareAgentsRevisions(t *testing.T) {
 	missing, err := cli.CompareAgents(t.Context(), prefs, testStore, "claude", "codex")
 	if err != nil || missing.Memories.Missing != 1 || missing.Memories.Items[0].Action != cli.ActionAccess {
 		t.Fatal(missing, err)
+	}
+}
+
+func TestCompareAgentsExpiry(t *testing.T) {
+	switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Temporary guidance"))[0]
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--at", "2100-01-01T00:00:00Z")...)
+	prefs := checkSyncProviders(t, "claude", "codex")
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)))
+		diff, err := cli.CompareAgents(t.Context(), prefs, unavailable, "claude", "codex")
+		if err != nil || len(diff.Memories.Items) != 0 {
+			t.Fatal("expired memory available", err)
+		}
+		markers, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "expiry", "*.ended"))
+		if err != nil || len(markers) != 0 {
+			t.Fatal("comparison changed expiry state", err)
+		}
+		if startWithStore(t, "codex", unavailable) != "{}" {
+			t.Fatal("startup sent expired note")
+		}
+	})
+	if startWithStore(t, "codex", unavailable) != "{}" {
+		t.Fatal("startup did not preserve expiry")
+	}
+}
+
+func TestCompareAgentsReceipts(t *testing.T) {
+	switchHome(t)
+	runProject(t, 0, "memory", "add", "Keep this decision")
+	runProject(t, 0, "sync", "--to", "claude", "--apply")
+	startWithStore(t, "claude", testStore)
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	startWithStore(t, "codex", testStore)
+	prefs := checkSyncProviders(t, "claude", "codex")
+	for _, pair := range [][2]string{{"claude", "codex"}, {"codex", "claude"}} {
+		diff, err := cli.CompareAgents(t.Context(), prefs, testStore, pair[0], pair[1])
+		if err != nil || diff.Memories.Shared != 1 || diff.Memories.Items[0].FromRevision != 1 ||
+			diff.Memories.Items[0].ToRevision != 1 {
+			t.Fatal("lost delivery evidence", diff.Memories, err)
+		}
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	prefs = checkSyncProviders(t, "claude", "codex")
+	diff, err := cli.CompareAgents(t.Context(), prefs, testStore, "codex", "claude")
+	if err != nil || diff.Memories.Shared != 1 || diff.Memories.Items[0].FromRevision != 1 ||
+		diff.Memories.Items[0].ToRevision != 0 {
+		t.Fatal("receipt crossed a disconnect", diff.Memories, err)
 	}
 }
 

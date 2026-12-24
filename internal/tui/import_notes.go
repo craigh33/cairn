@@ -18,9 +18,10 @@ import (
 const topicKey = "claude-topics"
 
 type noteSource struct {
-	path   string
-	topics bool
-	states map[string]service.PrivateNoteStatus
+	path    string
+	topics  bool
+	states  map[string]service.PrivateNoteStatus
+	retired map[string]models.Retirement
 }
 
 func (m *Model) findTopics() tea.Cmd {
@@ -93,8 +94,12 @@ func (m *Model) scanNotes(w cli.Workspace, src noteSource) tea.Cmd {
 		}
 		defer db.DB.Close()
 		if src.topics {
+			src.retired, err = cli.KnownRetirements(ctx, db, w.Root)
+			if err != nil {
+				return result{err: err}
+			}
 			scope := models.Scope{Project: w.Project}
-			src.states, err = service.NewMemories(db).InspectNotes(ctx, scope, r.items)
+			src.states, err = service.NewMemories(db).WithRetirements(src.retired).InspectNotes(ctx, scope, r.items)
 		} else {
 			id := r.items[0].ID
 			plan, check := w.PrepareSelection(ctx, db, r.items, []string{id}, src.path)

@@ -191,6 +191,33 @@ func TestPrivateImportInspectNotes(t *testing.T) {
 	}
 }
 
+func TestInspectNotesRetirements(t *testing.T) {
+	t.Parallel()
+	item := noteCandidate("topic")
+	n := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
+	hashes, err := service.RetirementFingerprints(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewMemories(&importStore{}).WithRetirements(map[string]models.Retirement{
+		item.ID: {ID: item.ID, ScopeID: models.StableID("retired", item.Scope, ""), Revision: 1, Fingerprints: hashes},
+	})
+	for text, want := range map[string]service.PrivateNoteStatus{
+		n.Content:           service.NoteUnchanged,
+		"Edited topic":      service.NoteConflict,
+		"password: example": service.NoteBlocked,
+	} {
+		item.Files[0].Data = []byte(text)
+		states, err := svc.InspectNotes(t.Context(), item.Scope, []models.Artifact{item})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := states[item.ID]; got != want {
+			t.Errorf("retired topic classified as %q, want %q", got, want)
+		}
+	}
+}
+
 func TestPrivateConflictHasEverySelectedStatus(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -284,6 +311,31 @@ type savingImportStore struct {
 func (s *savingImportStore) Save(_ context.Context, changes []service.Change) error {
 	s.saved = changes
 	return nil
+}
+
+func TestPrivateImportExpiry(t *testing.T) {
+	t.Parallel()
+	const reviewed = "2030-01-01T00:00:00Z"
+	item := noteCandidate("a")
+	item.Expiry = &models.Expiry{At: reviewed}
+	db := &savingImportStore{}
+	svc := service.NewMemories(db)
+	plan, err := svc.PrepareImport(t.Context(), item.Scope, []models.Artifact{item}, []string{item.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item.Expiry.At = "2031-01-01T00:00:00Z"
+	notes := plan.Notes()
+	if notes[0].Expiry.At != reviewed {
+		t.Error("changing the source altered the reviewed expiry")
+	}
+	notes[0].Expiry.At = "2032-01-01T00:00:00Z"
+	if err := svc.ApplyImport(t.Context(), plan); err != nil {
+		t.Fatal(err)
+	}
+	if len(db.saved) != 1 || db.saved[0].Memory.Expiry.At != reviewed {
+		t.Error("saved a different expiry from the one reviewed")
+	}
 }
 
 func TestPrivateImportBatchRestrictions(t *testing.T) {

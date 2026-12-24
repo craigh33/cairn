@@ -64,8 +64,10 @@ func (s *Notes) RetirementMarker(ctx context.Context, n models.Memory) (models.R
 		ScopeID:      models.StableID("retired", n.Scope, ""),
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT accepted,'' FROM cairn_memory_history WHERE id=$1
+		AND NOT (channel=$3 AND checkout='command' AND accepted=id)
 		UNION ALL SELECT digest,'' FROM cairn_note_baselines WHERE id=$1
-		UNION ALL SELECT '',payload FROM cairn_revisions WHERE stream='' AND id=$1 AND version<$2`, n.ID, n.Revision)
+		UNION ALL SELECT '',payload FROM cairn_revisions WHERE stream='' AND id=$1 AND version<$2`,
+		n.ID, n.Revision, ReviewedFilePrefix+"command")
 	if err != nil {
 		return marker, failure(ctx)
 	}

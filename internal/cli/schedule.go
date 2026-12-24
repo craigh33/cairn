@@ -65,7 +65,7 @@ func (p SchedulePlan) Apply(ctx context.Context, open OpenStore) (scheduler.Stat
 		pending := len(r.Conflicts) - r.VaultConflicts + r.VaultPending + r.VaultMissing
 		return scheduler.Result{
 			Coalesced:   r.Coalesced,
-			Changes:     r.New + r.Updated,
+			Changes:     r.New + r.Updated + r.Retired,
 			Skipped:     r.Skipped + r.Withheld,
 			Published:   r.Published,
 			Pending:     pending + r.ModuleReview + r.HookReview,

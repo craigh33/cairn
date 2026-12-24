@@ -67,6 +67,7 @@ func memoryHistory(ctx context.Context, prefs config.Settings, db *repository.No
 			return h, errors.New("no such enabled module memory")
 		}
 		h.live = ModuleMemory{Module: sub.key(), Note: n, Providers: sub.Choice.Providers}
+		_, h.live.Pending = sub.State.Pending[n.ID]
 		h.stream = digestJSON([]string{h.library.storage, sub.binding()})
 		version = sub.Version
 	default:
@@ -141,13 +142,14 @@ func (h MemoryHistory) Diff(ctx context.Context, open OpenStore, from, to int64)
 
 // RevisionPlan binds a restore or clear operation to one exact review.
 type RevisionPlan struct {
-	ID         string   `json:"id"`
-	Version    int64    `json:"restore,omitempty"`
-	Clear      bool     `json:"clear,omitempty"`
-	Recipients []string `json:"eligible,omitempty"`
-	Portable   bool     `json:"portable,omitempty"`
-	Code       string   `json:"approval"`
-	summary    string
+	ID            string   `json:"id"`
+	Version       int64    `json:"restore,omitempty"`
+	Clear         bool     `json:"clear,omitempty"`
+	Recipients    []string `json:"eligible,omitempty"`
+	ProjectRecall string   `json:"project_recall,omitempty"`
+	Portable      bool     `json:"portable,omitempty"`
+	Code          string   `json:"approval"`
+	summary       string
 }
 
 // Summary shows the local effect and possible future delivery, including a private diff on restore.
@@ -164,10 +166,10 @@ func (h MemoryHistory) Review(ctx context.Context, open OpenStore, version int64
 
 func (h MemoryHistory) plan(ctx context.Context, prefs config.Settings, version int64) (RevisionPlan, error) {
 	p := RevisionPlan{ID: h.ID, Version: version, Clear: version == 0}
-	if len(h.Revisions) < 2 || h.store == "" {
+	switch {
+	case len(h.Revisions) < 2 || h.store == "":
 		return p, errors.New("no earlier versions retained")
-	}
-	if p.Clear {
+	case p.Clear:
 		p.summary = fmt.Sprintf(
 			"Clear %d previous versions of %s? Keep the current memory, comparison data and backups.",
 			len(h.Revisions)-1,
@@ -191,19 +193,33 @@ func (h MemoryHistory) plan(ctx context.Context, prefs config.Settings, version 
 	candidate.Note.Content = target.Note.Content
 	effect := "Create a new local revision under the current restrictions."
 	eligible := portableCandidate(candidate.Note)
-	if sub := h.library.find(candidate.Module); sub != nil {
+	switch {
+	case candidate.Pending:
+		eligible = false
+		effect = "Save a private correction. The source remains unchanged. Resolve the pending change before delivery."
+	case candidate.Module != "":
 		effect = "Save a private correction. The source remains unchanged."
-		if _, pending := sub.State.Pending[candidate.Note.ID]; pending {
-			eligible = false
-			effect += " Resolve the pending change before delivery."
-		}
-	} else if eligible && (a.Local || len(a.Providers) > 0) {
+	case eligible && (a.Local || len(a.Providers) > 0):
 		p.Portable = true
 		effect += " Eligible for copying to .cairn."
 	}
-	if candidate.Note.Expiry != nil && MemoryExpiries(ctx, prefs, []models.Memory{candidate.Note})[h.ID].Withheld {
+	var checkout ProjectSetup
+	project := prefs.Machine.Project
+	prefs.Config.ReadOnly = true
+	switch {
+	case candidate.Note.Expiry != nil && MemoryExpiries(ctx, prefs, []models.Memory{candidate.Note})[h.ID].Withheld:
 		eligible = false
 		effect += " The memory stays in Archive."
+	case project != "" && eligibleMemory(candidate.Note, models.Scope{Project: project}):
+		w := Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: project}
+		checkout = projectSetup(prefs, w)
+	}
+	if checkout.Access &&
+		(candidate.Module == "" || eligible && !slices.ContainsFunc(checkout.Agents, func(agent AgentSetup) bool {
+			return !a.allows(agent.Tool, candidate)
+		})) {
+		p.ProjectRecall = checkout.Project
+		effect += "\nProject recall · " + checkout.Project + " · Any local process in the approved checkout can search this note after sync."
 	}
 	if eligible {
 		p.Recipients = a.recipients(candidate)
@@ -214,7 +230,7 @@ func (h MemoryHistory) plan(ctx context.Context, prefs config.Settings, version 
 	}
 	p.summary = fmt.Sprintf("Restore %s from v%d?\n%s\nEligible for future sessions after sync · %s\n%s",
 		p.ID, p.Version, effect, cmp.Or(strings.Join(p.Recipients, ", "), "none"), diff)
-	p.Code = digestJSON([]any{h.key, p, raw})[:16]
+	p.Code = digestJSON([]any{h.key, p, raw, checkout, checkout.grant.access})[:16]
 	return p, nil
 }
 

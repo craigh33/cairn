@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
@@ -105,6 +107,24 @@ func TestAgentContext(t *testing.T) {
 	runProject(t, 0, "agent", "context", "codex", "--clear", "--apply")
 	if portableStart(t, "codex", startEvent) != original {
 		t.Fatal("clear failed")
+	}
+}
+
+func TestPreviewStartupExpiry(t *testing.T) {
+	switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Temporary guidance"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--at", "2100-01-01T00:00:00Z")...)
+	prefs := checkSyncProviders(t, "codex")
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)))
+		preview, err := cli.PreviewStartup(t.Context(), prefs, unavailable, "codex", nil)
+		if err != nil || len(preview.Records) != 0 {
+			t.Fatal("expired memory in preview", err)
+		}
+	})
+	if !strings.Contains(startWithStore(t, "codex", unavailable), "Temporary guidance") {
+		t.Fatal("preview changed expiry state")
 	}
 }
 

@@ -174,7 +174,7 @@ func (r *refresh) reportMissing(prefs config.Settings) {
 				continue
 			}
 		case claudeTool:
-			if !slices.Contains(prefs.Portable.Providers, claudeTool) {
+			if !prefs.Portable.ImportsClaudeTopics() {
 				continue
 			}
 		default:

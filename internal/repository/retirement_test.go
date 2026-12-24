@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -12,6 +13,39 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
+
+func TestRetirementMarker(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := open(t, driver)
+			id := models.StableID("command", models.Scope{}, "old decision")
+			n := models.Memory{Entry: models.Entry{
+				ID: id, Kind: models.Note, Path: "personal/notes/" + id + ".md",
+				Source: models.Origin{Tool: "codex", Format: "cairn-command"}, Revision: 1, Updated: time.Now().UTC(),
+			}, Content: "Old decision"}
+			h := repository.History{Channel: repository.ReviewedFilePrefix + "command", Root: "command", ID: id}
+			c := service.Comparison{Change: &service.Change{Memory: n}, Next: service.Agreement{Accepted: id}}
+			if err := db.CommitComparison(ctx, h, c); err != nil {
+				t.Fatal(err)
+			}
+			m, err := db.RetirementMarker(ctx, n)
+			if err != nil || !service.MatchesRetirement(m, n) {
+				t.Fatal("legacy command agreement blocked retirement", err)
+			}
+			h.Channel = "claude"
+			c.Change, c.Local = nil, n
+			if err = db.CommitComparison(ctx, h, c); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = db.RetirementMarker(ctx, n); err == nil {
+				t.Fatal("ignored an invalid ordinary agreement")
+			}
+		})
+	}
+}
 
 func TestRetire(t *testing.T) {
 	t.Parallel()
