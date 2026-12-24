@@ -195,7 +195,7 @@ func (p RepoPush) Apply(ctx context.Context, allowDelete bool) error {
 	return nil
 }
 
-func repoCommand() *cobra.Command {
+func repoCommand(open OpenStore) *cobra.Command {
 	var base, branch, folder, approve, commit string
 	var preview, remove, apply, jsonOut bool
 	group := &cobra.Command{Use: "repo", Short: "Back up portable files on a separate Git branch"}
@@ -252,7 +252,7 @@ func repoCommand() *cobra.Command {
 		}
 		return nil
 	}
-	group.AddCommand(bind, push, restore)
+	group.AddCommand(bind, push, restore, gitSyncCommand(open, &jsonOut))
 	return group
 }
 

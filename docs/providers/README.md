@@ -25,7 +25,7 @@ cairn sync --to codex,claude
 cairn sync --to codex,claude --apply
 ```
 
-**Review who can read your dotfiles.** Enabling sync copies eligible current and future memories into `.cairn` before offering them to agents. This includes eligible notes saved with `import --private`. Anyone with the files can read them. A [Git backup](../backup.md) requires a separate preview and approval. A hosted model may receive the text.
+**Review who can read your dotfiles.** Enabling sync copies eligible current and future memories into `.cairn` before offering them to agents. This includes eligible notes saved with `import --private`. Anyone with the files can read them. [Git backup](../backup.md) and [two-way Git sync](../backup.md#sync-two-machines) each require separate approval. A hosted model may receive the text.
 
 Cairn adds a command to each selected user file above. It leaves project files and instructions alone. Keep a trusted `cairn` on the client's PATH, check the linked approval steps and start a new session. If a hook file conflicts with the command, review the file before trying again.
 

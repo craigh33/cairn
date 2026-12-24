@@ -170,6 +170,17 @@ func TestDefaultReplacementCheckout(t *testing.T) {
 	approveDefault(t, "use", id, "codex")
 	args := []string{"use", id, "codex", "Prefer a short title."}
 	_, approval, _ := strings.Cut(defaultsCLI(t, 0, args...), "--approve ")
+	if err := os.Rename(filepath.Join(repo, ".git"), filepath.Join(home, "old-git")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, repo, ".git/HEAD", "new metadata")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	defaultsCLI(t, 1, append(args, "--approve", strings.TrimSpace(approval))...)
+	if len(listDefaults(t).Items[0].Targets) != 0 {
+		t.Fatal("replaced Git metadata inherited consent")
+	}
+	approveDefault(t, "use", id, "codex")
+	_, approval, _ = strings.Cut(defaultsCLI(t, 0, args...), "--approve ")
 	t.Chdir(home)
 	if err := os.Rename(repo, filepath.Join(home, "original")); err != nil {
 		t.Fatal(err)

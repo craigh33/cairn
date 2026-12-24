@@ -148,7 +148,7 @@ func (s *ModuleSkill) checkLocal(ctx context.Context, prefs config.Settings) {
 		if startErr != nil {
 			continue
 		}
-		group, checkErr := p.compare(item.ID, tool, files)
+		group, checkErr := p.compare(ctx, item.ID, tool, files)
 		if checkErr != nil || slices.ContainsFunc(group, func(c comparison) bool {
 			return c.old == nil || !bytes.Equal(c.file.Data, c.old) || !bytes.Equal(c.prior, c.stamp.Data)
 		}) {

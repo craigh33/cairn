@@ -26,6 +26,7 @@ const (
 	modulesPage       = "Modules"
 	connectModules    = "Connect these modules?"
 	cataloguePage     = "Choose modules"
+	pinnedSourcesPage = "Review sources"
 	moduleRecipients  = "Module recipients"
 	pendingPage       = "Module changes"
 	moduleOptions     = "Module options"
@@ -38,6 +39,7 @@ const (
 )
 
 type moduleState struct {
+	pins         []cli.SourceReview
 	descriptions map[string]string
 	selections   map[string]models.ModuleSelection
 	items        []cli.ModuleInfo
@@ -61,8 +63,8 @@ func (m *Model) moduleTitle() string {
 		name = "Local"
 	}
 	switch m.page {
-	case cataloguePage:
-		return cataloguePage
+	case cataloguePage, pinnedSourcesPage:
+		return m.page
 	case moduleRecipients, moduleOptions:
 		return m.page + " · " + m.modules.draft.ID
 	case modulesPage:
@@ -100,6 +102,8 @@ func (m *Model) moduleFooter() string {
 
 func (m *Model) moduleRows() []row {
 	switch m.page {
+	case pinnedSourcesPage:
+		return m.pinRows()
 	case cataloguePage, moduleOptions:
 		return m.catalogueRows()
 	case moduleRecipients, moduleSharing:
@@ -295,21 +299,52 @@ func (m *Model) reviewSource() tea.Cmd {
 	return m.run("Reading saved source", false, func(ctx context.Context) result {
 		saved, err := cli.InspectSource(ctx, key)
 		return result{err: err, apply: func(ui *Model) {
-			title := "Fetch this source for review?"
-			if saved.Local {
-				title = "Choose a local folder for this source?"
-			}
-			ui.ask(title, saved.Summary(), func() tea.Cmd {
-				ui.cancelPrompt()
-				if !saved.Local {
-					options := saved.Options("")
-					options.ReviewRevisions = ui.modules.current.ReviewRevisions
-					return ui.readSource(options)
-				}
-				return ui.sourceInput(&saved)
-			})
+			ui.confirmSource(saved)
 		}}
 	})
+}
+
+func (m *Model) confirmSource(saved cli.SourceReview) tea.Cmd {
+	if saved.Blocked != "" {
+		m.show(saved.Key, saved.Summary())
+		return nil
+	}
+	title := "Fetch this source for review?"
+	if saved.Local {
+		title = "Choose a local folder for this source?"
+	}
+	return m.ask(title, saved.Summary(), func() tea.Cmd {
+		m.cancelPrompt()
+		if !saved.Local {
+			options := saved.Options("")
+			options.ReviewRevisions = m.modules.current.ReviewRevisions
+			return m.readSource(options)
+		}
+		return m.sourceInput(&saved)
+	})
+}
+
+func (m *Model) reviewSources() tea.Cmd {
+	return m.input("Checkout or configuration directory · Enter for current folder", "", func(dir string) tea.Cmd {
+		m.cancelInput()
+		return m.run("Reading declarations", false, func(ctx context.Context) result {
+			reviews, err := cli.InspectSources(ctx, cmp.Or(dir, "."))
+			return result{err: err, apply: func(ui *Model) {
+				ui.modules.pins = reviews
+				ui.goTo(pinnedSourcesPage)
+				ui.status = "No hosts contacted · Enter to review one source"
+			}}
+		})
+	})
+}
+
+func (m *Model) pinRows() []row {
+	var rows []row
+	for _, review := range m.modules.pins {
+		rows = append(rows, row{label: review.Key, hint: cmp.Or(review.Blocked, review.Host+" · "+review.Ref),
+			open: func() tea.Cmd { return m.confirmSource(review) }})
+	}
+	return rows
 }
 
 func (m *Model) readSource(options cli.SourceOptions) tea.Cmd {

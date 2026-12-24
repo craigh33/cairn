@@ -115,6 +115,7 @@ type Model struct {
 	askFrom                     string
 	agents                      agentState
 	health                      healthState
+	team                        teamState
 	moduleProblem               string
 	claudeSkipped               bool
 	modules                     moduleState
@@ -127,6 +128,7 @@ type Model struct {
 	copies                      cli.PortableRules
 	switcher                    switchState
 	repair                      cli.ProjectSetup
+	binding                     cli.ProjectBinding
 	weather                     hillWeather
 	adoption                    cli.Adoption
 	overview                    []string
@@ -203,14 +205,19 @@ func openLibrary(ctx context.Context, open cli.OpenStore) result {
 	if prefs.Portable.Providers == nil && !cli.ProviderSyncEnabled(prefs) {
 		return firstChoice(ctx, prefs)
 	}
-	return synced(ctx, prefs, open, true)
+	report, menu, err := cli.SyncOverview(ctx, prefs, open, true)
+	return syncResult(ctx, report, menu, err)
 }
 
 func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore, publish bool) result {
-	report, menu, err := cli.SyncOverview(ctx, prefs, open, publish)
+	report, menu, err := cli.LocalOverview(ctx, prefs, open, publish)
 	if !publish && report.Coalesced {
 		return result{err: errors.New("refresh already running, review setup again")}
 	}
+	return syncResult(ctx, report, menu, err)
+}
+
+func syncResult(ctx context.Context, report cli.SyncReport, menu cli.Overview, err error) result {
 	if errors.Is(err, repository.ErrDatabaseUnavailable) {
 		return refreshed(ctx, "Database offline · g Manage access · r Retry", report)
 	}
@@ -232,6 +239,11 @@ func refreshStatus(report cli.SyncReport) string {
 		return report.Summary()
 	}
 	var parts []string
+	if report.GitUnavailable {
+		parts = append(parts, "Git sync unavailable · b Backup & automation")
+	} else if report.GitPending > 0 {
+		parts = append(parts, fmt.Sprintf("Git · %d need review · b Backup & automation", report.GitPending))
+	}
 	if report.HookReview > 0 {
 		parts = append(parts, fmt.Sprintf("Review startup hooks in Agents · %d missing or changed", report.HookReview))
 	}
@@ -331,6 +343,10 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 	}
 	// Outside a checkout, the portable library works without project access.
 	project, projectErr := cli.InspectProject(ctx)
+	scope, repo := prefs.Machine.Project, prefs.Machine.Repository
+	if projectErr == nil && project.BoundRepository != "" {
+		scope, repo = project.Project, project.BoundRepository
+	}
 	return result{apply: func(ui *Model) {
 		ui.repair = cli.ProjectSetup{}
 		if projectErr == nil {
@@ -339,13 +355,13 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 		ui.receivers, ui.savedFilters, ui.syncEnabled = receivers, filters, enabled
 		ui.overview = overviewLines(sources, report)
 		ui.reviewHint = ""
-		if ui.project != prefs.Machine.Project || ui.repo != prefs.Machine.Repository ||
+		if ui.project != scope || ui.repo != repo ||
 			ui.prefs.Config.Root != prefs.Config.Root {
 			ui.claudeSkipped = false
 		}
 		ui.prefs = prefs
 		ui.loadArtwork()
-		ui.project, ui.repo = prefs.Machine.Project, prefs.Machine.Repository
+		ui.project, ui.repo = scope, repo
 		ui.goTo(home)
 		ui.status = message
 	}}
@@ -365,6 +381,7 @@ func (m *Model) goTo(page string) {
 		m.vault = vaultState{}
 		m.switcher = switchState{}
 		m.defaults = defaultsState{}
+		m.team = teamState{}
 		m.conflicts = nil
 		m.rules = cli.PreferenceReview{}
 		m.foundRules = nil
@@ -603,7 +620,7 @@ func (m *Model) shortcut(key string) tea.Cmd {
 	case customise, filterPicker:
 		return m.filterKey(key)
 	case modulesPage,
-		cataloguePage,
+		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
 		pendingPage,
 		moduleUpdates,
@@ -626,7 +643,7 @@ func (m *Model) shortcut(key string) tea.Cmd {
 		return m.shareKey(key)
 	case providerSync:
 		return m.syncKey(key)
-	case destinations:
+	case destinations, teamItems:
 		return m.pickKey(key)
 	case adopt:
 		return m.adoptionKey(key)
@@ -750,11 +767,12 @@ func (m *Model) enter() tea.Cmd {
 	case home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
 		memoryHistory, revisionOptions,
 		healthPage, healthItems, healthReview,
+		teamPage, teamItems, teamReview,
 		expiryPage,
 		comparePage,
 		comparePick,
 		compareItems,
-		cataloguePage,
+		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
 		pendingPage,
 		moduleUpdates,
@@ -762,6 +780,7 @@ func (m *Model) enter() tea.Cmd {
 		moduleSkills,
 		moduleRules,
 		projectConnections,
+		projectRecognition,
 		moduleOptions:
 		return m.openPage()
 	case importGroups:
@@ -841,6 +860,12 @@ func (m *Model) noteKey(key string) tea.Cmd {
 }
 
 func (m *Model) pickKey(key string) tea.Cmd {
+	if m.page == teamItems {
+		if (key == keySpace || key == " ") && len(m.team.folders) == 0 && m.pos < len(m.team.items) {
+			return m.openPage()
+		}
+		return nil
+	}
 	if key == "c" && m.page == choose && m.source == firstRun && m.pos < len(config.Providers()) {
 		return m.customiseSync(config.Providers()[m.pos])
 	}
@@ -983,7 +1008,7 @@ func (m *Model) showShortcuts() {
 		moduleRules,
 		moduleOptions,
 		providerSync,
-		cataloguePage,
+		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
 		pendingPage:
 		m.show(shortcuts, m.footer()+"\n\n"+helpText)

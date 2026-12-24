@@ -146,7 +146,7 @@ func runSkill(ctx context.Context, open OpenStore, out io.Writer, action, tool, 
 		return err
 	}
 	if action == skillRefresh {
-		report, syncErr := SyncMemories(ctx, prefs, open)
+		report, syncErr := syncMemories(ctx, prefs, open, nil, true, false)
 		if syncErr != nil {
 			return syncErr
 		}

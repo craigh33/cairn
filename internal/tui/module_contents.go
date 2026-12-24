@@ -60,6 +60,7 @@ func (m *Model) moduleMenu() []row {
 		rows = append(rows, row{label: importFiles, hint: "Review before adding", open: m.detect})
 		rows = append(
 			rows,
+			row{label: pinnedSourcesPage, hint: "Pinned modules from a checkout", open: m.reviewSources},
 			row{
 				label: archivePage,
 				hint:  "Expired or held memories",

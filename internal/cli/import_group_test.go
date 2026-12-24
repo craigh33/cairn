@@ -16,6 +16,33 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+func TestGroupImportProject(t *testing.T) {
+	home, repo := switchHome(t)
+	approvedSource(t, "project", "bind", "garden")
+	path := noteFile(t, home, "decision.md", "Use native plants")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := cli.Workspace{Root: prefs.Config.Root, Tool: "codex", Repo: repo, Project: "garden"}
+	items, err := w.ReviewedFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := w.GroupImport(prefs, items, []string{items[0].ID}, path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := group.Preview(t.Context(), switchStore, false)
+	if err != nil || plan.New != 1 {
+		t.Fatal(err, plan.New)
+	}
+	approvedSource(t, "project", "undo")
+	if err = plan.Save(t.Context(), switchStore); err == nil {
+		t.Fatal("saved to a project after undoing its binding")
+	}
+}
+
 func TestGroupSyncSettings(t *testing.T) {
 	home, _ := switchHome(t)
 	path := noteFile(t, home, "decision.md", "Keep the original text")

@@ -39,6 +39,7 @@ func (m *Model) rememberPage(next string) {
 		fallthrough
 	case home,
 		advanced,
+		teamPage, teamItems, teamReview,
 		agentsPage,
 		agentPage,
 		agentItems,
@@ -53,9 +54,10 @@ func (m *Model) rememberPage(next string) {
 		moduleSkills,
 		moduleRules,
 		moduleOptions,
-		cataloguePage,
+		cataloguePage, pinnedSourcesPage,
 		pendingPage,
 		projectConnections,
+		projectRecognition,
 		memoryHistory,
 		notes,
 		providers:
@@ -105,7 +107,7 @@ func (m *Model) toolsRows() []row {
 	return []row{
 		{
 			label: automationScreen,
-			hint:  "Export, Git backup and schedules",
+			hint:  "Export, Git backup, two-way sync and schedules",
 			open:  func() tea.Cmd { m.goTo(automationScreen); return nil },
 		},
 		{label: "Project", hint: "Set scope for new memories", open: m.scope},
@@ -121,17 +123,25 @@ func (m *Model) toolsRows() []row {
 		{label: adopt, hint: "Review existing skills and files", open: m.discoverConfig},
 		{label: managed, hint: "Update agent files", open: m.managedFiles},
 		{label: "Memory conflicts", hint: "Resolve pending changes", open: m.openConflicts},
+		{label: teamPage, hint: "Offer or review project guidance", open: func() tea.Cmd {
+			m.goTo(teamPage)
+			return nil
+		}},
 	}
 }
 
 func (m *Model) overviewRows() []row {
 	switch m.page {
+	case teamPage, teamItems, teamReview:
+		return m.teamRows()
 	case healthPage, healthItems, healthReview:
 		return m.healthRows()
 	case advanced:
 		return m.toolsRows()
 	case projectConnections:
 		return m.repairRows()
+	case projectRecognition:
+		return m.projectRows()
 	}
 	items := m.modules.items
 	if len(items) == 0 {
@@ -188,16 +198,26 @@ func (m *Model) overviewRows() []row {
 	)
 	repair := m.repair.Attention()
 	attention := m.attentionRows(repair)
-	health := row{
+	if repair != "" {
+		rows = append(attention, rows...)
+	} else {
+		rows = append(rows, attention...)
+	}
+	rows = append(rows, row{
 		section: "Review",
 		label:   healthPage,
 		hint:    "Duplicates, conflicts and stale memories",
 		open:    m.openHealth,
+	})
+	if m.repair.Project != "" {
+		rows = append(rows, row{
+			section: "This checkout",
+			label:   projectRecognition,
+			hint:    "Match this checkout to a project",
+			open:    m.openProjectBinding,
+		})
 	}
-	if repair != "" {
-		return append(append(attention, rows...), health)
-	}
-	return append(append(rows, attention...), health)
+	return rows
 }
 
 func (m *Model) attentionRows(repair string) []row {

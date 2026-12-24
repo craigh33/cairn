@@ -138,6 +138,29 @@ func TestSwitchAntigravityMemory(t *testing.T) {
 	}
 }
 
+func TestAntigravityHook(t *testing.T) {
+	_, repo := gravityHome(t, gravity)
+	runProject(t, 0, "switch", gravity, "--capture", "--apply")
+	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	approvedSource(t, "project", "separate")
+	if projectStatus(t).Access {
+		t.Fatal("separate project inherited access")
+	}
+	t.Chdir(t.TempDir())
+	gravityHook(t, "capture", repo, nil)
+	if got := gravityHook(t, "session-start", repo, nil); got != "{}" {
+		t.Error("received startup guidance for the previous project")
+	}
+	t.Chdir(repo)
+	approvedSource(t, "project", "undo")
+	if got := suggestions(t); len(got.Items) != 0 {
+		t.Fatal("captured a preference for the previous project")
+	}
+	if got := gravityHook(t, "session-start", repo, nil); got == "{}" {
+		t.Fatal("undo did not restore reviewed project access")
+	}
+}
+
 func TestSwitchAntigravityScope(t *testing.T) {
 	home, repo := gravityHome(t, gravity)
 	runProject(t, 0, "switch", gravity, "--capture", "--apply")

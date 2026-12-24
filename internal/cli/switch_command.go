@@ -51,6 +51,11 @@ func SwitchProjects(ctx context.Context, open OpenStore) (SwitchScopes, error) {
 		names = append(names, choices.Synced)
 	}
 	firstPortable := len(names)
+	for _, p := range manifest.Projects {
+		if !slices.Contains(names, p.Project) {
+			names = append(names, p.Project)
+		}
+	}
 	for _, e := range manifest.Entries {
 		if e.Scope.Project != "" && (e.Kind == models.Note || e.Kind == models.Bundle) &&
 			!slices.Contains(names, e.Scope.Project) {

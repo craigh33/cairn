@@ -176,8 +176,12 @@ func reviewProject() (config.Settings, Workspace, error) {
 }
 
 func (w Workspace) checkGrant(prefs config.Settings) error {
-	if err := checkPrivateState(prefs.PrivateDir); err != nil {
+	choice, err := w.localProject(prefs)
+	if err != nil {
 		return err
+	}
+	if choice != "" && choice != w.Project {
+		return errors.New("the checkout is bound to another project")
 	}
 	grant, err := w.grant(prefs)
 	if err != nil {

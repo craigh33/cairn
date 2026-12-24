@@ -155,3 +155,29 @@ func TestManagedSecondMachine(t *testing.T) {
 		t.Fatal(warnings)
 	}
 }
+
+func TestManagedCheckout(t *testing.T) {
+	home, repo := switchHome(t)
+	projectSkill(t, repo, ".claude/skills", "check", "")
+	runRefresh(t)
+	runProject(t, 0, "switch", "codex", "--apply")
+	item := managedItem(t, cli.Workspace{Root: filepath.Join(home, ".cairn")})
+	write(t, home, ".cairn/"+item.Path+"/notes.md", "Changed")
+	write(t, repo, ".claude/skills/check/notes.md", "Changed")
+	opts := cli.SwitchOptions{Tool: "codex"}
+	plan, err := cli.PrepareSwitch(t.Context(), opts, switchStore)
+	if err != nil || len(plan.Skills) != 1 {
+		t.Fatal(plan.Notices, err)
+	}
+	if err = os.Rename(filepath.Join(repo, ".git"), filepath.Join(home, "old-git")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, repo, ".git/HEAD", "fixture")
+	if plan.Apply() == nil {
+		t.Fatal("approved files for a different checkout")
+	}
+	plan, err = cli.PrepareSwitch(t.Context(), opts, switchStore)
+	if err != nil || len(plan.Skills) != 0 || !strings.Contains(plan.Summary(), "baseline") {
+		t.Fatal(plan.Notices, err)
+	}
+}

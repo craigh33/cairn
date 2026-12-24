@@ -15,6 +15,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/gittransport"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -67,12 +68,16 @@ func defaultsProfile(prefs config.Settings) (string, error) {
 	return string(key), nil
 }
 
-func (w Workspace) defaultBinding() (string, error) {
-	directory, err := filesystem.DirectoryID(w.Repo)
+func (w Workspace) defaultBinding(ctx context.Context) (string, error) {
+	identity, err := gittransport.Checkout(ctx, w.Repo)
 	if err != nil {
 		return "", err
 	}
-	return models.StableID("defaults", models.Scope{Project: w.Project}, w.accessFile()+"\x00"+directory), nil
+	return models.StableID(
+		"defaults",
+		models.Scope{Project: w.Project},
+		w.accessFile()+"\x00"+digestJSON(identity),
+	), nil
 }
 
 func (w Workspace) readDefaults(
@@ -84,7 +89,7 @@ func (w Workspace) readDefaults(
 	if err != nil || profile == "" {
 		return service.Defaults{}, "", err
 	}
-	binding, err := w.defaultBinding()
+	binding, err := w.defaultBinding(ctx)
 	if err != nil {
 		return service.Defaults{}, "", err
 	}
@@ -179,7 +184,7 @@ func (r *DefaultReview) loadProject(
 	w Workspace,
 	db *repository.Notes,
 ) error {
-	binding, err := w.defaultBinding()
+	binding, err := w.defaultBinding(ctx)
 	if err != nil {
 		return err
 	}

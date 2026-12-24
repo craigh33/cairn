@@ -1,0 +1,264 @@
+package cli
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+
+	"github.com/craigh33/cairn/internal/backup"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository"
+)
+
+const gitFile = "git-sync.json"
+
+// GitStatus describes the local opt-in without probing the repository or store.
+type GitStatus struct {
+	Enabled bool           `json:"enabled"`
+	Paused  bool           `json:"paused"`
+	Binding backup.Binding `json:"-"`
+	Pending []string       `json:"pending,omitempty"`
+	Retry   bool           `json:"retry,omitempty"`
+}
+
+type gitState struct {
+	Binding    backup.Binding    `json:"binding"`
+	Storage    string            `json:"storage"`
+	Store      string            `json:"store"`
+	DatabaseID string            `json:"database_id,omitempty"`
+	RemoteID   string            `json:"remote_id,omitempty"`
+	Paused     bool              `json:"paused,omitempty"`
+	Head       string            `json:"head,omitempty"`
+	Agreement  map[string]string `json:"agreement,omitempty"`
+	Pending    []string          `json:"pending,omitempty"`
+	Journal    *gitReceipt       `json:"journal,omitempty"`
+}
+
+// Record keys and fingerprints. A successful push may have been interrupted before acknowledgement.
+type gitReceipt struct {
+	Modules   bool              `json:"modules,omitempty"`
+	Before    backup.Tips       `json:"before"`
+	Remote    string            `json:"remote"`
+	Commit    string            `json:"commit"`
+	Local     string            `json:"local"`
+	Outgoing  []string          `json:"outgoing,omitempty"`
+	Agreement map[string]string `json:"agreement,omitempty"`
+}
+
+func readGitState(prefs config.Settings) (gitState, []byte, error) {
+	var s gitState
+	if err := checkPrivateState(prefs.PrivateDir); err != nil {
+		return s, nil, err
+	}
+	data, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(gitFile)
+	if err != nil || !found {
+		return s, nil, err
+	}
+	if json.Unmarshal(data, &s) != nil ||
+		s.Binding.Remote != "" && (s.Binding.Validate() != nil || s.Store == "" || s.Storage == "") {
+		return gitState{}, data, errors.New("invalid Git sync settings, disconnect before reconnecting")
+	}
+	return s, data, nil
+}
+
+func (s *gitState) status() GitStatus {
+	return GitStatus{
+		Binding: s.Binding,
+		Enabled: s.Binding.Remote != "",
+		Paused:  s.Paused,
+		Pending: s.Pending,
+		Retry:   s.Journal != nil,
+	}
+}
+
+// GitSyncStatus reads the separate two-way settings, including when the remote is unavailable.
+func GitSyncStatus(prefs config.Settings) (GitStatus, error) {
+	s, _, err := readGitState(prefs)
+	return s.status(), err
+}
+
+func (s *gitState) bind(ctx context.Context, prefs config.Settings, db *repository.Notes, p *GitPlan) error {
+	store, err := db.StoreID(ctx)
+	if err != nil || store == "" {
+		return errors.New("run cairn sync before connecting Git")
+	}
+	if !p.initial {
+		if s.Binding.Remote == "" {
+			return errors.New("enable Git sync first")
+		}
+		return s.check(prefs, store)
+	}
+	if s.Binding.Remote != "" {
+		return errors.New("disconnect the current Git sync before changing destination")
+	}
+	b := p.Binding
+	b.Published = ""
+	b.Base = cmp.Or(b.Base, "main")
+	b.Branch = cmp.Or(b.Branch, "cairn")
+	b.Folder = cmp.Or(b.Folder, ".cairn")
+	if err = b.Validate(); err != nil {
+		return err
+	}
+	storage, err := syncStorage(prefs)
+	if err != nil {
+		return err
+	}
+	*s = gitState{Binding: b, Storage: storage, Store: store}
+	if prefs.Config.Driver == config.SQLite {
+		s.DatabaseID, err = filesystem.FileID(prefs.Config.Database)
+		if err != nil {
+			return err
+		}
+	}
+	if filepath.IsAbs(b.Remote) {
+		s.RemoteID, err = filesystem.DirectoryID(b.Remote)
+		if err != nil {
+			return errors.New("cannot verify local Git repository")
+		}
+	}
+	return s.check(prefs, store)
+}
+
+func (s *gitState) verify(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	prior []byte,
+	generation string,
+) error {
+	current, err := config.ReadSettings("")
+	if err != nil || current.Config != prefs.Config || current.PrivateDir != prefs.PrivateDir {
+		return errors.New("git sync library changed")
+	}
+	store, err := db.StoreID(ctx)
+	if err != nil {
+		return err
+	}
+	_, raw, err := readGitState(prefs)
+	if err != nil || !bytes.Equal(raw, prior) {
+		return errors.New("git sync consent changed, review again")
+	}
+	access, _, err := readAccess(prefs)
+	if err != nil || access.Generation != generation {
+		return errors.New("local agent access changed, review again")
+	}
+	return s.check(current, store)
+}
+
+func (s *gitState) check(prefs config.Settings, store string) error {
+	storage, err := syncStorage(prefs)
+	if err != nil || s.Storage != storage || s.Store != store || store == "" {
+		return errors.New("git sync storage changed, disconnect and review the library again")
+	}
+	if prefs.Config.Driver == config.SQLite {
+		id, e := filesystem.FileID(prefs.Config.Database)
+		if e != nil || s.DatabaseID != id {
+			return errors.New("local database changed, review Git sync again")
+		}
+	}
+	if filepath.IsAbs(s.Binding.Remote) {
+		key, e := filesystem.DirectoryID(s.Binding.Remote)
+		if e != nil || s.RemoteID != key {
+			return errors.New("git sync repository unavailable or replaced")
+		}
+	}
+	return nil
+}
+
+func (s *gitState) save(ctx context.Context, prefs config.Settings, prior []byte) ([]byte, error) {
+	next, err := json.Marshal(s)
+	if err != nil {
+		return nil, errors.New("cannot encode private Git sync state")
+	}
+	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, "git-sync.lock")
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	actual, _, err := filesystem.NewPlan(prefs.PrivateDir).Read(gitFile)
+	if err != nil || !bytes.Equal(actual, prior) {
+		return nil, errors.New("git sync consent changed, review again")
+	}
+	if bytes.Equal(next, actual) {
+		return actual, nil
+	}
+	return next, filesystem.ReplacePrivate(prefs.PrivateDir, gitFile, next, actual)
+}
+
+// PauseGitSync prevents further cycles while retaining the agreement.
+func PauseGitSync(ctx context.Context, prefs config.Settings) error {
+	s, raw, err := readGitState(prefs)
+	if err != nil || s.Binding.Remote == "" {
+		return err
+	}
+	s.Paused = true
+	_, err = s.save(ctx, prefs, raw)
+	return err
+}
+
+// DisconnectGitSync revokes only two-way sync and forgets the local agreement.
+func DisconnectGitSync(ctx context.Context, prefs config.Settings) error {
+	if err := checkPrivateState(prefs.PrivateDir); err != nil {
+		return err
+	}
+	raw, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(gitFile)
+	if err != nil || !found {
+		return err
+	}
+	var disconnected gitState
+	_, err = disconnected.save(ctx, prefs, raw)
+	return err
+}
+
+func (s *gitState) reconcile(
+	ctx context.Context,
+	db *repository.Notes,
+	local backup.Inventory,
+	x *backup.Exchange,
+	p *GitPlan,
+) (backup.Merge, error) {
+	j := s.Journal
+	if j != nil && x.Tips.Head == j.Commit && j.Remote == x.Remote.Digest() &&
+		(j.Commit != j.Before.Head || j.Local == local.Digest()) {
+		s.Agreement = j.Agreement
+	}
+	retired, err := db.Retirements(ctx)
+	if err != nil {
+		return backup.Merge{}, err
+	}
+	if s.Agreement == nil {
+		s.Agreement = make(map[string]string)
+	}
+	for id := range retired {
+		key := "entry/" + id
+		if !strings.HasPrefix(s.Agreement[key], "retired/") {
+			s.Agreement[key] = "retired/local"
+		}
+	}
+	// Replay a rejected publication only if both resulting inventories exactly match the approved transaction.
+	if !p.review && j != nil && j.Before == x.Tips && j.Local == local.Digest() {
+		retry := backup.Merge{
+			Local:     local,
+			Remote:    x.Remote,
+			Agreement: j.Agreement,
+			Outgoing:  j.Outgoing,
+			Pending:   s.Pending,
+		}
+		if retry.Replay(s.Agreement) == nil && retry.Remote.Digest() == j.Remote {
+			return retry, nil
+		}
+	}
+	m, err := backup.Reconcile(local, x.Remote, s.Agreement, p.review, p.choices)
+	if err != nil {
+		return backup.Merge{}, err
+	}
+	if len(m.Remote.Files) == 0 && len(m.Pending) == 0 {
+		m.Remote = m.Local
+	}
+	return m, nil
+}

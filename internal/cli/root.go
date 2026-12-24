@@ -32,11 +32,18 @@ Usage: cairn [--help | --version]
        cairn module disable-skills KEY [--approve CODE]
        cairn module review-revisions|auto-update KEY [--approve CODE]
        cairn module correct|copy|keep|accept|exclude KEY [--text TEXT] [--approve CODE]
+       cairn team list [--from FOLDER] | offer KEY... --output FOLDER
+       cairn team accept|keep KEY --from FOLDER [--to PROVIDER] [--approve CODE]
+       cairn team remove FILE --to PROVIDER [--approve CODE]
        cairn memory history ID [--diff A,B | --restore VERSION | --clear] [--approve CODE] [--json]
        cairn skill status|enable|disable|remove PROVIDER [--write] [--apply]
        cairn schedule status|enable|pause|resume|run|disable
        cairn config export DESTINATION
        cairn repo set|push|restore
+       cairn repo sync enable REMOTE [--base main] [--branch cairn] [--path .cairn] [--approve CODE]
+       cairn repo sync status|run|pause|disconnect
+       cairn repo sync review [--diff KEY | --local KEY | --remote KEY] [--approve CODE]
+       cairn project status|bind [PROJECT]|separate|skip|undo [--approve CODE] [--json]
        cairn conflicts [--report] [--file FILE [--from PROVIDER] [--project NAME]] [--json]
        cairn conflicts KEY [--file FILE [--from PROVIDER] [--project NAME]]
        cairn conflicts KEY --keep mine|incoming|defer [--approve CODE]

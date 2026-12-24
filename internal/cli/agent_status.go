@@ -29,6 +29,9 @@ type ProjectSetup struct {
 	Access  bool         `json:"access"`
 	Agents  []AgentSetup `json:"agents"`
 
+	// BoundRepository is the local checkout selected through project recognition.
+	BoundRepository string `json:"-"`
+
 	grant projectGrant
 }
 
@@ -132,8 +135,7 @@ func projectSetup(prefs config.Settings, w Workspace) ProjectSetup {
 			mode, _, _ := receipts.ReadLimit(w.startupFile(tool), setupFileLimit)
 			a.Capture = bytes.Equal(mode, setup.grant.hook(tool, true))
 			a.Startup = a.Capture || bytes.Equal(mode, setup.grant.hook(tool, false))
-			id := "builtin-cairn-" + setup.grant.checkout
-			name := w.managedReceipt(w.Repo, id, tool, file)
+			name := w.managedReceipt(w.Repo, recallReceipt, tool, file, setup.grant.checkout)
 			a.baseline, a.Managed, _ = receipts.ReadLimit(name, setupFileLimit)
 		}
 		if a.Managed && a.Skill == fileCurrent && plan.CheckBundle(path.Dir(file), skill.Files, true) != nil {
@@ -290,7 +292,11 @@ func InspectProject(ctx context.Context) (ProjectSetup, error) {
 	if err != nil {
 		return ProjectSetup{}, err
 	}
-	return projectSetup(prefs, w), ctx.Err()
+	setup := projectSetup(prefs, w)
+	if w.bound {
+		setup.BoundRepository = w.Repo
+	}
+	return setup, ctx.Err()
 }
 
 func agentStatusCommand(out, diagnostics io.Writer) *cobra.Command {

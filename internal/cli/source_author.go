@@ -111,25 +111,42 @@ func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, o
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Module %q · %s/cairn.json · cairn.modules.json\n", draft.Module.Name, draft.Module.Path)
-	if o.approval == "" {
-		b.WriteString(
-			"Review all text, scripts, attribution and redistribution rights. Git readers can see the whole repository and its history.\n",
+	if o.approval != "" {
+		_, err = fmt.Fprintf(
+			out,
+			"%sSaved locally. Review with cairn source check %q before committing.\n",
+			b.String(),
+			dir,
 		)
-		for _, old := range draft.Previous {
-			if !slices.ContainsFunc(
-				draft.Module.Entries,
-				func(a models.Artifact) bool { return a.ID == old.ID && a.Revision == old.Revision },
-			) {
-				describeSource(&b, "Previous", old)
-			}
-		}
-		for _, item := range draft.Module.Entries {
-			describeSource(&b, "Proposed", item)
-		}
-		fmt.Fprintf(&b, "Preview only. Repeat with --approve %s\n", draft.Code)
-	} else {
-		fmt.Fprintf(&b, "Saved locally. Review with cairn source check %q before committing.\n", dir)
+		return err
 	}
+	b.WriteString(
+		"Review all text, scripts, attribution and redistribution rights. Git readers can see the whole repository and its history.\n",
+	)
+	label := "Previous"
+	if o.repair {
+		label = "On disk"
+		b.WriteString(
+			"Review edits against the last commit or a saved copy. The manifest records a revision and digest only.\n",
+		)
+	}
+	for _, old := range draft.Previous {
+		i := slices.IndexFunc(draft.Module.Entries, func(a models.Artifact) bool { return a.ID == old.ID })
+		switch {
+		case i < 0:
+			describeSource(&b, label, old)
+		case draft.Module.Entries[i].Revision == old.Revision:
+			continue
+		case o.repair && !slices.ContainsFunc(items, func(item models.Artifact) bool { return item.ID == old.ID }):
+			fmt.Fprintf(&b, "Recorded %s r%d\n", old.ID, old.Revision)
+		default:
+			describeSource(&b, label, old)
+		}
+	}
+	for _, item := range draft.Module.Entries {
+		describeSource(&b, "Proposed", item)
+	}
+	fmt.Fprintf(&b, "Preview only. Repeat with --approve %s\n", draft.Code)
 	_, err = io.WriteString(out, b.String())
 	return err
 }

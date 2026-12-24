@@ -16,6 +16,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/gittransport"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -49,7 +50,7 @@ func (w Workspace) recallSkill() models.Artifact {
 	}, Files: []models.File{{Path: "SKILL.md", Data: []byte(agentSkill)}}}
 }
 
-// This key also identifies stored preferences and handoffs. Keep it stable
+// This key also identifies stored preferences. Keep it stable
 // across a fresh approval for the same project, library and repository path.
 func (w Workspace) accessFile() string {
 	return fmt.Sprintf(
@@ -67,7 +68,7 @@ type projectGrant struct {
 // Only machine-local receipts depend on the directory identity and storage.
 // The library can still be absent when the user first connects a project.
 func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
-	checkout, err := filesystem.DirectoryID(w.Repo)
+	identity, err := gittransport.Checkout(context.Background(), w.Repo)
 	if err != nil {
 		return projectGrant{}, err
 	}
@@ -75,6 +76,7 @@ func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
 	if err != nil {
 		return projectGrant{}, err
 	}
+	checkout := digestJSON(identity)
 	key := w.accessFile() + "\x00" + checkout + "\x00" + storage
 	return projectGrant{checkout: checkout, storage: storage, access: digest([]byte(key))}, nil
 }
@@ -97,6 +99,14 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 			return Workspace{}, errors.New("choose a valid project name")
 		}
 		w.Project = project
+		return w, nil
+	}
+	choice, err := w.localProject(prefs)
+	if err != nil {
+		return Workspace{}, err
+	}
+	if choice != "" {
+		w.Project, w.bound = choice, true
 	} else if prefs.Machine.Repository == w.Repo {
 		w.Project = prefs.Machine.Project
 	} else if hint := w.checkoutHint(prefs); hint.Project != "" {
@@ -194,7 +204,7 @@ func runAgent(
 	defer db.DB.Close()
 	switch action {
 	case handoff, wrapUp, clearHandoff:
-		return w.projectHandoff(ctx, db, action, args, out)
+		return w.projectHandoff(ctx, prefs, db, action, args, out)
 	case cmdSearch:
 		return projectMemory(ctx, db, prefs, w, action, args, out)
 	}

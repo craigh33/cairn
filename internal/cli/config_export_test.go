@@ -173,6 +173,8 @@ func TestConfigExportCorrection(t *testing.T) {
 		t.Fatal(text)
 	}
 	references := t.TempDir()
+	runProject(t, 1, "config", "export", references, "--module", "author/team", "--pin-for-sharing", "--apply")
+	runProject(t, 1, "config", "export", references, "--references", "--pin", "--apply")
 	runProject(t, 0, "config", "export", references, "--references", "--apply")
 	if files, e := os.ReadDir(references); e != nil || len(files) != 1 || files[0].Name() != "cairn.json" {
 		t.Fatal("exported an unselected correction", files, e)

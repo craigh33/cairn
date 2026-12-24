@@ -115,10 +115,19 @@ func Publish(ctx context.Context, b Binding, files Inventory, approval string, r
 	if err != nil {
 		return "", err
 	}
-	if tips, lookupErr := g.lookup(ctx); lookupErr != nil || tips != p.Tips {
+	return g.send(ctx, commit, nil)
+}
+
+func (g *checkout) send(ctx context.Context, commit string, verify func() error) (string, error) {
+	if tips, lookupErr := g.lookup(ctx); lookupErr != nil || tips != g.tips {
 		return "", errors.New("backup repository changed, preview again")
 	}
-	if _, err = g.git(
+	if verify != nil {
+		if err := verify(); err != nil {
+			return "", err
+		}
+	}
+	if _, err := g.git(
 		ctx,
 		"push",
 		"--no-verify",
@@ -126,7 +135,7 @@ func Publish(ctx context.Context, b Binding, files Inventory, approval string, r
 		"--recurse-submodules=no",
 		"--",
 		g.address,
-		commit+":"+heads+b.Branch,
+		commit+":"+heads+g.binding.Branch,
 	); err != nil {
 		return "", errors.New("push rejected, inspect branch and authentication, then preview again")
 	}
@@ -190,6 +199,10 @@ func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
 	if g.tips.Head == "" || !g.owned[manifestName] {
 		return Inventory{}, "", errors.New("backup branch has no portable configuration")
 	}
+	return g.inventory(ctx)
+}
+
+func (g *checkout) inventory(ctx context.Context) (Inventory, string, error) {
 	var inv Inventory
 	var size int
 	for name, fingerprint := range g.files {
@@ -206,11 +219,11 @@ func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
 			models.File{Path: name, Data: data, Executable: strings.HasPrefix(fingerprint, executableFile+",")},
 		)
 	}
-	if err = inv.validate(); err != nil {
+	if err := inv.validate(); err != nil {
 		return Inventory{}, "", err
 	}
 	dir := filepath.Join(g.dir, "restore")
-	if err = writeFiles(ctx, dir, inv); err != nil {
+	if err := writeFiles(ctx, dir, inv); err != nil {
 		return Inventory{}, "", err
 	}
 	prefs, err := config.ReadSettings(dir)

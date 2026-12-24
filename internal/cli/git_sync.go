@@ -1,0 +1,341 @@
+package cli
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/aymanbagabas/go-udiff"
+
+	"github.com/craigh33/cairn/internal/backup"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository"
+)
+
+// GitPlan is the review of one portable exchange. Private paths stay out of JSON.
+type GitPlan struct {
+	Binding     backup.Binding `json:"-"`
+	Destination string         `json:"destination"`
+	Branch      string         `json:"branch"`
+	Folder      string         `json:"folder"`
+	Incoming    []string       `json:"incoming,omitempty"`
+	Outgoing    []string       `json:"outgoing,omitempty"`
+	Pending     []string       `json:"pending,omitempty"`
+	Items       []string       `json:"items,omitempty"`
+	Modules     []string       `json:"changed_modules,omitempty"`
+	Recipients  []string       `json:"recipients,omitempty"`
+	Code        string         `json:"approval"`
+
+	review        bool
+	initial       bool
+	choices       map[string]string
+	local, remote backup.Inventory
+}
+
+// Summary lists changes and the audience for this and subsequent syncs.
+func (p *GitPlan) Summary() string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "Two-way Git sync · %s · %s · %s\n", p.Destination, p.Branch, p.Folder)
+	fmt.Fprintf(
+		&out,
+		"Repository readers can see portable files and history. Local agents · %s (local filters apply)\n",
+		cmp.Or(strings.Join(p.Recipients, ", "), "none"),
+	)
+	fmt.Fprintln(
+		&out,
+		"Opening Cairn, sync and scheduled refresh may publish future portable notes and retirements. New skills, settings and module references need review. Local approvals stay here.",
+	)
+	fmt.Fprintf(
+		&out,
+		"Receive · %s\nPublish · %s",
+		cmp.Or(strings.Join(p.Incoming, ", "), "none"),
+		cmp.Or(strings.Join(p.Outgoing, ", "), "none"),
+	)
+	if len(p.Modules) > 0 {
+		fmt.Fprintf(
+			&out,
+			"\nChanged subscriptions · %s\nPrevious delivery stops. Managed skills are withdrawn. Review local module access separately.",
+			strings.Join(p.Modules, ", "),
+		)
+	}
+	if len(p.Pending) > 0 {
+		fmt.Fprintf(
+			&out,
+			"\nKeep both pending · %s\nUse cairn repo sync review --local KEY or --remote KEY to choose a side.",
+			strings.Join(p.Pending, ", "),
+		)
+	}
+	for _, item := range p.Items {
+		fmt.Fprintf(&out, "\n%s", item)
+	}
+	return out.String()
+}
+
+// Diff shows a single portable change only when specifically requested.
+func (p *GitPlan) Diff(key string) (string, error) {
+	if !p.review || !slices.Contains(slices.Concat(p.Incoming, p.Outgoing, p.Pending), key) {
+		return "", errors.New("select an item from the Git sync review")
+	}
+	left, err := p.local.ItemFiles(key)
+	if err != nil {
+		return "", err
+	}
+	right, err := p.remote.ItemFiles(key)
+	if err != nil {
+		return "", err
+	}
+	names := slices.Concat(slices.Collect(maps.Keys(left)), slices.Collect(maps.Keys(right)))
+	slices.Sort(names)
+	var out strings.Builder
+	for _, name := range slices.Compact(names) {
+		a, b := left[name], right[name]
+		if a.Executable != b.Executable {
+			fmt.Fprintf(&out, "%s · executable local %t, remote %t\n", name, a.Executable, b.Executable)
+		}
+		if !utf8.Valid(a.Data) || !utf8.Valid(b.Data) || bytes.IndexByte(a.Data, 0) >= 0 ||
+			bytes.IndexByte(b.Data, 0) >= 0 {
+			fmt.Fprintf(&out, "%s · binary file omitted\n", name)
+			continue
+		}
+		out.WriteString(udiff.Unified("local/"+name, "remote/"+name, string(a.Data), string(b.Data)))
+	}
+	return reviewText(out.String()), nil
+}
+
+// PrepareGitSync previews initial setup or, with an empty binding, the current connection.
+func PrepareGitSync(
+	ctx context.Context,
+	open OpenStore,
+	binding backup.Binding,
+	choices ...map[string]string,
+) (GitPlan, error) {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return GitPlan{}, err
+	}
+	cfg := prefs.Config
+	cfg.ReadOnly = true
+	db, err := open(ctx, cfg)
+	if err != nil {
+		return GitPlan{}, err
+	}
+	defer db.DB.Close()
+	p := GitPlan{Binding: binding, review: true, initial: binding.Remote != ""}
+	if len(choices) > 1 {
+		return GitPlan{}, errors.New("provide one set of Git sync choices")
+	}
+	if len(choices) > 0 {
+		p.choices = maps.Clone(choices[0])
+	}
+	err = p.exchange(ctx, prefs, db)
+	return p, err
+}
+
+// Apply reopens both sides and checks the review again before recording consent.
+func (p *GitPlan) Apply(ctx context.Context, open OpenStore) error {
+	if !p.review || p.Code == "" {
+		return errors.New("preview Git sync before approving")
+	}
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return err
+	}
+	review := *p
+	return review.run(ctx, prefs, open)
+}
+
+// RunGitSync runs an already enabled connection without approving any pending items.
+func RunGitSync(ctx context.Context, prefs config.Settings, open OpenStore) (GitStatus, error) {
+	status, err := GitSyncStatus(prefs)
+	if err != nil || !status.Enabled || status.Paused {
+		return status, err
+	}
+	var p GitPlan
+	if err = p.run(ctx, prefs, open); err != nil {
+		return status, err
+	}
+	return GitSyncStatus(prefs)
+}
+
+func (p *GitPlan) run(ctx context.Context, prefs config.Settings, open OpenStore) error {
+	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, "refresh.lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	db, err := GuardDelivery(open)(ctx, prefs.Config)
+	if err != nil {
+		return err
+	}
+	defer db.DB.Close()
+	return p.exchange(ctx, prefs, db)
+}
+
+// exchange runs under refresh.lock for writes. Never hold the consent lock during a fetch.
+func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repository.Notes) error {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	state, prior, err := readGitState(prefs)
+	if err != nil {
+		return err
+	}
+	if !p.review && (state.Paused || state.Binding.Remote == "") {
+		return nil
+	}
+	if err = state.bind(ctx, prefs, db, p); err != nil {
+		return err
+	}
+	local, err := backup.Build(ctx, prefs, backup.Selection{All: true}, nil)
+	if err != nil {
+		return err
+	}
+	x, err := backup.OpenExchange(ctx, state.Binding, state.Head != "")
+	if err != nil {
+		return err
+	}
+	defer x.Close()
+	m, err := state.reconcile(ctx, db, local, x, p)
+	if err != nil {
+		return err
+	}
+	p.Incoming, p.Outgoing, p.Pending = m.Incoming, m.Outgoing, m.Pending
+	install, err := state.prepareInstall(prefs, local, m.Local)
+	if err != nil {
+		return err
+	}
+	defer install.Close()
+	commit, err := x.Stage(ctx, m.Remote)
+	if err != nil {
+		return err
+	}
+	access, raw, err := readAccess(prefs)
+	if err != nil {
+		return err
+	}
+	if p.review {
+		approved := p.Code
+		p.describe(state.Binding, local, x.Remote, access.Providers)
+		p.Modules = slices.Sorted(maps.Keys(install.grants))
+		p.Code = digestJSON([]any{"git-sync", state, prior, raw, install.grants, x.Tips, local.Digest(), m.Local.Digest(), m.Remote.Digest(), p.choices})[:16]
+		if approved == "" {
+			return nil
+		}
+		if approved != p.Code {
+			return errors.New("git sync review changed, preview again")
+		}
+	}
+	if err = x.Check(ctx); err != nil {
+		return err
+	}
+	state.Head = x.Tips.Head
+	return state.commit(ctx, prefs, db, prior, access.Generation, install, x, m, commit)
+}
+
+func (p *GitPlan) describe(b backup.Binding, local, remote backup.Inventory, providers []string) {
+	p.local, p.remote = local, remote
+	p.Binding, p.Destination, p.Branch, p.Folder, p.Recipients = b, b.Remote, b.Branch, b.Folder, providers
+	if filepath.IsAbs(b.Remote) {
+		p.Destination = "[local repository]"
+	}
+	keys := slices.Concat(p.Incoming, p.Outgoing, p.Pending)
+	slices.Sort(keys)
+	p.Items = nil
+	left, right := local.Descriptions(), remote.Descriptions()
+	for _, key := range slices.Compact(keys) {
+		item := fmt.Sprintf("%s · local %s · remote %s", key, cmp.Or(left[key], "absent"), cmp.Or(right[key], "absent"))
+		if side := p.choices[key]; side != "" {
+			item += " · keep " + side
+		}
+		p.Items = append(p.Items, item)
+	}
+}
+
+func (s *gitState) commit(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	prior []byte,
+	generation string,
+	install gitInstall,
+	x *backup.Exchange,
+	m backup.Merge,
+	commit string,
+) error {
+	if err := s.verify(ctx, prefs, db, prior, generation); err != nil {
+		return err
+	}
+	err := install.Check(ctx, false)
+	if err != nil {
+		return err
+	}
+	retry := s.Journal != nil
+	cleanup := len(install.grants) > 0 || retry && s.Journal.Modules
+	s.Paused, s.Pending = false, m.Pending
+	changed := len(m.Incoming) > 0 || commit != x.Tips.Head
+	if changed {
+		s.Journal = &gitReceipt{
+			Before:    x.Tips,
+			Modules:   cleanup,
+			Commit:    commit,
+			Local:     m.Local.Digest(),
+			Remote:    m.Remote.Digest(),
+			Outgoing:  m.Outgoing,
+			Agreement: m.Agreement,
+		}
+		prior, err = s.save(ctx, prefs, prior)
+		if err != nil {
+			return err
+		}
+		if err = install.apply(ctx, prefs, m.Incoming); err != nil {
+			return err
+		}
+	}
+	if cleanup {
+		if err = afterModuleChange(ctx, prefs, nil); err != nil {
+			return err
+		}
+	}
+	preflight := func() error {
+		if issue := install.Check(ctx, true); issue != nil {
+			return issue
+		}
+		return s.verify(ctx, prefs, db, prior, generation)
+	}
+	if changed || retry {
+		err = x.Send(ctx, preflight)
+	}
+	if len(m.Incoming) > 0 || retry {
+		err = errors.Join(err, refreshGitLibrary(ctx, prefs, db))
+	}
+	if err != nil {
+		return err
+	}
+	s.Head, s.Agreement, s.Journal = commit, m.Agreement, nil
+	_, err = s.save(ctx, prefs, prior)
+	return err
+}
+
+func refreshGitLibrary(ctx context.Context, prefs config.Settings, db *repository.Notes) error {
+	current, err := config.ReadSettings("")
+	if err != nil || current.Config != prefs.Config {
+		return errors.New("local library changed, run cairn sync")
+	}
+	notes, err := db.ListAll(ctx)
+	if err != nil {
+		return err
+	}
+	report, err := refreshNotes(ctx, current, db, notes, Workspace{})
+	if err != nil {
+		return err
+	}
+	return publishMemories(ctx, current, db, &report)
+}

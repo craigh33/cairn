@@ -58,6 +58,30 @@ func TestSourceAuthorCommands(t *testing.T) {
 	runProject(t, 1, args...)
 }
 
+func TestPublish(t *testing.T) {
+	home, _ := switchHome(t)
+	dir := filepath.Join(home, "source")
+	file := noteFile(t, home, "checks.md", "Check the old behaviour")
+	create := []string{"source", "init", dir, "--module", "review", "--file", "checks=" + file}
+	approvedSource(t, create...)
+	const name = "modules/review/memories/checks.md"
+	write(t, dir, name, "Retry an upload")
+	repair := []string{"source", "init", dir, "--module", "review", "--repair"}
+	preview := runProject(t, 0, repair...)
+	if strings.Count(preview, "Retry an upload") != 1 || !strings.Contains(preview, "checks r1") ||
+		!strings.Contains(preview, "checks r2") || strings.Contains(preview, "Previous memories") {
+		t.Fatal(preview)
+	}
+	stale := reviewedSource(t, repair...)
+	write(t, dir, name, "Retry only once")
+	runProject(t, 1, stale...)
+	approvedSource(t, repair...)
+	replace := runProject(t, 0, create...)
+	if !strings.Contains(replace, "Retry only once") || !strings.Contains(replace, "Check the old behaviour") {
+		t.Fatal(replace)
+	}
+}
+
 func TestSourceCheckExample(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "team")

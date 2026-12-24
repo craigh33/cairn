@@ -55,10 +55,11 @@ type Entry struct {
 
 // Manifest indexes the selected content of a portable checkout.
 type Manifest struct {
-	Version int          `json:"version"`
-	Entries []Entry      `json:"entries"`
-	Plugins []Plugin     `json:"plugins,omitempty"`
-	Retired []Retirement `json:"retired,omitempty"`
+	Version  int               `json:"version"`
+	Entries  []Entry           `json:"entries"`
+	Plugins  []Plugin          `json:"plugins,omitempty"`
+	Retired  []Retirement      `json:"retired,omitempty"`
+	Projects []ProjectIdentity `json:"projects,omitempty"`
 }
 
 // Retirement identifies the known versions of one withdrawn local note.
@@ -219,6 +220,9 @@ func (m Manifest) Validate() error {
 		return errors.New("unsupported manifest version or missing entries")
 	}
 	if err := validatePlugins(m.Plugins); err != nil {
+		return err
+	}
+	if err := validateProjects(m.Projects); err != nil {
 		return err
 	}
 	ids, paths := map[string]bool{}, map[string]bool{}

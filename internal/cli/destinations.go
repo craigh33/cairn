@@ -14,6 +14,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/gittransport"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -39,6 +40,7 @@ type Updates struct {
 type pendingFiles struct {
 	Updates
 
+	checkout  string
 	workspace Workspace
 	prefs     config.Settings
 	items     []models.Artifact
@@ -152,7 +154,7 @@ func (p *pendingFiles) queueWithReceipt(ctx context.Context, item models.Artifac
 		p.Notices = append(p.Notices, label+err.Error())
 		return ctx.Err()
 	}
-	group, err := p.compare(id, tool, files)
+	group, err := p.compare(ctx, id, tool, files)
 	if err != nil {
 		p.Notices = append(p.Notices, label+err.Error())
 		return ctx.Err()
@@ -193,12 +195,24 @@ type comparison struct {
 	old, prior  []byte
 }
 
-func (w Workspace) managedReceipt(destination, id, tool, file string) string {
+const recallReceipt = "builtin-cairn"
+
+func (w Workspace) managedReceipt(destination, id, tool, file, checkout string) string {
 	key := strings.Join([]string{w.Root, destination, w.Project, id, tool, file}, "\x00")
+	if checkout != "" {
+		key += "\x00" + checkout
+	}
 	return fmt.Sprintf("managed/%x.sha256", sha256.Sum256([]byte(key)))
 }
 
-func (p *pendingFiles) compare(id, tool string, files []models.File) ([]comparison, error) {
+func (p *pendingFiles) compare(ctx context.Context, id, tool string, files []models.File) ([]comparison, error) {
+	if p.workspace.Project != "" && p.checkout == "" {
+		var err error
+		p.checkout, err = p.workspace.managedCheckout(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var group []comparison
 	var originals []models.File
 	for _, file := range files {
@@ -206,7 +220,7 @@ func (p *pendingFiles) compare(id, tool string, files []models.File) ([]comparis
 		if err != nil {
 			return nil, err
 		}
-		name := p.workspace.managedReceipt(p.Destination, id, tool, file.Path)
+		name := p.workspace.managedReceipt(p.Destination, id, tool, file.Path, p.checkout)
 		prior, known, err := p.receipts.Read(name)
 		if err != nil {
 			return nil, err
@@ -225,6 +239,30 @@ func (p *pendingFiles) compare(id, tool string, files []models.File) ([]comparis
 		group = append(group, comparison{file, models.File{Path: name, Data: digest(file.Data)}, old, prior})
 	}
 	return group, p.plan.CheckSkills(originals)
+}
+
+func (w Workspace) managedCheckout(ctx context.Context) (string, error) {
+	if identity, err := gittransport.Checkout(ctx, w.Repo); err == nil {
+		return digestJSON(identity), nil
+	}
+	// Manually managed folders may have no Git metadata or an unresolved worktree pointer.
+	dir, err := filesystem.DirectoryID(w.Repo)
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Join(w.Repo, ".git")
+	info, err := os.Lstat(name)
+	if os.IsNotExist(err) {
+		return digestJSON(dir), ctx.Err()
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("cannot verify the project directory")
+	}
+	marker, err := filesystem.FileID(name)
+	if err != nil {
+		return "", err
+	}
+	return digestJSON([]string{dir, marker}), ctx.Err()
 }
 
 func executableAt(dir, name string) bool {
@@ -260,7 +298,7 @@ func (w Workspace) recordAdoption(ctx context.Context, items []models.Artifact) 
 			return rootErr
 		}
 		p.Review = Review{Destination: root, plan: filesystem.NewPlan(root)}
-		group, checkErr := p.compare(item.ID, w.Tool, files)
+		group, checkErr := p.compare(ctx, item.ID, w.Tool, files)
 		if checkErr != nil {
 			continue
 		}

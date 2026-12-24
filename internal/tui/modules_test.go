@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -12,6 +13,41 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/pkg/models"
 )
+
+func TestReviewSources(t *testing.T) {
+	s, home := fresh(t)
+	ref := strings.Repeat("a", 40)
+	raw := `{"version":2,"entries":[],"plugins":[{"id":"team","repo":"acme/team","ref":"` + ref + `","modules":[{"id":"rules","enabled":true,"providers":["codex"]},{"id":"other","enabled":false}]}]}`
+	fixture(t, home, "team/.cairn/cairn.json", raw)
+	s.complete(s.model.Init())
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyPgDown)
+	s.press(tea.KeyUp)
+	s.show("› Review sources")
+	s.press(tea.KeyEnter)
+	s.model.Update(tea.PasteMsg{Content: filepath.Join(home, "team")})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("No hosts contacted")
+	s.show("team/rules")
+	s.show("Disabled")
+	s.press(tea.KeyEnter)
+	s.show("Fetch this source for review?")
+	s.show("github.com")
+	s.show(ref)
+	s.show("Intended agents  codex")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.show("Disabled in the checkout")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	if data, err := os.ReadFile(
+		filepath.Join(home, ".cairn/cairn.json"),
+	); err == nil &&
+		strings.Contains(string(data), "acme/team") {
+		t.Fatal("review subscribed automatically")
+	}
+}
 
 func TestModules(t *testing.T) {
 	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")

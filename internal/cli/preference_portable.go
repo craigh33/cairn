@@ -28,10 +28,15 @@ type PortableRules struct {
 	file              dotfiles.PreferenceCopies
 	raw               []byte
 	checkout, library string
+	source            string
 }
 
 // Portable loads only the bound project's copies. No copy is imported automatically.
 func (r PreferenceReview) Portable(ctx context.Context) (PortableRules, error) {
+	return r.portableFrom(ctx, "")
+}
+
+func (r PreferenceReview) portableFrom(ctx context.Context, source string) (PortableRules, error) {
 	if err := ctx.Err(); err != nil {
 		return PortableRules{}, err
 	}
@@ -39,14 +44,17 @@ func (r PreferenceReview) Portable(ctx context.Context) (PortableRules, error) {
 	if err != nil {
 		return PortableRules{}, err
 	}
-	p := PortableRules{local: r}
+	p := PortableRules{local: r, source: source}
+	if source == "" {
+		source = w.Root
+	}
 	if p.checkout, err = filesystem.DirectoryID(w.Repo); err != nil {
 		return PortableRules{}, errors.New("cannot verify project directory")
 	}
-	if p.library, err = filesystem.DirectoryID(w.Root); err != nil {
+	if p.library, err = filesystem.DirectoryID(source); err != nil {
 		return PortableRules{}, errors.New("cannot verify library directory")
 	}
-	p.file, p.raw, err = dotfiles.ReadPreferences(filesystem.NewPlan(w.Root), w.Project)
+	p.file, p.raw, err = dotfiles.ReadPreferences(filesystem.NewPlan(source), w.Project)
 	return p, err
 }
 
@@ -133,7 +141,14 @@ func (t PreferenceTransfer) Apply(ctx context.Context, open OpenStore) error {
 	if err != nil || open == nil {
 		return errors.New(reviewPreferences)
 	}
-	plan := filesystem.NewPlan(w.Root)
+	source := w.Root
+	if p.source != "" && t.action != cmdRestore {
+		return errors.New(reviewPreferences)
+	}
+	if p.source != "" {
+		source = p.source
+	}
+	plan := filesystem.NewPlan(source)
 	if err = plan.BindRoot(); err != nil {
 		return err
 	}
@@ -148,7 +163,7 @@ func (t PreferenceTransfer) Apply(ctx context.Context, open OpenStore) error {
 	if err != nil || !reflect.DeepEqual(local, p.local.Preferences) {
 		return errors.New(reviewPreferences)
 	}
-	current, err := p.local.Portable(ctx)
+	current, err := p.local.portableFrom(ctx, p.source)
 	if err != nil || !bytes.Equal(current.raw, p.raw) || p.checkout != current.checkout ||
 		p.library != current.library || plan.CheckRoot() != nil {
 		return errors.New(reviewPreferences)

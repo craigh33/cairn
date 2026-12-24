@@ -73,13 +73,22 @@ func ConfigChoices(ctx context.Context, open OpenStore) ([]ExportChoice, error) 
 			key := p.ID + "/" + m.ID
 			choices = append(
 				choices,
-				ExportChoice{Label: "Reference · " + key, selection: ExportOptions{Modules: []string{key}}},
+				ExportChoice{
+					Label:     "Reference · " + key,
+					Explicit:  true,
+					selection: ExportOptions{Modules: []string{key}},
+				},
 			)
 		}
 	}
 	if len(manifest.Plugins) > 0 {
 		choices = append(
 			choices,
+			ExportChoice{
+				Label:     "Pin for sharing · selected references only",
+				Explicit:  true,
+				selection: ExportOptions{Share: true},
+			},
 			ExportChoice{
 				Label:     "Pin selected references to accepted commits",
 				Explicit:  true,
@@ -161,6 +170,7 @@ func SelectedConfig(choices []ExportChoice) ExportOptions {
 		s := choice.selection
 		out.Settings = out.Settings || s.Settings
 		out.Pin = out.Pin || s.Pin
+		out.Share = out.Share || s.Share
 		out.Entries = append(out.Entries, s.Entries...)
 		out.Private = append(out.Private, s.Private...)
 		out.Corrections = append(out.Corrections, s.Corrections...)
@@ -224,11 +234,14 @@ func PrepareConfigExport(
 
 func (p ConfigExport) collect(ctx context.Context, prefs config.Settings) (backup.Inventory, error) {
 	var extra []models.Memory
-	if len(p.choice.Private)+len(p.choice.Corrections) == 0 && !p.choice.Pin {
+	if err := p.choice.CheckSharing(0); err != nil {
+		return backup.Inventory{}, err
+	}
+	if len(p.choice.Private)+len(p.choice.Corrections) == 0 && !p.choice.Pin && !p.choice.Share {
 		return backup.Build(ctx, prefs, p.choice, nil)
 	}
 	if p.open == nil {
-		return backup.Inventory{}, errors.New("select a private database to export private copies")
+		return backup.Inventory{}, errors.New("select a private database for private copies or accepted pins")
 	}
 	cfg := prefs.Config
 	cfg.ReadOnly = true
@@ -237,17 +250,12 @@ func (p ConfigExport) collect(ctx context.Context, prefs config.Settings) (backu
 		return backup.Inventory{}, err
 	}
 	defer db.DB.Close()
-	if p.choice.Pin {
+	if p.choice.Pin || p.choice.Share {
 		l, e := loadModules(ctx, prefs, db)
 		if e != nil {
 			return backup.Inventory{}, e
 		}
-		p.choice.Accepted = map[string]string{}
-		for _, s := range l.items {
-			if s.trusted && len(s.State.Pending) == 0 && isPin(s.State.Current.Commit) {
-				p.choice.Accepted[s.key()] = s.State.Current.Commit
-			}
-		}
+		p.choice.Accepted = l.acceptedPins()
 	}
 	for _, id := range p.choice.Private {
 		n, e := db.Get(ctx, id)
@@ -264,6 +272,20 @@ func (p ConfigExport) collect(ctx context.Context, prefs config.Settings) (backu
 		extra = append(extra, n)
 	}
 	return backup.Build(ctx, prefs, p.choice, extra)
+}
+
+func (l *moduleLibrary) acceptedPins() map[string]string {
+	accepted := map[string]string{}
+	for _, s := range l.items {
+		if strings.HasPrefix(s.Plugin.Repo, "local:") && s.Plugin.Ref == "" {
+			continue
+		}
+		if s.trusted && len(s.State.Pending) == 0 && isPin(s.State.Current.Commit) &&
+			(!isPin(s.Plugin.Ref) || strings.EqualFold(s.Plugin.Ref, s.State.Current.Commit)) {
+			accepted[s.key()] = s.State.Current.Commit
+		}
+	}
+	return accepted
 }
 
 // Summary lists the selected files and repository references without note text.
@@ -336,6 +358,7 @@ func configCommand(open OpenStore) *cobra.Command {
 	f.BoolVar(&choice.Settings, "settings", false, "include validated portable preferences")
 	f.BoolVar(&choice.References, "references", false, "include all module references")
 	f.BoolVar(&choice.Pin, "pin", false, "pin selected references to their locally accepted commits")
+	f.BoolVar(&choice.Share, "pin-for-sharing", false, "export only explicitly selected, accepted module pins")
 	f.StringSliceVar(&choice.Entries, "entry", nil, "portable local entry ID")
 	f.StringSliceVar(
 		&choice.Modules,
@@ -347,6 +370,6 @@ func configCommand(open OpenStore) *cobra.Command {
 	f.StringSliceVar(&choice.Corrections, "correction", nil, "detach an attributed alias/module/entry correction")
 	f.BoolVar(&apply, "apply", false, "write the selected configuration")
 	f.BoolVar(&jsonOut, "json", false, "print the file inventory without note text")
-	group.AddCommand(cmd)
+	group.AddCommand(cmd, refreshPinsCommand(open))
 	return group
 }

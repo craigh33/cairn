@@ -590,7 +590,7 @@ func (p *ProviderPlan) retained() []string {
 }
 
 func (p *ProviderPlan) refreshConnections(ctx context.Context, open OpenStore) error {
-	report, err := syncMemories(ctx, p.prefs, open, nil, false)
+	report, err := syncMemories(ctx, p.prefs, open, nil, false, false)
 	if err != nil {
 		return err
 	}

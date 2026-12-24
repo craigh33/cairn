@@ -6,6 +6,7 @@ import (
 	"io"
 	"strconv"
 
+	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -25,12 +26,17 @@ type handoffResult struct {
 
 func (w Workspace) projectHandoff(
 	ctx context.Context,
+	prefs config.Settings,
 	store service.HandoffStore,
 	action string,
 	args []string,
 	out io.Writer,
 ) error {
-	key := w.accessFile()
+	grant, err := w.grant(prefs)
+	if err != nil {
+		return err
+	}
+	key := string(grant.access)
 	if action == handoff {
 		h, err := store.Handoff(ctx, key)
 		if err != nil {

@@ -52,6 +52,7 @@ func (l *moduleLibrary) verifyBindings(
 	prefs config.Settings,
 	db *repository.Notes,
 	subs []subscription,
+	previousPin string,
 ) error {
 	id, err := db.StoreID(ctx)
 	if err != nil || id == "" {
@@ -73,7 +74,7 @@ func (l *moduleLibrary) verifyBindings(
 	for i, sub := range subs {
 		key := sub.key()
 		old := l.find(key)
-		if old != nil && old.Version > 0 && (!old.bound || old.binding() != sub.binding()) {
+		if old != nil && old.Version > 0 && !old.acceptsBinding(sub, previousPin) {
 			return errors.New("module binding changed, review again")
 		}
 		if versions[key] == sub.Version {
