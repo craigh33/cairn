@@ -167,13 +167,13 @@ func (p *Installation) Check(ctx context.Context, installed bool) error {
 	return ctx.Err()
 }
 
-// Apply commits the manifest after its contents and only cleans up verified old paths.
-func (p *Installation) Apply(ctx context.Context) error {
+// Apply commits grant withdrawals with the manifest, then removes verified old paths.
+func (p *Installation) Apply(ctx context.Context, withdrawals *filesystem.Plan) error {
 	if err := p.Check(ctx, false); err != nil {
 		return err
 	}
 	if p.before != p.after {
-		if err := p.plan.ApplyExclusive(p.backup); err != nil {
+		if err := p.plan.ApplyExclusive(p.backup, withdrawals); err != nil {
 			return err
 		}
 	}

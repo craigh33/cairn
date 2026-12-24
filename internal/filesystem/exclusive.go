@@ -5,9 +5,9 @@ import (
 	"os"
 )
 
-// ApplyExclusive serializes competing Cairn writes on a bound library. Check
-// the original bytes inside the lock so a stale writer must preview again.
-func (p *Plan) ApplyExclusive(backup string) error {
+// ApplyExclusive serializes writes on a bound library. Optional withdrawals
+// must take effect first and roll back if the library write fails.
+func (p *Plan) ApplyExclusive(backup string, withdrawals *Plan) error {
 	if p.anchor == nil || len(p.anchor.missing) > 0 {
 		return errors.New("review an existing library before saving")
 	}
@@ -24,7 +24,12 @@ func (p *Plan) ApplyExclusive(backup string) error {
 		}
 		return errors.New("cannot reserve the library for preference changes")
 	}
-	writeErr := p.applyChanges(root, backup, false)
+	var writeErr error
+	if withdrawals != nil {
+		writeErr = withdrawals.ApplyWithReceipts(backup, p)
+	} else {
+		writeErr = p.applyChanges(root, backup, false)
+	}
 	if err = root.Remove(lock); err != nil {
 		return errors.Join(writeErr, errors.New("check the saved preferences and .cairn-preferences.lock"))
 	}

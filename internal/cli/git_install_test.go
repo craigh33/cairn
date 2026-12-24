@@ -2,6 +2,8 @@ package cli_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -166,5 +168,51 @@ func TestGitInstall(t *testing.T) {
 				t.Fatal("unexpected module delivery", output)
 			}
 		}
+	}
+}
+
+func TestGitInstallRetry(t *testing.T) {
+	repo, pin := pinnedCatalogue(t, "Team guidance")
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, repo, "init", "--bare", "--template=", "-b", "main", remote)
+	add := []string{"source", "add", repo, "--as", "team", "--module", "rules", "--ref", pin}
+	desktop := privateHome(t)
+	t.Chdir(desktop)
+	approvedSource(t, add...)
+	approvedSource(t, "module", "correct", "team/rules/shared", "--text", "My correction")
+	approvedSource(t, "repo", "sync", "enable", remote)
+
+	t.Chdir(privateHome(t))
+	approvedSource(t, add...)
+	approvedSource(t, "repo", "sync", "enable", remote)
+	approvedSource(t, "module", "disable", "team/rules")
+	approvedSource(t, "repo", "sync", "review")
+
+	t.Setenv("HOME", desktop)
+	t.Setenv("USERPROFILE", desktop)
+	t.Chdir(desktop)
+	manifest := filepath.Join(desktop, ".cairn", "cairn.json")
+	original, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("%x-%x.bak", sha256.Sum256([]byte("cairn.json")), sha256.Sum256(original))
+	for _, block := range []string{".cairn/.cairn-preferences.lock", ".local/state/cairn/backups/" + name} {
+		args := reviewedSource(t, "repo", "sync", "review")
+		if err = os.Mkdir(block, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		runProject(t, 1, args...)
+		if err = os.Remove(block); err != nil {
+			t.Fatal(err)
+		}
+		checkFile(t, manifest, string(original))
+		if got := runProject(t, 0, "memory", "show", "team/rules/shared"); !strings.Contains(got, "My correction") {
+			t.Fatal("failed installation lost local approval", got)
+		}
+	}
+	approvedSource(t, "repo", "sync", "review")
+	if got := runProject(t, 0, "module", "list"); !strings.Contains(got, "team/rules · disabled") {
+		t.Fatal(got)
 	}
 }

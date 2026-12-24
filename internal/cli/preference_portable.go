@@ -177,7 +177,7 @@ func (t PreferenceTransfer) Apply(ctx context.Context, open OpenStore) error {
 	if err = t.file.Stage(plan, p.raw); err != nil {
 		return err
 	}
-	return plan.ApplyExclusive(filepath.Join(prefs.PrivateDir, "backups"))
+	return plan.ApplyExclusive(filepath.Join(prefs.PrivateDir, "backups"), nil)
 }
 
 func (p PortableRules) transfer(action string, args []string) (PreferenceTransfer, error) {

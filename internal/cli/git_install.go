@@ -90,7 +90,7 @@ func (i *gitInstall) apply(ctx context.Context, prefs config.Settings, incoming 
 		}
 	}
 	if len(i.grants) == 0 {
-		return i.Apply(ctx)
+		return i.Apply(ctx, nil)
 	}
 	keys := slices.Sorted(maps.Keys(i.grants))
 	release, err := BeginModuleChange(ctx, prefs, keys...)
@@ -99,6 +99,10 @@ func (i *gitInstall) apply(ctx context.Context, prefs config.Settings, incoming 
 	}
 	defer release()
 	local := filesystem.NewPlan(prefs.PrivateDir)
+	if err = local.BindRoot(); err != nil {
+		return err
+	}
+	defer local.Release()
 	for _, key := range keys {
 		name := i.library.grantFile(key)
 		data, found, issue := local.Read(name)
@@ -119,8 +123,5 @@ func (i *gitInstall) apply(ctx context.Context, prefs config.Settings, incoming 
 			return issue
 		}
 	}
-	if err = applyPlan(local); err != nil {
-		return err
-	}
-	return i.Apply(ctx)
+	return i.Apply(ctx, local)
 }
