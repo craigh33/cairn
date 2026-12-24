@@ -3,9 +3,11 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -117,6 +119,7 @@ func (l *moduleLibrary) save(
 	}
 	local := filesystem.NewPlan(prefs.PrivateDir)
 	records := make([]repository.ModuleRecord, 0, len(subs))
+	var receipts []string
 	for _, sub := range subs {
 		data, marshalErr := json.Marshal(sub.State)
 		if marshalErr != nil {
@@ -130,7 +133,13 @@ func (l *moduleLibrary) save(
 			Digest:  digestJSON(sub.State),
 			Notes:   sub.approvedNotes(),
 		}
-		if err = stageModuleGrant(local, l.grantFile(sub.key()), grant); err != nil {
+		if sub.trusted && sub.bound && sub.Choice.Enabled && grant.Policy == sub.Grant.Policy {
+			receipt, stageErr := l.stageRefresh(prefs, local, sub, grant)
+			if stageErr != nil {
+				return stageErr
+			}
+			receipts = append(receipts, receipt)
+		} else if err = stageModuleGrant(local, l.grantFile(sub.key()), grant); err != nil {
 			return err
 		}
 		records = append(
@@ -146,7 +155,101 @@ func (l *moduleLibrary) save(
 	if err = db.SaveModules(ctx, l.storage, records); err != nil {
 		return err
 	}
-	return applyPlan(local)
+	return publishGrants(prefs, local, receipts...)
+}
+
+func publishGrants(prefs config.Settings, local *filesystem.Plan, receipts ...string) error {
+	if err := applyPlan(local); err != nil || len(receipts) == 0 {
+		return err
+	}
+	root, err := os.OpenRoot(prefs.PrivateDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, name := range receipts {
+		if err = root.Remove(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A receipt binds the already approved grant to exactly one SQL transition.
+// It cannot supply the grant, recipients or any of the note contents.
+func (l *moduleLibrary) stageRefresh(
+	prefs config.Settings, local *filesystem.Plan, sub subscription, grant moduleGrant,
+) (string, error) {
+	path := l.grantFile(sub.key())
+	raw, found, err := local.Read(path)
+	var prior moduleGrant
+	if err != nil || !found || json.Unmarshal(raw, &prior) != nil || digestJSON(prior) != digestJSON(sub.Grant) {
+		return "", errors.New("module approval changed, refresh again")
+	}
+	data, err := json.Marshal(grant)
+	if err != nil {
+		return "", err
+	}
+	if err = local.Add(models.File{Path: path, Data: data}, raw); err != nil {
+		return "", err
+	}
+	name := "refresh-" + digestJSON(path)
+	old, _, err := local.ReadLimit(name, 2*sha256.Size)
+	if err != nil {
+		return "", err
+	}
+	version := sub.Version
+	if !sub.mismatch {
+		version++
+	}
+	receipt := digestJSON([]any{path, prior, version, grant.Digest})
+	if sub.mismatch {
+		if string(old) != receipt {
+			return "", errors.New("module changed, review again")
+		}
+		return name, nil
+	}
+	return name, filesystem.ReplacePrivate(prefs.PrivateDir, name, []byte(receipt), old)
+}
+
+func (l *moduleLibrary) retryRefresh(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	item *subscription,
+) error {
+	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, "modules.lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	release, err := BeginModuleChange(ctx, prefs, item.key())
+	if err != nil {
+		return err
+	}
+	defer release()
+	current, err := loadModules(ctx, prefs, db)
+	if err != nil || current.storage != l.storage || current.store != l.store ||
+		!bytes.Equal(current.baseline, l.baseline) {
+		return errors.New("module configuration changed, refresh again")
+	}
+	sub := current.find(item.key())
+	if sub == nil || !sub.mismatch || !sub.Choice.Enabled {
+		return errors.New("module approval changed, refresh again")
+	}
+	local := filesystem.NewPlan(prefs.PrivateDir)
+	grant := sub.Grant
+	grant.Digest, grant.Notes = digestJSON(sub.State), sub.approvedNotes()
+	name, err := current.stageRefresh(prefs, local, *sub, grant)
+	if err != nil {
+		return err
+	}
+	if err = publishGrants(prefs, local, name); err != nil {
+		return err
+	}
+	sub.Grant, sub.bound, sub.trusted, sub.mismatch = grant, true, true, false
+	*item = *sub
+	return nil
 }
 
 func stageModuleGrant(plan *filesystem.Plan, path string, grant moduleGrant) error {

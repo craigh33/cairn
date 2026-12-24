@@ -32,14 +32,14 @@ func afterModuleChange(ctx context.Context, prefs config.Settings, db *repositor
 	return err
 }
 
-type moduleSource struct{ repo, ref, path string }
+type moduleSource struct{ repo, ref string }
 
 func (s *subscription) source() moduleSource {
 	repo := s.Plugin.Repo
 	if strings.HasPrefix(repo, "local:") {
 		repo = s.Grant.Folder
 	}
-	return moduleSource{repo, s.Plugin.Ref, s.Plugin.Path}
+	return moduleSource{repo, s.Plugin.Ref}
 }
 
 func refreshModules(ctx context.Context, prefs config.Settings, db *repository.Notes, r *SyncReport) error {
@@ -48,38 +48,68 @@ func refreshModules(ctx context.Context, prefs config.Settings, db *repository.N
 		r.ModuleErrors++
 		return ctx.Err()
 	}
-	bySource := make(map[moduleSource][]subscription)
-	for _, s := range l.items {
-		if !s.Choice.Enabled {
-			continue
-		}
-		if !s.trusted {
-			r.ModuleReview++
-			continue
-		}
-		r.Modules++
-		if s.State.Paused || isPin(s.Plugin.Ref) {
-			r.ModuleReview += len(s.State.Pending)
-			continue
-		}
-		key := s.source()
-		bySource[key] = append(bySource[key], s)
-	}
-	for source, subs := range bySource {
+	for key, paths := range l.refreshSources(ctx, prefs, db, r) {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		if err = source.update(ctx, prefs, l, subs, db, r); err != nil {
+		source, openErr := modules.Open(ctx, key.repo, key.ref)
+		if openErr != nil {
+			r.ModuleErrors++
+			continue
+		}
+		for path, subs := range paths {
+			if err = l.update(ctx, prefs, source, path, subs, db, r); err != nil {
+				r.ModuleErrors++
+			}
+		}
+		if err = source.Close(); err != nil {
 			r.ModuleErrors++
 		}
 	}
 	return ctx.Err()
 }
 
-func (src moduleSource) update(
+func (l *moduleLibrary) refreshSources(
 	ctx context.Context,
 	prefs config.Settings,
-	l moduleLibrary,
+	db *repository.Notes,
+	r *SyncReport,
+) map[moduleSource]map[string][]subscription {
+	bySource := make(map[moduleSource]map[string][]subscription)
+	for i := range l.items {
+		s := &l.items[i]
+		if !s.Choice.Enabled {
+			continue
+		}
+		if s.mismatch {
+			if err := l.retryRefresh(ctx, prefs, db, s); err != nil {
+				r.ModuleErrors++
+				continue
+			}
+		}
+		if !s.trusted {
+			r.ModuleReview++
+			continue
+		}
+		r.Modules++
+		if s.State.Paused || isPin(s.Plugin.Ref) || strings.HasPrefix(s.Plugin.Ref, "refs/tags/") {
+			r.ModuleReview += len(s.State.Pending)
+			continue
+		}
+		key := s.source()
+		if bySource[key] == nil {
+			bySource[key] = make(map[string][]subscription)
+		}
+		bySource[key][s.Plugin.Path] = append(bySource[key][s.Plugin.Path], *s)
+	}
+	return bySource
+}
+
+func (l *moduleLibrary) update(
+	ctx context.Context,
+	prefs config.Settings,
+	source *modules.Source,
+	path string,
 	subs []subscription,
 	db *repository.Notes,
 	r *SyncReport,
@@ -90,7 +120,7 @@ func (src moduleSource) update(
 			ids = append(ids, s.Choice.ID)
 		}
 	}
-	snapshot, err := modules.Fetch(ctx, src.repo, src.ref, src.path, ids)
+	snapshot, err := source.Read(ctx, path, ids)
 	if err != nil {
 		return err
 	}
@@ -109,10 +139,12 @@ func (src moduleSource) update(
 			}
 		}
 		prior := s.State.Current.Commit
-		next := service.SelectModule(snapshot.Commit, item.Entries, s.Choice)
+		// A sibling's new commit must not invalidate this module's approved copy.
+		next := service.SelectModule(prior, item.Entries, s.Choice)
 		s.State.Refresh(next, snapshot.Ref != "" && !snapshot.IsAncestor(prior))
 		r.ModuleReview += len(s.State.Pending)
 		if digestJSON(s.State) != s.Grant.Digest {
+			s.State.Current.Commit = snapshot.Commit
 			changes = append(changes, s)
 		}
 	}

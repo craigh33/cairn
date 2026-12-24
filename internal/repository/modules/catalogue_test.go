@@ -56,6 +56,35 @@ func TestFetch(t *testing.T) {
 	}
 }
 
+func TestOpen(t *testing.T) {
+	t.Parallel()
+	dir := gitFixture(t)
+	if err := os.CopyFS(filepath.Join(dir, "team"), os.DirFS("testdata/legacy")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", "team")
+	git(t, dir, "commit", "-m", "add team")
+	source, err := modules.Open(t.Context(), dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	first, err := source.Read(t.Context(), "", []string{"onboarding"})
+	if err != nil || len(first.Modules[0].Entries) != 1 {
+		t.Fatal(first, err)
+	}
+	if err = os.Rename(filepath.Join(dir, ".git"), filepath.Join(dir, "unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = source.Read(t.Context(), "../team", nil); err == nil {
+		t.Fatal("unsafe path accepted")
+	}
+	second, err := source.Read(t.Context(), "team", []string{"default"})
+	if err != nil || first.Commit != second.Commit || len(second.Modules) != 1 || len(second.Modules[0].Entries) != 1 {
+		t.Fatal(second, err)
+	}
+}
+
 func TestFetchCatalogue(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ label, from, to string }{

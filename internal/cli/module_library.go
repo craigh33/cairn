@@ -20,13 +20,14 @@ import (
 
 // A declaration is portable. Its approval, accepted version and local path are not.
 type subscription struct {
-	Plugin  models.Plugin
-	Choice  models.ModuleSelection
-	Grant   moduleGrant
-	State   service.ModuleState
-	Version int64
-	bound   bool
-	trusted bool
+	Plugin   models.Plugin
+	Choice   models.ModuleSelection
+	Grant    moduleGrant
+	State    service.ModuleState
+	Version  int64
+	bound    bool
+	trusted  bool
+	mismatch bool
 }
 
 type moduleGrant struct {
@@ -257,10 +258,11 @@ func projectModules(
 
 func (s *subscription) verify(store string, r repository.ModuleRecord) {
 	s.Version = r.Version
-	s.bound = store != "" && store == s.Grant.Store && r.Version > 0 &&
+	loaded := store != "" && store == s.Grant.Store && r.Version > 0 &&
 		(s.trusted || s.Grant.Binding == s.binding()) &&
-		json.Unmarshal([]byte(r.Snapshot), &s.State) == nil &&
-		digestJSON(s.State) == s.Grant.Digest
+		json.Unmarshal([]byte(r.Snapshot), &s.State) == nil
+	s.bound = loaded && digestJSON(s.State) == s.Grant.Digest
+	s.mismatch = loaded && s.trusted && !s.bound
 	s.trusted = s.trusted && s.bound
 }
 

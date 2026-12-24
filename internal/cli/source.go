@@ -90,7 +90,7 @@ func PrepareModuleSkills(
 		Alias:     sub.Plugin.ID,
 		Repo:      source.repo,
 		Ref:       source.ref,
-		Path:      source.path,
+		Path:      sub.Plugin.Path,
 		Modules:   []string{sub.Choice.ID},
 		Providers: sub.Choice.Providers,
 		Skills:    enabled,
