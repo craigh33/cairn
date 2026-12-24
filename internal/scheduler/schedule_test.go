@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/scheduler"
 )
 
@@ -124,6 +125,32 @@ func TestScheduleStorage(t *testing.T) {
 	want := scheduler.Status{Enabled: true, Every: every, Next: now.Add(every)}
 	if err != nil || p.Status() != want {
 		t.Fatal("shared run history across libraries", p.Status(), err)
+	}
+}
+
+func TestScheduleLock(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p, err := scheduler.Prepare(dir, "first", "enable", 10*time.Minute, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := filesystem.TryLock(dir, "schedule.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	timer := func(context.Context, bool) error { return nil }
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if err = p.Apply(ctx, timer, nil, time.Now); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("status publication did not wait for the reservation", err)
+	}
+	if err = lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = p.Apply(t.Context(), timer, nil, time.Now); err != nil {
+		t.Fatal(err)
 	}
 }
 

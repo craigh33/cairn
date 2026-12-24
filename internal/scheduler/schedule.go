@@ -176,7 +176,7 @@ func (p *Plan) Apply(
 			return err
 		}
 	case disable:
-		if err = p.save(); err != nil {
+		if err = p.save(ctx); err != nil {
 			return err
 		}
 		return register(ctx, false)
@@ -193,7 +193,7 @@ func (p *Plan) Apply(
 			return runErr
 		}
 		p.next.record(result, runErr, now())
-		if err = p.save(); err != nil {
+		if err = p.save(ctx); err != nil {
 			return err
 		}
 		if runErr != nil {
@@ -201,7 +201,7 @@ func (p *Plan) Apply(
 		}
 		return nil
 	}
-	return p.save()
+	return p.save(ctx)
 }
 
 func (s *state) record(r Result, err error, now time.Time) {
@@ -222,12 +222,12 @@ func (s *state) record(r Result, err error, now time.Time) {
 	}
 }
 
-func (p *Plan) save() error {
+func (p *Plan) save(ctx context.Context) error {
 	data, err := json.Marshal(p.next)
 	if err != nil {
 		return errors.New("cannot encode schedule")
 	}
-	lock, err := filesystem.TryLock(p.dir, "schedule.lock")
+	lock, err := filesystem.Lock(ctx, p.dir, "schedule.lock")
 	if err != nil {
 		return err
 	}
