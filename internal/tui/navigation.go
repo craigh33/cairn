@@ -44,6 +44,9 @@ func (m *Model) rememberPage(next string) {
 		agentItems,
 		comparePage,
 		compareItems,
+		healthPage,
+		healthItems,
+		healthReview,
 		modulesPage,
 		moduleUpdates,
 		moduleSharing,
@@ -123,6 +126,8 @@ func (m *Model) toolsRows() []row {
 
 func (m *Model) overviewRows() []row {
 	switch m.page {
+	case healthPage, healthItems, healthReview:
+		return m.healthRows()
 	case advanced:
 		return m.toolsRows()
 	case projectConnections:
@@ -181,8 +186,22 @@ func (m *Model) overviewRows() []row {
 			open:  func() tea.Cmd { m.goTo(advanced); return nil },
 		},
 	)
-	var attention []row
 	repair := m.repair.Attention()
+	attention := m.attentionRows(repair)
+	health := row{
+		section: "Review",
+		label:   healthPage,
+		hint:    "Duplicates, conflicts and stale memories",
+		open:    m.openHealth,
+	}
+	if repair != "" {
+		return append(append(attention, rows...), health)
+	}
+	return append(append(rows, attention...), health)
+}
+
+func (m *Model) attentionRows(repair string) []row {
+	var attention []row
 	if repair != "" {
 		attention = append(attention, row{label: projectConnections, hint: repair, open: m.openProjectRepair})
 	}
@@ -210,10 +229,16 @@ func (m *Model) overviewRows() []row {
 	if len(attention) > 0 {
 		attention[0].section = "Needs attention"
 	}
-	if repair != "" {
-		return append(attention, rows...)
+	return attention
+}
+
+func (m *Model) leaveMemories() tea.Cmd {
+	m.memoryList = memoryList{}
+	m.returnPage()
+	if m.page == healthReview {
+		return m.openHealth()
 	}
-	return append(rows, attention...)
+	return nil
 }
 
 func memoryCount(n int) string {

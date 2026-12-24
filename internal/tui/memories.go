@@ -297,6 +297,7 @@ func (m *Model) noteRows() []row {
 					n.ID,
 					strings.Join(d.Active, " "),
 					strings.Join(d.Ready, " "),
+					strings.Join(d.Deferred, " "),
 				},
 				" ",
 			),
@@ -440,6 +441,9 @@ func deliveryLabel(d cli.MemoryDelivery) string {
 	if len(d.Ready) > 0 {
 		labels = append(labels, "Ready for "+strings.Join(d.Ready, ", "))
 	}
+	if len(d.Deferred) > 0 {
+		labels = append(labels, "Deferred for "+strings.Join(d.Deferred, ", "))
+	}
 	return strings.Join(labels, " · ")
 }
 
@@ -535,6 +539,9 @@ func describeSources(
 		}
 		if len(d.Ready) > 0 {
 			fmt.Fprintf(b, "Ready for %s · awaiting a new session\n", strings.Join(d.Ready, ", "))
+		}
+		if len(d.Deferred) > 0 {
+			fmt.Fprintf(b, "Deferred for %s · last startup byte limit\n", strings.Join(d.Deferred, ", "))
 		}
 		for _, blocked := range d.Withheld {
 			fmt.Fprintf(b, "%s · Withheld · %s · %s\n", blocked.Tool, blocked.Reason, memoryAction(blocked))

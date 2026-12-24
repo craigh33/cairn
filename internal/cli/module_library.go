@@ -192,6 +192,10 @@ func LibraryModules(ctx context.Context, prefs config.Settings, db *repository.N
 	if err != nil {
 		return nil, err
 	}
+	return l.memories(), ctx.Err()
+}
+
+func (l *moduleLibrary) memories() []ModuleMemory {
 	var items []ModuleMemory
 	for _, s := range l.items {
 		if !s.trusted || !s.Choice.Enabled {
@@ -210,7 +214,7 @@ func LibraryModules(ctx context.Context, prefs config.Settings, db *repository.N
 		}
 	}
 	slices.SortFunc(items, func(a, b ModuleMemory) int { return strings.Compare(a.key(), b.key()) })
-	return items, nil
+	return items
 }
 
 // Qualified returns a display-only memory whose ID cannot collide with local IDs.

@@ -18,6 +18,7 @@ const (
 	agentSkills   = "Installed skills"
 	agentExcluded = "Excluded memories"
 	agentCommand  = "Optional Cairn command"
+	agentContext  = "Startup context"
 	cursorName    = "cursor"
 	syncOff       = "Off"
 )
@@ -28,6 +29,7 @@ type agentState struct {
 	title      string
 	memories   []*cli.AgentMemory
 	comparison cli.AgentComparison
+	startup    cli.StartupPreview
 	difference cli.ComparisonItem
 	category   string
 	pickFrom   bool
@@ -231,11 +233,24 @@ func (m *Model) agentMenu() []row {
 			row{label: agentCommand, hint: hint, open: func() tea.Cmd { return m.customiseSync(a.Tool) }},
 		)
 	}
+	if a.Hook && !a.Paused {
+		rows = append(
+			rows,
+			row{
+				label: agentContext,
+				hint:  "Preview size and order",
+				open:  func() tea.Cmd { return m.previewStartup(nil) },
+			},
+		)
+	}
 	return rows
 }
 
 func (m *Model) agentContents() []row {
 	a := m.agents.current
+	if m.agents.title == agentContext {
+		return m.startupRows()
+	}
 	var rows []row
 	if m.agents.title == agentSkills {
 		for _, skill := range a.Skills {

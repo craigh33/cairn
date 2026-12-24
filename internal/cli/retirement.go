@@ -34,6 +34,22 @@ type Retirement struct {
 	record       repository.Retirement
 }
 
+func checkRetirement(root, id string) error {
+	if strings.Contains(id, "/") {
+		return nil
+	}
+	manifest, _, err := dotfiles.Load(filesystem.NewPlan(root))
+	if err != nil {
+		return err
+	}
+	for _, marker := range manifest.Retired {
+		if marker.ID == id {
+			return errors.New("memory retired from this library, run cairn sync to review")
+		}
+	}
+	return nil
+}
+
 // PrepareRetirement verifies the active checkout and private store without writing either.
 func PrepareRetirement(
 	ctx context.Context,

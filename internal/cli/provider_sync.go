@@ -45,6 +45,7 @@ type providerAccess struct {
 	SeparateSkills bool                              `json:"separate_skills,omitempty"`
 	Skills         map[string]bool                   `json:"command_skills,omitempty"`
 	CommandBundles map[string]string                 `json:"command_bundles,omitempty"`
+	Limits         map[string]StartupLimit           `json:"startup_limits,omitempty"`
 }
 
 func syncStorage(prefs config.Settings) (string, error) {
@@ -704,6 +705,7 @@ func (p *ProviderPlan) install(ctx context.Context, prefs config.Settings, open 
 	if a.Store != "" && a.Store == p.access.Store {
 		a.Skills = p.access.Skills
 		a.CommandBundles = p.access.CommandBundles
+		a.Limits = p.access.Limits
 		a.restrict()
 	}
 	if err = a.bind(ctx, prefs, db); err != nil {

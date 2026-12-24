@@ -82,6 +82,16 @@ Run `cairn agent compare claude codex` for the same check. Add `--json` for coun
 
 Open a module’s **Skills** to check which agents have the approved files. **Older copy** means an earlier installation is still in place. Check that Cairn can write its backup directory and run `cairn sync` again. **Blocked** means you should check the provider directory for local edits, permission changes or a conflicting skill name. Save any personal changes before moving the conflicting copy. A skill issue leaves startup memories available.
 
+## Preview startup context
+
+Open **Agents**, select a connected agent and choose **Startup context**. The first row shows the encoded response size. Open it for the per-memory breakdown. By default every eligible memory across projects is included. Set a byte limit or select memories in the order you want them considered first. Review the result before saving. **Clear limit and order** restores the default for that agent.
+
+Use `cairn agent context codex` to preview without recording delivery. Try `cairn agent context codex --bytes 8000 --first ID,ID` with the IDs shown in the preview. Add `--apply` to save on this machine or use `--clear --apply` to reset. Add `--json` for IDs, revisions and byte counts without memory text.
+
+The count includes the client wrapper, escaping and newlines. After priorities, Cairn tries the remaining eligible memories in ID order. When a whole record will not fit, Cairn defers it and tries the next one. A deferred memory remains searchable with the same permissions. **Deferred** in a memory’s details refers to the last startup. The preview shows what would fit now.
+
+Clients may shorten a response. [Codex](https://learn.chatgpt.com/docs/hooks#large-hook-output) defaults to about 2,500 visible tokens per hook and [Claude Code](https://code.claude.com/docs/en/hooks) may preview strings over 10,000 characters. Neither count maps directly to bytes.
+
 ## Sync to your providers
 
 On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents**, select an agent and choose **Connect** or **Change access**. This works from any directory.
@@ -212,6 +222,16 @@ A changed source updates a clean copy. Portable changes require a newer revision
 If an older release already brought back a note, select it in **Memories**, press **d**, review the text and confirm with **y**. The portable file stays in place.
 
 For scripts, `cairn sync --json` reports new, updated, unchanged and skipped inputs. Check `conflicts` for IDs and `vault_conflicts` for the Obsidian count. Help and detection leave memories alone.
+
+## Review library health
+
+Choose **Library health** on Overview to check all projects and modules on this machine. Or run `cairn memory health --json` for counts without private text. The check uses local rules and the last available module snapshots. It does not merge notes or change who receives them.
+
+* **Exact duplicates** have identical text, scope and restrictions.
+* **Possible conflicts** include different values for the same preference in overlapping scopes. A personal default and a project override can both be intentional.
+* **Stale memories** include source changes awaiting review and notes with a line such as `Review by: 2026-06-01` once that date arrives in UTC.
+
+Choose **View comparison** to see the reason, sources, revisions and eligible agents. **Keep both** and **Dismiss** apply to those revisions on this machine. Find them under **Reviewed** to reopen them. To change a memory, open its individual entry and press **Enter** for actions.
 
 ## Bring in existing memories
 

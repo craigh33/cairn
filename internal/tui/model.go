@@ -113,6 +113,7 @@ type Model struct {
 	confirmPos                  int
 	askFrom                     string
 	agents                      agentState
+	health                      healthState
 	moduleProblem               string
 	claudeSkipped               bool
 	modules                     moduleState
@@ -373,6 +374,7 @@ func (m *Model) goTo(page string) {
 		if page == home {
 			m.discoveryState = discoveryState{}
 			m.agents = agentState{}
+			m.health = healthState{}
 		}
 	}
 	m.cancelPrompt = nil
@@ -745,6 +747,7 @@ func (m *Model) enter() tea.Cmd {
 		return m.filterKey(keyEnter)
 	case home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
 		memoryHistory, revisionOptions,
+		healthPage, healthItems, healthReview,
 		comparePage,
 		comparePick,
 		compareItems,
@@ -910,8 +913,7 @@ func (m *Model) escape() tea.Cmd {
 			m.switcher.levels, m.status = nil, ""
 		}
 	case notes:
-		m.memoryList = memoryList{}
-		m.returnPage()
+		return m.leaveMemories()
 	case providerSync, comparePage:
 		m.filters = nil
 		m.returnPage()

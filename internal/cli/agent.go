@@ -118,6 +118,7 @@ func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	group.AddCommand(agentStatusCommand(out, diagnostics))
 	group.AddCommand(agentRepairCommand(out, diagnostics))
 	group.AddCommand(agentCompareCommand(out, diagnostics, open))
+	group.AddCommand(agentContextCommand(out, diagnostics, open))
 	for _, use := range []string{
 		"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect",
 		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER", "portable PROVIDER",

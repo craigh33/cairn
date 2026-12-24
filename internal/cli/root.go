@@ -60,6 +60,7 @@ Usage: cairn [--help | --version]
        cairn init [--root PATH] [--json]
        cairn memory add [--project NAME] TEXT
        cairn memory list [--project NAME]
+       cairn memory health [--json]
        cairn memory search [--project NAME] QUERY
        cairn memory show ID
        cairn memory update --revision N ID TEXT

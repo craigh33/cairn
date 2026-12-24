@@ -48,30 +48,19 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 	} else if !errors.Is(err, repository.ErrDatabaseUnavailable) {
 		return nil, err
 	}
-	records, err := access.inventory(ctx, prefs, db)
+	inventory, err := access.inventory(ctx, prefs, db)
 	if err != nil {
 		return nil, err
 	}
-	var local []models.Memory
-	for _, item := range records {
-		if item.Module == "" {
-			local = append(local, item.Note)
-		}
-	}
-	status, receipts := access.deliveries(prefs, records, (Workspace{Root: cfg.Root}).PortableCopies(ctx, local))
-	lib, err := loadModules(ctx, prefs, db)
-	if err != nil {
-		return nil, err
-	}
-	skills, skillErr := lib.skills(ctx, prefs)
+	skills, skillErr := inventory.library.skills(ctx, prefs)
 	grouped := make(map[bool][]AgentInfo)
 	for _, tool := range config.Providers() {
 		a := AgentInfo{Tool: tool, Connected: slices.Contains(access.Providers, tool), Offline: db == nil}
-		a.receipt, a.Hook = receipts[tool]
+		a.receipt, a.Hook = inventory.receipts[tool]
 		a.filter = access.Filters[tool]
 		a.Paused = a.filter.Paused
 		a.Command, a.Remember = access.commandStatus(tool)
-		a.SkillsUnavailable = skillErr != nil || db == nil && len(lib.items) > 0
+		a.SkillsUnavailable = skillErr != nil || db == nil && len(inventory.library.items) > 0
 		for _, skill := range skills {
 			if slices.Contains(skill.Installed, tool) {
 				a.Skills = append(a.Skills, skill)
@@ -79,45 +68,65 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 			a.SkillsUnavailable = a.SkillsUnavailable || slices.Contains(skill.Stale, tool) ||
 				slices.Contains(skill.Blocked, tool)
 		}
-		for _, item := range records {
-			a.include(item, status[item.key()])
+		for _, item := range inventory.records {
+			a.include(item, inventory.status[item.key()])
 		}
 		grouped[a.Connected] = append(grouped[a.Connected], a)
 	}
 	return append(grouped[true], grouped[false]...), ctx.Err()
 }
 
+type memoryInventory struct {
+	store    string
+	local    []models.Memory
+	library  moduleLibrary
+	records  []ModuleMemory
+	status   map[string]MemoryDelivery
+	receipts map[string]deliveryReceipt
+}
+
 func (a *providerAccess) inventory(
 	ctx context.Context,
 	prefs config.Settings,
 	db *repository.Notes,
-) ([]ModuleMemory, error) {
-	if db == nil {
-		if a.Store == "" || a.Epoch == "" {
-			return nil, ctx.Err()
+) (memoryInventory, error) {
+	var inventory memoryInventory
+	lib, err := loadModules(ctx, prefs, db)
+	if err != nil {
+		return inventory, err
+	}
+	inventory.library = lib
+	if db != nil {
+		inventory.store, err = db.StoreID(ctx)
+		if err != nil {
+			return inventory, err
 		}
-		return a.offline(ctx, prefs)
+		if a.Store != "" && a.Store != inventory.store {
+			a.Providers, a.Skills = nil, nil
+		}
+		inventory.local, err = db.ListAll(ctx)
+		if err != nil {
+			return inventory, err
+		}
+		for _, n := range inventory.local {
+			inventory.records = append(inventory.records, ModuleMemory{Note: n})
+		}
+		inventory.records = append(inventory.records, lib.memories()...)
 	}
-	store, err := db.StoreID(ctx)
-	if err != nil {
-		return nil, err
+	if db == nil && a.Store != "" && a.Epoch != "" {
+		inventory.records, err = a.offline(ctx, prefs)
+		if err != nil {
+			return inventory, err
+		}
+		for _, n := range inventory.records {
+			if n.Module == "" {
+				inventory.local = append(inventory.local, n.Note)
+			}
+		}
 	}
-	if a.Store != "" && a.Store != store {
-		a.Providers, a.Skills = nil, nil
-	}
-	local, err := db.ListAll(ctx)
-	if err != nil {
-		return nil, err
-	}
-	modules, err := LibraryModules(ctx, prefs, db)
-	if err != nil {
-		return nil, err
-	}
-	records := make([]ModuleMemory, 0, len(local)+len(modules))
-	for _, n := range local {
-		records = append(records, ModuleMemory{Note: n})
-	}
-	return append(records, modules...), ctx.Err()
+	copies := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, inventory.local)
+	inventory.status, inventory.receipts = a.deliveries(prefs, inventory.records, copies)
+	return inventory, ctx.Err()
 }
 
 func (a *AgentInfo) include(item ModuleMemory, d MemoryDelivery) {
@@ -125,7 +134,8 @@ func (a *AgentInfo) include(item ModuleMemory, d MemoryDelivery) {
 	if item.Note.Source.Tool == a.Tool {
 		a.From = append(a.From, memory)
 	}
-	if a.Hook && (slices.Contains(d.Ready, a.Tool) || slices.Contains(d.Active, a.Tool)) {
+	if a.Hook &&
+		(slices.Contains(d.Ready, a.Tool) || slices.Contains(d.Active, a.Tool) || slices.Contains(d.Deferred, a.Tool)) {
 		a.Available = append(a.Available, memory)
 		return
 	}

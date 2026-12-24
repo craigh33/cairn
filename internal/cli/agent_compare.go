@@ -167,6 +167,9 @@ func CompareAgents(
 func (a *AgentInfo) deliveryEvidence(m *AgentMemory) (string, int64) {
 	key := m.Note.ID
 	label := cmp.Or(m.Reason, "Ready")
+	if slices.Contains(m.Delivery.Deferred, a.Tool) {
+		label = "Deferred at last startup · byte limit"
+	}
 	switch {
 	case m.Reason == "" && slices.Contains(m.Delivery.Active, a.Tool):
 		return fmt.Sprintf("Sent revision %d", m.Note.Revision), m.Note.Revision

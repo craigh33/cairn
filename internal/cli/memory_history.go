@@ -179,6 +179,9 @@ func (h MemoryHistory) plan(prefs config.Settings, version int64) (RevisionPlan,
 	if err != nil || version == h.Revisions[0].Version {
 		return p, errors.New("choose an earlier retained version")
 	}
+	if err = checkRetirement(prefs.Config.Root, h.ID); err != nil {
+		return p, err
+	}
 	a, raw, err := readAccess(prefs)
 	if err != nil || a.Store != "" && a.Store != h.store {
 		return p, errors.New("review current memory sync settings first")

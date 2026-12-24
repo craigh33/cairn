@@ -78,6 +78,39 @@ func TestMemoryHistory(t *testing.T) {
 	})
 }
 
+func TestMemoryHistoryRetirement(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Earlier choice"))[0]
+		execute(t, testStore, 0, "memory", "update", "--revision", "1", id, "Current choice")
+		execute(t, testStore, 0, "memory", "push", id)
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := cli.ReadMemoryHistory(t.Context(), prefs, testStore, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := h.Review(t.Context(), testStore, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Run("retire", func(t *testing.T) {
+			privateHome(t)
+			t.Setenv("CAIRN_ROOT", filepath.Join(home, ".cairn"))
+			execute(t, testStore, 0, "memory", "pull", id)
+			approvedSource(t, "memory", "retire", id)
+		})
+		if err = plan.Apply(t.Context(), testStore); err == nil {
+			t.Fatal("restored after another machine retired the memory")
+		}
+		execute(t, testStore, 1, "memory", "history", id, "--restore", "1")
+		approvedSource(t, "memory", "history", id, "--clear")
+		execute(t, testStore, 0, "sync")
+		execute(t, testStore, 1, "memory", "show", id)
+	})
+}
+
 func TestMemoryHistoryModule(t *testing.T) {
 	historyDrivers(t, func(t *testing.T, home string) {
 		dir := filepath.Join(home, "team")

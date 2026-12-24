@@ -51,13 +51,20 @@ type options struct {
 
 // Execute runs Cairn with lazily opened storage.
 func Execute(ctx context.Context, args []string, version string, out, errOut io.Writer, open OpenStore) int {
-	if len(args) > 0 && (args[0] == cmdDiff || args[0] == "apply" || args[0] == cmdInventory) {
+	if len(args) == 0 {
+		return Run(args, version, out, errOut)
+	}
+	switch args[0] {
+	case cmdDiff, "apply", cmdInventory:
 		return restoreCommand(ctx, args[0], args[1:], out, errOut)
-	}
-	if len(args) > 0 && (args[0] == cmdScan || args[0] == "import") {
+	case cmdScan, "import":
 		return transferCommand(ctx, args[0], args[1:], out, errOut, open)
-	}
-	if len(args) == 0 || (args[0] != cmdMemory && args[0] != cmdInit) {
+	case cmdMemory:
+		if len(args) > 1 && args[1] == "health" {
+			return memoryHealth(ctx, args[2:], out, errOut, open)
+		}
+	case cmdInit:
+	default:
 		return Run(args, version, out, errOut)
 	}
 	cfg, err := config.Load()

@@ -54,6 +54,7 @@ func Command(
 				"history",
 				"add",
 				cmdList,
+				"health",
 				"search",
 				"show",
 				"update",

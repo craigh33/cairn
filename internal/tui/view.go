@@ -91,7 +91,7 @@ func (m *Model) rows() []row {
 		moduleRules,
 		moduleOptions:
 		return m.moduleRows()
-	case home, advanced, projectConnections:
+	case home, advanced, projectConnections, healthPage, healthItems, healthReview:
 		return m.overviewRows()
 	case vaultPage:
 		return m.vaultRows()
@@ -195,7 +195,8 @@ func colours(theme string) palette {
 }
 
 func (m *Model) scopeName() string {
-	if m.page == inspect && m.back == compareItems {
+	if m.page == inspect && (m.back == compareItems || m.back == healthReview) ||
+		m.page == confirm && m.askFrom == healthReview {
 		return allProjects
 	}
 	if m.page == projectConnections || m.page == confirm && m.askFrom == projectConnections ||
@@ -354,6 +355,7 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 			comparePage,
 			comparePick,
 			compareItems,
+			healthPage, healthItems, healthReview,
 			modulesPage,
 			cataloguePage,
 			moduleRecipients,
@@ -457,7 +459,7 @@ func (m *Model) pageFooter() string {
 				return "Enter " + action + "  ↑↓ Scroll  Esc"
 			}
 		}
-	case comparePage, comparePick, compareItems:
+	case comparePage, comparePick, compareItems, healthPage, healthItems, healthReview:
 		return "↑↓ Move  Enter Open  Esc Back"
 	case agentsPage, agentPage, agentItems:
 		return m.agentFooter()
@@ -581,6 +583,8 @@ func (m *Model) title() string {
 		return m.revisions.Revisions[m.revisionIndex].Summary()
 	case agentsPage, agentPage, agentItems:
 		return m.agentTitle()
+	case healthItems:
+		return m.health.category + " · " + healthPage
 	case comparePage, compareItems:
 		c := m.agents.comparison
 		title := agentName(c.From) + " → " + agentName(c.To)
@@ -634,7 +638,7 @@ func (m *Model) title() string {
 }
 
 func (m *Model) pageStatus() string {
-	if status := cmp.Or(m.status, m.conflictStatus()); status != "" {
+	if status := cmp.Or(m.status, m.conflictStatus(), m.healthStatus()); status != "" {
 		return status
 	}
 	switch m.page {
@@ -703,6 +707,7 @@ func (m *Model) header(p palette) string {
 	scope := m.scopeName()
 	switch m.page {
 	case home, agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems,
+		healthPage, healthItems, healthReview,
 		modulesPage, moduleSkills, moduleRules, providerSync:
 		scope = allProjects
 	case choose, confirm:
@@ -756,6 +761,7 @@ func (m *Model) View() tea.View {
 			comparePage,
 			comparePick,
 			compareItems,
+			healthPage, healthItems, healthReview,
 			moduleOptions,
 			modulesPage,
 			moduleUpdates,
