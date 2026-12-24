@@ -51,6 +51,7 @@ func Command(
 		}
 		if name == cmdMemory {
 			sub.ValidArgs = []string{
+				"history",
 				"add",
 				cmdList,
 				"search",

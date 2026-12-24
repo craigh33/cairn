@@ -133,10 +133,17 @@ func TestRetryRefresh(t *testing.T) {
 	for _, driver := range []string{"sqlite", "postgres"} {
 		t.Run(driver, func(t *testing.T) {
 			prefs := interruptedRefresh(t, driver == "postgres")
+			const id = "team/tools/build"
+			execute(t, testStore, 1, "memory", "history", id)
 			execute(t, testStore, 0, "sync", "--json")
 			got := startWithStore(t, "codex", unavailable)
 			if !strings.Contains(got, "Build second") || strings.Contains(got, "Build first") {
 				t.Fatal("unexpected recovery", got)
+			}
+			history, err := cli.ReadMemoryHistory(t.Context(), prefs, testStore, id)
+			if err != nil || len(history.Revisions) != 2 || history.Revisions[0].Note.Content != "Build second" ||
+				history.Revisions[1].Note.Content != "Build first" {
+				t.Fatal("recovery lost or duplicated a revision", err)
 			}
 			if files, err := filepath.Glob(
 				filepath.Join(prefs.PrivateDir, "refresh-*"),

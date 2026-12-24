@@ -115,7 +115,7 @@ func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, change := range changes {
-		if err := saveOne(ctx, tx, change); err != nil {
+		if err := saveOne(ctx, tx, change, ""); err != nil {
 			return err
 		}
 	}
@@ -125,7 +125,7 @@ func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
 	return nil
 }
 
-func saveOne(ctx context.Context, tx *sql.Tx, change service.Change) error {
+func saveOne(ctx context.Context, tx *sql.Tx, change service.Change, reason string) error {
 	n := change.Memory
 	if n.Validate() != nil || n.Kind != models.Note || change.Expected < 0 {
 		return errors.New("invalid note")
@@ -163,7 +163,20 @@ func saveOne(ctx context.Context, tx *sql.Tx, change service.Change) error {
 	if err != nil {
 		return failure(ctx)
 	}
-	return checkWrite(result)
+	if err = checkWrite(result); err != nil {
+		return err
+	}
+	if reason == "" {
+		switch {
+		case change.Expected > 0:
+			reason = "Edit"
+		case n.Source.Tool == "cairn":
+			reason = "Added"
+		default:
+			reason = "Import"
+		}
+	}
+	return recordRevision(ctx, tx, "", n.ID, n.Revision, reason, string(body))
 }
 
 func checkWrite(result sql.Result) error {
@@ -201,6 +214,9 @@ func (s *Notes) Delete(ctx context.Context, id string, revision int64) error {
 	}
 	if err = checkWrite(result); err != nil {
 		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM cairn_revisions WHERE stream='' AND id=$1", id); err != nil {
+		return failure(ctx)
 	}
 	if err = tx.Commit(); err != nil {
 		return failure(ctx)

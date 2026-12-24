@@ -32,6 +32,7 @@ Usage: cairn [--help | --version]
        cairn module disable-skills KEY [--approve CODE]
        cairn module review-revisions|auto-update KEY [--approve CODE]
        cairn module correct|copy|keep|accept|exclude KEY [--text TEXT] [--approve CODE]
+       cairn memory history ID [--diff A,B | --restore VERSION | --clear] [--approve CODE] [--json]
        cairn skill status|enable|disable|remove PROVIDER [--write] [--apply]
        cairn schedule status|enable|pause|resume|run|disable
        cairn config export DESTINATION

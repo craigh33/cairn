@@ -18,6 +18,8 @@ Project setup saves a private checkout hint with the project label and checkout 
 
 ## Memory comparisons
 
+Schema 9 records accepted versions in `cairn_revisions` in the same transaction as the note or subscription. A module’s private sequence is independent of its published revision. The upgrade starts with each existing local note and leaves the store identity unchanged. A subscription starts with its approved snapshot. Private history stays out of Git, search, startup responses and ordinary note backups. Full database backups include it. [Review or clear previous versions](../usage.md#review-memory-history) before removing a subscription.
+
 Schema 7 adds a private history row per source and memory. Existing comparison hashes still protect private changes. Cairn records a full base when the two copies agree, a safe refresh succeeds or you approve a version.
 
 The private database holds the accepted source text, identity, fingerprint and review revision. It keeps independent records for the portable checkout, Claude topics and manually selected Markdown files. Explicit file imports store a hash of the location. Deletion removes the base text and retains the fingerprint and revision to suppress unchanged imports. A conflict decision updates the private memory and agreement in one transaction. History stays out of portable exports, agent results and note backups.
@@ -62,7 +64,7 @@ Adoption records identical source files locally. Restoring a library on a new ma
 
 ## Upgrades and concurrent edits
 
-**Back up the full database before upgrading or changing channels.** Version 0.1.0 uses schema 4. Version 0.2.0 uses schema 7. Subscriptions and offline copies use schema 8. Back up the matching library before adding modules. Version 0.2.0 rejects schema 8 and manifest v2. A normal launch or `cairn sync` can apply the upgrade automatically. Version 0.1.0 refuses to open a newer schema.
+**Back up the full database before upgrading or changing channels.** Version 0.1.0 uses schema 4. Version 0.2.0 uses schema 7. Version 0.3.0 uses schema 8 and cannot open schema 9. Back up the matching library before adding modules. Version 0.2.0 rejects schema 8 and manifest v2. A normal launch or `cairn sync` can apply the upgrade automatically. Version 0.1.0 refuses to open a newer schema.
 
 1. Close Cairn and pause agent hooks and other writers. Check `cairn --version` and `cairn settings list` for the active driver, database and library. Check any masked connection override separately.
 2. Keep private copies of your portable library and machine settings, including `profile.toml` and `defaults/` under `~/.local/state/cairn/` if present.

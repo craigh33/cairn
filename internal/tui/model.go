@@ -88,6 +88,7 @@ type task func(context.Context) result
 const advanced = "Settings & tools"
 
 type memoryList struct {
+	revisions    cli.MemoryHistory
 	expanded     bool
 	noteProvider string
 	delivery     map[string]cli.MemoryDelivery
@@ -108,6 +109,7 @@ type Model struct {
 	savedFilters map[string]service.DeliveryFilter
 
 	history                     []location
+	revisionIndex               int
 	confirmPos                  int
 	askFrom                     string
 	agents                      agentState
@@ -355,6 +357,7 @@ func (m *Model) goTo(page string) {
 		m.memoryList = memoryList{}
 	}
 	if page == home || page == notes {
+		m.revisions = cli.MemoryHistory{}
 		m.vault = vaultState{}
 		m.switcher = switchState{}
 		m.defaults = defaultsState{}
@@ -740,6 +743,7 @@ func (m *Model) enter() tea.Cmd {
 	case customise, filterPicker:
 		return m.filterKey(keyEnter)
 	case home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
+		memoryHistory, revisionOptions,
 		comparePage,
 		comparePick,
 		compareItems,

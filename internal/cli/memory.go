@@ -69,6 +69,13 @@ func Execute(ctx context.Context, args []string, version string, out, errOut io.
 		}
 		command, args = args[0], args[1:]
 	}
+	if command == "history" {
+		cmd := historyCommand(open)
+		cmd.SetOut(out)
+		cmd.SetErr(errOut)
+		cmd.SetArgs(args)
+		return ExitCode(cmd.ExecuteContext(ctx), errOut)
+	}
 	if err := opts.parse(command, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return Run(nil, version, out, errOut)

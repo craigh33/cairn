@@ -142,15 +142,14 @@ func (l *moduleLibrary) save(
 		} else if err = stageModuleGrant(local, l.grantFile(sub.key()), grant); err != nil {
 			return err
 		}
-		records = append(
-			records,
-			repository.ModuleRecord{
-				Binding:  sub.Plugin.ID,
-				Module:   sub.Choice.ID,
-				Version:  sub.Version,
-				Snapshot: string(data),
-			},
-		)
+		record := repository.ModuleRecord{
+			Binding: sub.Plugin.ID, Module: sub.Choice.ID, Version: sub.Version, Snapshot: string(data),
+			Stream: digestJSON([]string{l.storage, sub.binding()}), Restore: sub.restore,
+		}
+		if prior := l.find(sub.key()); prior != nil && prior.bound {
+			record.Previous = prior.snapshot
+		}
+		records = append(records, record)
 	}
 	if err = db.SaveModules(ctx, l.storage, records); err != nil {
 		return err

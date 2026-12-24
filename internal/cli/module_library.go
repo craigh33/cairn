@@ -28,6 +28,8 @@ type subscription struct {
 	bound    bool
 	trusted  bool
 	mismatch bool
+	snapshot string
+	restore  *repository.Revision
 }
 
 type moduleGrant struct {
@@ -262,6 +264,9 @@ func (s *subscription) verify(store string, r repository.ModuleRecord) {
 		(s.trusted || s.Grant.Binding == s.binding()) &&
 		json.Unmarshal([]byte(r.Snapshot), &s.State) == nil
 	s.bound = loaded && digestJSON(s.State) == s.Grant.Digest
+	if loaded {
+		s.snapshot = r.Snapshot
+	}
 	s.mismatch = loaded && s.trusted && !s.bound
 	s.trusted = s.trusted && s.bound
 	// Skills can be withdrawn without touching the database. Drop the old

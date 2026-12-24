@@ -263,8 +263,13 @@ func (m *Model) noteRows() []row {
 const wideMemories = 120
 
 func (m *Model) memoryRows() []row {
-	if m.page == memoryActions {
+	switch m.page {
+	case memoryActions:
 		return m.memoryActionRows()
+	case memoryHistory:
+		return m.revisionRows()
+	case revisionOptions:
+		return m.revisionActions()
 	}
 	rows := m.noteRows()
 	switch {
@@ -303,6 +308,7 @@ func (m *Model) memoryActionRows() []row {
 		{label: editLabel, open: func() tea.Cmd { m.returnPage(); return m.editor(true) }},
 		{label: shareLabel, open: func() tea.Cmd { m.returnPage(); return m.chooseDestination() }},
 		{label: "Suggest a project preference", open: func() tea.Cmd { m.returnPage(); return m.suggestMemory() }},
+		{label: "History", hint: "Compare or restore revisions", open: m.openMemoryHistory},
 		{label: deleteLabel, open: func() tea.Cmd { m.returnPage(); return m.removeNote() }},
 	}
 }

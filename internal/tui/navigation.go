@@ -53,6 +53,7 @@ func (m *Model) rememberPage(next string) {
 		cataloguePage,
 		pendingPage,
 		projectConnections,
+		memoryHistory,
 		notes,
 		providers:
 		if next == customise || next == filterPicker || next == scan && from == providers || next == importGroups {

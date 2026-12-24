@@ -121,7 +121,7 @@ func (m *Model) rows() []row {
 		return m.managedRows()
 	case share, guidance, targets, choose, destinations:
 		return m.providerRows()
-	case notes, memoryActions:
+	case notes, memoryActions, memoryHistory, revisionOptions:
 		return m.memoryRows()
 	case adopt:
 		return m.adoptionRows()
@@ -573,6 +573,12 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
+	case memoryHistory:
+		if m.revisions.Gap {
+			return "History · Some revisions unavailable"
+		}
+	case revisionOptions:
+		return m.revisions.Revisions[m.revisionIndex].Summary()
 	case agentsPage, agentPage, agentItems:
 		return m.agentTitle()
 	case comparePage, compareItems:

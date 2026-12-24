@@ -8,7 +8,7 @@ Cairn keeps a searchable history of decisions you want to reuse. Start with a ph
 
 Check `cairn --version`. This guide follows `main`. If you use 0.1.0, see the [versioned guide](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md). Install via [Homebrew](releases/homebrew.md#install) or [verify a manual download](releases/README.md#choose-a-download).
 
-**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database. Back up the matching library too. Version 0.2.0 rejects schema 8 and v2 module manifests.
+**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database. Back up the matching library too. Version 0.3.0 cannot open schema 9. Version 0.2.0 rejects schema 8 and v2 module manifests.
 
 ### Try a release candidate
 
@@ -41,6 +41,7 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review and choose **Apply**. |
 | Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
 | Edit or delete a note | Open the memory, then press **Enter** for actions. Expand identical sources before changing one copy. |
+| Compare or restore a version | Open a memory in **Memories → Enter → History**. Choose an earlier version to compare or restore. |
 | Check what Codex can receive | **Agents → Codex → Memories for Codex**. Check **Excluded memories** for missing entries and **Installed skills** for verified installations. |
 | Compare two agents | Open **Agents → Compare**. Choose **From** and **To**, then open a count to inspect the differences. |
 | Fix a broken project connection | In the affected checkout, open **Project connections** under **Needs attention**. Review the proposed repair or press **Esc** to leave it for later. |
@@ -52,6 +53,22 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | Switch project agents | **Settings → Switch agent**. [Review project access and handoffs](#switch-agents). |
 | Export, back up or schedule | **Settings → Backup & automation**. [Choose a destination](backup.md). |
 | Change import sources | **Settings → Import sources & storage**. Review the provider selection before saving. |
+
+## Review memory history
+
+Open a single memory, press **Enter** and choose **History**. Expand grouped sources first. Versions appear newest first. Select a version and choose **Compare with** to see a diff. **Restore** previews the text and eligible recipients. **Esc** cancels. Applying creates a new version under the current permissions. Connected agents can receive it after sync in future sessions.
+
+```sh
+cairn memory history ID
+cairn memory history ID --diff 1,3
+cairn memory history ID --restore 1
+cairn memory history ID --restore 1 --approve CODE
+cairn memory history ID --clear
+```
+
+Use the version numbers shown for that memory. For a subscription, use `alias/module/entry` as the ID. Several private corrections can share a source revision. Restoring one creates another private correction and leaves the publisher’s files unchanged. A stale preview requires a fresh review.
+
+History remains in the private database until cleared or the local note is deleted. **Clear previous versions** keeps the current version. To confirm a CLI clear, repeat it with `--approve CODE` from its preview. Clearing history leaves source agreements, module rollback data, previous backups and existing conversations intact. Ordinary note exports contain the current version only. Upgrades preserve the available text and flag gaps in older history.
 
 ## Compare two agents
 

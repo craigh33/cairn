@@ -112,7 +112,7 @@ func (s *Notes) saveAgreement(
 	if confirm {
 		err = verifyRevision(ctx, tx, change.Memory.ID, digest)
 	} else {
-		err = saveOne(ctx, tx, change)
+		err = saveOne(ctx, tx, change, "Sync")
 	}
 	if err != nil {
 		return err
@@ -121,7 +121,7 @@ func (s *Notes) saveAgreement(
 		return err
 	}
 	if copyNote != nil {
-		if err = saveOne(ctx, tx, service.Change{Memory: *copyNote}); err != nil {
+		if err = saveOne(ctx, tx, service.Change{Memory: *copyNote}, "Copy"); err != nil {
 			return err
 		}
 	}
