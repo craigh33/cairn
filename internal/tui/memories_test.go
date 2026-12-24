@@ -223,7 +223,7 @@ func TestModuleDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.complete(s.press(tea.KeyEnter))
-	s.show("codex · Withheld")
+	s.show("codex · Withheld · Source excluded")
 	s.press(tea.KeyEsc)
 	if strings.Contains(s.model.View().Content, "Sent to codex") {
 		t.Fatal("stale delivery after excluding the module")

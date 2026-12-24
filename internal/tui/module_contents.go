@@ -297,7 +297,7 @@ func (m *Model) updateRows() []row {
 		)
 	}
 	if item.Status == moduleNeedsReview {
-		rows = append(rows, row{label: "Review source", hint: "Enter repository or folder", open: m.addSource})
+		rows = append(rows, row{label: "Review source", hint: "Check host and saved choices", open: m.reviewSource})
 	}
 	actions := []struct{ label, action string }{{"Disable module", disableAction}, {"Remove module", "remove"}}
 	if item.Status == moduleDisabled {

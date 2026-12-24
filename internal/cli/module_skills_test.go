@@ -97,6 +97,55 @@ func TestModuleSkillCollision(t *testing.T) {
 	checkFile(t, filepath.Join(home, ".claude/skills/check/notes.md"), "User owned")
 }
 
+func TestModuleSkillFilters(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	runProject(t, 0, "sync", "--to", "claude,cursor", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "go-standards", "--skills", "--to", "claude,cursor")
+	const skill = "team/go-standards/check-migrations"
+	const note = "team/go-standards/decision"
+	path := filepath.Join(home, ".claude/skills/check-migrations/SKILL.md")
+	runProject(t, 0, "filters", "claude", "--only-project", "garden", "--apply")
+	runRefresh(t)
+	if _, err := os.Stat(path); err != nil || strings.Contains(startWithStore(t, "claude", switchStore), note) {
+		t.Fatal("memory restriction affected skill", err)
+	}
+	runProject(t, 0, "filters", "claude", "--clear", "--apply")
+	runProject(t, 1, "filters", "cursor", "--skill", "unqualified", "--apply")
+	runProject(t, 1, "filters", "cursor", "--skill", skill, "--clear-skills", "--apply")
+	preview := runProject(t, 0, "filters", "cursor", "--skill", skill)
+	if _, err := os.Stat(path); err != nil || !strings.Contains(preview, skill) ||
+		!strings.Contains(preview, "Remove 1 · Readers claude, cursor") {
+		t.Fatal(preview, err)
+	}
+	execute(t, unavailable, 0, "filters", "cursor", "--skill", skill, "--apply")
+	runRefresh(t)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("retained a skill visible to an excluded shared reader", err)
+	}
+	if !strings.Contains(startWithStore(t, "claude", unavailable), note) ||
+		!strings.Contains(portableStart(t, "cursor", `{"hook_event_name":"sessionStart"}`), note) {
+		t.Fatal("a skill exclusion removed a module memory")
+	}
+	execute(t, unavailable, 1, "filters", "cursor", "--clear-skills", "--apply")
+	if got := runProject(t, 0, "filters", "cursor", "--clear-skills"); !strings.Contains(got, "Install or update 1") {
+		t.Fatal(got)
+	}
+	runProject(t, 0, "filters", "cursor", "--clear-skills", "--apply")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("approved skill was not restored", err)
+	}
+	runProject(t, 0, "filters", "cursor", "--only-skill", skill, "--only-project", "garden", "--apply")
+	if _, err := os.Stat(path); err != nil ||
+		strings.Contains(portableStart(t, "cursor", `{"hook_event_name":"sessionStart"}`), note) {
+		t.Fatal("combined selectors dropped a choice", err)
+	}
+}
+
 func TestModuleSkillDrift(t *testing.T) {
 	for _, change := range []string{"collision", "mode", "hidden"} {
 		t.Run(change, func(t *testing.T) {
@@ -124,6 +173,9 @@ func TestModuleSkillDrift(t *testing.T) {
 					t.Fatal(err)
 				}
 				execute(t, testStore, 1, reviewedSource(t, "module", "disable", "team/one")...)
+				if status := runProject(t, 0, "schedule", "run"); !strings.Contains(status, "Needs review") {
+					t.Fatal(status)
+				}
 			default:
 				write(t, skill, ".keep", "Personal file")
 				var diag bytes.Buffer

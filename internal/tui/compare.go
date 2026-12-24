@@ -69,7 +69,12 @@ func (m *Model) comparisonRows() []row {
 		if side.status != cli.AgentConnected {
 			rows = append(rows, row{
 				label: "Review " + agentName(side.tool) + " access", hint: side.status,
-				open: func() tea.Cmd { return m.openAgentAccess(side.tool) },
+				open: func() tea.Cmd {
+					if side.status == cli.AgentPaused {
+						return m.customiseSync(side.tool)
+					}
+					return m.openAgentAccess(side.tool)
+				},
 			})
 		}
 	}

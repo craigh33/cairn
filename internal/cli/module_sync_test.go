@@ -39,6 +39,11 @@ func TestRefreshModules(t *testing.T) {
 	approvedSource(t, publish...)
 	approvedSource(t, "source", "add", folder, "--module", "tools")
 	const key = "team/tools"
+	write(t, folder, "modules/tools/memories/build.md", "Unpublished change")
+	if r := runRefresh(t); r.ModuleReview == 0 || r.ModuleErrors != 0 {
+		t.Fatal("stale module revision needs review", r)
+	}
+	write(t, folder, "modules/tools/memories/build.md", "First version")
 	approvedSource(t, "module", "pause", key)
 	write(t, home, "build.md", "Second version")
 	approvedSource(t, publish...)

@@ -78,9 +78,12 @@ func (m *Model) agentTitle() string {
 	if m.page == agentPage {
 		a := m.agents.current
 		title = agentName(a.Tool) + " · Disconnected"
-		if a.Hook {
+		switch {
+		case a.Connected && a.Paused:
+			title = agentName(a.Tool) + " · Memory delivery paused"
+		case a.Hook:
 			title = agentName(a.Tool) + " · Connected"
-		} else if a.Connected {
+		case a.Connected:
 			title = agentName(a.Tool) + " · Check startup hook"
 		}
 	}
@@ -129,6 +132,8 @@ func (m *Model) agentRows() []row {
 			skills = "Skills unverified"
 		}
 		switch {
+		case a.Connected && a.Paused:
+			hint = "Memory delivery paused · " + skills
 		case a.Hook:
 			hint = fmt.Sprintf("%d available · %s", len(a.Available), skills)
 		case a.Connected:
@@ -293,7 +298,7 @@ func (m *Model) agentContents() []row {
 				n.Revision,
 			)
 			if item.Reason != "" {
-				detail += agentName(a.Tool) + " · " + item.Reason + "\n"
+				detail += agentName(a.Tool) + " · " + item.Reason + " · " + memoryAction(item.MemoryExclusion) + "\n"
 			}
 			if status := deliveryLabel(item.Delivery); status != "" {
 				detail += status + "\n"

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,35 @@ import (
 type MemoryDelivery struct {
 	Copy          CopyStatus
 	Ready, Active []string
+	Withheld      []MemoryExclusion
+}
+
+// MemoryExclusion describes why a connected recipient cannot receive this revision.
+type MemoryExclusion struct {
+	Tool, Reason, Action string
+}
+
+func (a *providerAccess) exclusion(tool string, n ModuleMemory, hook bool, copyState CopyStatus) MemoryExclusion {
+	e := MemoryExclusion{Tool: tool}
+	reason := a.Filters[tool].Exclusion(cmp.Or(n.Module, n.Note.Source.Tool), n.Note.Scope.Project, n.key())
+	switch {
+	case a.Filters[tool].Paused:
+		e.Reason, e.Action = reason, ActionFilters
+	case !hook:
+		e.Reason, e.Action = "Startup hook missing or changed", ActionAccess
+	case n.Module != "" && !slices.Contains(n.Providers, tool):
+		e.Reason, e.Action = "Module has no approval for this memory", ActionModule
+	case !portableCandidate(n.Note):
+		e.Reason = "Private · ineligible for sync"
+	case n.Module == "" && copyState != CopyCurrent:
+		e.Reason = "No current copy in .cairn"
+	case reason != "":
+		e.Reason = reason
+		e.Action = ActionFilters
+	default:
+		e.Reason = "Revision not approved for startup"
+	}
+	return e
 }
 
 func (a *providerAccess) allows(tool string, n ModuleMemory) bool {
@@ -88,17 +118,15 @@ func (a *providerAccess) deliveries(
 	for _, n := range notes {
 		key := n.key()
 		d := MemoryDelivery{Copy: copies[key]}
-		if n.Module != "" || d.Copy == CopyCurrent {
-			for _, tool := range a.Providers {
-				saved, ok := receipts[tool]
-				if !ok || !a.approved(tool, n) {
-					continue
-				}
-				if saved.Notes[key] == a.Notes[key] {
-					d.Active = append(d.Active, tool)
-				} else {
-					d.Ready = append(d.Ready, tool)
-				}
+		for _, tool := range a.Providers {
+			saved, ok := receipts[tool]
+			switch {
+			case !ok || n.Module == "" && d.Copy != CopyCurrent || !a.approved(tool, n):
+				d.Withheld = append(d.Withheld, a.exclusion(tool, n, ok, d.Copy))
+			case saved.Notes[key] == a.Notes[key]:
+				d.Active = append(d.Active, tool)
+			default:
+				d.Ready = append(d.Ready, tool)
 			}
 		}
 		result[key] = d
@@ -182,7 +210,7 @@ func portableSession(ctx context.Context, tool string, input io.Reader, out io.W
 		return WriteProviderContext(out, tool, "")
 	}
 	a, prior, err := readAccess(prefs)
-	if err != nil || !slices.Contains(a.Providers, tool) || !hookInstalled(tool) {
+	if err != nil || !slices.Contains(a.Providers, tool) || a.Filters[tool].Paused || !hookInstalled(tool) {
 		return WriteProviderContext(out, tool, "")
 	}
 	records, err := a.online(ctx, prefs, open)

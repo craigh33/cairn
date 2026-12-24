@@ -161,4 +161,5 @@ func TestRefreshAgent(t *testing.T) {
 	s.show("Project excluded")
 	s.press(tea.KeyEnter)
 	s.show("Codex · Project excluded")
+	s.show("Agents → Codex → Memory filters")
 }

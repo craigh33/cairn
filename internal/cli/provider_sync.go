@@ -31,18 +31,19 @@ const LocalModule = "local"
 
 // Authorizations and approved revisions belong to this machine, never the library.
 type providerAccess struct {
-	Local      bool                              `json:"local,omitempty"`
-	Storage    string                            `json:"storage"`
-	Providers  []string                          `json:"providers"`
-	Generation string                            `json:"generation"`
-	Notes      map[string]string                 `json:"notes"`
-	Store      string                            `json:"store,omitempty"`
-	File       string                            `json:"file,omitempty"`
-	Epoch      string                            `json:"epoch,omitempty"`
-	SyncedAt   time.Time                         `json:"synced_at,omitzero"`
-	Records    map[string]ModuleMemory           `json:"records,omitempty"`
-	Filters    map[string]service.DeliveryFilter `json:"filters,omitempty"`
-	Skills     map[string]bool                   `json:"command_skills,omitempty"`
+	Local          bool                              `json:"local,omitempty"`
+	Storage        string                            `json:"storage"`
+	Providers      []string                          `json:"providers"`
+	Generation     string                            `json:"generation"`
+	Notes          map[string]string                 `json:"notes"`
+	Store          string                            `json:"store,omitempty"`
+	File           string                            `json:"file,omitempty"`
+	Epoch          string                            `json:"epoch,omitempty"`
+	SyncedAt       time.Time                         `json:"synced_at,omitzero"`
+	Records        map[string]ModuleMemory           `json:"records,omitempty"`
+	Filters        map[string]service.DeliveryFilter `json:"filters,omitempty"`
+	SeparateSkills bool                              `json:"separate_skills,omitempty"`
+	Skills         map[string]bool                   `json:"command_skills,omitempty"`
 }
 
 func syncStorage(prefs config.Settings) (string, error) {
@@ -79,9 +80,13 @@ func readAccess(prefs config.Settings) (providerAccess, []byte, error) {
 	if uuid.Validate(access.Generation) != nil {
 		return providerAccess{}, nil, errors.New("invalid local memory approval")
 	}
-	for _, f := range access.Filters {
+	for tool, f := range access.Filters {
 		if f.Validate() != nil {
 			return providerAccess{}, nil, errors.New("invalid local memory filter")
+		}
+		if !access.SeparateSkills {
+			f.Skills = f.LegacySkills()
+			access.Filters[tool] = f
 		}
 	}
 	return access, data, nil
@@ -456,7 +461,7 @@ func (p *ProviderPlan) Summary() string {
 	for _, tool := range p.providers {
 		fmt.Fprintf(&b, "%s · %s\n", tool, p.access.preview(tool, p.filters[tool], items))
 	}
-	b.WriteString("Future matches arrive in every session, across projects.\n")
+	b.WriteString("Active recipients get future matches in every session, across projects.\n")
 	changes := fmt.Sprintf("%d to copy", p.portable.Changed)
 	if len(p.portable.incoming) > 0 {
 		changes = fmt.Sprintf("%d incoming before copying", len(p.portable.incoming))
@@ -731,6 +736,11 @@ func publishMemories(ctx context.Context, prefs config.Settings, db *repository.
 	access, prior, err := readAccess(prefs)
 	if err != nil || !access.Local && len(access.Providers) == 0 {
 		return err
+	}
+	for _, tool := range access.Providers {
+		if !access.Filters[tool].Paused && !hookInstalled(tool) {
+			r.HookReview++
+		}
 	}
 	batch, err := PreparePortableSync(ctx, prefs, db, r.Conflicts)
 	if err != nil {

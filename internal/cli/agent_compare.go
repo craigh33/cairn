@@ -29,6 +29,7 @@ const (
 // Comparison actions open the corresponding review without changing any permissions.
 const (
 	AgentConnected = "Connected"
+	AgentPaused    = "Memory delivery paused"
 	ActionAccess   = "access"
 	ActionFilters  = "filters"
 	ActionModule   = "module"
@@ -95,6 +96,8 @@ func (a *AgentInfo) connection() string {
 	switch {
 	case !a.Connected:
 		return "Disconnected"
+	case a.Paused:
+		return AgentPaused
 	case !a.Hook:
 		return "Check startup hook"
 	default:
@@ -141,8 +144,8 @@ func CompareAgents(
 		}
 		item.FromStatus, item.FromRevision = source.deliveryEvidence(m)
 		if other := excluded[item.ID]; other != nil {
-			item.Status, item.Action, item.Reason = compareExcluded, other.action, other.Reason
-			if other.action == ActionAccess || other.action == "" {
+			item.Status, item.Action, item.Reason = compareExcluded, other.Action, other.Reason
+			if other.Action == ActionAccess || other.Action == "" {
 				item.Status = compareMissing
 			}
 			item.ToStatus, item.ToRevision = target.deliveryEvidence(other)
@@ -198,7 +201,7 @@ func (s *ModuleSkill) compare(
 		item.Status, item.Action, item.Reason = compareExcluded, ActionModule, "Module access excludes this agent"
 	case !agents[to].Connected:
 		item.Action, item.Reason = ActionAccess, "Agent disconnected"
-	case !agents[to].filter.Allows(s.Key, "", item.ID):
+	case !agents[to].filter.Skills.Allows(s.Key, item.ID):
 		item.Status, item.Action, item.Reason = compareExcluded, ActionFilters, "Agent filter excludes this skill"
 	default:
 		item.Action, item.Reason = ActionModule, "Review the module skill and check for local edits"
@@ -206,7 +209,7 @@ func (s *ModuleSkill) compare(
 			switch {
 			case len(s.Entry.Targets) > 0 && !slices.Contains(s.Entry.Targets, reader):
 				item.Status, item.Action, item.Reason = compareIncompatible, "", "Shared directory cannot preserve the skill's targets"
-			case !slices.Contains(s.recipients, reader) || !agents[reader].Connected || !agents[reader].filter.Allows(s.Key, "", item.ID):
+			case !slices.Contains(s.recipients, reader) || !agents[reader].Connected || !agents[reader].filter.Skills.Allows(s.Key, item.ID):
 				item.Status, item.Reason = compareExcluded, "Shared directory also requires approval for "+reader
 			default:
 				continue

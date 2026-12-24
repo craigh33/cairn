@@ -63,27 +63,17 @@ func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repos
 		return 0, err
 	}
 	defer lock.Close()
-	before, exists, err := private.Read(moduleReceipts)
+	access, _, err := readAccess(prefs)
 	if err != nil {
 		return 0, err
 	}
-	s := moduleSkills{receipts: map[string]skillReceipt{}, wanted: map[string]skillInstall{}}
-	if exists && (json.Unmarshal(before, &s.receipts) != nil || s.receipts == nil) {
-		return 0, errors.New("review invalid module skill receipts")
-	}
-	if s.home, err = os.UserHomeDir(); err != nil {
-		return 0, err
-	}
-	if s.access, _, err = readAccess(prefs); err != nil {
-		return 0, err
-	}
-	lib, err := loadModules(ctx, prefs, db)
+	s := moduleSkills{access: access}
+	before, err := s.plan(ctx, prefs, db)
 	if err != nil {
 		return 0, err
 	}
-	s.desired(ctx, lib, db == nil)
 	applyErr := s.apply(ctx)
-	if len(s.receipts) == 0 && !exists {
+	if len(s.receipts) == 0 && len(before) == 0 {
 		return s.skipped, applyErr
 	}
 	data, err := json.Marshal(s.receipts)
@@ -91,6 +81,26 @@ func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repos
 		err = filesystem.ReplacePrivate(prefs.PrivateDir, moduleReceipts, data, before)
 	}
 	return s.skipped, errors.Join(applyErr, err)
+}
+
+func (s *moduleSkills) plan(ctx context.Context, prefs config.Settings, db *repository.Notes) ([]byte, error) {
+	before, exists, err := filesystem.NewPlan(prefs.PrivateDir).Read(moduleReceipts)
+	if err != nil {
+		return nil, err
+	}
+	s.receipts, s.wanted = map[string]skillReceipt{}, map[string]skillInstall{}
+	if exists && (json.Unmarshal(before, &s.receipts) != nil || s.receipts == nil) {
+		return nil, errors.New("review invalid module skill receipts")
+	}
+	if s.home, err = os.UserHomeDir(); err != nil {
+		return nil, err
+	}
+	lib, err := loadModules(ctx, prefs, db)
+	if err != nil {
+		return nil, err
+	}
+	s.desired(ctx, lib, db == nil)
+	return before, ctx.Err()
 }
 
 func (s *moduleSkills) desired(ctx context.Context, lib moduleLibrary, offline bool) {
@@ -120,7 +130,7 @@ func (s *moduleSkills) retain(sub subscription, id string) {
 func (s *moduleSkills) allowed(sub subscription, id, tool string) bool {
 	for _, reader := range skillReaders(tool) {
 		if !slices.Contains(sub.Choice.Providers, reader) || !slices.Contains(s.access.Providers, reader) ||
-			!s.access.Filters[reader].Allows(sub.key(), "", sub.key()+"/"+id) {
+			!s.access.Filters[reader].Skills.Allows(sub.key(), sub.key()+"/"+id) {
 			return false
 		}
 	}

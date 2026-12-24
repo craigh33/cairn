@@ -16,6 +16,8 @@ type automationState struct {
 	choices []cli.ExportChoice
 }
 
+const runSchedule = "run"
+
 func automationActions() []struct{ key, title string } {
 	return []struct{ key, title string }{
 		{"e", "Export → New config"},
@@ -147,7 +149,7 @@ func (m *Model) automationAction(key string) tea.Cmd {
 	case "p", "r", "n", "x":
 		const pauseSchedule = "pause"
 		return m.reviewSchedule(
-			map[string]string{"p": pauseSchedule, "r": "resume", "n": "run", "x": disableAction}[key],
+			map[string]string{"p": pauseSchedule, "r": "resume", "n": runSchedule, "x": disableAction}[key],
 			0,
 		)
 	}
@@ -161,12 +163,25 @@ func (m *Model) reviewSchedule(action string, every time.Duration) tea.Cmd {
 		return nil
 	}
 	open := m.open
-	title, message := "Change background sync?", "Schedule updated"
-	if action == "run" {
-		title, message = "Sync now?", "Sync finished"
+	title := "Change background sync?"
+	if action == runSchedule {
+		title = "Sync now?"
 	}
 	return m.ask(title, p.Summary(), func() tea.Cmd {
-		return m.applyAutomation(message, func(ctx context.Context) error { return p.Apply(ctx, open) })
+		m.cancelPrompt()
+		return m.run("Applying your choices", true, func(ctx context.Context) result {
+			state, err := p.Apply(ctx, open)
+			return result{err: err, apply: func(ui *Model) {
+				ui.automationState = automationState{}
+				ui.goTo(automationScreen)
+				ui.status = "Schedule updated"
+				if state.Result.Coalesced {
+					ui.status = state.Summary()
+				} else if action == runSchedule {
+					ui.status = "Sync finished · " + state.Outcome
+				}
+			}}
+		})
 	})
 }
 

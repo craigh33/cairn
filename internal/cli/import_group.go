@@ -69,10 +69,10 @@ type GroupReview struct {
 	providers  []string
 	filters    map[string]service.DeliveryFilter
 
-	notes   NoteReview
-	group   ImportGroup
-	keep    bool
-	actions map[string]string
+	notes     NoteReview
+	group     ImportGroup
+	keep      bool
+	decisions map[string]service.ImportDecision
 }
 
 func (g ImportGroup) current(ctx context.Context) (config.Settings, error) {
@@ -108,14 +108,12 @@ func (g ImportGroup) Preview(ctx context.Context, open OpenStore, keep bool) (Gr
 	if err != nil {
 		return GroupReview{}, err
 	}
-	r := GroupReview{group: g, keep: keep, actions: make(map[string]string, len(g.ids))}
+	r := GroupReview{group: g, keep: keep}
 	w := g.workspace
 	if g.source == "" {
 		w.KeepDuplicates = keep
 		r.Portable, err = w.Prepare(ctx, g.items, g.ids, "", io.Discard)
-		for _, d := range r.Portable.decisions {
-			countAction(&r, d.ID, d.Action)
-		}
+		countActions(&r, r.Portable.decisions)
 		return r, err
 	}
 	if open == nil {
@@ -146,15 +144,11 @@ func (g ImportGroup) Preview(ctx context.Context, open OpenStore, keep bool) (Gr
 	if check != nil {
 		return r, check
 	}
-	for _, d := range rows {
-		countAction(&r, d.ID, d.Action)
-	}
+	countActions(&r, rows)
 	if errors.Is(err, ErrPrivateEditKept) {
-		r.actions[g.ids[0]] = "keep private edit"
-	}
-	if r.Conflicts != 0 {
-		// No new or duplicate note can be processed while the group is blocked.
-		r.New, r.Skipped = 0, 0
+		d := rows[0]
+		d.Action = "keep private edit"
+		r.decisions[d.ID] = service.ImportDecision(d)
 	}
 	return r, err
 }
@@ -166,22 +160,29 @@ func (g ImportGroup) file() string {
 	return g.source
 }
 
-func countAction(r *GroupReview, id, action string) {
-	r.actions[id] = action
-	switch action {
-	case service.PortableUnchanged:
-		r.Unchanged++
-	case service.PortableConflict:
-		r.Conflicts++
-	case service.PortableNew:
-		r.New++
-	case service.PortableDuplicate:
-		r.Duplicates++
-		if r.keep {
+func countActions[D service.PortableDecision | service.PrivateDecision](r *GroupReview, rows []D) {
+	r.decisions = make(map[string]service.ImportDecision, len(rows))
+	for _, row := range rows {
+		d := service.ImportDecision(row)
+		r.decisions[d.ID] = d
+		switch d.Action {
+		case service.PortableUnchanged:
+			r.Unchanged++
+		case service.PortableConflict:
+			r.Conflicts++
+		case service.PortableNew:
 			r.New++
-		} else {
-			r.Skipped++
+		case service.PortableDuplicate:
+			r.Duplicates++
 		}
+	}
+	switch {
+	case r.Conflicts > 0:
+		r.New = 0
+	case r.keep:
+		r.New += r.Duplicates
+	default:
+		r.Skipped = r.Duplicates
 	}
 }
 
@@ -222,9 +223,12 @@ func (r GroupReview) Save(ctx context.Context, open OpenStore) error {
 // Items returns the reviewed source records, without unselected siblings.
 func (g ImportGroup) Items() []models.Artifact { return cloneSelection(g.items) }
 
+// Reason explains a classification without revealing another entry's contents.
+func (r GroupReview) Reason(id string) string { return r.decisions[id].Reason }
+
 // Action describes the decision for a selected item, including duplicate policy.
 func (r GroupReview) Action(id string) string {
-	action := r.actions[id]
+	action := r.decisions[id].Action
 	if action == "" {
 		return service.PortableUnchanged
 	}

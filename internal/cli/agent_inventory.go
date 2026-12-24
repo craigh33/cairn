@@ -14,17 +14,18 @@ import (
 
 // AgentMemory keeps a qualified library entry with evidence for one agent.
 type AgentMemory struct {
+	MemoryExclusion
+
 	Note     models.Memory
 	Module   string
 	Delivery MemoryDelivery
-	Reason   string
-	action   string
 }
 
 // AgentInfo separates startup access, imported memories and installed skills.
 type AgentInfo struct {
 	Tool                       string
 	Connected, Hook            bool
+	Paused                     bool
 	Command, Remember          bool
 	Offline, SkillsUnavailable bool
 	Available, Excluded, From  []*AgentMemory
@@ -68,6 +69,7 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 		a := AgentInfo{Tool: tool, Connected: slices.Contains(access.Providers, tool), Offline: db == nil}
 		a.receipt, a.Hook = receipts[tool]
 		a.filter = access.Filters[tool]
+		a.Paused = a.filter.Paused
 		a.Command, a.Remember = access.commandStatus(tool)
 		a.SkillsUnavailable = skillErr != nil || db == nil && len(lib.items) > 0
 		for _, skill := range skills {
@@ -125,37 +127,12 @@ func (a *AgentInfo) include(item ModuleMemory, d MemoryDelivery) {
 		a.Available = append(a.Available, memory)
 		return
 	}
-	source := cmp.Or(item.Module, item.Note.Source.Tool)
-	project := cmp.Or(item.Note.Scope.Project, service.PersonalProject)
-	filter := a.filter
-	switch {
-	case !a.Connected:
-		memory.Reason = "Agent disconnected"
-		memory.action = ActionAccess
-	case !a.Hook:
-		memory.Reason = "Startup hook missing or changed"
-		memory.action = ActionAccess
-	case item.Module != "" && !slices.Contains(item.Providers, a.Tool):
-		memory.Reason = "Module has no approval for this memory"
-		memory.action = ActionModule
-	case !portableCandidate(item.Note):
-		memory.Reason = "Private · ineligible for sync"
-	case item.Module == "" && d.Copy != CopyCurrent:
-		memory.Reason = "No current copy in .cairn"
-	case !filter.Allows(source, project, item.key()):
-		memory.action = ActionFilters
-		switch {
-		case slices.Contains(filter.Entries, item.key()),
-			len(filter.OnlyEntries) > 0 && !slices.Contains(filter.OnlyEntries, item.key()):
-			memory.Reason = "Memory excluded"
-		case slices.Contains(filter.Projects, project),
-			len(filter.OnlyProjects) > 0 && !slices.Contains(filter.OnlyProjects, project):
-			memory.Reason = "Project excluded"
-		default:
-			memory.Reason = "Source excluded"
+	memory.MemoryExclusion = MemoryExclusion{Tool: a.Tool, Reason: "Agent disconnected", Action: ActionAccess}
+	for _, exclusion := range d.Withheld {
+		if exclusion.Tool == a.Tool {
+			memory.MemoryExclusion = exclusion
+			break
 		}
-	default:
-		memory.Reason = "Revision not approved for startup"
 	}
 	a.Excluded = append(a.Excluded, memory)
 }

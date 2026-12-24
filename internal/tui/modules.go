@@ -155,7 +155,15 @@ func (m *Model) catalogueKey(key string) tea.Cmd {
 }
 
 func (m *Model) addSource() tea.Cmd {
-	return m.input("Git repository or local folder", "", func(repo string) tea.Cmd {
+	return m.sourceInput(nil)
+}
+
+func (m *Model) sourceInput(saved *cli.SourceReview) tea.Cmd {
+	label := "Git repository or local folder"
+	if saved != nil {
+		label = "Local source folder for " + saved.Key
+	}
+	return m.input(label, "", func(repo string) tea.Cmd {
 		repo = strings.TrimSpace(repo)
 		if repo == "" {
 			m.status = "Enter a Git address or folder"
@@ -168,6 +176,14 @@ func (m *Model) addSource() tea.Cmd {
 				return nil
 			}
 			repo = filepath.Join(dir, repo[2:])
+		}
+		if saved != nil {
+			if !filepath.IsAbs(repo) {
+				m.status = "Enter an absolute path to the source folder"
+				return nil
+			}
+			m.cancelInput()
+			return m.readSource(saved.Options(repo))
 		}
 		return m.readSource(cli.SourceOptions{Repo: repo})
 	})
@@ -247,9 +263,33 @@ func (m *Model) reviewSelection() tea.Cmd {
 	return m.readSource(opts)
 }
 
+func (m *Model) reviewSource() tea.Cmd {
+	key := m.modules.current.Key
+	return m.run("Reading saved source", false, func(ctx context.Context) result {
+		saved, err := cli.InspectSource(ctx, key)
+		return result{err: err, apply: func(ui *Model) {
+			title := "Fetch this source for review?"
+			if saved.Local {
+				title = "Choose a local folder for this source?"
+			}
+			ui.ask(title, saved.Summary(), func() tea.Cmd {
+				ui.cancelPrompt()
+				if !saved.Local {
+					return ui.readSource(saved.Options(""))
+				}
+				return ui.sourceInput(&saved)
+			})
+		}}
+	})
+}
+
 func (m *Model) readSource(options cli.SourceOptions) tea.Cmd {
-	prefs, open := m.prefs, m.open
+	open := m.open
 	return m.run("Reviewing catalogue", false, func(ctx context.Context) result {
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			return result{err: err}
+		}
 		plan, err := cli.PrepareSource(ctx, prefs, open, options)
 		return result{err: err, apply: func(ui *Model) {
 			if len(options.Modules) == 0 {

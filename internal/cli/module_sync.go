@@ -98,12 +98,12 @@ func (src moduleSource) update(
 	for _, s := range subs {
 		idx := slices.IndexFunc(snapshot.Modules, func(m modules.Module) bool { return m.ID == s.Choice.ID })
 		if idx < 0 {
-			r.ModuleErrors++
+			r.ModuleReview++
 			continue
 		}
 		item := snapshot.Modules[idx]
 		if len(item.Warnings) > 0 {
-			r.ModuleErrors++
+			r.ModuleReview++
 			if len(item.Entries) == 0 {
 				continue
 			}

@@ -226,6 +226,9 @@ func refreshStatus(report cli.SyncReport) string {
 		return report.Summary()
 	}
 	var parts []string
+	if report.HookReview > 0 {
+		parts = append(parts, fmt.Sprintf("Review startup hooks in Agents · %d missing or changed", report.HookReview))
+	}
 	if report.SkillCleanup {
 		parts = append(parts, "Module skills may still be active · manual cleanup needed")
 	}

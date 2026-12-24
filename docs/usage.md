@@ -99,7 +99,21 @@ cairn filters codex --json
 cairn sync --json
 ```
 
-A filter command replaces that agent's selection. Review the full set before adding `--apply`. Use `--clear --apply` to allow every eligible note again. For a regular refresh while Cairn is closed, see [background sync](backup.md).
+Memory selectors replace that agent's previous memory selection. Review the full set before adding `--apply`. Use `--clear --apply` to allow every eligible note again. **Pending next refresh** means a matching topic still needs importing or publishing. Offline previews count approved copies only.
+
+In **Agents → Codex → Memory filters**, choose **Pause memory delivery** to stop new startup deliveries and recall. Imports, portable copies, approved skills and other recipients continue. **Resume memory delivery** needs an online check. Existing sessions can retain earlier notes.
+
+Cairn keeps older skill restrictions on upgrade. **Only skills** replaces previous skill filters with the approved skills you select. **Exclude skills** withholds specific skills. **All approved module skills** clears the skill filters. Every agent that reads a shared skill directory needs access. Review the affected readers before saving.
+
+```sh
+cairn filters codex --pause --apply
+cairn filters codex --resume --apply
+cairn filters codex --only-skill team/go-standards/check-migrations
+cairn filters codex --only-skill team/go-standards/check-migrations --apply
+cairn filters codex --clear-skills --apply
+```
+
+For a regular refresh while Cairn is closed, see [background sync](backup.md).
 
 ### Your local module
 
@@ -128,6 +142,16 @@ cairn module disable team/style
 Replace the example repository and identifiers with your own. Repeat a reviewed module change with its `--approve CODE`. A branch follows upstream. A tag or commit pins the selected revision. Repeating `source add` with one module and a different `--to`, `--project` or `--entry` selection changes that module only. Cairn keeps the saved project and entry filters when you omit them. Use `--project ''` or `--entry ''` to clear the corresponding filter. Omit `--to` for private search. Use a separate alias for another ref.
 
 Downloaded content stays private. Only the [module references](architecture/manifest.md#subscriptions-in-v2) travel in the portable manifest. A restored machine waits for approval before fetching or delivering them. The next startup can use the last verified revision even if the Git host is offline.
+
+On a new machine, open a module marked **review source** and choose **Source & updates → Review source**. Check the host and saved selection before fetching. For a local source, choose its folder on this machine. Review the revision and recipients before connecting. **Esc** cancels the review. Disabled modules stay off.
+
+```sh
+cairn source review team/style
+cairn source review team/style --fetch HOST_CODE
+cairn source review team/style --fetch HOST_CODE --approve REVISION_CODE
+```
+
+Replace `team/style` with the key from `cairn module list`. Use the codes printed at each step. For a local source, add `--folder /absolute/path/to/catalogue` to both commands with `--fetch`. Only agents already [approved on this machine](#sync-to-your-providers) can receive the selected content.
 
 - Open a module’s **Sharing** to review its recipients. Check the effect on approved skills before applying. **Skills** shows installations and lets you review changes from the source.
 - Open **Source & updates** to inspect the revision, review pending changes, pause refresh, roll back, disable or remove a module. Pausing refresh keeps approved content available. Check for edited copies if Cairn reports manual cleanup.
@@ -179,7 +203,7 @@ For a partial Claude Code scan, open **Scan details** to review skipped items. Y
 3. **Enter** previews one group. Check the destination, scope and changes. Notes go to **Private Memories** and configuration to **Portable Library**. Press **d** to change the duplicate policy, **y** to confirm that group or **Esc** to go back.
 4. Press **t** for totals by destination. Scroll with the arrows, **PgUp** or **PgDn**. **Esc** returns to the list. Once every group is complete or removed, press **Enter** on a completed row to open its destination.
 
-If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves other new items pending. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to **Import files**. Scan again. Removing a completed row preserves its results and totals. Leaving **Import files** clears pending selections. Importing never installs a skill or pushes to Git.
+If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves all new items and possible duplicates in that group pending. You can still approve other groups. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to **Import files**. Scan again. Removing a completed row preserves its results and totals. Leaving **Import files** clears pending selections. Importing never installs a skill or pushes to Git.
 
 ## Switch agents
 
@@ -529,7 +553,7 @@ Plain `cairn import` writes to `.cairn`. **Check scripts and private content you
 
 - `--report` explains each action. `--dry-run` shows proposed text. Add `--json` for a structured report or a dry-run path list.
 - Duplicate checks compare content, kind, scope and restrictions, including within a selection. A skill counts as one bundle with assets and executable bits. Press **d** in review or add `--keep-duplicates` to include copies.
-- Resolve conflicts or deselect affected items and rescan. When satisfied, repeat the dry run without `--dry-run`. Cairn rechecks the source and library and backs up changed manifests locally.
+- A conflict blocks the selection. The report keeps each item’s action and marks new items and duplicates as `pending conflict review` in the reason. Resolve conflicts or deselect affected items and rescan. When satisfied, repeat the dry run without `--dry-run`. Cairn rechecks the source and library and backs up changed manifests locally.
 
 ### Additional providers
 

@@ -133,6 +133,7 @@ func blockDelivery(ctx context.Context, prefs config.Settings, modules, ids []st
 // save switches the permission generation and its copies in a single rename.
 // The caller owns deliveryLock. Never put old revisions into file backups.
 func (a *providerAccess) save(prefs config.Settings, prior []byte) error {
+	a.SeparateSkills = true
 	a.Epoch = uuid.NewString()
 	data, err := json.Marshal(a)
 	if err != nil {

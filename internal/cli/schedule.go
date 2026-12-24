@@ -47,30 +47,33 @@ func ScheduleStatus() (scheduler.Status, error) {
 }
 
 // Apply reuses normal refresh and local approvals for both scheduled and manual runs.
-func (p SchedulePlan) Apply(ctx context.Context, open OpenStore) error {
+func (p SchedulePlan) Apply(ctx context.Context, open OpenStore) (scheduler.Status, error) {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
-		return err
+		return scheduler.Status{}, err
 	}
 	key, err := prefs.GrantStorageID()
 	if err != nil || key != p.storage {
-		return errors.New("storage changed, review schedule again")
+		return scheduler.Status{}, errors.New("storage changed, review schedule again")
 	}
-	return p.plan.Apply(ctx, scheduler.Register, func(ctx context.Context) (scheduler.Result, error) {
+	err = p.plan.Apply(ctx, scheduler.Register, func(ctx context.Context) (scheduler.Result, error) {
 		r, e := SyncMemories(ctx, prefs, open)
 		unavailable := r.ModuleErrors
 		if r.VaultUnavailable {
 			unavailable++
 		}
+		pending := len(r.Conflicts) - r.VaultConflicts + r.VaultPending + r.VaultMissing
 		return scheduler.Result{
 			Coalesced:   r.Coalesced,
 			Changes:     r.New + r.Updated,
 			Skipped:     r.Skipped + r.Withheld,
 			Published:   r.Published,
-			Pending:     len(r.Conflicts) + r.ModuleReview + r.VaultPending,
+			Pending:     pending + r.ModuleReview + r.HookReview,
+			HookReview:  r.HookReview,
 			Unavailable: unavailable,
 		}, e
 	}, func() time.Time { return time.Now().UTC() })
+	return p.plan.Status(), err
 }
 
 func scheduleCommand(open OpenStore) *cobra.Command {
@@ -108,16 +111,13 @@ func scheduleAction(
 	preview, jsonOut bool,
 ) error {
 	p, err := PrepareSchedule(action, every)
-	if err == nil && !preview && action != cmdStatus {
-		err = p.Apply(cmd.Context(), open)
-	}
-	if err != nil || action == scheduleTick {
+	if err != nil {
 		return err
 	}
 	state := p.plan.Status()
-	if !preview {
-		state, err = ScheduleStatus()
-		if err != nil {
+	if !preview && action != cmdStatus {
+		state, err = p.Apply(cmd.Context(), open)
+		if err != nil || action == scheduleTick {
 			return err
 		}
 	}

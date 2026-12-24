@@ -44,6 +44,12 @@ func TestCompareAgents(t *testing.T) {
 			t.Fatal(item)
 		}
 	}
+	runProject(t, 0, "filters", "codex", "--pause", "--apply")
+	paused, err := cli.CompareAgents(t.Context(), prefs, unavailable, "claude", "codex")
+	if err != nil || paused.ToStatus != cli.AgentPaused || paused.Memories.Excluded != 2 ||
+		paused.Memories.Items[0].Action != cli.ActionFilters {
+		t.Fatal(paused, err)
+	}
 }
 
 func TestCompareAgentsRevisions(t *testing.T) {

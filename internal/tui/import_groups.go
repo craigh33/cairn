@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const (
@@ -320,14 +321,18 @@ func groupDetail(g importSelection, r cli.GroupReview) string {
 		fmt.Fprintf(&b, "Configuration in %s. Agent files stay untouched.\n", r.Portable.Destination)
 	}
 	for _, item := range g.group.Items() {
+		action := r.Action(item.ID)
 		fmt.Fprintf(
 			&b,
 			"\n%s · %s · %s · %s\n",
-			r.Action(item.ID),
+			action,
 			scopeLabel(item.Scope),
 			item.Kind,
 			artifactLabel(item),
 		)
+		if action != service.PortableNew && action != service.PortableUnchanged {
+			fmt.Fprintln(&b, r.Reason(item.ID))
+		}
 		if len(item.Targets) > 0 {
 			fmt.Fprintf(&b, "Targets  %s\n", strings.Join(item.Targets, ", "))
 		}

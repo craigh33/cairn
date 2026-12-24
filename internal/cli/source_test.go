@@ -87,7 +87,7 @@ func TestSourceModules(t *testing.T) {
 func checkSourceModules(t *testing.T, driver string) {
 	t.Helper()
 	author := privateHome(t)
-	dir := filepath.Join(author, "team")
+	dir := filepath.Join(author, "catalogue")
 	setup := noteFile(t, author, "setup.md", "Local setup uses Garden")
 	first := noteFile(t, author, "first.md", "Add columns first")
 	hidden := noteFile(t, author, "hidden.md", "UNSELECTED")
@@ -149,14 +149,21 @@ func checkSourceModules(t *testing.T, driver string) {
 	if _, err = os.Stat(skill); err != nil {
 		t.Fatal("expected compatible personal skill", err)
 	}
+	repo := t.TempDir()
+	sourceGit(t, repo, "init", "--bare", "--template=", "-b", "main")
+	execute(t, testStore, 0, "repo", "set", repo)
+	approvedSource(t, "repo", "push")
 	write(t, author, "first.md", "Use a new column")
-	approvedSource(t, mixed...)
+	approvedSource(t, append(mixed, "--file", "other="+hidden)...)
 	write(t, dir, "modules/rules/skills/migrate/SKILL.md", "invalid")
 	sourceGit(t, dir, "commit", "-am", "update note with a broken skill")
 	execute(t, testStore, 0, "sync", "--json")
 	session = sourceSession(t)
 	if !strings.Contains(session, "Use a new column") || strings.Contains(session, "Add columns first") {
 		t.Fatal("broken skill blocked updated memory", session)
+	}
+	if !strings.Contains(execute(t, testStore, 0, "repo", "push", "--dry-run"), "No changes") {
+		t.Fatal("a catalogue update changed the portable backup")
 	}
 	if data, err = os.ReadFile(skill); err != nil || !bytes.Contains(data, []byte("Check the guide")) {
 		t.Fatal("broken upgrade lost the accepted skill", err)
@@ -169,17 +176,18 @@ func checkSourceModules(t *testing.T, driver string) {
 		sourceGit(t, received, "status", "--porcelain") != "" {
 		t.Fatal("failed fetch lost last version or dirtied subscriber files")
 	}
-	checkSourceRecovery(t, driver)
+	if err = os.Rename(dir+"-offline", dir); err != nil {
+		t.Fatal(err)
+	}
+	checkSourceRecovery(t, driver, repo, dir)
 }
 
-func checkSourceRecovery(t *testing.T, driver string) {
+func checkSourceRecovery(t *testing.T, driver, repo, dir string) {
 	t.Helper()
 	approvedSource(t, "module", "disable", "team/setup")
+	approvedSource(t, "source", "add", dir, "--as", "team", "--module", "rules", "--entry", "shared", "--to", "claude")
 	exported := filepath.Join(t.TempDir(), ".cairn")
 	execute(t, testStore, 0, "config", "export", exported, "--all", "--apply")
-	repo := t.TempDir()
-	sourceGit(t, repo, "init", "--bare", "--template=", "-b", "main")
-	execute(t, testStore, 0, "repo", "set", repo)
 	approvedSource(t, "repo", "push")
 	if sourceGit(t, repo, "for-each-ref", "--format=%(refname)") != "refs/heads/cairn" {
 		t.Fatal("backup touched unexpected branch")
@@ -213,6 +221,56 @@ func checkSourceRecovery(t *testing.T, driver string) {
 			execute(t, testStore, 0, "sync", "--json")
 			checkRecoveredModules(t)
 		})
+	}
+	t.Run("clone", func(t *testing.T) {
+		home := privateHome(t)
+		if driver == "postgres" {
+			modulePostgres(t)
+		}
+		sourceGit(t, home, "clone", "--branch", "cairn", "--no-local", repo, "dotfiles")
+		checkSourceClone(t, filepath.Join(home, "dotfiles"), dir)
+	})
+}
+
+func checkSourceClone(t *testing.T, clone, dir string) {
+	t.Helper()
+	root := filepath.Join(clone, ".cairn")
+	execute(t, testStore, 0, "init", "--root", root)
+	execute(t, testStore, 0, "settings", "set", "root", root)
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", t.TempDir())
+	var sync cli.SyncReport
+	if err := json.Unmarshal([]byte(execute(t, testStore, 0, "sync", "--json")), &sync); err != nil ||
+		sync.ModuleReview != 1 || sync.Modules != 0 || sync.ModuleErrors != 0 {
+		t.Fatal("expected one pending source and no fetch before review", err)
+	}
+	if !strings.Contains(execute(t, testStore, 0, "memory", "search", "Local"), "Local memory") ||
+		strings.TrimSpace(sourceSession(t)) != "{}" {
+		t.Fatal("expected offline recall without agent access")
+	}
+	execute(t, testStore, 1, "source", "review", "team/setup")
+	raw := execute(t, testStore, 0, "source", "review", "team/rules", "--json")
+	var review cli.SourceReview
+	if json.Unmarshal([]byte(raw), &review) != nil || !review.Local || review.Code == "" ||
+		strings.Contains(raw, dir) || strings.Join(review.Selection.Entries, ",") != "shared" {
+		t.Fatal("lost the private folder boundary or saved entry restriction")
+	}
+	t.Setenv("PATH", path)
+	args := []string{"source", "review", "team/rules", "--fetch", review.Code}
+	execute(t, testStore, 1, args...)
+	approvedSource(t, append(args, "--folder", dir)...)
+	if strings.TrimSpace(sourceSession(t)) != "{}" || sourceGit(t, clone, "status", "--porcelain") != "" {
+		t.Fatal("source approval granted agent access or edited the clone")
+	}
+	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	for _, agent := range []string{"claude", "codex"} {
+		got := startWithStore(t, agent, testStore)
+		if !strings.Contains(got, "Local memory") || strings.Contains(got, "UNSELECTED") ||
+			strings.Contains(got, "Local setup uses Garden") || strings.Contains(got, "Add columns first") ||
+			strings.Contains(got, `"team/rules/shared\",\"revision\":2`) != (agent == "claude") ||
+			strings.Contains(got, "Use a new column") != (agent == "claude") {
+			t.Fatal("wrong restored selection for", agent)
+		}
 	}
 }
 

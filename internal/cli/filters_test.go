@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -154,5 +155,213 @@ func TestFiltersBeforeSync(t *testing.T) {
 	checkSyncProviders(t, "claude")
 	if got := startWithStore(t, "codex", unavailable); got != "{}" {
 		t.Fatal(got)
+	}
+}
+
+func checkFilterDelivery(t *testing.T, tool string, ids ...string) {
+	t.Helper()
+	for _, open := range []cli.OpenStore{switchStore, unavailable} {
+		out := startWithStore(t, tool, open)
+		if len(ids) == 0 && out == "{}" {
+			continue
+		}
+		var response struct {
+			Hook struct {
+				Context string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal([]byte(out), &response); err != nil {
+			t.Fatal(err)
+		}
+		want := make(map[string]models.Memory)
+		for _, id := range ids {
+			want[id] = privateVersion(t, id)
+		}
+		_, records, _ := strings.Cut(strings.TrimSpace(response.Hook.Context), "\n")
+		for line := range strings.SplitSeq(records, "\n") {
+			var got struct {
+				ID       string `json:"id"`
+				Source   string `json:"source"`
+				Project  string `json:"project"`
+				Text     string `json:"text"`
+				Revision int64  `json:"revision"`
+			}
+			if err := json.Unmarshal([]byte(line), &got); err != nil {
+				t.Fatal(err)
+			}
+			n, found := want[got.ID]
+			if !found || n.Scope.Project != got.Project || n.Revision != got.Revision ||
+				n.Source.Tool != got.Source || n.Content != got.Text {
+				t.Fatal(tool, got)
+			}
+			delete(want, got.ID)
+		}
+		if len(want) != 0 {
+			t.Fatal(tool, "missing", want)
+		}
+	}
+}
+
+func TestProviderFiltersPause(t *testing.T) {
+	home, repo := switchHome(t)
+	t.Chdir(t.TempDir())
+	personal := strings.Fields(runProject(t, 0, "memory", "add", "Use local tools"))[0]
+	garden := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Water plants"))[0]
+	pond := strings.Fields(runProject(t, 0, "memory", "add", "--project", "pond", "Feed fish"))[0]
+	runProject(t, 0, "filters", "claude", "--only-project", "garden", "--apply")
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	checkFilterDelivery(t, "claude", garden)
+	checkFilterDelivery(t, "codex", personal, garden, pond)
+	preview := execute(t, unavailable, 0, "filters", "claude", "--pause")
+	if !strings.Contains(preview, "offline") || !strings.Contains(preview, "1 removed") {
+		t.Fatal(preview)
+	}
+	checkFilterDelivery(t, "claude", garden)
+	execute(t, unavailable, 0, "filters", "claude", "--pause", "--apply")
+	checkFilterDelivery(t, "claude")
+	runProject(t, 0, "memory", "update", "--revision", "1", garden, "Water trees")
+	runProject(t, 0, "memory", "delete", "--revision", "1", pond)
+	execute(t, unavailable, 1, "filters", "claude", "--resume", "--apply")
+	checkFilterDelivery(t, "claude")
+	checkFilterDelivery(t, "codex", personal, garden)
+	runProject(t, 0, "filters", "claude", "--resume", "--apply")
+	checkFilterDelivery(t, "claude", garden)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	checkFilterDelivery(t, "claude")
+	checkFilterDelivery(t, "codex", personal, garden)
+	if entries, err := os.ReadDir(repo); err != nil || len(entries) != 1 || entries[0].Name() != ".git" {
+		t.Fatal(entries, err)
+	}
+	checkFile(t, filepath.Join(home, ".cairn", privateVersion(t, garden).Path), "Water trees")
+}
+
+func TestPreviewProviderFilters(t *testing.T) {
+	home, _ := switchHome(t)
+	personal := strings.Fields(runProject(t, 0, "memory", "add", "Personal"))[0]
+	runProject(t, 0, "filters", "codex", "--only-project", "@personal", "--apply")
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	runProject(t, 0, "filters", "claude", "--pause", "--apply")
+	write(t, home, topicFixture, "Plant trees")
+	preview := runProject(t, 0, "filters", "codex", "--clear")
+	if !strings.Contains(preview, "1 selected · 0 added · 0 removed · 1 pending next refresh") {
+		t.Fatal(preview)
+	}
+	runProject(t, 0, "filters", "codex", "--clear", "--apply")
+	checkFilterDelivery(t, "codex", personal)
+	if r := runRefresh(t); r.New != 1 {
+		t.Fatal(r)
+	}
+	prefs := checkSyncProviders(t, "claude", "codex")
+	agents, err := cli.AgentInventory(t.Context(), prefs, switchStore)
+	if err != nil || !agents[0].Paused || len(agents[0].From) != 1 {
+		t.Fatal(agents, err)
+	}
+	id := agents[0].From[0].Note.ID
+	checkFilterDelivery(t, "claude")
+	checkFilterDelivery(t, "codex", personal, id)
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Local change")
+	write(t, home, topicFixture, "Source change")
+	if r := runRefresh(t); len(r.Conflicts) != 1 {
+		t.Fatal(r)
+	}
+	runProject(t, 0, "filters", "claude", "--resume", "--apply")
+	checkFilterDelivery(t, "claude", personal)
+	checkFilterDelivery(t, "codex", personal)
+}
+
+func TestProviderFiltersUpgrade(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(home)
+	runProject(t, 0, "memory", "add", "Personal note")
+	runProject(t, 0, "sync", "--to", "claude,codex,cursor", "--apply")
+	runProject(t, 0, "filters", "codex", "--only-project", "garden", "--apply")
+	runProject(t, 0, "filters", "cursor", "--only-project", "garden", "--only-source", "claude", "--apply")
+	prefs := checkSyncProviders(t, "claude", "codex", "cursor")
+	file := filepath.Join(prefs.PrivateDir, "memory-sync.json")
+	body, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy map[string]json.RawMessage
+	if err = json.Unmarshal(body, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	delete(legacy, "separate_skills")
+	body, err = json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "filters", "codex", "--clear", "--apply")
+	selection, err := cli.ProviderFilters(prefs, "codex")
+	if err != nil || !selection.Skills.Disabled ||
+		!strings.Contains(startWithStore(t, "codex", unavailable), "Personal note") {
+		t.Fatal(selection, err)
+	}
+	runProject(t, 0, "filters", "codex", "--pause", "--apply")
+	runProject(t, 0, "filters", "codex", "--clear-skills", "--apply")
+	selection, err = cli.ProviderFilters(prefs, "codex")
+	if err != nil || !selection.Paused || selection.Skills.Disabled {
+		t.Fatal(selection, err)
+	}
+	approvedSource(
+		t,
+		"source",
+		"add",
+		dir,
+		"--module",
+		"go-standards,review-skills",
+		"--skills",
+		"--to",
+		"claude,cursor",
+	)
+	const chosen = "team/go-standards/check-migrations"
+	root := filepath.Join(home, ".claude/skills")
+	preview := runProject(t, 0, "filters", "cursor", "--only-skill", chosen)
+	if !strings.Contains(preview, "Install or update 1") || !strings.Contains(preview, "Readers claude, cursor") {
+		t.Fatal(preview)
+	}
+	if entries, err := os.ReadDir(root); len(entries) != 0 || err != nil && !os.IsNotExist(err) {
+		t.Fatal("preview changed skills", entries, err)
+	}
+	execute(t, unavailable, 1, "filters", "cursor", "--only-skill", chosen, "--apply")
+	runProject(t, 0, "filters", "cursor", "--only-skill", chosen, "--apply")
+	runRefresh(t)
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 || entries[0].Name() != "check-migrations" {
+		t.Fatal(entries, err)
+	}
+	selection, err = cli.ProviderFilters(prefs, "cursor")
+	if err != nil || !slices.Equal(selection.OnlyProjects, []string{"garden"}) ||
+		!slices.Equal(selection.OnlySources, []string{"claude"}) ||
+		!slices.Equal(selection.Skills.OnlyEntries, []string{chosen}) {
+		t.Fatal(selection, err)
+	}
+}
+
+func TestProviderFiltersRestore(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "memory", "add", "Personal note")
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	runProject(t, 0, "filters", "codex", "--only-project", "garden", "--pause", "--apply")
+	fresh := privateHome(t)
+	t.Chdir(fresh)
+	for _, dir := range []string{".cairn", ".codex", ".claude"} {
+		if err := os.CopyFS(filepath.Join(fresh, dir), os.DirFS(filepath.Join(home, dir))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runRefresh(t)
+	prefs := checkSyncProviders(t)
+	if f, err := cli.ProviderFilters(prefs, "codex"); err != nil || f.Paused || len(f.OnlyProjects) > 0 {
+		t.Fatal("restored filters", f, err)
+	}
+	if startWithStore(t, "claude", switchStore) != "{}" || startWithStore(t, "codex", unavailable) != "{}" {
+		t.Fatal("a fresh machine inherited approval")
 	}
 }

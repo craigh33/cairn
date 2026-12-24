@@ -3,7 +3,9 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -20,6 +22,44 @@ type SkillReader interface {
 // InstructionReader resolves native project or personal guidance.
 type InstructionReader interface {
 	Instructions(context.Context, models.Scope) ([]models.Artifact, error)
+}
+
+// ImportDecision describes one selected artifact. Private reports expose only
+// the ID, kind, action and reason. The fingerprint never leaves the comparison.
+type ImportDecision struct {
+	ID          string            `json:"id"`
+	Kind        models.Kind       `json:"kind"`
+	Source      models.Origin     `json:"source"`
+	Scope       models.Scope      `json:"scope"`
+	Action      string            `json:"action"`
+	Reason      string            `json:"reason"`
+	Fingerprint [sha256.Size]byte `json:"-"`
+}
+
+// NewImportDecision captures identity and content before destination checks.
+// Bundle names and executable modes matter. Single-file names and revisions do not.
+func NewImportDecision(item models.Artifact) ImportDecision {
+	files := slices.Clone(item.Files)
+	slices.SortFunc(files, func(a, b models.File) int { return strings.Compare(a.Path, b.Path) })
+	var content strings.Builder
+	for _, file := range files {
+		name := file.Path
+		if item.Kind != models.Bundle {
+			name = ""
+		}
+		fmt.Fprintf(&content, "%q %t %x\n", name, file.Executable, sha256.Sum256(file.Data))
+	}
+	return ImportDecision{
+		ID: item.ID, Kind: item.Kind, Source: item.Source, Scope: item.Scope,
+		Fingerprint: sha256.Sum256([]byte(content.String())),
+	}
+}
+
+func (d ImportDecision) pending() ImportDecision {
+	if d.Action == PortableNew || d.Action == PortableDuplicate {
+		d.Reason = "pending conflict review"
+	}
+	return d
 }
 
 // Select requires an explicit, unambiguous set of candidate IDs.

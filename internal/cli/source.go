@@ -31,6 +31,7 @@ type SourceOptions struct {
 	Modules, Providers, Entries     []string
 	Skills                          bool
 	projectSet                      bool
+	review                          string
 }
 
 // SourcePlan binds an approval to a specific revision, destination and selection.
@@ -122,20 +123,22 @@ func PrepareSource(ctx context.Context, prefs config.Settings, open OpenStore, o
 		return plan, err
 	}
 	plan.baseline, plan.store, plan.storage = digestJSON(l.baseline), l.store, l.storage
-	p, err := plan.repository(l.manifest)
+	p, err := plan.repository(&l)
 	if err != nil {
 		return plan, err
 	}
-	snapshot, err := modules.Fetch(ctx, o.Repo, p.Ref, p.Path, o.Modules)
+	snapshot, err := modules.Fetch(ctx, cmp.Or(plan.folder, p.Repo), p.Ref, p.Path, o.Modules)
 	if err != nil {
 		return plan, err
 	}
 	plan.Commit, plan.Ref = snapshot.Commit, snapshot.Ref
-	if plan.Ref != "" {
-		p.Ref = plan.Ref
-	}
-	if strings.HasPrefix(p.Ref, "refs/tags/") {
-		p.Ref = plan.Commit
+	if o.review == "" {
+		if plan.Ref != "" {
+			p.Ref = plan.Ref
+		}
+		if strings.HasPrefix(p.Ref, "refs/tags/") {
+			p.Ref = plan.Commit
+		}
 	}
 	if err = plan.selectModules(p, snapshot); err != nil || len(plan.subs) == 0 {
 		return plan, err
@@ -156,8 +159,11 @@ func PrepareSource(ctx context.Context, prefs config.Settings, open OpenStore, o
 	return plan, ctx.Err()
 }
 
-func (p *SourcePlan) repository(manifest models.Manifest) (models.Plugin, error) {
+func (p *SourcePlan) repository(l *moduleLibrary) (models.Plugin, error) {
 	o := p.options
+	if o.review != "" {
+		return p.reviewedRepository(l)
+	}
 	plugin := models.Plugin{ID: p.Alias, Repo: o.Repo, Path: o.Path, Ref: o.Ref}
 	if filepath.IsAbs(o.Repo) || strings.HasPrefix(o.Repo, ".") || !strings.ContainsAny(o.Repo, "/:") {
 		var err error
@@ -168,7 +174,7 @@ func (p *SourcePlan) repository(manifest models.Manifest) (models.Plugin, error)
 		plugin.Repo = "local:" + p.Alias
 	}
 	p.Saved = make(map[string]models.ModuleSelection)
-	for _, prior := range manifest.Plugins {
+	for _, prior := range l.manifest.Plugins {
 		if prior.ID != plugin.ID || prior.Repo != plugin.Repo {
 			continue
 		}
@@ -350,6 +356,9 @@ func (p *SourcePlan) connect(ctx context.Context, prefs config.Settings, db *rep
 	if err := l.verifyBindings(ctx, prefs, db, p.subs); err != nil {
 		return err
 	}
+	if p.options.review != "" {
+		return l.save(ctx, prefs, db, p.subs)
+	}
 	l.manifest.Version = 2
 	if err := addPlugin(&l.manifest, p.plugin); err != nil {
 		return err
@@ -394,34 +403,38 @@ func sourceCommand(open OpenStore) *cobra.Command {
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		opt.Repo = args[0]
 		opt.projectSet = cmd.Flags().Changed("project")
-		prefs, err := config.ReadSettings("")
-		if err != nil {
-			return exitError(report(cmd.ErrOrStderr(), err))
-		}
-		plan, err := PrepareSource(cmd.Context(), prefs, open, opt)
-		if err == nil && approval != "" {
-			if plan.Code != approval {
-				err = errors.New("source or selection changed, preview again")
-			} else {
-				err = plan.Apply(cmd.Context(), open)
-			}
-		}
-		if err != nil {
-			return exitError(report(cmd.ErrOrStderr(), err))
-		}
-		if jsonOut {
-			return writeJSON(cmd.OutOrStdout(), plan)
-		}
-		if approval != "" {
-			cmd.Println("Connected", plan.Alias)
-		} else {
-			cmd.Println(plan.Summary())
-		}
-		return nil
+		return opt.run(cmd, open, approval, jsonOut)
 	}
-	group.AddCommand(cmd)
+	group.AddCommand(cmd, sourceReviewCommand(open))
 	group.AddCommand(sourceAuthorCommands(open)...)
 	return group
+}
+
+func (o SourceOptions) run(cmd *cobra.Command, open OpenStore, approval string, jsonOut bool) error {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return exitError(report(cmd.ErrOrStderr(), err))
+	}
+	plan, err := PrepareSource(cmd.Context(), prefs, open, o)
+	if err == nil && approval != "" {
+		if plan.Code != approval {
+			err = errors.New("source or selection changed, preview again")
+		} else {
+			err = plan.Apply(cmd.Context(), open)
+		}
+	}
+	if err != nil {
+		return exitError(report(cmd.ErrOrStderr(), err))
+	}
+	if jsonOut {
+		return writeJSON(cmd.OutOrStdout(), plan)
+	}
+	if approval != "" {
+		cmd.Println("Connected", plan.Alias)
+	} else {
+		cmd.Println(plan.Summary())
+	}
+	return nil
 }
 
 func (p *SourcePlan) reconcile(l *moduleLibrary, snapshot modules.Snapshot) error {

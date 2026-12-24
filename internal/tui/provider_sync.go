@@ -63,6 +63,8 @@ func (m *Model) syncRows() []row {
 			if selected {
 				hint = cmp.Or(m.selectionLabel(tool), hint)
 			}
+		case selected && active && m.savedFilters[tool].Paused:
+			hint = cli.FilterSummary(m.savedFilters[tool])
 		case selected && active:
 			hint = "On · " + cli.FilterSummary(m.savedFilters[tool])
 		case selected:
@@ -173,7 +175,11 @@ func (m *Model) syncHint() string {
 	}
 	var labels []string
 	for _, tool := range m.receivers {
-		labels = append(labels, agentName(tool))
+		name := agentName(tool)
+		if m.savedFilters[tool].Paused {
+			name += " (paused)"
+		}
+		labels = append(labels, name)
 	}
 	return strings.Join(labels, " · ")
 }

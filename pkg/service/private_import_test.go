@@ -2,12 +2,39 @@ package service_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
+
+func TestPrivateDecision(t *testing.T) {
+	t.Parallel()
+	item := noteCandidate("a")
+	item.Scope.Project = "private-project"
+	item.Path = item.Scope.Prefix() + "/notes/a.md"
+	svc := service.NewMemories(&importStore{})
+	plan, err := svc.PrepareImport(t.Context(), item.Scope, []models.Artifact{item}, []string{item.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := plan.Decision(item.ID)
+	if d.Source != item.Source || d.Scope != item.Scope || d.Fingerprint == [sha256.Size]byte{} {
+		t.Fatal("missing local comparison data")
+	}
+	raw, err := json.Marshal(d)
+	if err != nil || string(raw) != `{"id":"a","kind":"note","action":"new","reason":"new private note"}` {
+		t.Fatal("private JSON must contain only the four report fields", err)
+	}
+	const want = "a  note  new  new private note"
+	if fmt.Sprintf("%+v", d) != want || fmt.Sprintf("%#v", d) != want {
+		t.Fatal("unexpected private text report")
+	}
+}
 
 func noteCandidate(id string) models.Artifact {
 	return models.Artifact{

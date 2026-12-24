@@ -91,3 +91,24 @@ func TestPortableSkillFingerprint(t *testing.T) {
 		t.Fatal("ignored renamed asset")
 	}
 }
+
+func TestComparePortableDestinations(t *testing.T) {
+	t.Parallel()
+	a, b, c := noteCandidate("a"), noteCandidate("b"), noteCandidate("c")
+	b.Path = a.Path
+	b.Files[0].Data = []byte("Another choice")
+	c.Scope.Project = "garden"
+	c.Path = c.Scope.Prefix() + "/notes/a.md"
+	items := []models.Artifact{a, b, c}
+	if _, err := service.Select(items, []string{a.ID, b.ID}); err == nil {
+		t.Fatal("accepted two IDs for one path")
+	}
+	got := service.ComparePortable(nil, items)
+	if got[0].Action != service.PortableConflict || got[1].Action != service.PortableConflict ||
+		got[2].Action != service.PortableNew || got[2].Reason != "pending conflict review" {
+		t.Fatal("one destination conflict should hold the whole selection")
+	}
+	if got = service.ComparePortable(nil, []models.Artifact{a, c}); got[1].Action != service.PortableNew {
+		t.Fatal("same filename in another scope treated as a duplicate")
+	}
+}

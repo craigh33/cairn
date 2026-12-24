@@ -420,7 +420,7 @@ func (m *Model) inspectNote() tea.Cmd {
 		}
 		var b strings.Builder
 		fmt.Fprintln(&b, scopeLabel(note.Scope))
-		describeSources(&b, prefs, sources, delivery)
+		describeSources(&b, sources, delivery)
 		return result{apply: func(ui *Model) {
 			maps.Copy(ui.delivery, delivery)
 			ui.actionGroup = len(sources) > 1
@@ -446,11 +446,9 @@ func copyLabel(status cli.CopyStatus) string {
 
 func describeSources(
 	b *strings.Builder,
-	prefs config.Settings,
 	sources []models.Memory,
 	delivery map[string]cli.MemoryDelivery,
 ) {
-	tools := cli.SyncProviders(prefs)
 	for _, n := range sources {
 		d := delivery[n.ID]
 		fmt.Fprintf(b, "Source %s · revision %d\n", n.Source.Tool, n.Revision)
@@ -465,11 +463,25 @@ func describeSources(
 		if len(d.Ready) > 0 {
 			fmt.Fprintf(b, "Ready for %s · awaiting a new session\n", strings.Join(d.Ready, ", "))
 		}
-		for _, tool := range tools {
-			if !slices.Contains(d.Active, tool) && !slices.Contains(d.Ready, tool) {
-				fmt.Fprintf(b, "%s · Withheld · Check Agents for scope and filters\n", tool)
-			}
+		for _, blocked := range d.Withheld {
+			fmt.Fprintf(b, "%s · Withheld · %s · %s\n", blocked.Tool, blocked.Reason, memoryAction(blocked))
 		}
 		fmt.Fprintf(b, "%s  %s\n", n.ID, n.Extensions["native.path"])
+	}
+}
+
+func memoryAction(blocked cli.MemoryExclusion) string {
+	switch blocked.Action {
+	case cli.ActionFilters:
+		return "Agents → " + agentName(blocked.Tool) + " → Memory filters"
+	case cli.ActionAccess:
+		return "Review access in Agents → " + agentName(blocked.Tool)
+	case cli.ActionModule:
+		return "Review module sharing"
+	default:
+		if strings.HasPrefix(blocked.Reason, "Private") {
+			return "Check the original restrictions"
+		}
+		return "Sync now or review memory conflicts"
 	}
 }
