@@ -424,7 +424,7 @@ Return to the list with **Esc** and choose a decision.
 
 Confirm with **y** to update only the private database. When you start from Overview, Cairn refreshes the list and highlights the next item, including any pending Obsidian changes. Press **Enter** to inspect it. When the list is empty, Cairn returns to Overview.
 
-If either version changed before you confirmed, reopen **x**. Check the original path, permissions and scope for unavailable or blocked sources. For a manual excerpt, reselect the original file with **i** then **f**. Use a different filename for an unrelated excerpt.
+If either version or the private database changed before you confirmed, reopen **x**. Check the original path, permissions and scope for unavailable or blocked sources. For a manual excerpt, reselect the original file with **i** then **f**. Use a different filename for an unrelated excerpt.
 
 ### Review from the command line
 
@@ -450,7 +450,9 @@ For automatic delivery, use **g** on Overview to [sync to your providers](#sync-
 | **Obsidian** | A [Markdown note](providers/obsidian.md#publish-a-memory) in the connected folder. A vault sync service may share it further. |
 | **e** then a provider | Explicitly export active instructions that can influence future sessions. |
 
-Only project instruction export needs a repository directory. Check scope, activation, path and diff before pressing **y**. **Esc** cancels. Cairn backs up changes and updates only its marked block on subsequent shares. External edits to the block stop the write. Repeat sharing to send a later edit.
+Only project instruction export needs a repository directory. Check scope, activation, path and diff before pressing **y**. **Esc** cancels. Cairn backs up changes and updates only the selected block. Repeat sharing to send a later edit. Ordinary sync leaves these files alone.
+
+Cairn remembers each confirmed destination privately. A removed block, another machine’s update or an existing block with no local record needs a fresh review. If the block was edited by hand, check the comparison and resolve the edit in the provider file first. If the file was saved but tracking failed, repeat the export and confirm the matching block without rewriting it.
 
 | Provider | Project guidance | Personal guidance under home |
 | --- | --- | --- |

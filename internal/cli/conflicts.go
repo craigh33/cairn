@@ -208,6 +208,7 @@ type MemoryConflict struct {
 	history    repository.History
 	comparison service.Comparison
 	cfg        config.Config
+	store      string
 	file       ReviewedInput
 }
 
@@ -244,8 +245,15 @@ func Conflicts(ctx context.Context, open OpenStore, file ReviewedInput) ([]Memor
 		return nil, err
 	}
 	list := r.comparisons.pending
-	if list == nil {
-		list = []MemoryConflict{}
+	if len(list) == 0 {
+		return []MemoryConflict{}, ctx.Err()
+	}
+	store, err := db.StoreID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i].store = store
 	}
 	slices.SortFunc(list, func(a, b MemoryConflict) int { return strings.Compare(a.Key, b.Key) })
 	return list, ctx.Err()
@@ -299,6 +307,9 @@ type MemoryDecision struct {
 
 // Decide previews a single private decision without writing a provider or checkout.
 func (m MemoryConflict) Decide(choice, merged string) (MemoryDecision, error) {
+	if m.store == "" {
+		return MemoryDecision{}, errors.New("run cairn sync to upgrade private storage before deciding")
+	}
 	var text *string
 	switch choice {
 	case "mine":
@@ -317,6 +328,7 @@ func (m MemoryConflict) Decide(choice, merged string) (MemoryDecision, error) {
 		[]any{
 			m.Key,
 			m.cfg,
+			m.store,
 			m.history.Version,
 			m.history.Agreement.Deleted,
 			m.history.Agreement.Accepted,
@@ -374,6 +386,13 @@ func (d MemoryDecision) Apply(ctx context.Context, open OpenStore) error {
 			return e
 		}
 		defer db.DB.Close()
+		store, err := db.StoreID(ctx)
+		if err != nil {
+			return err
+		}
+		if store != d.original.store {
+			return errors.New(changedReview)
+		}
 		return db.CommitComparison(ctx, m.history, fresh.comparison)
 	}
 	return errors.New(changedReview)

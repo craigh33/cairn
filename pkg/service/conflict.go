@@ -174,3 +174,22 @@ func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 	c.Change = &Change{Memory: n, Expected: c.Local.Revision}
 	return c, nil
 }
+
+// CompareGuidance compares a single provider block with its last approved copy.
+// Only an explicit export can commit the result. The private note never changes.
+func CompareGuidance(note models.Memory, prior Agreement, current, proposed string) Comparison {
+	c := Comparison{Local: note, History: prior, Next: Agreement{Base: note, Accepted: proposed}}
+	switch {
+	case prior.Deleted > 0:
+		c.Reason = "The previous memory was deleted. Review this destination again."
+	case prior.Base.ID != "" && !sameSyncIdentity(note.Entry, prior.Base.Entry):
+		c.Reason = "The memory origin, scope or restrictions changed. Review this destination again."
+	case current == "" && prior.Accepted != "":
+		c.Reason = "The previously shared block is missing. Confirm before restoring it."
+	case current != "" && prior.Accepted == "":
+		c.Reason = "This store has no record of the existing block. Check who wrote it."
+	case current != prior.Accepted:
+		c.Reason = "The last approved block was replaced. Check the changes."
+	}
+	return c
+}

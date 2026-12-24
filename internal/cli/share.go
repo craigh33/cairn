@@ -1,73 +1,236 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/aymanbagabas/go-udiff"
+
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/mappers/markdown"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/provider/codex"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
-// ShareMemory previews an explicit promotion to active guidance. The private
-// note stays inactive. No generated memory store is ever a destination.
-func (w Workspace) ShareMemory(ctx context.Context, note models.Memory) (Review, string, error) {
-	if err := ctx.Err(); err != nil {
-		return Review{}, "", err
-	}
-	if err := w.checkShare(note); err != nil {
-		return Review{}, "", err
+// GuidanceReview holds an explicit provider export and its private agreement.
+type GuidanceReview struct {
+	workspace       Workspace
+	history         repository.History
+	comparison      service.Comparison
+	plan            *filesystem.Plan
+	folder          os.FileInfo
+	destination     string
+	before          []byte
+	file            models.File
+	warning         string
+	block, proposed []byte
+}
+
+// EditedGuidanceError keeps a read-only comparison out of diagnostic output.
+type EditedGuidanceError struct{ Diff string }
+
+func (*EditedGuidanceError) Error() string { return "review the edited provider block before sharing" }
+
+// ShareMemory previews one active block. Generated memory stores are never destinations.
+func (w Workspace) ShareMemory(ctx context.Context, db *repository.Notes, note models.Memory) (GuidanceReview, error) {
+	if err := w.checkShare(ctx, db, note); err != nil {
+		return GuidanceReview{}, err
 	}
 	target, err := w.guidanceTarget()
 	if err != nil {
-		return Review{}, "", err
+		return GuidanceReview{}, err
 	}
 	base, info, err := w.guidanceRoot(target.name)
 	if err != nil {
-		return Review{}, "", err
+		return GuidanceReview{}, err
 	}
-	plan := filesystem.NewPlan(base)
-	previous, _, err := plan.Read(target.name)
+	p := GuidanceReview{
+		workspace:   w,
+		folder:      info,
+		destination: base,
+		plan:        filesystem.NewPlan(base),
+		warning:     target.warning,
+	}
+	p.before, _, err = p.plan.Read(target.name)
 	if err != nil {
-		return Review{}, "", err
+		return GuidanceReview{}, err
 	}
-	data, err := markdown.WithMemory(previous, note)
+	if service.Sensitive(models.File{Path: target.name, Data: p.before}) ||
+		service.Sensitive(models.File{Path: target.name, Data: []byte(note.Content)}) {
+		return GuidanceReview{}, errors.New("redact potentially sensitive guidance before sharing")
+	}
+	p.block, err = markdown.MemoryBlock(p.before, note.ID)
+	if err != nil && len(p.block) > 0 {
+		wanted, renderErr := markdown.WithMemory(nil, note)
+		if renderErr != nil {
+			return GuidanceReview{}, renderErr
+		}
+		diff := udiff.Unified(target.name, "Private memory", string(p.block)+"\n", string(wanted))
+		return GuidanceReview{}, &EditedGuidanceError{
+			Diff: "Check the edited block in the provider file. No changes made.\n" + reviewText(diff),
+		}
+	}
 	if err != nil {
-		return Review{}, "", err
+		return GuidanceReview{}, err
 	}
-	if len(previous) == 0 && target.header != "" {
+	data, err := markdown.WithMemory(p.before, note)
+	if err != nil {
+		return GuidanceReview{}, err
+	}
+	if len(p.before) == 0 && target.header != "" {
 		data = append([]byte(target.header), data...)
 	}
-	file := models.File{Path: target.name, Data: data}
-	if service.Sensitive(file) {
-		return Review{}, "", errors.New("redact potentially sensitive guidance before sharing")
+	p.file = models.File{Path: target.name, Data: data}
+	if service.Sensitive(p.file) {
+		return GuidanceReview{}, errors.New("redact potentially sensitive guidance before sharing")
 	}
-	check := func(ctx context.Context) error {
-		root, current, err := w.guidanceRoot(target.name)
-		if err != nil || root != base || !os.SameFile(info, current) {
-			return errors.New("provider directory changed, review again")
-		}
-		return w.verifyGuidance(ctx, base, file, note)
+	if err = w.verifyGuidance(ctx, base, p.file, note); err != nil {
+		return GuidanceReview{}, err
 	}
-	if err = check(ctx); err != nil {
-		return Review{}, "", err
+	if err = p.plan.Add(p.file, p.before); err != nil {
+		return GuidanceReview{}, err
 	}
-	if err = plan.Add(file, previous); err != nil {
-		return Review{}, "", err
+	if err = p.compare(ctx, db, note); err != nil {
+		return GuidanceReview{}, err
 	}
-	review := Review{plan: plan, Destination: base, check: check}
-	return review, target.warning, nil
+	return p, ctx.Err()
 }
 
-func (w Workspace) checkShare(note models.Memory) error {
+func (p *GuidanceReview) compare(
+	ctx context.Context,
+	db *repository.Notes,
+	note models.Memory,
+) error {
+	var err error
+	p.proposed, err = markdown.MemoryBlock(p.file.Data, note.ID)
+	if err != nil || len(p.proposed) == 0 {
+		return errors.New("cannot verify the proposed guidance block")
+	}
+	store, err := db.StoreID(ctx)
+	if err != nil || store == "" {
+		return errors.New("cannot verify the private store, run cairn sync and retry")
+	}
+	base, err := filepath.EvalSymlinks(p.destination)
+	if err != nil {
+		return errors.New("cannot resolve the provider directory")
+	}
+	identity, err := filesystem.DirectoryID(base)
+	if err != nil {
+		return err
+	}
+	p.history = repository.History{
+		ID: note.ID, Channel: repository.ReviewedFilePrefix + "export-" + p.workspace.Tool,
+		Root: digestJSON([]any{store, base, identity, p.file.Path, note.Scope}),
+	}
+	histories, err := db.SourceHistories(ctx, p.history.Channel, note.ID)
+	if err != nil {
+		return err
+	}
+	for _, h := range histories {
+		if h.Root == p.history.Root {
+			p.history = h
+			break
+		}
+	}
+	var previous string
+	if len(p.block) > 0 {
+		previous = string(digest(p.block))
+	}
+	p.comparison = service.CompareGuidance(note, p.history.Agreement, previous, string(digest(p.proposed)))
+	return nil
+}
+
+// Details shows the reviewed export and any changes since the previous agreement.
+func (p *GuidanceReview) Details() string {
+	note := p.comparison.Local
+	details := fmt.Sprintf(
+		"%s · %s\n%s\n%s\n%s\n",
+		reviewScope(note.Scope),
+		p.workspace.Tool,
+		p.destination,
+		p.warning,
+		p.comparison.Reason,
+	)
+	if len(p.plan.Paths()) == 0 {
+		return reviewText(
+			details + "The block already matches. Save the agreement privately without changing the file.\n" + p.file.Path + "\n" + note.Content,
+		)
+	}
+	next := p.proposed
+	if len(p.block) == 0 {
+		next = bytes.TrimPrefix(p.file.Data, p.before)
+	}
+	return reviewText(details + udiff.Unified("a/"+p.file.Path, "b/"+p.file.Path, string(p.block), string(next)))
+}
+
+// Changed reports whether the file or its private agreement needs confirmation.
+func (p *GuidanceReview) Changed() bool {
+	return len(p.plan.Paths()) > 0 || !reflect.DeepEqual(p.comparison.Next, p.history.Agreement)
+}
+
+// Files returns the files to be changed. A matching block can need only private confirmation.
+func (p *GuidanceReview) Files() []models.File { return p.plan.Preview() }
+
+// Apply reserves the destination across homes before checking both copies again.
+func (p *GuidanceReview) Apply(ctx context.Context, db *repository.Notes) error {
+	root, err := os.OpenRoot(p.destination)
+	if err != nil {
+		return errors.New("cannot open provider directory")
+	}
+	defer root.Close()
+	info, err := root.Stat(".")
+	if err != nil || !os.SameFile(p.folder, info) {
+		return errors.New("provider directory changed, review again")
+	}
+	const lock, mode = ".cairn-guidance.lock", 0o700
+	if err = root.Mkdir(lock, mode); err != nil {
+		return errors.New("cannot reserve provider directory, check for another export or .cairn-guidance.lock")
+	}
+	writeErr := p.publish(ctx, db)
+	if err = root.Remove(lock); err != nil {
+		return errors.Join(writeErr, errors.New("check the exported file and .cairn-guidance.lock"))
+	}
+	return writeErr
+}
+
+func (p *GuidanceReview) publish(ctx context.Context, db *repository.Notes) error {
+	if err := p.plan.BindRoot(); err != nil {
+		return err
+	}
+	defer p.plan.Release()
+	fresh, err := p.workspace.ShareMemory(ctx, db, p.comparison.Local)
+	if err != nil || !os.SameFile(p.folder, fresh.folder) || !reflect.DeepEqual(p.history, fresh.history) ||
+		!bytes.Equal(p.before, fresh.before) || !reflect.DeepEqual(p.file, fresh.file) || p.plan.CheckRoot() != nil {
+		return errors.New("guidance, memory or storage changed, review again")
+	}
+	if !p.Changed() {
+		return nil
+	}
+	if err = applyPlan(p.plan); err != nil {
+		return err
+	}
+	saved, found, err := p.plan.Read(p.file.Path)
+	if err != nil || !found || !bytes.Equal(saved, p.file.Data) || p.plan.CheckRoot() != nil {
+		return errors.New("cannot verify the exported guidance, review again")
+	}
+	if err = db.CommitComparison(ctx, p.history, p.comparison); err != nil {
+		return errors.New("guidance matches but private tracking failed, review the same export again")
+	}
+	return nil
+}
+
+func (w Workspace) checkShare(ctx context.Context, db *repository.Notes, note models.Memory) error {
 	if _, err := service.Fingerprint(note); err != nil {
 		return err
 	}
@@ -83,6 +246,10 @@ func (w Workspace) checkShare(note models.Memory) error {
 	if strings.ContainsRune(note.Content, 0) || strings.Contains(note.Content, "@") ||
 		strings.Contains(note.Content, "#[[") {
 		return errors.New("review references or binary content before sharing")
+	}
+	current, err := db.Get(ctx, note.ID)
+	if err != nil || !reflect.DeepEqual(current, note) {
+		return errors.New("memory changed, cancel and reopen Memories")
 	}
 	return nil
 }

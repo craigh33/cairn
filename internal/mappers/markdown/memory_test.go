@@ -48,3 +48,24 @@ func TestWithMemory(t *testing.T) {
 		t.Fatal("accepted injected markers")
 	}
 }
+
+func TestMemoryBlock(t *testing.T) {
+	t.Parallel()
+	n := models.Memory{Entry: models.Entry{ID: "item"}, Content: "One\n"}
+	file, err := markdown.WithMemory([]byte("Before\r\n"), n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file = append(file, []byte("After\r\n")...)
+	block, err := markdown.MemoryBlock(file, n.ID)
+	if err != nil || !bytes.Contains(block, []byte("One\n\n")) || bytes.Contains(block, []byte("\r")) {
+		t.Fatal("included unrelated bytes", err)
+	}
+	if missing, e := markdown.MemoryBlock(file, "other"); e != nil || missing != nil {
+		t.Fatal("wrong block selected", e)
+	}
+	edited := bytes.Replace(file, []byte("One"), []byte("Two"), 1)
+	if changed, e := markdown.MemoryBlock(edited, n.ID); e == nil || !bytes.Contains(changed, []byte("Two")) {
+		t.Fatal("missing edited comparison")
+	}
+}

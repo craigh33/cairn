@@ -118,3 +118,35 @@ func TestLegacyPortableRevision(t *testing.T) {
 		t.Fatal("a matching accepted source should upgrade the legacy baseline", err)
 	}
 }
+
+func TestCompareGuidance(t *testing.T) {
+	t.Parallel()
+	n := syncNote()
+	known := service.Agreement{Base: n, Accepted: "approved"}
+	for _, tc := range []struct {
+		name  string
+		prior service.Agreement
+		block string
+		warn  bool
+	}{
+		{"new", service.Agreement{}, "", false},
+		{"current", known, "approved", false},
+		{"missing", known, "", true},
+		{"replaced", known, "other", true},
+		{"untracked", service.Agreement{}, "same", true},
+		{"deleted", service.Agreement{Deleted: 2}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := service.CompareGuidance(n, tc.prior, tc.block, "next")
+			if (c.Reason != "") != tc.warn || c.Change != nil || c.Next.Accepted != "next" || c.Next.Base.ID != n.ID {
+				t.Fatal("wrong export decision")
+			}
+		})
+	}
+	restricted := n
+	restricted.Targets = []string{"claude"}
+	if c := service.CompareGuidance(restricted, known, "approved", "next"); c.Reason == "" {
+		t.Fatal("changed restrictions went unnoticed")
+	}
+}
