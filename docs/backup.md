@@ -62,7 +62,14 @@ cairn init --root "$PWD/recovered/.cairn"
 cairn inventory --root "$PWD/recovered/.cairn"
 ```
 
-To recover just the portable library, repeat `cairn repo set` on the new machine, then use `cairn repo restore ./recovered/.cairn` and repeat with `--apply` after reviewing the commit and files. Choose a directory outside your current library.
+To recover just the portable library, repeat `cairn repo set` on the new machine. Choose an empty destination outside the current library. Review the files and use the full commit from the preview or its JSON `commit` field.
+
+```sh
+cairn repo restore ./recovered/.cairn
+cairn repo restore ./recovered/.cairn --apply --commit COMMIT_FROM_PREVIEW
+```
+
+If the working branch moves, the pinned restore stops before writing. Review the new preview. Using `--apply` alone restores the latest working branch commit.
 
 To use the recovered library, set its path locally and refresh.
 
@@ -73,7 +80,7 @@ cairn memory search KEYWORD
 cairn module list
 ```
 
-Local memories are available offline. Disabled modules stay off. Check each repository host and selection before using `cairn source add` to review an enabled reference. Approve each source and review `cairn sync --to PROVIDERS` before using `--apply` on this machine. Start a new provider session to check delivery.
+Local memories are available offline. Disabled modules stay off. Run `cairn source review ALIAS/MODULE` to check the saved host and selection before fetching. Follow the printed command to review the revision. For a local source, supply its folder on the new machine. Approve the source, then review `cairn sync --to PROVIDERS` before using `--apply` on this machine. Start a new provider session to check delivery.
 
 ## Opt into background sync
 
@@ -89,6 +96,10 @@ cairn schedule disable
 
 Choose a whole number of minutes from `1m` through `24h`. The per-user LaunchAgent on macOS, systemd user timer on Linux or scheduled task on Windows checks once per minute while available. The timer runs the installed executable with `schedule tick`. Use persistent machine settings and noninteractive Git access because login jobs may lack your shell environment.
 
-Status shows the last attempt, last success, pending review count and next attempt. Failures retry after 1, 2, 4, 8 and then 16 minutes, capped at the selected interval. Each refresh reads the current selections and approvals. An overlapping refresh leaves the existing run in charge. Review conflicts in Cairn.
+Status shows the last attempt, last success, pending review count and next attempt. Changes include accepted module updates and retired memories. Pending reviews include edited skills that Cairn cannot safely replace.
 
-Pause keeps the last approved view and stops scheduled retries. **Run now** works while paused or disabled. Disable removes the user timer. Manual `cairn sync` remains available.
+With background sync active, **Needs retry** schedules another attempt after 1, 2, 4, 8 and then 16 minutes, capped at the selected interval. Each attempt reads the current selections and approvals. **Refresh already running** leaves the active run and its history alone.
+
+**Needs review** keeps the normal interval. Check conflicts in Cairn and missing or changed startup hooks under **Agents**. Other agents can still receive updates. **Copied** counts updates to `.cairn`. [Compare agents](usage.md#compare-two-agents) to see which revisions reached their startup hooks.
+
+Pause keeps the last approved view and stops scheduled retries. **Run now** works while paused or disabled. On an active schedule it resets the next attempt. Disable removes the user timer. After switching libraries, review and enable the schedule again to start a fresh run history. Manual `cairn sync` remains available.

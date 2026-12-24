@@ -12,11 +12,19 @@ Schema 8 adds a store identity and versioned module records keyed by library, re
 
 A startup hook reads local permissions and the latest approved revision for the calling agent. A database outage permits a verified local copy. A changed identity, missing approval or mismatched content prevents delivery. Local edits invalidate affected records before the database write. An interrupted publication can withhold a note until the next successful refresh. Changes on other machines only become visible after reconnection.
 
+After a successful hook response, the private delivery receipt records the fingerprint and revision number per qualified entry for that agent and approval generation. Older fingerprints still identify a current revision. If an old fingerprint differs and no number was recorded, the previous revision is unknown.
+
+Project setup saves a private checkout hint with the project label and checkout and storage identities. Cairn can use it to recognise a returning checkout. Access still requires a matching grant and active local binding. The hint and receipts stay outside the portable library.
+
 ## Memory comparisons
+
+Schema 9 records accepted versions in `cairn_revisions` in the same transaction as the note or subscription. A module’s private sequence is independent of its published revision. The upgrade starts with each existing local note and leaves the store identity unchanged. A subscription starts with its approved snapshot. Private history stays out of Git, search, startup responses and ordinary note backups. Full database backups include it. [Review or clear previous versions](../usage.md#review-memory-history) before removing a subscription.
 
 Schema 7 adds a private history row per source and memory. Existing comparison hashes still protect private changes. Cairn records a full base when the two copies agree, a safe refresh succeeds or you approve a version.
 
 The private database holds the accepted source text, identity, fingerprint and review revision. It keeps independent records for the portable checkout, Claude topics and manually selected Markdown files. Explicit file imports store a hash of the location. Deletion removes the base text and retains the fingerprint and revision to suppress unchanged imports. A conflict decision updates the private memory and agreement in one transaction. History stays out of portable exports, agent results and note backups.
+
+Explicit provider exports use separate history channels outside automatic import. Each record binds the memory and provider to a hash of the store identity, destination path, directory identity and scope. Cairn checks the marked block against the last approved digest and rechecks the whole file under a temporary `.cairn-guidance.lock` directory. It confirms the private agreement after verifying the written bytes. If an export stops unexpectedly, check that no export is running before removing an empty lock directory and reviewing again.
 
 `memory pull` uses the same comparison as `sync`. If the checkout is unchanged, sync quietly preserves a private edit or deletion. Pull reports a conflict so the user knows the requested copy was not restored. A successful pull commits the note, source agreement and checkout fingerprint together. A failed write leaves all three unchanged for retry.
 
@@ -25,6 +33,12 @@ If you move the portable library and keep the private database, Cairn checks del
 After upgrading from 0.1.0, Cairn uses the saved checkout fingerprint to recognise a deleted copy. That version did not retain the deleted private revision. A private edit can still appear under **Needs review** even when the portable copy is unchanged. Choose **Mine** to retain the edit and acknowledge that copy.
 
 After conflict review, the private revision may be ahead of the checkout revision. Cairn compares incoming revisions with the last accepted checkout revision. An older checkout requires review even if the text matches. If the text matches and the checkout revision is newer than the private revision, Cairn brings the private revision up to date so the next edit can be pushed.
+
+## Library retirement
+
+Schema 10 records each retired ID and any unfinished portable cleanup in the same transaction that removes the owned memory. An insert reserves the same ID until its transaction completes. Local removal leaves the portable entry intact. [Retirement](../usage.md#retire-a-memory) also replaces the portable entry with a record and removes the checked file. Interrupted cleanup resumes on `cairn sync` with the original library. Keep the database and portable library together when upgrading or rolling back.
+
+Note backups carry retirement records for their scope. A restore also checks the current library and private database. A machine with only a pre-retirement backup cannot recognise a later retirement until it receives a current library. The private revision stream stays out of portable backups.
 
 ## Personal defaults
 
@@ -56,7 +70,7 @@ Adoption records identical source files locally. Restoring a library on a new ma
 
 ## Upgrades and concurrent edits
 
-**Back up the full database before upgrading or changing channels.** Version 0.1.0 uses schema 4. Version 0.2.0 uses schema 7. Subscriptions and offline copies use schema 8. Back up the matching library before adding modules. Version 0.2.0 rejects schema 8 and manifest v2. A normal launch or `cairn sync` can apply the upgrade automatically. Version 0.1.0 refuses to open a newer schema.
+**Back up the full database and matching library before upgrading or changing channels.** A normal launch or `cairn sync` can apply the upgrade automatically. Version 0.4 uses schema 10. To return to 0.3, restore the matching schema 8 database, library and settings. Version 0.3.0 cannot open schemas 9 or 10. Version 0.2.0 uses schema 7 and rejects schema 8 and manifest v2. Version 0.1.0 uses schema 4 and refuses to open a newer schema.
 
 1. Close Cairn and pause agent hooks and other writers. Check `cairn --version` and `cairn settings list` for the active driver, database and library. Check any masked connection override separately.
 2. Keep private copies of your portable library and machine settings, including `profile.toml` and `defaults/` under `~/.local/state/cairn/` if present.

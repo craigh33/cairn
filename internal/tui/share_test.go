@@ -1,8 +1,10 @@
 package tui_test
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -30,6 +32,27 @@ func TestRepositoryDirectory(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Write active guidance for claude?")
 	s.show(repo + "\n")
+	s.complete(s.press('y'))
+	s.show("Saved to claude instructions")
+
+	const target = ".claude/rules/cairn.md"
+	file := filepath.Join(repo, target)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(data), "Use fixtures", "Hand edit", 1)
+	fixture(t, repo, target, edited)
+	s.press('s')
+	s.press('e')
+	s.press(tea.KeyEnter)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Edited guidance")
+	s.show("Hand edit")
+	s.press('y')
+	if got, readErr := os.ReadFile(file); readErr != nil || string(got) != edited {
+		t.Fatal("edited guidance changed", readErr)
+	}
 }
 
 func TestRepositoryDirectoryMismatch(t *testing.T) {

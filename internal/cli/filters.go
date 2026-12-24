@@ -2,9 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -127,12 +129,14 @@ func (a *providerAccess) widenFilters(ctx context.Context, prefs config.Settings
 func (a *providerAccess) preview(tool string, filter service.DeliveryFilter, items map[string]ModuleMemory) string {
 	next := providerAccess{Providers: []string{tool}, Filters: map[string]service.DeliveryFilter{tool: filter}}
 	accepted, added, removed, filtered, restricted := 0, 0, 0, 0, 0
+	reasons := map[string]int{}
 	for id, n := range items {
 		switch {
 		case n.Module != "" && !slices.Contains(n.Providers, tool):
 			restricted++
 		case !next.allows(tool, n):
 			filtered++
+			reasons[filter.Exclusion(cmp.Or(n.Module, n.Note.Source.Tool), n.Note.Scope.Project, id)]++
 		default:
 			accepted++
 			if old, ok := a.Records[id]; !ok || !a.allows(tool, old) {
@@ -145,17 +149,21 @@ func (a *providerAccess) preview(tool string, filter service.DeliveryFilter, ite
 			removed++
 		}
 	}
-	summary := fmt.Sprintf("%s · %d selected", FilterSummary(filter), accepted)
+	var summary strings.Builder
+	fmt.Fprintf(&summary, "%s · %d selected", FilterSummary(filter), accepted)
 	if slices.Contains(a.Providers, tool) {
-		summary += fmt.Sprintf(" · %d added · %d removed", added, removed)
+		fmt.Fprintf(&summary, " · %d added · %d removed", added, removed)
 	}
 	if filtered > 0 {
-		summary += fmt.Sprintf(" · %d filtered out", filtered)
+		fmt.Fprintf(&summary, " · %d filtered out", filtered)
+		for _, reason := range slices.Sorted(maps.Keys(reasons)) {
+			fmt.Fprintf(&summary, " · %s %d", reason, reasons[reason])
+		}
 	}
 	if restricted > 0 {
-		summary += fmt.Sprintf(" · %d outside module access", restricted)
+		fmt.Fprintf(&summary, " · %d outside module access", restricted)
 	}
-	return summary
+	return summary.String()
 }
 
 // FilterCandidates returns the eligible notes available to narrow a recipient.
@@ -202,22 +210,142 @@ func PreviewProviderFilters(
 	if err != nil {
 		return "", err
 	}
-	if slices.Contains(a.Providers, tool) && filter.Narrows(a.Filters[tool]) {
-		return a.preview(tool, filter, a.Records) + " (approved copies)", nil
-	}
 	p := ProviderPlan{prefs: prefs}
-	if err := p.review(ctx, open); err != nil {
+	narrowing := slices.Contains(a.Providers, tool) && filter.Narrows(a.Filters[tool])
+	skills := ""
+	if slices.Contains(a.Providers, tool) && !reflect.DeepEqual(filter.Skills, a.Filters[tool].Skills) {
+		skills, err = a.previewSkills(ctx, prefs, open, tool, filter, narrowing)
+		if err != nil {
+			return "", err
+		}
+	}
+	if open == nil {
+		err = repository.ErrDatabaseUnavailable
+	} else {
+		err = p.review(ctx, open)
+	}
+	if err != nil {
+		if narrowing && errors.Is(err, repository.ErrDatabaseUnavailable) {
+			return a.preview(tool, filter, a.Records) + " (offline · approved copies only)" + skills, nil
+		}
 		return "", err
 	}
-	return a.preview(tool, filter, p.candidates()), nil
+	return p.filterSummary(&a, tool, filter, narrowing) + skills, nil
+}
+
+// Filter changes never import new topics. Narrowing only prunes existing approvals.
+func (p *ProviderPlan) filterSummary(
+	a *providerAccess,
+	tool string,
+	filter service.DeliveryFilter,
+	narrowing bool,
+) string {
+	current := *p
+	current.portable.incoming = nil
+	items := current.candidates()
+	pending := map[string]bool{}
+	for _, n := range p.portable.incoming {
+		if portableCandidate(n) && filter.Allows(n.Source.Tool, n.Scope.Project, n.ID) {
+			pending[n.ID] = true
+		}
+	}
+	next := providerAccess{Providers: []string{tool}, Filters: map[string]service.DeliveryFilter{tool: filter}}
+	for id, n := range items {
+		if narrowing && next.allows(tool, n) && !a.approved(tool, n) {
+			pending[id] = true
+			delete(items, id)
+		}
+	}
+	summary := a.preview(tool, filter, items)
+	if len(pending) > 0 {
+		summary += fmt.Sprintf(" · %d pending next refresh", len(pending))
+	}
+	if p.portable.Skipped > 0 {
+		summary += fmt.Sprintf(" · %d skipped (conflict, private or unsafe copy)", p.portable.Skipped)
+	}
+	return summary
+}
+
+func (a *providerAccess) previewSkills(
+	ctx context.Context,
+	prefs config.Settings,
+	open OpenStore,
+	tool string,
+	filter service.DeliveryFilter,
+	narrowing bool,
+) (string, error) {
+	var db *repository.Notes
+	if !narrowing {
+		if open == nil {
+			return "", repository.ErrDatabaseUnavailable
+		}
+		cfg := prefs.Config
+		cfg.ReadOnly = true
+		var err error
+		db, err = open(ctx, cfg)
+		if err != nil {
+			return "", err
+		}
+		defer db.DB.Close()
+	}
+	s := moduleSkills{access: *a}
+	s.access.Filters = map[string]service.DeliveryFilter{}
+	maps.Copy(s.access.Filters, a.Filters)
+	s.access.Filters[tool] = filter
+	if _, err := s.plan(ctx, prefs, db); err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(s.home)
+	if err != nil {
+		return "", errors.New("cannot open provider home")
+	}
+	defer root.Close()
+	var add, remove int
+	var readers []string
+	blocked := map[string]int{}
+	for dir, wanted := range s.wanted {
+		c := s.inspect(ctx, root, dir)
+		prior := s.receipts[dir]
+		if c.remove && len(c.previous) > 0 {
+			remove++
+			readers = append(readers, skillReaders(prior.Tool)...)
+		}
+		if c.blocked != "" {
+			blocked[c.blocked]++
+			owner := prior.Tool
+			if len(wanted) > 0 {
+				owner = wanted[0].receipt.Tool
+			}
+			readers = append(readers, skillReaders(owner)...)
+		} else if c.install != nil {
+			add++
+			readers = append(readers, skillReaders(wanted[0].receipt.Tool)...)
+		}
+	}
+	var summary strings.Builder
+	fmt.Fprintf(&summary, "\nModule skills · Install or update %d · Remove %d", add, remove)
+	for _, reason := range slices.Sorted(maps.Keys(blocked)) {
+		fmt.Fprintf(&summary, " · Blocked %d (%s)", blocked[reason], reason)
+	}
+	if len(readers) > 0 {
+		slices.Sort(readers)
+		summary.WriteString(" · Readers " + strings.Join(slices.Compact(readers), ", "))
+	}
+	return summary.String(), ctx.Err()
+}
+
+type filterOptions struct {
+	service.DeliveryFilter
+
+	reset, resetSkills, pause, resume bool
 }
 
 func filtersCommand(open OpenStore) *cobra.Command {
-	var filter service.DeliveryFilter
-	var reset, apply, jsonOut bool
+	var filter filterOptions
+	var apply, jsonOut bool
 	cmd := &cobra.Command{
 		Use:       "filters PROVIDER",
-		Short:     "Review or replace a provider's complete memory selection",
+		Short:     "Review memory delivery and approved module skills for one provider",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: config.Providers(),
 	}
@@ -228,25 +356,26 @@ func filtersCommand(open OpenStore) *cobra.Command {
 	flags.StringArrayVar(&filter.OnlySources, "only-source", nil, "allow only these tools or binding/module pairs")
 	flags.StringArrayVar(&filter.OnlyProjects, "only-project", nil, "allow only these projects or @personal")
 	flags.StringArrayVar(&filter.OnlyEntries, "only-entry", nil, "allow only these IDs or binding/module/ID")
-	flags.BoolVar(&reset, "clear", false, "clear all restrictions for this provider")
-	flags.BoolVar(&apply, "apply", false, "apply the entire selection")
+	flags.BoolVar(
+		&filter.reset,
+		"clear",
+		false,
+		"allow all eligible memories without changing skills or resuming delivery",
+	)
+	flags.BoolVar(&filter.pause, "pause", false, "pause memory delivery while keeping imports and selections")
+	flags.BoolVar(&filter.resume, "resume", false, "review and resume memory delivery")
+	flags.StringArrayVar(&filter.Skills.Entries, "skill", nil, "exclude module skill binding/module/ID")
+	flags.StringArrayVar(
+		&filter.Skills.OnlyEntries,
+		"only-skill",
+		nil,
+		"replace skill filters with these approved binding/module/IDs",
+	)
+	flags.BoolVar(&filter.resetSkills, "clear-skills", false, "allow all separately approved module skills")
+	flags.BoolVar(&apply, "apply", false, "save the reviewed choices")
 	flags.BoolVar(&jsonOut, "json", false, "print a JSON report")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		changed := false
-		for _, values := range []*[]string{
-			&filter.Sources, &filter.Projects, &filter.Entries, &filter.OnlySources, &filter.OnlyProjects, &filter.OnlyEntries,
-		} {
-			if len(*values) > 0 {
-				changed = true
-				*values = strings.Split(strings.Join(*values, ","), ",")
-			}
-		}
-		if reset && changed || apply && !reset && !changed {
-			return exitError(
-				report(cmd.ErrOrStderr(), errors.New("use --clear alone or supply the complete replacement selection")),
-			)
-		}
-		if err := runFilters(cmd, open, args[0], filter, changed || reset, apply, jsonOut); err != nil {
+		if err := runFilters(cmd, open, args[0], filter, apply, jsonOut); err != nil {
 			return exitError(report(cmd.ErrOrStderr(), err))
 		}
 		return nil
@@ -254,12 +383,45 @@ func filtersCommand(open OpenStore) *cobra.Command {
 	return cmd
 }
 
+func (o filterOptions) selection(current service.DeliveryFilter) (service.DeliveryFilter, bool, error) {
+	memory := len(o.Sources)+len(o.Projects)+len(o.Entries) > 0 ||
+		len(o.OnlySources)+len(o.OnlyProjects)+len(o.OnlyEntries) > 0
+	skills := len(o.Skills.Entries)+len(o.Skills.OnlyEntries) > 0
+	for _, values := range []*[]string{
+		&o.Sources, &o.Projects, &o.Entries, &o.OnlySources, &o.OnlyProjects, &o.OnlyEntries,
+		&o.Skills.Entries, &o.Skills.OnlyEntries,
+	} {
+		if len(*values) > 0 {
+			*values = strings.Split(strings.Join(*values, ","), ",")
+		}
+	}
+	if o.pause && o.resume || o.reset && memory || o.resetSkills && skills {
+		return current, false, errors.New("choose one delivery state and either clear or replace each selection")
+	}
+	if o.reset || memory {
+		current.Sources, current.Projects, current.Entries = o.Sources, o.Projects, o.Entries
+		current.OnlySources, current.OnlyProjects, current.OnlyEntries = o.OnlySources, o.OnlyProjects, o.OnlyEntries
+	}
+	if o.pause || o.resume {
+		current.Paused = o.pause
+	}
+	if o.resetSkills || len(o.Skills.OnlyEntries) > 0 {
+		current.Skills = service.SkillFilter{OnlyEntries: o.Skills.OnlyEntries}
+	}
+	for _, id := range o.Skills.Entries {
+		if !slices.Contains(current.Skills.Entries, id) {
+			current.Skills.Entries = append(current.Skills.Entries, id)
+		}
+	}
+	return current, memory || skills || o.reset || o.resetSkills || o.pause || o.resume, current.Validate()
+}
+
 func runFilters(
 	cmd *cobra.Command,
 	open OpenStore,
 	provider string,
-	filter service.DeliveryFilter,
-	changed, apply, jsonOut bool,
+	options filterOptions,
+	apply, jsonOut bool,
 ) error {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
@@ -269,14 +431,16 @@ func runFilters(
 	if err != nil {
 		return err
 	}
+	filter, changed, err := options.selection(current.DeliveryFilter)
+	if err != nil {
+		return err
+	}
+	if apply && !changed {
+		return errors.New("choose a selection to apply")
+	}
 	state := "Current"
-	if !changed {
-		filter = current.DeliveryFilter
-	} else {
+	if changed {
 		state = "Preview only"
-		if err = filter.Validate(); err != nil {
-			return err
-		}
 	}
 	summary := FilterSummary(filter)
 	if state != "Current" && !apply {
@@ -326,7 +490,24 @@ func FilterSummary(f service.DeliveryFilter) string {
 		}
 	}
 	if len(lines) == 0 {
-		return "All synced notes"
+		lines = append(lines, "All synced notes")
+	}
+	if f.Paused {
+		lines = append([]string{"Memory delivery paused"}, lines...)
+	}
+	if f.Skills.Disabled {
+		lines = append(lines, "Module skills disabled")
+	}
+	for _, item := range []struct {
+		label  string
+		values []string
+	}{
+		{"Exclude skill modules", f.Skills.Sources}, {"Only skill modules", f.Skills.OnlySources},
+		{"Exclude skills", f.Skills.Entries}, {"Only skills", f.Skills.OnlyEntries},
+	} {
+		if len(item.values) > 0 {
+			lines = append(lines, item.label+" "+strings.Join(item.values, ", "))
+		}
 	}
 	return strings.Join(lines, " · ")
 }

@@ -206,7 +206,7 @@ func (w Workspace) refreshSession(
 			notes = nil
 		}
 	}
-	text.message = sessionContext(text.message, notes, w.Project, h.Text != "")
+	text.message = sessionContext(text.message, activeMemories(ctx, prefs, notes), w.Project, h.Text != "")
 	return report, text, nil
 }
 
@@ -224,7 +224,7 @@ func (w Workspace) sessionNotes(
 	if err != nil {
 		return report, nil, err
 	}
-	if report.New > 0 || report.Updated > 0 {
+	if report.New > 0 || report.Updated > 0 || report.Retired > 0 {
 		notes, err = db.List(ctx, scope)
 	}
 	return report, notes, err

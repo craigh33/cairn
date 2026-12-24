@@ -79,6 +79,8 @@ func TestReconcileProtectsLocalState(t *testing.T) {
 	local.Content = "Private edit"
 	maxed := original
 	maxed.Revision = math.MaxInt64
+	temporary := original
+	temporary.Expiry = &models.Expiry{At: "2031-02-01T15:00:00Z"}
 	for name, test := range map[string]struct {
 		source, current models.Memory
 		baseline        string
@@ -87,6 +89,7 @@ func TestReconcileProtectsLocalState(t *testing.T) {
 		"both edited":       {incoming, local, base},
 		"local edit":        {syncNote(), local, base},
 		"local deletion":    {incoming, models.Memory{}, base},
+		"expiry removed":    {incoming, temporary, fingerprint(t, temporary)},
 		"stale portable":    {original, local, fingerprint(t, local)},
 		"revision overflow": {incoming, maxed, fingerprint(t, maxed)},
 	} {
@@ -117,6 +120,27 @@ func TestReconcileRejectsChangedRestrictions(t *testing.T) {
 		if change != nil || !errors.Is(err, service.ErrSyncConflict) {
 			t.Errorf("%s: change in restrictions was not protected: %v", name, err)
 		}
+	}
+}
+
+func TestReconcileEarlierExpiry(t *testing.T) {
+	t.Parallel()
+	current := syncNote()
+	current.Revision, current.Updated = 2, time.Now().UTC()
+	current.Expiry = &models.Expiry{At: "2035-01-01T00:00:00Z"}
+	base := fingerprint(t, current)
+	incoming := current
+	incoming.Expiry = &models.Expiry{At: "2034-01-01T00:00:00Z"}
+	if _, err := service.Reconcile(incoming, current, base); !errors.Is(err, service.ErrSyncConflict) {
+		t.Fatal("stale revision changed expiry", err)
+	}
+	incoming.Revision++
+	if _, err := service.Reconcile(incoming, current, ""); !errors.Is(err, service.ErrSyncConflict) {
+		t.Fatal("unknown source changed expiry", err)
+	}
+	c, err := service.Reconcile(incoming, current, base)
+	if err != nil || c == nil || c.Memory.Expiry == nil || *c.Memory.Expiry != *incoming.Expiry {
+		t.Fatal("earlier deadline not applied", err)
 	}
 }
 

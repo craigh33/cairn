@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/scheduler"
 )
 
@@ -77,6 +78,82 @@ func TestScheduleInterval(t *testing.T) {
 	}
 }
 
+func TestScheduleStorage(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	timer := func(context.Context, bool) error { return nil }
+	const every = 10 * time.Minute
+	p, err := scheduler.Prepare(dir, "first", "enable", every, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.Apply(t.Context(), timer, nil, clock); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(every)
+	refresh := func(context.Context) (scheduler.Result, error) {
+		return scheduler.Result{Pending: 1}, nil
+	}
+	p, err = scheduler.Prepare(dir, "first", "tick", every, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.Apply(t.Context(), nil, refresh, clock); err != nil {
+		t.Fatal(err)
+	}
+	first := p.Status()
+	if first.Outcome != "Needs review" || !first.LastSuccess.Equal(now) || !first.Next.Equal(now.Add(every)) {
+		t.Fatal(first)
+	}
+	if _, err = scheduler.Prepare(dir, "second", "run", 0, now); err == nil {
+		t.Fatal("accepted a manual run on a different library")
+	}
+	p, err = scheduler.Prepare(dir, "first", "status", 0, now)
+	if err != nil || p.Status() != first {
+		t.Fatal("changed the original schedule", err)
+	}
+	p, err = scheduler.Prepare(dir, "second", "enable", every, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.Apply(t.Context(), timer, nil, clock); err != nil {
+		t.Fatal(err)
+	}
+	p, err = scheduler.Prepare(dir, "second", "status", 0, now)
+	want := scheduler.Status{Enabled: true, Every: every, Next: now.Add(every)}
+	if err != nil || p.Status() != want {
+		t.Fatal("shared run history across libraries", p.Status(), err)
+	}
+}
+
+func TestScheduleLock(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p, err := scheduler.Prepare(dir, "first", "enable", 10*time.Minute, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := filesystem.TryLock(dir, "schedule.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	timer := func(context.Context, bool) error { return nil }
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if err = p.Apply(ctx, timer, nil, time.Now); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("status publication did not wait for the reservation", err)
+	}
+	if err = lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = p.Apply(t.Context(), timer, nil, time.Now); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestScheduleOff(t *testing.T) {
 	t.Parallel()
 	p, err := scheduler.Prepare(t.TempDir(), "storage", "tick", 0, time.Now())
@@ -94,13 +171,13 @@ func TestScheduleRetry(t *testing.T) {
 	now := time.Now().UTC()
 	clock := func() time.Time { return now }
 	task := func(context.Context, bool) error { return nil }
-	prepare := func(action string) scheduler.Plan {
+	prepare := func(action string) *scheduler.Plan {
 		t.Helper()
 		p, err := scheduler.Prepare(dir, "storage", action, time.Hour, now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return p
+		return &p
 	}
 	if err := prepare("enable").Apply(t.Context(), task, nil, clock); err != nil {
 		t.Fatal(err)

@@ -18,18 +18,19 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/provider/obsidian"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
 func (m *Model) searchNotes(query string) tea.Cmd {
-	return m.readNotes("", query)
+	return m.readNotes("", query, false)
 }
 
 func (m *Model) moduleMemories(key string) tea.Cmd {
-	return m.readNotes(key, "")
+	return m.readNotes(key, "", false)
 }
 
-func (m *Model) readNotes(module, query string) tea.Cmd {
+func (m *Model) readNotes(module, query string, archive bool) tea.Cmd {
 	prefs, open := m.prefs, m.open
 	return m.run("Loading memories", false, func(ctx context.Context) result {
 		db, err := open(ctx, prefs.Config)
@@ -55,6 +56,7 @@ func (m *Model) readNotes(module, query string) tea.Cmd {
 				ui.status = "Skills unavailable · Showing memories only"
 			}
 			ui.noteModule = module
+			ui.archive = archive
 			ui.query = query
 		})
 	})
@@ -146,8 +148,63 @@ func (m *Model) removeNote() tea.Cmd {
 	if strings.Contains(note.ID, "/") {
 		return m.reviewModule(cli.ModuleChange{Action: "exclude", Key: note.ID})
 	}
-	return m.ask(fmt.Sprintf("Delete revision %d?", note.Revision), note.Content, func() tea.Cmd {
+	detail := "Remove this memory and its private history here. A portable or source copy can return on a later import or restore.\n\n" + note.Content
+	return m.ask("Remove on this machine?", detail, func() tea.Cmd {
 		return m.writeNote(note, "")
+	})
+}
+
+func (m *Model) retireNote() tea.Cmd {
+	m.returnPage()
+	note, ok := m.singleNote()
+	if !ok {
+		return nil
+	}
+	prefs, open := m.prefs, m.open
+	return m.run("Checking copies and recipients", false, func(ctx context.Context) result {
+		plan, err := cli.PrepareRetirement(ctx, prefs, open, note.ID, note.Revision, false)
+		return result{err: err, apply: func(ui *Model) {
+			ui.ask("Retire from my library?", memoryTitle(note)+"\n"+plan.Summary(), func() tea.Cmd {
+				ui.cancelPrompt()
+				return ui.applyMemoryChange("Memory retired", plan.Apply)
+			})
+		}}
+	})
+}
+
+func (m *Model) applyMemoryChange(message string, apply func(context.Context, cli.OpenStore) error) tea.Cmd {
+	prefs, open, query, pos, tool, module := m.prefs, m.open, m.query, m.pos, m.noteProvider, m.noteModule
+	scope := models.Scope{Project: m.project}
+	return m.run("Updating memory", true, func(ctx context.Context) result {
+		applyErr := apply(ctx, open)
+		cfg := prefs.Config
+		cfg.ReadOnly = true
+		db, err := open(ctx, cfg)
+		if err != nil {
+			return result{err: cmp.Or(applyErr, err)}
+		}
+		defer db.DB.Close()
+		var list []models.Memory
+		if tool != "" {
+			list, err = db.ListBySource(ctx, scope, tool)
+			db = nil
+		} else {
+			list, err = db.ListAll(ctx)
+			if module == cli.LocalModule {
+				db = nil
+			}
+		}
+		if err != nil {
+			return result{err: cmp.Or(applyErr, err)}
+		}
+		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+			ui.query, ui.noteProvider, ui.noteModule = query, tool, module
+			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
+			ui.status = message
+			if applyErr != nil {
+				ui.status = applyErr.Error()
+			}
+		})
 	})
 }
 
@@ -187,7 +244,7 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
 			ui.status = "Memory saved"
 			if value == "" {
-				ui.status = "Memory deleted"
+				ui.status = "Memory deleted on this machine"
 			}
 			if syncErr != nil {
 				ui.status += " · Sync incomplete, refresh to retry"
@@ -207,6 +264,9 @@ func scopeLabel(scope models.Scope) string {
 }
 
 func (m *Model) inModule(id string) bool {
+	if m.delivery[id].Expiry.Withheld != m.archive {
+		return false
+	}
 	if m.noteModule == "" {
 		return true
 	}
@@ -241,6 +301,7 @@ func (m *Model) noteRows() []row {
 					n.ID,
 					strings.Join(d.Active, " "),
 					strings.Join(d.Ready, " "),
+					strings.Join(d.Deferred, " "),
 				},
 				" ",
 			),
@@ -263,10 +324,20 @@ func (m *Model) noteRows() []row {
 const wideMemories = 120
 
 func (m *Model) memoryRows() []row {
-	if m.page == memoryActions {
+	switch m.page {
+	case expiryPage:
+		return m.expiryRows()
+	case memoryActions:
 		return m.memoryActionRows()
+	case memoryHistory:
+		return m.revisionRows()
+	case revisionOptions:
+		return m.revisionActions()
 	}
 	rows := m.noteRows()
+	if m.archive {
+		return rows
+	}
 	switch {
 	case m.query != "" && m.noteModule == "" && m.noteProvider == "":
 		for _, skill := range m.searchSkills {
@@ -295,16 +366,29 @@ func (m *Model) memoryActionRows() []row {
 	if m.actionGroup {
 		return []row{{label: "Expand sources", open: func() tea.Cmd { m.returnPage(); return m.noteKey("g") }}}
 	}
-	editLabel, deleteLabel, shareLabel := "Edit memory", "Delete memory", "Share a copy"
+	if m.archive {
+		return []row{
+			{label: expiryPage, open: m.openExpiry},
+			{label: "History", open: m.openMemoryHistory},
+			{label: "Retire from my library", open: m.retireNote},
+		}
+	}
+	editLabel, deleteLabel, shareLabel := "Edit memory", "Remove on this machine", "Share a copy"
 	if m.actionExternal {
 		editLabel, deleteLabel, shareLabel = "Correct privately", "Exclude", "Copy to Local"
 	}
-	return []row{
+	rows := []row{
 		{label: editLabel, open: func() tea.Cmd { m.returnPage(); return m.editor(true) }},
 		{label: shareLabel, open: func() tea.Cmd { m.returnPage(); return m.chooseDestination() }},
 		{label: "Suggest a project preference", open: func() tea.Cmd { m.returnPage(); return m.suggestMemory() }},
+		{label: "History", hint: "Compare or restore revisions", open: m.openMemoryHistory},
 		{label: deleteLabel, open: func() tea.Cmd { m.returnPage(); return m.removeNote() }},
 	}
+	if m.actionOwned {
+		rows = append(rows, row{label: expiryPage, hint: "Set or change the end condition", open: m.openExpiry})
+		rows = append(rows, row{label: "Retire from my library", hint: "All synced machines", open: m.retireNote})
+	}
+	return rows
 }
 
 func (m *Model) memoryRow(r row) (row, string) {
@@ -319,6 +403,12 @@ func (m *Model) memoryRow(r row) (row, string) {
 		storage = "Module " + note.ID[:strings.LastIndex(note.ID, "/")]
 	}
 	meta := "Source " + note.Source.Tool + " · " + storage
+	if d.Expiry.Reason != "" {
+		meta = d.Expiry.Reason + " · " + meta
+	}
+	if d.Pending {
+		meta = "Module change pending review · " + meta
+	}
 	if agents := deliveryLabel(d); agents != "" {
 		if m.width < narrow {
 			meta = agents + " · " + meta
@@ -343,12 +433,24 @@ func memoryTitle(note models.Memory) string {
 	if note.Source.Tool != claudeName || !strings.HasPrefix(note.Content, "---") {
 		return note.Content
 	}
-	head, err := agentskills.Frontmatter([]byte(note.Content))
-	var fields struct{ Name, Description string }
-	if err != nil || yaml.Unmarshal(head, &fields) != nil {
+	content := strings.ReplaceAll(note.Content, "\r\n", "\n")
+	if !strings.HasPrefix(content, "---\n") {
 		return note.Content
 	}
-	return cmp.Or(strings.TrimSpace(fields.Description), strings.TrimSpace(fields.Name), note.Content)
+	head, err := agentskills.Frontmatter([]byte(content))
+	fallback := strings.TrimSuffix(path.Base(note.Path), ".md")
+	if err != nil {
+		return fallback
+	}
+	var fields struct{ Name, Description string }
+	if yaml.Unmarshal(head, &fields) == nil {
+		if title := cmp.Or(strings.TrimSpace(fields.Description), strings.TrimSpace(fields.Name)); title != "" {
+			return title
+		}
+	}
+	_, body, _ := strings.Cut(content, "\n---\n")
+	line, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
+	return cmp.Or(strings.TrimSpace(strings.TrimLeft(line, "#")), fallback)
 }
 
 func deliveryLabel(d cli.MemoryDelivery) string {
@@ -358,6 +460,9 @@ func deliveryLabel(d cli.MemoryDelivery) string {
 	}
 	if len(d.Ready) > 0 {
 		labels = append(labels, "Ready for "+strings.Join(d.Ready, ", "))
+	}
+	if len(d.Deferred) > 0 {
+		labels = append(labels, "Deferred for "+strings.Join(d.Deferred, ", "))
 	}
 	return strings.Join(labels, " · ")
 }
@@ -408,11 +513,12 @@ func (m *Model) inspectNote() tea.Cmd {
 		}
 		var b strings.Builder
 		fmt.Fprintln(&b, scopeLabel(note.Scope))
-		describeSources(&b, prefs, sources, delivery)
+		describeSources(&b, sources, delivery)
 		return result{apply: func(ui *Model) {
 			maps.Copy(ui.delivery, delivery)
 			ui.actionGroup = len(sources) > 1
 			ui.actionExternal = len(modules) > 0
+			ui.actionOwned = len(modules) == 0 && note.Source.Tool != obsidian.Tool
 			ui.show(memoryDetails, b.String()+"\nChanges apply to new sessions.\n\n"+note.Content)
 		}}
 	})
@@ -434,16 +540,20 @@ func copyLabel(status cli.CopyStatus) string {
 
 func describeSources(
 	b *strings.Builder,
-	prefs config.Settings,
 	sources []models.Memory,
 	delivery map[string]cli.MemoryDelivery,
 ) {
-	tools := cli.SyncProviders(prefs)
 	for _, n := range sources {
 		d := delivery[n.ID]
 		fmt.Fprintf(b, "Source %s · revision %d\n", n.Source.Tool, n.Revision)
+		if n.Expiry != nil {
+			fmt.Fprintln(b, expiryLabel(*n.Expiry)+" · "+d.Expiry.Reason)
+		}
 		if i := strings.LastIndexByte(n.ID, '/'); i >= 0 {
 			fmt.Fprintf(b, "Module %s · Local snapshot\n", n.ID[:i])
+			if d.Pending {
+				fmt.Fprintln(b, "Change pending review · Source & updates")
+			}
 		} else {
 			fmt.Fprintf(b, "Stored locally · %s\n", copyLabel(d.Copy))
 		}
@@ -453,11 +563,28 @@ func describeSources(
 		if len(d.Ready) > 0 {
 			fmt.Fprintf(b, "Ready for %s · awaiting a new session\n", strings.Join(d.Ready, ", "))
 		}
-		for _, tool := range tools {
-			if !slices.Contains(d.Active, tool) && !slices.Contains(d.Ready, tool) {
-				fmt.Fprintf(b, "%s · Withheld · Check Agents for scope and filters\n", tool)
-			}
+		if len(d.Deferred) > 0 {
+			fmt.Fprintf(b, "Deferred for %s · last startup byte limit\n", strings.Join(d.Deferred, ", "))
+		}
+		for _, blocked := range d.Withheld {
+			fmt.Fprintf(b, "%s · Withheld · %s · %s\n", blocked.Tool, blocked.Reason, memoryAction(blocked))
 		}
 		fmt.Fprintf(b, "%s  %s\n", n.ID, n.Extensions["native.path"])
+	}
+}
+
+func memoryAction(blocked cli.MemoryExclusion) string {
+	switch blocked.Action {
+	case cli.ActionFilters:
+		return "Agents → " + agentName(blocked.Tool) + " → Memory filters"
+	case cli.ActionAccess:
+		return "Review access in Agents → " + agentName(blocked.Tool)
+	case cli.ActionModule:
+		return "Open the module to review sharing or updates"
+	default:
+		if strings.HasPrefix(blocked.Reason, "Private") {
+			return "Check the original restrictions"
+		}
+		return "Sync now or review memory conflicts"
 	}
 }

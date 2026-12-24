@@ -39,6 +39,15 @@ func TestThreeWayMemory(t *testing.T) {
 	if _, err = blocked.ResolveMemory(&source.Content); err == nil {
 		t.Fatal("review bypassed restriction")
 	}
+	source.Targets = nil
+	local.Expiry = &models.Expiry{At: "2031-02-01T15:00:00Z"}
+	expiry, err := service.CompareMemory(source, local, same.Next, "")
+	if err != nil || !expiry.Blocked || expiry.Change != nil {
+		t.Fatal("refresh discarded expiry", err)
+	}
+	if _, err = expiry.ResolveMemory(&source.Content); err == nil {
+		t.Fatal("resolution discarded expiry")
+	}
 }
 
 func TestLegacyMemoryAgreement(t *testing.T) {
@@ -57,6 +66,32 @@ func TestLegacyMemoryAgreement(t *testing.T) {
 	changed, err := service.CompareMemory(source, local, service.Agreement{}, old)
 	if err != nil || changed.Reason == "" || changed.Change != nil {
 		t.Fatal("unsafe legacy import", err)
+	}
+}
+
+func TestCompareMemoryExpiry(t *testing.T) {
+	t.Parallel()
+	local := syncNote()
+	local.Revision, local.Updated = 2, time.Now().UTC()
+	local.Expiry = &models.Expiry{At: "2035-04-04T03:15:00Z", Generation: "local"}
+	prior := service.Agreement{Base: local, Accepted: fingerprint(t, local)}
+	incoming := local
+	incoming.Revision++
+	incoming.Expiry = &models.Expiry{At: "2035-03-01T00:00:00Z", Generation: "shorter"}
+	c, err := service.CompareMemory(incoming, local, prior, "")
+	if err != nil || c.Change == nil || c.Change.Memory.Expiry == nil || *c.Change.Memory.Expiry != *incoming.Expiry {
+		t.Fatal("clean copy rejected earlier deadline", err)
+	}
+	for name, expiry := range map[string]*models.Expiry{
+		"removed":     nil,
+		"extended":    {At: "2036-04-04T03:15:00Z"},
+		"regenerated": {At: local.Expiry.At, Generation: "different"},
+	} {
+		incoming.Expiry = expiry
+		blocked, e := service.CompareMemory(incoming, local, prior, "")
+		if e != nil || !blocked.Blocked || blocked.Change != nil {
+			t.Errorf("%s changed local deadline: %v", name, e)
+		}
 	}
 }
 
@@ -116,5 +151,37 @@ func TestLegacyPortableRevision(t *testing.T) {
 	c, err := service.ComparePull(incoming, []models.Memory{local}, service.Agreement{}, fingerprint(t, incoming))
 	if err != nil || c.Change != nil || c.Next.Base.Revision != incoming.Revision {
 		t.Fatal("a matching accepted source should upgrade the legacy baseline", err)
+	}
+}
+
+func TestCompareGuidance(t *testing.T) {
+	t.Parallel()
+	n := syncNote()
+	known := service.Agreement{Base: n, Accepted: "approved"}
+	for _, tc := range []struct {
+		name  string
+		prior service.Agreement
+		block string
+		warn  bool
+	}{
+		{"new", service.Agreement{}, "", false},
+		{"current", known, "approved", false},
+		{"missing", known, "", true},
+		{"replaced", known, "other", true},
+		{"untracked", service.Agreement{}, "same", true},
+		{"deleted", service.Agreement{Deleted: 2}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := service.CompareGuidance(n, tc.prior, tc.block, "next")
+			if (c.Reason != "") != tc.warn || c.Change != nil || c.Next.Accepted != "next" || c.Next.Base.ID != n.ID {
+				t.Fatal("wrong export decision")
+			}
+		})
+	}
+	restricted := n
+	restricted.Targets = []string{"claude"}
+	if c := service.CompareGuidance(restricted, known, "approved", "next"); c.Reason == "" {
+		t.Fatal("changed restrictions went unnoticed")
 	}
 }

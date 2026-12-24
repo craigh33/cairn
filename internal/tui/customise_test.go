@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -48,7 +49,7 @@ func TestCustomiseSync(t *testing.T) {
 	if enabled, _ := cli.CommandSkillStatus(prefs, "codex"); enabled {
 		t.Fatal("sync installed a command")
 	}
-	for range 7 {
+	for range 11 {
 		s.press('j')
 	}
 	s.complete(s.press(tea.KeyEnter))
@@ -57,6 +58,20 @@ func TestCustomiseSync(t *testing.T) {
 	s.show("Command configured")
 	if enabled, write := cli.CommandSkillStatus(prefs, "codex"); !enabled || write {
 		t.Fatal("expected read-only command")
+	}
+	s.press(tea.KeyPgDown)
+	s.show("› Remove command files")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("~/.codex/skills/cairn/agents/openai.yaml")
+	s.press(tea.KeyEsc)
+	if enabled, _ := cli.CommandSkillStatus(prefs, "codex"); !enabled {
+		t.Fatal("cancelling removal revoked access")
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.show("Command removed")
+	if _, err = os.Stat(filepath.Join(home, ".codex/skills/cairn")); !os.IsNotExist(err) {
+		t.Fatal("managed command remains", err)
 	}
 }
 
@@ -90,6 +105,92 @@ func TestCustomiseStaleFilters(t *testing.T) {
 	filter, err := cli.ProviderFilters(prefs, "codex")
 	if err != nil || filter.Allows("claude", "", "example") {
 		t.Fatal(filter, err)
+	}
+}
+
+func TestCustomisePause(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Use fixtures")
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press('g')
+	s.press('j')
+	s.complete(s.press('c'))
+	for range 10 {
+		s.press('j')
+	}
+	s.show("› Pause memory delivery")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("1 removed")
+	s.complete(s.press('y'))
+	s.show("Resume memory delivery")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paused, err := cli.ProviderFilters(prefs, "codex")
+	if err != nil || !paused.Paused || !slices.Contains(cli.SyncProviders(prefs), "codex") {
+		t.Fatal(paused, err)
+	}
+	s.press(tea.KeyEsc)
+	s.show("Memory delivery paused")
+	if strings.Contains(s.model.View().Content, "On · Memory delivery paused") {
+		t.Fatal("paused delivery marked on")
+	}
+	s.complete(s.press('c'))
+	for range 10 {
+		s.press('j')
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("1 added")
+	s.complete(s.press('y'))
+	active, err := cli.ProviderFilters(prefs, "codex")
+	if err != nil || active.Paused {
+		t.Fatal(active, err)
+	}
+}
+
+func TestCustomiseSkills(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := cli.ProviderFilters(prefs, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := service.DeliveryFilter{OnlyProjects: []string{"garden"}, OnlySources: []string{"team/review-skills"}}
+	old.Skills = old.LegacySkills()
+	if err = current.Apply(t.Context(), prefs, nil, old); err != nil {
+		t.Fatal(err)
+	}
+	s.press('g')
+	s.press('j')
+	s.complete(s.press('c'))
+	for range 7 {
+		s.press('j')
+	}
+	s.show("› Only skills")
+	s.press('e')
+	const id = "team/go-standards/check-migrations"
+	s.model.Update(tea.PasteMsg{Content: id})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Only skills")
+	s.complete(s.press('y'))
+	after, err := cli.ProviderFilters(prefs, "codex")
+	if err != nil || !after.Skills.Allows("team/go-standards", id) ||
+		after.Skills.Allows(
+			"team/review-skills",
+			"team/review-skills/review-pr",
+		) || !slices.Equal(old.OnlyProjects, after.OnlyProjects) {
+		t.Fatal(after, err)
 	}
 }
 
@@ -128,7 +229,8 @@ func TestCustomiseFirstRun(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Ready for claude")
-	s.show("codex · Withheld")
+	s.show("codex · Withheld · Project excluded")
+	s.show("Agents → Codex → Memory filters")
 }
 
 func TestCustomiseNewProvider(t *testing.T) {
@@ -198,7 +300,7 @@ func TestCustomiseEntries(t *testing.T) {
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press(tea.KeyEnter))
-	s.show("codex · Withheld")
+	s.show("codex · Withheld · Memory excluded")
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	s.press('g')

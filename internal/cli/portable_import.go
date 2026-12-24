@@ -88,25 +88,29 @@ func (r Review) HasDuplicates() bool {
 
 func (r Review) describeSelection(selected []models.Artifact, diagnostics io.Writer) error {
 	for i, d := range r.decisions {
-		switch d.Action {
-		case service.PortableConflict:
+		if d.Action == service.PortableConflict {
 			return fmt.Errorf(
 				"conflict for %q (%s): %s, deselect or resolve and scan again",
 				displayPath(selected[i]),
 				d.ID,
 				d.Reason,
 			)
-		case service.PortableDuplicate:
-			if diagnostics != nil && !r.KeepDuplicates {
-				if _, err := fmt.Fprintf(
-					diagnostics,
-					"Skipped possible duplicate %q (%s)\n",
-					displayPath(selected[i]),
-					d.ID,
-				); err != nil {
-					return errors.New("cannot write import diagnostics")
-				}
-			}
+		}
+	}
+	if r.KeepDuplicates || diagnostics == nil {
+		return nil
+	}
+	for i, d := range r.decisions {
+		if d.Action != service.PortableDuplicate {
+			continue
+		}
+		if _, err := fmt.Fprintf(
+			diagnostics,
+			"Skipped possible duplicate %q (%s)\n",
+			displayPath(selected[i]),
+			d.ID,
+		); err != nil {
+			return errors.New("cannot write import diagnostics")
 		}
 	}
 	return nil

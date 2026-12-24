@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -232,9 +233,9 @@ func (s *switchSnapshot) inspectRecall(ctx context.Context, open OpenStore) erro
 	if open == nil {
 		return errors.New("private storage unavailable")
 	}
-	cfg := s.prefs.Config
-	cfg.ReadOnly = true
-	db, err := open(ctx, cfg)
+	prefs := s.prefs
+	prefs.Config.ReadOnly = true
+	db, err := open(ctx, prefs.Config)
 	if err != nil {
 		return err
 	}
@@ -243,7 +244,9 @@ func (s *switchSnapshot) inspectRecall(ctx context.Context, open OpenStore) erro
 	if err != nil {
 		return err
 	}
-	vault := approvedVault(s.prefs, w, cmdSearch)
+	vault := approvedVault(prefs, w, cmdSearch)
+	notes = activeMemories(ctx, prefs, notes)
+	notes = append(notes, projectModules(ctx, prefs, db, models.Scope{Project: w.Project}, cmdSearch)...)
 	for _, n := range notes {
 		if _, ok := vault.candidate(ctx, n, models.Scope{Project: w.Project}, ""); ok {
 			s.memories++
@@ -251,8 +254,8 @@ func (s *switchSnapshot) inspectRecall(ctx context.Context, open OpenStore) erro
 	}
 	s.recall = true
 	if s.memories == 0 {
-		project, dir := checkoutScope(s.prefs, w)
-		if project != "" && hasSyncedTopic(ctx, db, models.Scope{Project: project}, dir) {
+		project, dir := checkoutScope(prefs, w)
+		if project != "" && hasSyncedTopic(ctx, prefs, db, models.Scope{Project: project}, dir) {
 			s.synced = project
 		}
 	}
@@ -260,14 +263,26 @@ func (s *switchSnapshot) inspectRecall(ctx context.Context, open OpenStore) erro
 }
 
 func (s *switchSnapshot) stageGrant(old []byte, startup ...string) error {
+	w := s.workspace
+	name := w.checkoutHintPath()
+	prior, _, err := s.receipts.ReadLimit(name, setupFileLimit)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(checkoutHint{Project: w.Project, Checkout: s.grant.checkout, Storage: s.grant.storage})
+	if err != nil {
+		return err
+	}
+	if err = s.receipts.Add(models.File{Path: name, Data: data}, prior); err != nil {
+		return err
+	}
 	if bytes.Equal(old, s.grant.access) {
 		s.retainedHooks(startup)
 		return nil
 	}
 	// Drop stale hook approvals before reconnecting. Switching back to a
 	// previous checkout or database must not make those hooks active again.
-	w := s.workspace
-	if err := w.disableStartup(s.receipts, startup...); err != nil {
+	if err = w.disableStartup(s.receipts, startup...); err != nil {
 		return err
 	}
 	return s.receipts.Add(models.File{Path: w.accessFile(), Data: s.grant.access}, old)

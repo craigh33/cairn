@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -26,6 +25,8 @@ import (
 type SyncReport struct {
 	Coalesced        bool     `json:"coalesced,omitempty"`
 	SkillCleanup     bool     `json:"skill_cleanup,omitempty"`
+	SkillSkipped     int      `json:"skills_skipped,omitempty"`
+	HookReview       int      `json:"hooks_to_review,omitempty"`
 	ModuleErrors     int      `json:"module_errors,omitempty"`
 	Modules          int      `json:"modules,omitempty"`
 	ModuleReview     int      `json:"module_review,omitempty"`
@@ -40,6 +41,7 @@ type SyncReport struct {
 	ClaudeTopics     int      `json:"claude_topics"`
 	New              int      `json:"new"`
 	Updated          int      `json:"updated"`
+	Retired          int      `json:"retired,omitempty"`
 	Unchanged        int      `json:"unchanged"`
 	Skipped          int      `json:"skipped"`
 	Conflicts        []string `json:"conflicts,omitempty"`
@@ -54,14 +56,23 @@ func (r SyncReport) Summary() string {
 	if r.Modules+r.ModuleReview+r.ModuleErrors > 0 {
 		hint = fmt.Sprintf(" · %d modules · %d need review · %d unavailable", r.Modules, r.ModuleReview, r.ModuleErrors)
 	}
+	if r.HookReview > 0 {
+		hint += fmt.Sprintf(" · Review startup hooks in Agents · %d missing or changed", r.HookReview)
+	}
 	if r.SkillCleanup {
-		hint += " · " + errSkillCleanup.Error()
+		hint += " · " + ErrSkillCleanup.Error()
+	}
+	if r.SkillSkipped > 0 {
+		hint += fmt.Sprintf(" · Module skills skipped %d · Review skills and retry sync", r.SkillSkipped)
 	}
 	if len(r.Conflicts) > r.VaultConflicts {
 		hint += " · cairn conflicts"
 	}
 	if r.Published+r.Withheld > 0 {
 		hint += fmt.Sprintf(" · %d copied to .cairn · %d withheld", r.Published, r.Withheld)
+	}
+	if r.Retired > 0 {
+		hint += fmt.Sprintf(" · %d retired", r.Retired)
 	}
 	return r.VaultStatus() + fmt.Sprintf(
 		"%d new · %d updated · %d unchanged · %d skipped · %d conflicts",
@@ -98,10 +109,15 @@ type Overview struct {
 	ModuleError error
 }
 
-// SyncOverview refreshes memories and reads the menu before closing the store.
-func SyncOverview(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, Overview, error) {
+// SyncOverview refreshes memories and reads the menu. First setup defers publication until approval.
+func SyncOverview(
+	ctx context.Context,
+	prefs config.Settings,
+	open OpenStore,
+	publish bool,
+) (SyncReport, Overview, error) {
 	var menu Overview
-	report, err := syncMemories(ctx, prefs, open, &menu, true)
+	report, err := syncMemories(ctx, prefs, open, &menu, publish)
 	return report, menu, err
 }
 
@@ -140,10 +156,13 @@ func syncMemories(
 	}
 	if err == nil && publish {
 		err = publishMemories(ctx, prefs, db, &report)
-		skipped, issue := reconcileModuleSkills(ctx, prefs, db)
-		report.Skipped += skipped
-		if issue != nil {
-			report.SkillCleanup = errors.Is(issue, errSkillCleanup)
+		skills, issue := reconcileModuleSkills(ctx, prefs, db)
+		report.SkillSkipped = skills.skipped + skills.blocked
+		report.Skipped += report.SkillSkipped
+		report.ModuleReview += skills.blocked
+		if errors.Is(issue, ErrSkillCleanup) {
+			report.SkillCleanup = true
+		} else if issue != nil {
 			report.ModuleErrors++
 		}
 	}
@@ -175,10 +194,14 @@ func (r *refresh) compareSources(ctx context.Context, prefs config.Settings, pre
 		return err
 	}
 	r.comparisons = newComparisons(history, preview, prefs)
+	r.comparisons.retired, err = r.db.Retirements(ctx)
+	if err != nil {
+		return err
+	}
 	if err = r.portable(ctx, prefs); err != nil {
 		return err
 	}
-	if slices.Contains(prefs.Portable.Providers, claudeTool) {
+	if prefs.Portable.ImportsClaudeTopics() {
 		if err = r.claude(ctx); err != nil {
 			return err
 		}
@@ -227,7 +250,12 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		return ctx.Err()
 	}
 	if raw == nil {
-		return r.initialise(plan, prefs)
+		if err = r.initialise(plan, prefs); err != nil {
+			return err
+		}
+	}
+	if err = r.applyRetirements(ctx, manifest.Retired); err != nil {
+		return err
 	}
 	for _, entry := range manifest.Entries {
 		if err = ctx.Err(); err != nil {
@@ -247,7 +275,7 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		}
 		r.Portable++
 	}
-	return nil
+	return r.reconcileRetirements(ctx, prefs, manifest)
 }
 
 func (r *refresh) initialise(plan *filesystem.Plan, prefs config.Settings) error {
@@ -381,7 +409,7 @@ func (r *refresh) acceptVault(ctx context.Context, root string, note models.Memo
 }
 
 func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
-	var jsonOut, apply bool
+	var jsonOut, apply, topics bool
 	var to string
 	cmd := &cobra.Command{
 		Use:   "sync",
@@ -392,8 +420,8 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 			if err != nil {
 				return exitError(report(diagnostics, err))
 			}
-			if cmd.Flags().Changed("to") || apply {
-				if err = syncDestinations(cmd.Context(), prefs, open, to, apply, jsonOut, out); err != nil {
+			if cmd.Flags().Changed("to") || apply || cmd.Flags().Changed("claude-topics") {
+				if err = syncDestinations(cmd, prefs, open, to, topics, apply, jsonOut); err != nil {
 					return exitError(report(diagnostics, err))
 				}
 				return nil
@@ -425,6 +453,8 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	cmd.Flags().
 		StringVar(&to, "to", "", "preview sync to providers, local for dotfiles only, or none")
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply provider sync settings with --to")
+	cmd.Flags().
+		BoolVar(&topics, "claude-topics", false, "with --to, import Claude topics independently of recipients (use =false to stop)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "show counts and conflicting IDs as JSON")
 	return cmd
 }

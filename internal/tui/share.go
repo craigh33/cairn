@@ -12,10 +12,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
 const portable = ".cairn"
+const shareCurrent = "Already up to date"
 
 func (m *Model) chooseDestination() tea.Cmd {
 	note, ok := m.singleNote()
@@ -88,75 +91,86 @@ func (m *Model) repositoryEntry() string {
 }
 
 func (m *Model) previewShare(w cli.Workspace) tea.Cmd {
-	note, open, cfg := m.shareNote, m.open, m.prefs.Config
+	note, open, prefs := m.shareNote, m.open, m.prefs
 	return m.run("Preparing a preview", false, func(ctx context.Context) result {
-		var plan cli.Review
-		var err error
-		var warning string
-		if w.Tool == portable {
-			db, openErr := open(ctx, cfg)
-			if openErr != nil {
-				return result{err: openErr}
-			}
-			defer db.DB.Close()
-			plan, err = w.PreparePortable(ctx, db, note)
-			warning = "Your dotfiles can share this memory. Connected providers can receive it on startup."
-		} else {
-			plan, warning, err = w.ShareMemory(ctx, note)
-		}
+		cfg := prefs.Config
+		cfg.ReadOnly = w.Tool != portable
+		db, err := open(ctx, cfg)
 		if err != nil {
 			return result{err: err}
 		}
-		return result{apply: func(ui *Model) { ui.confirmShare(w, plan, note, warning) }}
+		defer db.DB.Close()
+		if w.Tool != portable {
+			export, previewErr := w.ShareMemory(ctx, db, note)
+			if conflict, ok := errors.AsType[*cli.EditedGuidanceError](previewErr); ok {
+				return result{apply: func(ui *Model) { ui.show("Edited guidance", conflict.Diff) }}
+			}
+			return result{err: previewErr, apply: func(ui *Model) {
+				if !export.Changed() {
+					ui.status = shareCurrent
+					return
+				}
+				title, status := "Write active guidance for "+w.Tool+"?", "Saved to "+w.Tool+" instructions"
+				if len(export.Files()) == 0 {
+					title, status = "Confirm existing guidance for "+w.Tool+"?", "Existing guidance confirmed"
+				}
+				ui.ask(title, export.Details(), func() tea.Cmd {
+					return ui.applyShare(status, export.Apply)
+				})
+			}}
+		}
+		plan, err := w.PreparePortable(ctx, db, note)
+		return result{err: err, apply: func(ui *Model) { ui.confirmShare(w, plan, note) }}
 	})
 }
 
-func (m *Model) confirmShare(w cli.Workspace, plan cli.Review, note models.Memory, warning string) {
+func (m *Model) confirmShare(w cli.Workspace, plan cli.Review, note models.Memory) {
+	prefs := m.prefs
 	files := plan.Files()
 	if len(files) == 0 {
-		m.status = "Already up to date"
+		m.status = shareCurrent
 		return
 	}
-	title := "Write active guidance for " + w.Tool + "?"
-	if w.Tool == portable {
-		title = "Copy private memory to .cairn?"
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s · %s\n%s\n%s\n", scopeLabel(note.Scope), w.Tool, plan.Destination, warning)
+	fmt.Fprintf(&b, "%s · %s\n%s\n", scopeLabel(note.Scope), w.Tool, plan.Destination)
+	b.WriteString("Your dotfiles can share this memory. Connected providers can receive it on startup.\n")
 	for _, file := range files {
 		appendChange(&b, plan, file)
 	}
-	m.ask(title, b.String(), func() tea.Cmd {
-		return m.applyShare(w, plan, note, files[0].Path)
+	m.ask("Copy private memory to .cairn?", b.String(), func() tea.Cmd {
+		status := "Saved to " + filepath.Join(plan.Destination, files[0].Path)
+		return m.applyShare(status, func(ctx context.Context, db *repository.Notes) error {
+			current, err := db.Get(ctx, note.ID)
+			if err != nil || !reflect.DeepEqual(current, note) {
+				return errors.New("memory changed, cancel and reopen Memories")
+			}
+			if err = plan.ApplyContext(ctx); err != nil {
+				return err
+			}
+			if err = db.ConfirmPortable(ctx, w.Root, note); err != nil {
+				return err
+			}
+			return cli.SyncAfterSave(ctx, prefs.Config, db)
+		})
 	})
 }
 
-func (m *Model) applyShare(w cli.Workspace, plan cli.Review, note models.Memory, path string) tea.Cmd {
+func (m *Model) applyShare(status string, apply func(context.Context, *repository.Notes) error) tea.Cmd {
 	open, prefs, list := m.open, m.prefs, m.memories
 	return m.run("Sharing the reviewed copy", true, func(ctx context.Context) result {
+		current, err := config.ReadSettings("")
+		if err != nil || current.StorageID() != prefs.StorageID() {
+			return result{err: errors.New("storage changed, reopen Memories")}
+		}
 		db, err := open(ctx, prefs.Config)
 		if err != nil {
 			return result{err: err}
 		}
 		defer db.DB.Close()
-		current, err := db.Get(ctx, note.ID)
-		if err != nil || !reflect.DeepEqual(current, note) {
-			return result{err: errors.New("memory changed, cancel and reopen Memories")}
-		}
-		if err = plan.Apply(); err != nil {
+		if err = apply(ctx, db); err != nil {
 			return result{err: err}
 		}
-		if w.Tool == portable {
-			if err = db.ConfirmPortable(ctx, w.Root, note); err != nil {
-				return result{err: err}
-			}
-			if err = cli.SyncAfterSave(ctx, prefs.Config, db); err != nil {
-				return result{err: err}
-			}
-		}
-		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
-			ui.status = "Saved to " + filepath.Join(plan.Destination, path)
-		})
+		return loadedMemories(ctx, prefs, db, list, func(ui *Model) { ui.status = status })
 	})
 }
 
@@ -169,7 +183,7 @@ func (m *Model) previewVaultPublication() tea.Cmd {
 		}
 		return result{apply: func(ui *Model) {
 			if !pub.Changed() {
-				ui.status = "Already up to date"
+				ui.status = shareCurrent
 				return
 			}
 			ui.ask("Publish to Obsidian?", pub.Details(), func() tea.Cmd {

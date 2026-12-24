@@ -29,6 +29,7 @@ type comparisonSet struct {
 	preview bool
 	history map[sourceKey]repository.History
 	deleted map[string]repository.PortableDeletion
+	retired map[string]repository.Retirement
 	seen    map[sourceKey]bool
 	pending []MemoryConflict
 	cfg     config.Config
@@ -54,6 +55,11 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 	}
 	key := sourceKey{channel, dir, n.ID}
 	set := r.comparisons
+	if record, ok := set.retired[n.ID]; ok {
+		set.seen[key] = true
+		r.compareRetired(repository.History{ID: n.ID, Channel: channel, Root: dir}, record.Marker, n)
+		return ctx.Err()
+	}
 	h, legacy, err := r.sourceHistory(ctx, key, n)
 	if err != nil {
 		return err
@@ -109,6 +115,14 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 	return nil
 }
 
+func (r *refresh) compareRetired(h repository.History, marker models.Retirement, n models.Memory) {
+	if service.MatchesRetirement(marker, n) {
+		r.Unchanged++
+		return
+	}
+	r.pending(h, service.Comparison{Incoming: n, Blocked: true, Reason: retiredSource})
+}
+
 func (r *refresh) sourceHistory(
 	ctx context.Context,
 	key sourceKey,
@@ -151,7 +165,7 @@ func (r *refresh) reportMissing(prefs config.Settings) {
 	set := r.comparisons
 	root, _ := filepath.Abs(prefs.Config.Root)
 	for key, h := range set.history {
-		if set.seen[key] || h.Agreement.Deleted > 0 {
+		if _, retired := set.retired[h.ID]; retired || set.seen[key] || h.Agreement.Deleted > 0 {
 			continue
 		}
 		switch h.Channel {
@@ -160,7 +174,7 @@ func (r *refresh) reportMissing(prefs config.Settings) {
 				continue
 			}
 		case claudeTool:
-			if !slices.Contains(prefs.Portable.Providers, claudeTool) {
+			if !prefs.Portable.ImportsClaudeTopics() {
 				continue
 			}
 		default:
@@ -208,6 +222,7 @@ type MemoryConflict struct {
 	history    repository.History
 	comparison service.Comparison
 	cfg        config.Config
+	store      string
 	file       ReviewedInput
 }
 
@@ -244,8 +259,15 @@ func Conflicts(ctx context.Context, open OpenStore, file ReviewedInput) ([]Memor
 		return nil, err
 	}
 	list := r.comparisons.pending
-	if list == nil {
-		list = []MemoryConflict{}
+	if len(list) == 0 {
+		return []MemoryConflict{}, ctx.Err()
+	}
+	store, err := db.StoreID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i].store = store
 	}
 	slices.SortFunc(list, func(a, b MemoryConflict) int { return strings.Compare(a.Key, b.Key) })
 	return list, ctx.Err()
@@ -299,6 +321,9 @@ type MemoryDecision struct {
 
 // Decide previews a single private decision without writing a provider or checkout.
 func (m MemoryConflict) Decide(choice, merged string) (MemoryDecision, error) {
+	if m.store == "" {
+		return MemoryDecision{}, errors.New("run cairn sync to upgrade private storage before deciding")
+	}
 	var text *string
 	switch choice {
 	case "mine":
@@ -317,6 +342,7 @@ func (m MemoryConflict) Decide(choice, merged string) (MemoryDecision, error) {
 		[]any{
 			m.Key,
 			m.cfg,
+			m.store,
 			m.history.Version,
 			m.history.Agreement.Deleted,
 			m.history.Agreement.Accepted,
@@ -374,6 +400,13 @@ func (d MemoryDecision) Apply(ctx context.Context, open OpenStore) error {
 			return e
 		}
 		defer db.DB.Close()
+		store, err := db.StoreID(ctx)
+		if err != nil {
+			return err
+		}
+		if store != d.original.store {
+			return errors.New(changedReview)
+		}
 		return db.CommitComparison(ctx, m.history, fresh.comparison)
 	}
 	return errors.New(changedReview)

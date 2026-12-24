@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/filesystem"
 )
 
 func TestAutomationSchedule(t *testing.T) {
@@ -30,6 +32,14 @@ func TestAutomationSchedule(t *testing.T) {
 	s.press('s')
 	s.show("Last success")
 	s.press(tea.KeyEsc)
+	lock, err := filesystem.TryLock(filepath.Join(home, ".local/state/cairn"), "refresh.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	s.press('n')
+	s.complete(s.press('y'))
+	s.show("Refresh already running")
 	s.press(tea.KeyEsc)
 	s.show("Overview")
 }

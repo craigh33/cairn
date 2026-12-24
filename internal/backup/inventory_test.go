@@ -35,6 +35,22 @@ func TestPinnedExport(t *testing.T) {
 	}
 }
 
+func TestExportRetirements(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const data = `{"version":1,"entries":[],"retired":[{"id":"old","scope_id":"0123456789abcdef01234567","revision":1,"fingerprints":["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"]}]}`
+	if err := os.WriteFile(filepath.Join(root, "cairn.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prefs := config.Settings{Config: config.Config{Root: root}}
+	for _, s := range []backup.Selection{{All: true}, {Local: true}, {}} {
+		got, err := backup.Build(t.Context(), prefs, s, nil)
+		if err != nil || len(got.Files) != 1 || bytes.Contains(got.Files[0].Data, []byte("retired")) != s.All {
+			t.Fatal(got, err)
+		}
+	}
+}
+
 func TestExportExclusions(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

@@ -28,11 +28,15 @@ Use `cairn module list --json` to inspect status. The Go validators also check r
 
 ## Translation
 
+An owned note can carry one optional `expiry` condition. Use an absolute `at` timestamp with zone, a local `release` tag, or a `branch` and distinct `target` in the note’s project. Cairn records a new `generation` when an operator changes the condition. The manifest retains the note for archive and backup. Checkout paths, verified Git objects, approvals and observed expiry state stay on this machine. A restored Git condition needs a new checkout review. Older clients that reject unknown fields cannot use a manifest containing temporary notes.
+
 A project CLAUDE.md and an AGENTS.md in the same project can each produce an instruction with the same scope and content. Keep both origins until review. A Claude paths rule and a Kiro fileMatch rule both become a rule carrying its original activation, base and native metadata. Skip rendering when activation would change. Notes have no activation. A skill path represents a whole directory including SKILL.md, references, scripts and assets. Preserve file bytes and modes. Do not execute helpers.
 
 The optional targets list restricts rendering. Absence leaves destination selection to the user. Tags support search. Keep untranslatable, safe provider metadata as namespaced string extensions and preserve portable source bytes. Keep raw private originals, local hashes, absolute paths, account identifiers, checkout bindings and credentials out of Git.
 
 ## Reconciliation and recovery
+
+The optional `retired` array in v1 and v2 records owned note IDs, scope fingerprints, the last reviewed revision and fingerprints of known versions. It contains no note text, source paths or revision bodies. An ID can appear only once across active and retired entries. Complete backups carry these records. Selected exports omit them. Upgrade all readers before retiring a note. Older readers reject the unfamiliar field.
 
 Match by ID and compare the last common content hash with both sides. Identical content is a no-op. Increment revision and UTC updated time on accepted changes. Reject stale writes. Divergent edits require explicit resolution, even if one timestamp is newer. Missing files do not imply deletion. An explicit removal must refer to the intended revision. Preserve native precedence and order within the recorded scope. Warn when another source would shadow the output.
 

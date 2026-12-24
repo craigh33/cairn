@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 )
 
@@ -78,7 +79,7 @@ func (m *Model) rows() []row {
 		return m.filterRows()
 	case customise:
 		return m.selection.rows()
-	case agentsPage, agentPage, agentItems:
+	case agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems:
 		return m.agentRows()
 	case modulesPage,
 		cataloguePage,
@@ -90,7 +91,7 @@ func (m *Model) rows() []row {
 		moduleRules,
 		moduleOptions:
 		return m.moduleRows()
-	case home, advanced:
+	case home, advanced, projectConnections, healthPage, healthItems, healthReview:
 		return m.overviewRows()
 	case vaultPage:
 		return m.vaultRows()
@@ -120,7 +121,7 @@ func (m *Model) rows() []row {
 		return m.managedRows()
 	case share, guidance, targets, choose, destinations:
 		return m.providerRows()
-	case notes, memoryActions:
+	case notes, memoryActions, memoryHistory, revisionOptions, expiryPage:
 		return m.memoryRows()
 	case adopt:
 		return m.adoptionRows()
@@ -194,6 +195,14 @@ func colours(theme string) palette {
 }
 
 func (m *Model) scopeName() string {
+	if m.page == inspect && (m.back == compareItems || m.back == healthReview) ||
+		m.page == confirm && m.askFrom == healthReview {
+		return allProjects
+	}
+	if m.page == projectConnections || m.page == confirm && m.askFrom == projectConnections ||
+		m.page == inspect && m.back == projectConnections {
+		return m.repair.Project
+	}
 	if m.page == inspect && m.prompt == currentCheckout {
 		return m.switcher.setup.Project
 	}
@@ -289,7 +298,7 @@ func (m *Model) listView(p palette) string {
 		lines = append(
 			lines,
 			"c Customise for one agent · p Import privately",
-			"Claude imports topics. All receive at startup.",
+			"Selected agents receive eligible notes from all projects at startup.",
 		)
 	}
 	return strings.Join(lines, "\n")
@@ -343,6 +352,10 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 			agentsPage,
 			agentPage,
 			agentItems,
+			comparePage,
+			comparePick,
+			compareItems,
+			healthPage, healthItems, healthReview,
 			modulesPage,
 			cataloguePage,
 			moduleRecipients,
@@ -376,6 +389,9 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 func (m *Model) contextFooter() string {
 	switch m.page {
 	case notes:
+		if m.archive {
+			return "Enter Review   / Filter   Esc Back"
+		}
 		if m.noteModule != "" && m.noteModule != "local" {
 			return "Enter View   e Correct   d Exclude   s Copy to Local   / Filter   Esc"
 		}
@@ -393,6 +409,8 @@ func (m *Model) contextFooter() string {
 		return "Enter Choose or toggle  e Type IDs  Esc Back"
 	case automationScreen:
 		return "↑↓ Move  Enter Choose  Esc Back"
+	case projectConnections:
+		return "↑↓ Move  Enter Open  Esc Later"
 	case switchAgent:
 		return m.switchFooter()
 	case personalDefaults:
@@ -434,6 +452,18 @@ func (m *Model) contextFooter() string {
 
 func (m *Model) pageFooter() string {
 	switch m.page {
+	case inspect:
+		if m.back == compareItems && m.prompt == compareDetail {
+			action := map[string]string{
+				cli.ActionAccess: "Review access", cli.ActionFilters: "Review filters",
+				cli.ActionManaged: managed, cli.ActionModule: "Open module",
+			}[m.agents.difference.Action]
+			if action != "" {
+				return "Enter " + action + "  ↑↓ Scroll  Esc"
+			}
+		}
+	case comparePage, comparePick, compareItems, healthPage, healthItems, healthReview, expiryPage:
+		return "↑↓ Move  Enter Open  Esc Back"
 	case agentsPage, agentPage, agentItems:
 		return m.agentFooter()
 	case modulesPage,
@@ -548,8 +578,28 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
+	case memoryHistory:
+		if m.revisions.Gap {
+			return "History · Some revisions unavailable"
+		}
+	case revisionOptions:
+		return m.revisions.Revisions[m.revisionIndex].Summary()
 	case agentsPage, agentPage, agentItems:
 		return m.agentTitle()
+	case healthItems:
+		return m.health.category + " · " + healthPage
+	case comparePage, compareItems:
+		c := m.agents.comparison
+		title := agentName(c.From) + " → " + agentName(c.To)
+		if m.page == compareItems {
+			return m.agents.category + " · " + title
+		}
+		return title
+	case comparePick:
+		if m.agents.pickFrom {
+			return "Choose first agent"
+		}
+		return "Choose second agent"
 	case modulesPage,
 		cataloguePage,
 		moduleRecipients,
@@ -591,10 +641,24 @@ func (m *Model) title() string {
 }
 
 func (m *Model) pageStatus() string {
-	if status := cmp.Or(m.status, m.conflictStatus()); status != "" {
+	if status := cmp.Or(m.status, m.conflictStatus(), m.healthStatus()); status != "" {
 		return status
 	}
 	switch m.page {
+	case comparePage, compareItems:
+		c := m.agents.comparison
+		switch {
+		case c.Offline:
+			return "Offline copy · Skills may be unverified"
+		case c.SkillsUnavailable:
+			return "Some skill installations are unverified"
+		case c.FromStatus != cli.AgentConnected:
+			return agentName(c.From) + " · " + c.FromStatus
+		case c.ToStatus != cli.AgentConnected:
+			return agentName(c.To) + " · " + c.ToStatus
+		default:
+			return "Shared means available to both · Open an item for delivery details"
+		}
 	case preferences:
 		if group := m.foundRule(); group != nil {
 			if len(group.sources) > 1 {
@@ -607,6 +671,14 @@ func (m *Model) pageStatus() string {
 			}
 			return "Found in project memories · Unsaved"
 		}
+	case projectConnections:
+		if m.repair.Access && m.width < narrow {
+			return m.repairRows()[m.pos].hint
+		}
+		if m.repair.Access {
+			return "Repairs keep the existing access level"
+		}
+		return m.repair.Attention()
 	case switchAgent:
 		if m.switcher.levels != nil {
 			return m.setupStatus()
@@ -637,8 +709,15 @@ const allProjects = "All projects"
 func (m *Model) header(p palette) string {
 	scope := m.scopeName()
 	switch m.page {
-	case home, agentsPage, agentPage, agentItems, modulesPage, moduleSkills, moduleRules, providerSync:
+	case home, agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems,
+		healthPage, healthItems, healthReview,
+		modulesPage, moduleSkills, moduleRules, providerSync:
 		scope = allProjects
+	case choose, confirm:
+		if m.page == choose && m.source == firstRun || m.page == confirm &&
+			(m.askFrom == providerSync || m.askFrom == choose && m.source == firstRun) {
+			scope = allProjects
+		}
 	case notes:
 		if m.noteProvider == "" {
 			scope = allProjects
@@ -682,10 +761,15 @@ func (m *Model) View() tea.View {
 			advanced,
 			agentsPage,
 			agentPage,
+			comparePage,
+			comparePick,
+			compareItems,
+			healthPage, healthItems, healthReview,
 			moduleOptions,
 			modulesPage,
 			moduleUpdates,
 			moduleSharing,
+			projectConnections,
 			cataloguePage,
 			choose:
 			if n := len(m.rows()); n > m.bodyHeight() {
@@ -725,6 +809,8 @@ func (m *Model) View() tea.View {
 
 func (m *Model) choiceStatus() string {
 	switch {
+	case m.source == firstRun && len(m.choices) == 0 && m.importTopics:
+		return "Private import · No recipients"
 	case len(m.choices) == 0:
 		return "No providers · Library only"
 	case m.source == firstRun:
@@ -738,6 +824,9 @@ func (m *Model) choiceStatus() string {
 }
 
 func (m *Model) providerRows() []row {
+	if m.page == choose && m.source == firstRun {
+		return m.syncRows()
+	}
 	var rows []row
 	list := m.prefs.Enabled()
 	if m.page == share {
@@ -756,12 +845,6 @@ func (m *Model) providerRows() []row {
 			label = mark(slices.Contains(m.choices, name)) + name
 		}
 		hint := map[string]string{kiroName: "v3", "antigravity": "CLI", cursorName: "Project · preview only"}[name]
-		if m.page == choose && m.source == firstRun {
-			hint = m.sources[i].Status + " · " + syncDirection(name)
-			if label := m.selectionLabel(name); label != "" && slices.Contains(m.choices, name) {
-				hint = label + " · " + syncDirection(name)
-			}
-		}
 		if m.page == share || m.page == guidance {
 			hint = shareHint(name)
 		}
@@ -784,6 +867,9 @@ func (m *Model) emptyList() string {
 		return "No preferences yet.\nPress o for portable copies or\np for personal defaults."
 	}
 	if m.page == notes {
+		if m.archive {
+			return "No archived memories"
+		}
 		if m.noteProvider != "" {
 			return "No saved notes here. Press i for Providers."
 		}

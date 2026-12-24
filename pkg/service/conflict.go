@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,11 @@ func CompareMemory(source, local models.Memory, prior Agreement, legacy string) 
 	}
 	if !c.compatible() {
 		c.Reason = "scope, origin or restrictions changed"
+		c.Blocked = true
+		return c, nil
+	}
+	if key != prior.Accepted && local.Expiry != nil && !local.Expiry.Allows(source.Expiry) {
+		c.Reason = "review the local expiry before changing this condition"
 		c.Blocked = true
 		return c, nil
 	}
@@ -128,6 +134,31 @@ func equivalent(a, b models.Memory) bool {
 	return reflect.DeepEqual(a, b)
 }
 
+// MatchesRetirement checks an exact copy, or a native source without a stable clock.
+func MatchesRetirement(marker models.Retirement, n models.Memory) bool {
+	if marker.ID != n.ID || n.Revision > marker.Revision || marker.ScopeID != models.StableID("retired", n.Scope, "") {
+		return false
+	}
+	hashes, err := RetirementFingerprints(n)
+	return err == nil && slices.ContainsFunc(hashes, func(hash string) bool {
+		return slices.Contains(marker.Fingerprints, hash)
+	})
+}
+
+// RetirementFingerprints recognises a first native import even if its local timestamp changes.
+func RetirementFingerprints(n models.Memory) ([]string, error) {
+	hash, err := sourceFingerprint(n)
+	if err != nil {
+		return nil, err
+	}
+	if n.Revision != 1 || n.Source.Tool == localTool {
+		return []string{hash}, nil
+	}
+	n.Revision, n.Updated = 0, time.Time{}
+	native, err := sourceFingerprint(n)
+	return []string{hash, native}, err
+}
+
 func sourceFingerprint(n models.Memory) (string, error) {
 	if n.Revision == 0 && n.Updated.IsZero() {
 		n.Revision = 1
@@ -173,4 +204,23 @@ func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 	}
 	c.Change = &Change{Memory: n, Expected: c.Local.Revision}
 	return c, nil
+}
+
+// CompareGuidance compares a single provider block with its last approved copy.
+// Only an explicit export can commit the result. The private note never changes.
+func CompareGuidance(note models.Memory, prior Agreement, current, proposed string) Comparison {
+	c := Comparison{Local: note, History: prior, Next: Agreement{Base: note, Accepted: proposed}}
+	switch {
+	case prior.Deleted > 0:
+		c.Reason = "The previous memory was deleted. Review this destination again."
+	case prior.Base.ID != "" && !sameSyncIdentity(note.Entry, prior.Base.Entry):
+		c.Reason = "The memory origin, scope or restrictions changed. Review this destination again."
+	case current == "" && prior.Accepted != "":
+		c.Reason = "The previously shared block is missing. Confirm before restoring it."
+	case current != "" && prior.Accepted == "":
+		c.Reason = "This store has no record of the existing block. Check who wrote it."
+	case current != prior.Accepted:
+		c.Reason = "The last approved block was replaced. Check the changes."
+	}
+	return c
 }

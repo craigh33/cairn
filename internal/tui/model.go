@@ -88,6 +88,8 @@ type task func(context.Context) result
 const advanced = "Settings & tools"
 
 type memoryList struct {
+	revisions    cli.MemoryHistory
+	archive      bool
 	expanded     bool
 	noteProvider string
 	delivery     map[string]cli.MemoryDelivery
@@ -108,9 +110,11 @@ type Model struct {
 	savedFilters map[string]service.DeliveryFilter
 
 	history                     []location
+	revisionIndex               int
 	confirmPos                  int
 	askFrom                     string
 	agents                      agentState
+	health                      healthState
 	moduleProblem               string
 	claudeSkipped               bool
 	modules                     moduleState
@@ -122,14 +126,17 @@ type Model struct {
 	foundRules                  []foundRule
 	copies                      cli.PortableRules
 	switcher                    switchState
+	repair                      cli.ProjectSetup
 	weather                     hillWeather
 	adoption                    cli.Adoption
 	overview                    []string
 	reviewHint                  string
 	shareVault                  cli.VaultPlan
 	shareNote                   models.Memory
+	expiryNote                  models.Memory
 	syncEnabled                 bool
 	actionGroup, actionExternal bool
+	actionOwned                 bool
 	receivers                   []string
 	sharePos                    int
 
@@ -154,6 +161,7 @@ type Model struct {
 	accept                    func() tea.Cmd
 	toggleDuplicates          func() tea.Cmd
 	choices                   []string
+	importTopics, topicsSet   bool
 	source                    string
 	generation                int
 	cancel                    context.CancelFunc
@@ -195,11 +203,14 @@ func openLibrary(ctx context.Context, open cli.OpenStore) result {
 	if prefs.Portable.Providers == nil && !cli.ProviderSyncEnabled(prefs) {
 		return firstChoice(ctx, prefs)
 	}
-	return synced(ctx, prefs, open)
+	return synced(ctx, prefs, open, true)
 }
 
-func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) result {
-	report, menu, err := cli.SyncOverview(ctx, prefs, open)
+func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore, publish bool) result {
+	report, menu, err := cli.SyncOverview(ctx, prefs, open, publish)
+	if !publish && report.Coalesced {
+		return result{err: errors.New("refresh already running, review setup again")}
+	}
 	if errors.Is(err, repository.ErrDatabaseUnavailable) {
 		return refreshed(ctx, "Database offline · g Manage access · r Retry", report)
 	}
@@ -221,6 +232,9 @@ func refreshStatus(report cli.SyncReport) string {
 		return report.Summary()
 	}
 	var parts []string
+	if report.HookReview > 0 {
+		parts = append(parts, fmt.Sprintf("Review startup hooks in Agents · %d missing or changed", report.HookReview))
+	}
 	if report.SkillCleanup {
 		parts = append(parts, "Module skills may still be active · manual cleanup needed")
 	}
@@ -315,7 +329,13 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 	if offline {
 		message += " · Last startup used offline copy"
 	}
+	// Outside a checkout, the portable library works without project access.
+	project, projectErr := cli.InspectProject(ctx)
 	return result{apply: func(ui *Model) {
+		ui.repair = cli.ProjectSetup{}
+		if projectErr == nil {
+			ui.repair = project
+		}
 		ui.receivers, ui.savedFilters, ui.syncEnabled = receivers, filters, enabled
 		ui.overview = overviewLines(sources, report)
 		ui.reviewHint = ""
@@ -341,6 +361,7 @@ func (m *Model) goTo(page string) {
 		m.memoryList = memoryList{}
 	}
 	if page == home || page == notes {
+		m.revisions = cli.MemoryHistory{}
 		m.vault = vaultState{}
 		m.switcher = switchState{}
 		m.defaults = defaultsState{}
@@ -355,6 +376,7 @@ func (m *Model) goTo(page string) {
 		if page == home {
 			m.discoveryState = discoveryState{}
 			m.agents = agentState{}
+			m.health = healthState{}
 		}
 	}
 	m.cancelPrompt = nil
@@ -726,6 +748,12 @@ func (m *Model) enter() tea.Cmd {
 	case customise, filterPicker:
 		return m.filterKey(keyEnter)
 	case home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
+		memoryHistory, revisionOptions,
+		healthPage, healthItems, healthReview,
+		expiryPage,
+		comparePage,
+		comparePick,
+		compareItems,
 		cataloguePage,
 		moduleRecipients,
 		pendingPage,
@@ -733,16 +761,15 @@ func (m *Model) enter() tea.Cmd {
 		moduleSharing,
 		moduleSkills,
 		moduleRules,
+		projectConnections,
 		moduleOptions:
 		return m.openPage()
 	case importGroups:
 		return m.importKey(keyEnter)
-	case conflictPage, portablePreferences, personalDefaults, defaultAgents, recipients:
+	case conflictPage, preferences, portablePreferences, personalDefaults, defaultAgents, recipients:
 		return m.actionKey(keyEnter)
 	case replaceRule:
 		return m.reviewReplacement()
-	case preferences:
-		return m.preferenceKey(keyEnter)
 	case switchAgent:
 		return m.previewSwitch()
 	case unavailable:
@@ -772,19 +799,24 @@ func (m *Model) enter() tea.Cmd {
 	case review:
 		return m.applyReview()
 	case inspect:
-		if m.back == notes && m.prompt == memoryDetails {
-			m.page = notes
+		m.page = m.back
+		if m.page == notes && m.prompt == memoryDetails {
 			m.rememberPage(memoryActions)
 			m.page, m.pos = memoryActions, 0
 			return nil
 		}
-		m.page = m.back
 		m.offset = 0
+		if m.page == compareItems && m.prompt == compareDetail {
+			return m.reviewDifference()
+		}
 	}
 	return nil
 }
 
 func (m *Model) noteKey(key string) tea.Cmd {
+	if m.archive && key != "g" {
+		return nil
+	}
 	switch key {
 	case "v":
 		return m.suggestMemory()
@@ -809,20 +841,11 @@ func (m *Model) noteKey(key string) tea.Cmd {
 }
 
 func (m *Model) pickKey(key string) tea.Cmd {
-	if key == "c" && m.page == choose && m.source == firstRun {
+	if key == "c" && m.page == choose && m.source == firstRun && m.pos < len(config.Providers()) {
 		return m.customiseSync(config.Providers()[m.pos])
 	}
 	if key == "p" && m.page == choose && m.source == firstRun {
-		prefs := m.prefs
-		value := strings.Join(m.choices, ",")
-		if value == "" {
-			value = config.NoProviders
-		}
-		if err := prefs.Change(config.ProvidersKey, value); err != nil {
-			m.status = err.Error()
-			return nil
-		}
-		return m.startSync(prefs, nil)
+		return m.startSync(cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet), nil)
 	}
 	if key == keySpace || key == " " {
 		m.toggleProvider()
@@ -894,12 +917,11 @@ func (m *Model) escape() tea.Cmd {
 			m.switcher.levels, m.status = nil, ""
 		}
 	case notes:
-		m.memoryList = memoryList{}
-		m.returnPage()
-	case providerSync:
+		return m.leaveMemories()
+	case providerSync, comparePage:
 		m.filters = nil
 		m.returnPage()
-		if m.page == agentPage {
+		if m.page == agentPage || m.page == agentsPage {
 			return m.refreshAgent()
 		}
 	case vaultPage:
@@ -926,6 +948,14 @@ func (m *Model) settingsKey(key string) tea.Cmd {
 
 func (m *Model) showShortcuts() {
 	switch m.page {
+	case comparePage, comparePick, compareItems:
+		m.show(shortcuts, "Compare shows memories available to the first agent and its verified skills. "+
+			"Reverse direction to check the other agent. Shared means available to both. "+
+			"Open an item to see which revision each startup hook received. "+
+			"Cairn cannot tell whether the model used it. Refresh rechecks local evidence without changing access.")
+	case projectConnections:
+		m.show(shortcuts, "Enter opens a review. Esc leaves access unchanged. "+
+			"Disconnect affects all agents in this checkout. Check hook trust inside the agent.")
 	case switchAgent:
 		if m.switcher.levels != nil {
 			m.show(shortcuts, setupHelp)

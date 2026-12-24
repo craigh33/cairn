@@ -2,24 +2,15 @@ package service
 
 import (
 	"crypto/sha256"
-	"fmt"
 	"maps"
+	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/craigh33/cairn/pkg/models"
 )
 
-// PortableDecision describes one selected entry without exposing file contents.
-type PortableDecision struct {
-	ID          string            `json:"id"`
-	Kind        models.Kind       `json:"kind"`
-	Source      models.Origin     `json:"source"`
-	Scope       models.Scope      `json:"scope"`
-	Action      string            `json:"action"`
-	Reason      string            `json:"reason"`
-	Fingerprint [sha256.Size]byte `json:"-"`
-}
+// PortableDecision preserves the original name for a library import decision.
+type PortableDecision = ImportDecision
 
 const (
 	// PortableNew adds an entry to the library.
@@ -46,15 +37,20 @@ func ComparePortable(stored, selected []models.Artifact) []PortableDecision {
 		paths[item.Path] = true
 		old := existing{entry: item.Entry}
 		if len(item.Files) > 0 {
-			old.fingerprint = portableDecision(item).Fingerprint
+			old.fingerprint = NewImportDecision(item).Fingerprint
 			seen[old.fingerprint] = append(seen[old.fingerprint], item.Entry)
 		}
 		entries[item.ID] = old
 	}
 
-	decisions := make([]PortableDecision, 0, len(selected))
+	destinations := make(map[string]int, len(selected))
 	for _, item := range selected {
-		d := portableDecision(item)
+		destinations[item.Path]++
+	}
+	decisions := make([]PortableDecision, 0, len(selected))
+	var conflict bool
+	for _, item := range selected {
+		d := NewImportDecision(item)
 		old, found := entries[item.ID]
 		switch {
 		case found && !SamePortablePolicy(old.entry, item.Entry):
@@ -65,13 +61,21 @@ func ComparePortable(stored, selected []models.Artifact) []PortableDecision {
 			d.Action, d.Reason = PortableUnchanged, "already in the library"
 		case paths[item.Path]:
 			d.Action, d.Reason = PortableConflict, "destination already in use"
+		case destinations[item.Path] > 1:
+			d.Action, d.Reason = PortableConflict, "multiple sources use this destination, select only one"
 		case slices.ContainsFunc(seen[d.Fingerprint], func(e models.Entry) bool { return sameRestrictions(e, item.Entry) }):
 			d.Action, d.Reason = PortableDuplicate, "same content and restrictions in this scope"
 		default:
 			d.Action, d.Reason = PortableNew, "new library entry"
 			seen[d.Fingerprint] = append(seen[d.Fingerprint], item.Entry)
 		}
+		conflict = conflict || d.Action == PortableConflict
 		decisions = append(decisions, d)
+	}
+	if conflict {
+		for i, d := range decisions {
+			decisions[i] = d.pending()
+		}
 	}
 	return decisions
 }
@@ -83,7 +87,8 @@ func SamePortablePolicy(old, current models.Entry) bool {
 }
 
 func sameActivation(a, b models.Entry) bool {
-	return a.Scope == b.Scope && a.Kind == b.Kind && a.Activation == b.Activation && slices.Equal(a.Targets, b.Targets)
+	return a.Scope == b.Scope && a.Kind == b.Kind && a.Activation == b.Activation &&
+		reflect.DeepEqual(a.Expiry, b.Expiry) && slices.Equal(a.Targets, b.Targets)
 }
 
 func sameRestrictions(a, b models.Entry) bool {
@@ -95,21 +100,4 @@ func sameRestrictions(a, b models.Entry) bool {
 		return ext
 	}
 	return sameActivation(a, b) && maps.Equal(restrictions(a), restrictions(b))
-}
-
-func portableDecision(item models.Artifact) PortableDecision {
-	files := slices.Clone(item.Files)
-	slices.SortFunc(files, func(a, b models.File) int { return strings.Compare(a.Path, b.Path) })
-	var content strings.Builder
-	for _, file := range files {
-		name := file.Path
-		if item.Kind != models.Bundle {
-			name = ""
-		}
-		fmt.Fprintf(&content, "%q %t %x\n", name, file.Executable, sha256.Sum256(file.Data))
-	}
-	return PortableDecision{
-		ID: item.ID, Kind: item.Kind, Source: item.Source, Scope: item.Scope,
-		Fingerprint: sha256.Sum256([]byte(content.String())),
-	}
 }

@@ -34,14 +34,15 @@ type ModuleVersion struct {
 
 // ModuleState keeps local edits, pending decisions and one rollback point private.
 type ModuleState struct {
-	Kept      map[string]ModuleEntry `json:"kept,omitempty"`
-	Current   ModuleVersion          `json:"current"`
-	Previous  *ModuleVersion         `json:",omitempty"`
-	Pending   map[string]ModuleEntry `json:",omitempty"`
-	Overrides map[string]string      `json:",omitempty"`
-	Dormant   map[string]ModuleEntry `json:",omitempty"`
-	Excluded  map[string]bool        `json:",omitempty"`
-	Paused    bool                   `json:",omitempty"`
+	Kept            map[string]ModuleEntry `json:"kept,omitempty"`
+	Current         ModuleVersion          `json:"current"`
+	Previous        *ModuleVersion         `json:",omitempty"`
+	Pending         map[string]ModuleEntry `json:",omitempty"`
+	Overrides       map[string]string      `json:",omitempty"`
+	Dormant         map[string]ModuleEntry `json:",omitempty"`
+	Excluded        map[string]bool        `json:",omitempty"`
+	Paused          bool                   `json:",omitempty"`
+	ReviewRevisions bool                   `json:"review_revisions,omitempty"`
 }
 
 // SelectModule narrows a verified module to requested, safe content. An invalid
@@ -151,7 +152,8 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 			continue
 		}
 		_, unresolved := s.Pending[id]
-		if !known || rewind || unresolved || s.Overrides[id] != "" || !compatibleUpdate(prior, in) {
+		if !known || rewind || unresolved || s.Overrides[id] != "" ||
+			(s.ReviewRevisions && in.Kind == models.Note) || !compatibleUpdate(prior, in) {
 			pending[id] = in
 			continue
 		}

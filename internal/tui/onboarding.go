@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -50,27 +51,46 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 				ui.choices = append(ui.choices, p.Tool)
 			}
 		}
+		ui.topicsSet = prefs.Portable.ClaudeTopics != nil
+		ui.importTopics = slices.Contains(ui.choices, claudeName)
+		if ui.topicsSet {
+			ui.importTopics = prefs.Portable.ImportsClaudeTopics()
+		}
 		ui.status = ""
 	}}
 }
 
 func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
-	if len(prefs.Enabled()) == 0 {
+	if len(m.choices) == 0 {
+		if m.importTopics {
+			return m.ask(
+				"Import Claude topics privately?",
+				"Read Claude Code project topics on refresh. No agent receives notes.",
+				func() tea.Cmd {
+					return m.startSync(prefs, nil)
+				},
+			)
+		}
 		return m.startSync(prefs, nil)
 	}
 	open, filters := m.open, maps.Clone(m.filters)
+	recipients := slices.Clone(m.choices)
 	return m.run("Reviewing local sources and startup hooks", false, func(ctx context.Context) result {
-		plan, err := cli.PrepareProviderSync(ctx, prefs, open, prefs.Enabled())
+		plan, err := cli.PrepareProviderSync(ctx, prefs, open, recipients)
 		if err != nil {
 			return result{err: err}
 		}
 		if err = plan.Customise(filters); err != nil {
 			return result{err: err}
 		}
+		summary := plan.Summary()
+		if !prefs.Portable.ImportsClaudeTopics() {
+			summary = "Claude topic import off\n" + summary
+		}
 		return result{apply: func(ui *Model) {
 			ui.ask(
 				autoSync,
-				"y Connect  ·  p Import privately  ·  Esc Back\n"+plan.Summary(),
+				"y Connect  ·  p Import privately  ·  Esc Back\n"+summary,
 				func() tea.Cmd { return ui.startSync(prefs, &plan) },
 			)
 			ui.privateSetup = func() tea.Cmd { return ui.startSync(prefs, nil) }
@@ -79,11 +99,14 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 }
 
 func (m *Model) startSync(prefs config.Settings, review *cli.ProviderPlan) tea.Cmd {
-	open := m.open
+	open, recipients := m.open, slices.Clone(m.choices)
 	m.privateSetup = nil
 	return m.run("Setting up and syncing memories", true, func(ctx context.Context) result {
+		if cli.ProviderSyncEnabled(prefs) {
+			return result{err: errors.New("sync settings changed, reopen Cairn to review access")}
+		}
 		if review != nil {
-			check, err := cli.PrepareProviderSync(ctx, prefs, open, prefs.Enabled())
+			check, err := cli.PrepareProviderSync(ctx, prefs, open, recipients)
 			if err != nil {
 				return result{err: err}
 			}
@@ -94,8 +117,8 @@ func (m *Model) startSync(prefs config.Settings, review *cli.ProviderPlan) tea.C
 		if err := prefs.Save(config.ProvidersKey); err != nil {
 			return result{err: err}
 		}
-		out := synced(ctx, prefs, open)
-		if out.err != nil || len(prefs.Enabled()) == 0 {
+		out := synced(ctx, prefs, open, false)
+		if out.err != nil || review == nil && len(prefs.Enabled()) == 0 {
 			return out
 		}
 		return finishSetup(ctx, prefs, open, review, out)

@@ -104,7 +104,7 @@ func (s *Notes) CommitComparison(ctx context.Context, h History, c service.Compa
 		return err
 	}
 	if c.Change != nil {
-		err = saveOne(ctx, tx, *c.Change)
+		err = saveOne(ctx, tx, *c.Change, "Sync")
 	} else {
 		err = checkLocal(ctx, tx, h.ID, c.Local)
 	}

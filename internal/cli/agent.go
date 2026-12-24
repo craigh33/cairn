@@ -60,6 +60,7 @@ func (w Workspace) accessFile() string {
 
 type projectGrant struct {
 	checkout string
+	storage  string
 	access   []byte
 }
 
@@ -75,7 +76,7 @@ func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
 		return projectGrant{}, err
 	}
 	key := w.accessFile() + "\x00" + checkout + "\x00" + storage
-	return projectGrant{checkout: checkout, access: digest([]byte(key))}, nil
+	return projectGrant{checkout: checkout, storage: storage, access: digest([]byte(key))}, nil
 }
 
 func (g projectGrant) hook(tool string, capture bool) []byte {
@@ -98,6 +99,16 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 		w.Project = project
 	} else if prefs.Machine.Repository == w.Repo {
 		w.Project = prefs.Machine.Project
+	} else if hint := w.checkoutHint(prefs); hint.Project != "" {
+		// A saved label can suggest a project. Only the active profile and
+		// the matching grant can authorise access.
+		prior := w
+		prior.Project = hint.Project
+		grant, grantErr := prior.grant(prefs)
+		raw, _, readErr := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(prior.accessFile(), setupFileLimit)
+		if grantErr == nil && readErr == nil && bytes.Equal(raw, grant.access) {
+			w.Project = prior.Project
+		}
 	}
 	return w, nil
 }
@@ -105,6 +116,9 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	group := &cobra.Command{Use: "agent", Short: "Access approved project or portable memories"}
 	group.AddCommand(agentStatusCommand(out, diagnostics))
+	group.AddCommand(agentRepairCommand(out, diagnostics))
+	group.AddCommand(agentCompareCommand(out, diagnostics, open))
+	group.AddCommand(agentContextCommand(out, diagnostics, open))
 	for _, use := range []string{
 		"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect",
 		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER", "portable PROVIDER",
@@ -171,8 +185,9 @@ func runAgent(
 	) {
 		return errors.New("connect Claude, Codex or Antigravity first")
 	}
-	prefs.Config.ReadOnly = action == cmdSearch || action == handoff
-	db, err := open(ctx, prefs.Config)
+	cfg := prefs.Config
+	cfg.ReadOnly = action == cmdSearch || action == handoff
+	db, err := open(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -205,6 +220,12 @@ func (w Workspace) disconnect(prefs config.Settings) error {
 	}
 	if err = grants.Add(models.File{Path: w.accessFile(), Data: []byte("off")}, grant.access); err != nil {
 		return err
+	}
+	name := w.checkoutHintPath()
+	if prior, exists, readErr := grants.ReadLimit(name, setupFileLimit); readErr == nil && exists {
+		if err = grants.Add(models.File{Path: name, Data: []byte("off")}, prior); err != nil {
+			return err
+		}
 	}
 	return applyPlan(grants)
 }
@@ -247,6 +268,7 @@ func projectMemory(
 	if err != nil {
 		return err
 	}
+	current = activeMemories(ctx, prefs, current)
 	current = append(current, projectModules(ctx, prefs, db, scope, action)...)
 	result := agentResult{Project: project, Status: "matches", Notes: []agentNote{}}
 	vault := approvedVault(prefs, w, action)

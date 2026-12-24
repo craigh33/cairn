@@ -118,6 +118,12 @@ func checkRepository(t *testing.T, db *repository.Notes) {
 	if err := db.Delete(ctx, note.ID, 2); err != nil {
 		t.Fatal(err)
 	}
+	var retained int
+	err = db.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM cairn_revisions WHERE stream='' AND id=$1", note.ID).
+		Scan(&retained)
+	if err != nil || retained != 0 {
+		t.Fatal("deletion retained history", err)
+	}
 	if _, err := svc.Get(ctx, note.ID); err == nil {
 		t.Fatal("deleted note still exists")
 	}

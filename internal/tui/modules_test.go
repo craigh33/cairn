@@ -67,9 +67,14 @@ func TestModules(t *testing.T) {
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
+	s.show("Review each memory revision")
+	s.press(' ')
+	s.show("[✓] Review each memory revision")
+	s.press(tea.KeyDown)
 	s.show("› Review selection")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Connect these modules?")
+	s.show("Review each")
 	s.press(tea.KeyEsc)
 	s.show("[✓] go-standards")
 	s.show("claude · skills off")
@@ -118,4 +123,53 @@ func TestLocalModule(t *testing.T) {
 	s.show("› Memories")
 	s.press(tea.KeyEsc)
 	s.show("› Local")
+}
+
+func TestReviewSource(t *testing.T) {
+	src, err := filepath.Abs("../repository/modules/testdata/catalogue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, home := fresh(t)
+	if err = os.CopyFS(filepath.Join(home, "catalogue"), os.DirFS(src)); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, home, ".cairn/cairn.json", `{"version":2,"entries":[],"plugins":[{
+		"id":"team","repo":"local:team","modules":[
+		{"id":"onboarding","enabled":true,"providers":["codex"],"entries":["decision"]},
+		{"id":"go-standards","enabled":false}]}]}`)
+	s.complete(s.model.Init())
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyDown)
+	s.press(' ')
+	s.show("[✓] Review each memory revision")
+	s.press(tea.KeyDown)
+	s.show("› Review source")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Repository  local:team")
+	s.show("Entries  decision")
+	s.show("Intended agents  codex")
+	s.press(tea.KeyEsc)
+	s.show("› Review source")
+	for _, action := range []rune{tea.KeyEsc, 'y'} {
+		s.complete(s.press(tea.KeyEnter))
+		s.press('y')
+		s.show("Local source folder for team/onboarding")
+		s.model.Update(tea.PasteMsg{Content: "~/catalogue"})
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Connect these modules?")
+		s.show("team/onboarding")
+		s.show("Review each")
+		s.show("Awaiting local sync approval")
+		if action == tea.KeyEsc {
+			s.press(action)
+			s.show("› Review source")
+		} else {
+			s.complete(s.press(action))
+		}
+	}
+	s.show("Modules updated")
+	s.show("disabled")
 }

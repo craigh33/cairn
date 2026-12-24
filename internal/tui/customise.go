@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -21,6 +22,14 @@ const (
 	projectSelector = "project or @personal"
 	sourceSelector  = "tool or alias/module"
 	entrySelector   = "ID or alias/module/ID"
+	skillSelector   = "skill alias/module/ID"
+	onlySkills      = "Only skills"
+	clearSkills     = "All approved module skills"
+	pauseDelivery   = "Pause memory delivery"
+	resumeDelivery  = "Resume memory delivery"
+	allMemories     = "All synced notes"
+	commandWrite    = "Command can remember"
+	removeCommand   = "Remove command files"
 )
 
 type syncOptions struct {
@@ -56,7 +65,7 @@ func (m *Model) customiseSync(tool string) tea.Cmd {
 			ui.goTo(customise)
 			ui.selection = s
 			if s.page == agentPage && ui.agentMenu()[s.pos].label == agentCommand {
-				ui.pos = len(s.groups()) + 1
+				ui.pos = slices.IndexFunc(s.rows(), func(r row) bool { return r.label == agentCommand })
 			}
 			ui.status = tool + " · Changes include future matches"
 			if s.pending {
@@ -80,17 +89,33 @@ func (s *syncOptions) groups() []filterGroup {
 		{"Exclude projects", projectSelector, &f.Projects},
 		{"Exclude sources", sourceSelector, &f.Sources},
 		{"Exclude entries", entrySelector, &f.Entries},
+		{allMemories, "Clear memory filters across projects", nil},
+		{onlySkills, skillSelector, &f.Skills.OnlyEntries},
+		{"Exclude skills", skillSelector, &f.Skills.Entries},
 	}
 }
 
 func (s *syncOptions) rows() []row {
 	var rows []row
 	for _, group := range s.groups() {
-		hint := cmp.Or(strings.Join(*group.values, ", "), "No restriction")
+		hint := group.kind
+		if group.values != nil {
+			hint = cmp.Or(strings.Join(*group.values, ", "), "No restriction")
+		}
 		rows = append(rows, row{label: group.label, hint: hint})
 	}
-	rows = append(rows, row{label: "All synced notes", hint: "Clear filters across projects"})
-	if s.pending {
+	skillHint := "Clear skill filters"
+	if s.filter.Skills.Disabled || len(s.filter.Skills.Sources)+len(s.filter.Skills.OnlySources) > 0 {
+		skillHint = "Clear previous module restrictions"
+	}
+	delivery := pauseDelivery
+	if s.filter.Paused {
+		delivery = resumeDelivery
+	}
+	rows = append(rows,
+		row{label: clearSkills, hint: skillHint},
+		row{label: delivery, hint: "Keep imports, skills and filters"})
+	if s.pending || s.provider != codexName && s.provider != claudeName {
 		return rows
 	}
 	skill := syncOff
@@ -100,9 +125,13 @@ func (s *syncOptions) rows() []row {
 	if s.write {
 		skill += " + remember"
 	}
-	return append(rows,
-		row{label: "Optional Cairn command", hint: skill},
-		row{label: "Command can remember", hint: fmt.Sprintf("Personal saves · %t", s.write)})
+	rows = append(rows,
+		row{label: agentCommand, hint: skill},
+		row{label: commandWrite, hint: fmt.Sprintf("Personal saves · %t", s.write)})
+	if s.provider == claudeName || s.provider == codexName {
+		rows = append(rows, row{label: removeCommand, hint: "Review and revoke command access"})
+	}
+	return rows
 }
 
 func (m *Model) filterRows() []row {
@@ -138,6 +167,12 @@ func (m *Model) filterKey(key string) tea.Cmd {
 		if m.page == agentPage {
 			return m.refreshAgent()
 		}
+		if m.page == compareItems || m.page == comparePage {
+			if m.page == compareItems {
+				m.returnPage()
+			}
+			return m.compareAgents(m.agents.comparison.From, m.agents.comparison.To)
+		}
 	case "e":
 		return m.editSelection()
 	case keyEnter:
@@ -149,21 +184,29 @@ func (m *Model) filterKey(key string) tea.Cmd {
 func (m *Model) pickFilter() tea.Cmd {
 	s, prefs, open := m.selection, m.prefs, m.open
 	s.group = m.pos
-	if s.group >= len(s.groups()) {
+	if groups := s.groups(); s.group >= len(groups) || groups[s.group].values == nil {
 		return m.editSelection()
 	}
-	if s.page == choose {
-		prefs.Portable.Providers = slices.Clone(m.choices)
-	} else if slices.Contains(m.choices, claudeName) && !slices.Contains(m.receivers, claudeName) &&
-		!slices.Contains(prefs.Portable.Providers, claudeName) {
-		prefs.Portable.Providers = append(slices.Clone(prefs.Portable.Providers), claudeName)
+	switch s.page {
+	case choose:
+		prefs = cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet)
+	case providerSync:
+		topics := m.importTopics
+		prefs.Portable.ClaudeTopics = &topics
 	}
-	return m.run("Finding eligible memories", false, func(ctx context.Context) result {
-		items, err := cli.FilterCandidates(ctx, prefs, open, s.provider)
+	return m.run("Checking provider choices", false, func(ctx context.Context) result {
+		var items map[string]cli.ModuleMemory
+		var skills []cli.ModuleSkill
+		var err error
+		if s.groups()[s.group].kind == skillSelector {
+			skills, err = cli.ModuleSkills(ctx, prefs, open)
+		} else {
+			items, err = cli.FilterCandidates(ctx, prefs, open, s.provider)
+		}
 		if err != nil {
 			return result{err: err}
 		}
-		s.populate(items)
+		s.populate(items, skills)
 		current := *s.groups()[s.group].values
 		return result{apply: func(ui *Model) {
 			if len(s.keys) == 0 {
@@ -180,12 +223,18 @@ func (m *Model) pickFilter() tea.Cmd {
 	})
 }
 
-func (s *syncOptions) populate(items map[string]cli.ModuleMemory) {
+func (s *syncOptions) populate(items map[string]cli.ModuleMemory, skills []cli.ModuleSkill) {
 	s.labels = make(map[string]string)
 	for _, key := range *s.groups()[s.group].values {
 		s.labels[key] = key
 	}
 	switch s.groups()[s.group].kind {
+	case skillSelector:
+		for _, skill := range skills {
+			if skill.Key != cli.LocalModule {
+				s.labels[skill.Key+"/"+skill.Entry.ID] = path.Base(skill.Entry.Path)
+			}
+		}
 	case projectSelector:
 		s.labels[service.PersonalProject] = "Personal notes"
 		for _, n := range items {
@@ -207,6 +256,16 @@ func (s *syncOptions) populate(items map[string]cli.ModuleMemory) {
 	s.keys = slices.Sorted(maps.Keys(s.labels))
 }
 
+func (s *syncOptions) setValues(group int, values []string) error {
+	g := s.groups()[group]
+	if g.label == onlySkills && len(values) > 0 {
+		s.filter.Skills = service.SkillFilter{OnlyEntries: values}
+	} else {
+		*g.values = values
+	}
+	return s.filter.Validate()
+}
+
 func (m *Model) acceptFilter() tea.Cmd {
 	s := m.selection
 	var values []string
@@ -219,8 +278,7 @@ func (m *Model) acceptFilter() tea.Cmd {
 		m.status = "Space to select · Esc then e to clear this filter"
 		return nil
 	}
-	*s.groups()[s.group].values = values
-	if err := s.filter.Validate(); err != nil {
+	if err := s.setValues(s.group, values); err != nil {
 		m.status = err.Error()
 		return nil
 	}
@@ -232,30 +290,37 @@ func (m *Model) acceptFilter() tea.Cmd {
 func (m *Model) editSelection() tea.Cmd {
 	s := m.selection
 	groups := s.groups()
-	switch {
-	case m.pos < len(groups):
-		group := groups[m.pos].values
+	if m.pos < len(groups) && groups[m.pos].values != nil {
+		index := m.pos
+		group := groups[index].values
 		title := groups[m.pos].label + " · " + groups[m.pos].kind + " · commas separate, blank clears"
 		return m.input(title, strings.Join(*group, ", "), func(text string) tea.Cmd {
-			*group = nil
+			var values []string
 			if text != "" {
 				for value := range strings.SplitSeq(text, ",") {
-					*group = append(*group, strings.TrimSpace(value))
+					values = append(values, strings.TrimSpace(value))
 				}
 			}
-			if err := s.filter.Validate(); err != nil {
+			if err := s.setValues(index, values); err != nil {
 				m.status = err.Error()
 				return nil
 			}
 			m.page = customise
 			return m.reviewFilters(s)
 		})
-	case m.pos == len(groups):
-		s.filter = service.DeliveryFilter{}
-		return m.reviewFilters(s)
-	default:
-		return m.reviewCommand(s, m.pos == len(groups)+2)
 	}
+	action := s.rows()[m.pos].label
+	switch action {
+	case allMemories:
+		s.filter = service.DeliveryFilter{Skills: s.filter.Skills, Paused: s.filter.Paused}
+	case clearSkills:
+		s.filter.Skills = service.SkillFilter{}
+	case pauseDelivery, resumeDelivery:
+		s.filter.Paused = !s.filter.Paused
+	default:
+		return m.reviewCommand(s, action)
+	}
+	return m.reviewFilters(s)
 }
 
 func (m *Model) reviewFilters(s syncOptions) tea.Cmd {
@@ -272,7 +337,12 @@ func (m *Model) reviewFilters(s syncOptions) tea.Cmd {
 	return m.run("Checking matching memories", false, func(ctx context.Context) result {
 		text, err := cli.PreviewProviderFilters(ctx, prefs, open, s.provider, s.filter)
 		return result{err: err, apply: func(ui *Model) {
-			text += "\n\nFuture matches are included. Exclusions take priority. Running sessions can retain notes."
+			if s.filter.Paused {
+				text += "\nMemory delivery stays off until you resume. Imports and other agents continue."
+			} else {
+				text += "\nFuture matches are included. Exclusions take priority."
+			}
+			text += "\nRunning sessions can retain notes."
 			ui.ask(filterReview+s.provider+"?", text, func() tea.Cmd {
 				return ui.run("Updating filters", true, func(ctx context.Context) result {
 					err := s.prior.Apply(ctx, prefs, open, s.filter)
@@ -289,12 +359,33 @@ func (m *Model) reviewFilters(s syncOptions) tea.Cmd {
 	})
 }
 
-func (m *Model) reviewCommand(s syncOptions, toggleWrites bool) tea.Cmd {
+func (m *Model) reviewCommand(s syncOptions, action string) tea.Cmd {
 	prefs, open := m.prefs, m.open
-	if s.enabled && !toggleWrites {
+	if action == removeCommand {
+		return m.run("Checking command files", false, func(_ context.Context) result {
+			plan, err := cli.PrepareCommandRemoval(prefs, s.provider)
+			return result{err: err, apply: func(ui *Model) {
+				ui.ask("Remove the Cairn command?", plan.Summary(), func() tea.Cmd {
+					return ui.run("Removing command", true, func(ctx context.Context) result {
+						err := plan.Apply(ctx)
+						enabled, write := cli.CommandSkillStatus(prefs, s.provider)
+						return result{apply: func(next *Model) {
+							next.selection.enabled, next.selection.write = enabled, write
+							next.goTo(customise)
+							next.status = "Command removed"
+							if err != nil {
+								next.status = err.Error()
+							}
+						}}
+					})
+				})
+			}}
+		})
+	}
+	if s.enabled && action == agentCommand {
 		return m.ask(
 			"Disable the Cairn command?",
-			"Startup delivery stays on. Installed files will be inactive.",
+			"Startup delivery stays unchanged. Installed files will be inactive.",
 			func() tea.Cmd {
 				return m.run("Disabling command", true, func(ctx context.Context) result {
 					err := cli.DisableCommandSkill(ctx, prefs, s.provider)
@@ -306,7 +397,7 @@ func (m *Model) reviewCommand(s syncOptions, toggleWrites bool) tea.Cmd {
 			},
 		)
 	}
-	write := toggleWrites && !s.write
+	write := action == commandWrite && !s.write
 	return m.run("Reviewing the optional command", false, func(ctx context.Context) result {
 		plan, err := cli.PrepareCommandSkill(ctx, prefs, open, s.provider, write)
 		return result{err: err, apply: func(ui *Model) {

@@ -2,11 +2,13 @@ package backup_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/backup"
@@ -52,6 +54,104 @@ func TestPublish(t *testing.T) {
 	same, err := backup.Publish(ctx, b, files, again.Approval, false)
 	if err != nil || first != same {
 		t.Fatal("duplicated commit", err)
+	}
+}
+
+func TestPublishConcurrent(t *testing.T) {
+	t.Parallel()
+	b := remote(t, true)
+	ctx := t.Context()
+	dir := filepath.Dir(b.Remote)
+	base := git(t, b.Remote, "rev-parse", "main")
+	git(t, dir, "rm", "--cached", ".tmux.conf")
+	before := git(t, dir, "status", "--porcelain")
+	parent := base
+	// Compete once to create the branch and again to advance it.
+	for _, themes := range [][2]string{{"ocean", "heather"}, {"plain", "auto"}} {
+		var clients [2]struct {
+			files            backup.Inventory
+			approval, commit string
+			err              error
+		}
+		for i, theme := range themes {
+			files := backup.Inventory{Files: []models.File{
+				{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)},
+				{Path: "settings.toml", Data: []byte("version = 1\ntheme = '" + theme + "'\n")},
+			}}
+			p, err := backup.Preview(ctx, b, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clients[i].files, clients[i].approval = files, p.Approval
+		}
+		var group sync.WaitGroup
+		start := make(chan struct{})
+		for i := range clients {
+			c := &clients[i]
+			group.Go(func() {
+				<-start
+				c.commit, c.err = backup.Publish(ctx, b, c.files, c.approval, false)
+			})
+		}
+		close(start)
+		group.Wait()
+		winner, loser := clients[0], clients[1]
+		if winner.err != nil {
+			winner, loser = loser, winner
+		}
+		if winner.err != nil || loser.err == nil || git(t, b.Remote, "rev-parse", b.Branch) != winner.commit ||
+			git(t, b.Remote, "rev-parse", b.Branch+"^") != parent {
+			t.Fatal("expected one approved child", winner.err, loser.err)
+		}
+		if _, err := backup.Publish(ctx, b, loser.files, loser.approval, false); err == nil {
+			t.Fatal("accepted stale approval")
+		}
+		if p, err := backup.Preview(ctx, b, winner.files); err != nil || !p.Empty() {
+			t.Fatal("expected a clean retry", err)
+		}
+		parent = winner.commit
+	}
+	if git(t, b.Remote, "rev-parse", "main") != base || git(t, b.Remote, "show", "working:.tmux.conf") != "keep" ||
+		git(t, dir, "status", "--porcelain") != before {
+		t.Fatal("changed base, unrelated files or index")
+	}
+}
+
+func TestPreviewRetry(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a stand-in SSH client")
+	}
+	b := remote(t, true)
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	failure, err := exec.LookPath("false")
+	if err != nil {
+		t.Skip("requires false")
+	}
+	if err = os.Symlink(failure, filepath.Join(dir, "ssh")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	files := backup.Inventory{Files: []models.File{{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}}}
+	denied := b
+	denied.Remote = "git@example.invalid:me/dotfiles.git"
+	if _, err = backup.Preview(
+		t.Context(),
+		denied,
+		files,
+	); err == nil ||
+		!strings.Contains(err.Error(), "check Git access") {
+		t.Fatal("missing recovery instructions", err)
+	}
+	p, err := backup.Preview(t.Context(), b, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Dir(b.Remote)
+	git(t, root, "commit", "--allow-empty", "-m", "another client")
+	git(t, root, "push", b.Remote, "main")
+	if _, err = backup.Publish(t.Context(), b, files, p.Approval, false); err == nil {
+		t.Fatal("published after base moved")
 	}
 }
 

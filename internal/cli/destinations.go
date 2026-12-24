@@ -193,6 +193,11 @@ type comparison struct {
 	old, prior  []byte
 }
 
+func (w Workspace) managedReceipt(destination, id, tool, file string) string {
+	key := strings.Join([]string{w.Root, destination, w.Project, id, tool, file}, "\x00")
+	return fmt.Sprintf("managed/%x.sha256", sha256.Sum256([]byte(key)))
+}
+
 func (p *pendingFiles) compare(id, tool string, files []models.File) ([]comparison, error) {
 	var group []comparison
 	var originals []models.File
@@ -201,8 +206,7 @@ func (p *pendingFiles) compare(id, tool string, files []models.File) ([]comparis
 		if err != nil {
 			return nil, err
 		}
-		key := strings.Join([]string{p.workspace.Root, p.Destination, p.workspace.Project, id, tool, file.Path}, "\x00")
-		name := fmt.Sprintf("managed/%x.sha256", sha256.Sum256([]byte(key)))
+		name := p.workspace.managedReceipt(p.Destination, id, tool, file.Path)
 		prior, known, err := p.receipts.Read(name)
 		if err != nil {
 			return nil, err

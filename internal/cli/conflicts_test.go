@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -42,6 +45,100 @@ func privateVersion(t *testing.T, id string) models.Memory {
 		t.Fatal("missing memory")
 	}
 	return n
+}
+
+func TestMemoryDecision(t *testing.T) {
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			if driver == "postgres" && os.Getenv("CAIRN_TEST_POSTGRES") == "" {
+				t.Skip("requires disposable PostgreSQL")
+			}
+			home := privateHome(t)
+			t.Chdir(home)
+			root := filepath.Join(home, ".cairn")
+			send := machine(t)
+			id := strings.Fields(send(0, "add", "initial"))[0]
+			send(0, "push", "--root", root, id)
+			path := noteFile(t, home, "review.md", "reviewed base")
+			var other string
+			for range 2 {
+				other = os.Getenv("CAIRN_DATABASE")
+				if driver == "postgres" {
+					modulePostgres(t)
+				} else {
+					t.Setenv("CAIRN_DATABASE", filepath.Join(t.TempDir(), "store.sqlite"))
+				}
+				execute(t, testStore, 0, "sync")
+				note := save(t, "--file", path, "--from", "codex").IDs[0]
+				execute(t, testStore, 0, "memory", "delete", "--revision", "1", note)
+			}
+			// Both stores have the same portable revision and reviewed deletion.
+			portable := noteFile(t, root, "personal/notes/"+id+".md", "edited")
+			write(t, home, "review.md", "restore")
+			t.Run("portable", func(t *testing.T) {
+				checkDecisionStore(t, other, cli.ReviewedInput{})
+			})
+			t.Run("reviewed", func(t *testing.T) {
+				checkDecisionStore(t, other, cli.ReviewedInput{Path: path, Tool: "codex"})
+			})
+			checkFile(t, portable, "edited")
+			checkFile(t, path, "restore")
+		})
+	}
+}
+
+func checkDecisionStore(t *testing.T, other string, file cli.ReviewedInput) {
+	t.Helper()
+	ctx := t.Context()
+	list, err := cli.Conflicts(ctx, testStore, file)
+	if err != nil || len(list) != 1 {
+		t.Fatal("expected one conflict", err)
+	}
+	decision, err := list[0].Decide("incoming", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaced := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		cfg.Database = other
+		return testStore(ctx, cfg)
+	}
+	swapped := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		if cfg.ReadOnly {
+			return testStore(ctx, cfg)
+		}
+		return replaced(ctx, cfg)
+	}
+	args := []string{"conflicts", list[0].Key, "--keep", "incoming"}
+	if file.Path != "" {
+		args = append(args, "--file", file.Path, "--from", file.Tool)
+	}
+	preview := execute(t, testStore, 0, args...)
+	alternative := execute(t, replaced, 0, args...)
+	details, code, found := strings.Cut(preview, "--approve ")
+	second, _, _ := strings.Cut(alternative, "--approve ")
+	if !found || details != second {
+		t.Fatal("the stores must present identical versions")
+	}
+	execute(t, replaced, 1, append(args, "--approve", strings.TrimSpace(code))...)
+	if err = decision.Apply(ctx, replaced); err == nil {
+		t.Fatal("confirmed a decision from another store")
+	}
+	if err = decision.Apply(ctx, swapped); err == nil {
+		t.Fatal("committed to a different store after reviewing")
+	}
+	if preview != execute(t, testStore, 0, args...) || alternative != execute(t, replaced, 0, args...) {
+		t.Fatal("failed confirmation changed the memory or its agreement")
+	}
+	if err = decision.Apply(ctx, testStore); err != nil {
+		t.Fatal(err)
+	}
+	if err = decision.Apply(ctx, testStore); err == nil {
+		t.Fatal("reused a completed decision")
+	}
+	remaining, err := cli.Conflicts(ctx, testStore, file)
+	if err != nil || len(remaining) != 0 || alternative != execute(t, replaced, 0, args...) {
+		t.Fatal("confirmation did not resolve just the reviewed store", err)
+	}
 }
 
 func TestResolveNativeConflicts(t *testing.T) {

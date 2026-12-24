@@ -10,9 +10,11 @@ import (
 
 // ModuleRecord stores a verified subscription separately from the user's own notes.
 type ModuleRecord struct {
-	Binding, Module string
-	Version         int64
-	Snapshot        string
+	Binding, Module  string
+	Version          int64
+	Snapshot         string
+	Stream, Previous string
+	Restore          *Revision
 }
 
 // Modules loads private data for the current library only. An older preview has no modules.
@@ -78,6 +80,11 @@ func (s *Notes) SaveModules(ctx context.Context, library string, records []Modul
 		}
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
 			return errors.New("module changed, refresh and review again")
+		}
+		if r.Stream != "" {
+			if err = r.recordRevisions(ctx, tx); err != nil {
+				return err
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

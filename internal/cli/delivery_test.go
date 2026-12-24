@@ -137,3 +137,52 @@ func TestPortableSessionLargeNote(t *testing.T) {
 		t.Fatal("Cairn omitted the long note or its project")
 	}
 }
+
+func TestDeliveryReceipt(t *testing.T) {
+	switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "First decision"))[0]
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	prefs := checkSyncProviders(t, "claude", "codex")
+	startWithStore(t, "codex", testStore)
+	files, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "delivery", "*-codex.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	raw, err := os.ReadFile(files[0])
+	if err != nil || bytes.Contains(raw, []byte("First decision")) {
+		t.Fatal("invalid receipt", err)
+	}
+	var receipt struct {
+		Notes map[string]string `json:"notes"`
+	}
+	if err = json.Unmarshal(raw, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := json.Marshal(receipt.Notes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(files[0], legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	current, err := cli.CompareAgents(t.Context(), prefs, testStore, "claude", "codex")
+	if err != nil || current.Memories.Shared != 1 || current.Memories.Items[0].ToRevision != 1 {
+		t.Fatal(current, err)
+	}
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Next decision")
+	stale, err := cli.CompareAgents(t.Context(), prefs, testStore, "claude", "codex")
+	if err != nil || stale.Memories.Shared != 1 || stale.Memories.Items[0].ToRevision != 0 ||
+		!strings.Contains(stale.Memories.Items[0].ToStatus, "last revision unknown") {
+		t.Fatal(stale, err)
+	}
+	checkFile(t, files[0], string(legacy))
+	if err = os.WriteFile(files[0], []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	broken, err := cli.CompareAgents(t.Context(), prefs, testStore, "claude", "codex")
+	if err != nil || broken.Memories.Shared != 1 ||
+		!strings.Contains(broken.Memories.Items[0].ToStatus, "delivery unknown") {
+		t.Fatal(broken, err)
+	}
+	checkFile(t, files[0], "{")
+}

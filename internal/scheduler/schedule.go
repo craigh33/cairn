@@ -43,10 +43,14 @@ type Result struct {
 	Pending     int  `json:"pending_review"`
 	Published   int  `json:"published"`
 	Unavailable int  `json:"unavailable"`
+	HookReview  int  `json:"hooks_to_review,omitempty"`
 }
 
 // Summary describes the next wake-up and separates the last run from its last success.
 func (s Status) Summary() string {
+	if s.Result.Coalesced {
+		return s.Outcome
+	}
 	state := "Off"
 	if s.Enabled {
 		state = "Every " + s.Every.String()
@@ -59,6 +63,9 @@ func (s Status) Summary() string {
 		out += "\nLast run · " + s.Last.Local().Format(time.RFC3339) + " · " + s.Outcome
 		out += fmt.Sprintf("\n%d changed · %d copied · %d skipped · %d to review · %d unavailable",
 			s.Result.Changes, s.Result.Published, s.Result.Skipped, s.Result.Pending, s.Result.Unavailable)
+		if s.Result.HookReview > 0 {
+			out += fmt.Sprintf("\nReview startup hooks in Agents · %d missing or changed", s.Result.HookReview)
+		}
 	}
 	if !s.LastSuccess.IsZero() {
 		out += "\nLast success · " + s.LastSuccess.Local().Format(time.RFC3339)
@@ -83,15 +90,18 @@ type Plan struct {
 }
 
 // Summary previews the action without registering a timer or opening the database.
-func (p Plan) Summary() string {
+func (p *Plan) Summary() string {
 	if p.action == run {
-		return "Refresh now using current approvals. The schedule stays unchanged."
+		if p.next.Enabled && !p.next.Paused {
+			return "Refresh now using current approvals. The next attempt is timed from this run."
+		}
+		return "Refresh once using current approvals. Background sync stays paused or off."
 	}
 	return p.next.Summary()
 }
 
 // Status returns the reviewed local state.
-func (p Plan) Status() Status { return p.next.Status }
+func (p *Plan) Status() Status { return p.next.Status }
 
 // Prepare validates an action without modifying files or registering a task.
 func Prepare(dir, storage, action string, every time.Duration, now time.Time) (Plan, error) {
@@ -105,15 +115,17 @@ func Prepare(dir, storage, action string, every time.Duration, now time.Time) (P
 		return Plan{}, errors.New("invalid private schedule, review schedule.json")
 	}
 	s := &p.next
-	if s.Enabled && s.Storage != storage && action != enable && action != disable && action != run {
-		return Plan{}, errors.New("scheduled storage changed, review the schedule before enabling again")
+	if s.Storage != storage {
+		if s.Enabled && action != enable && action != disable {
+			return Plan{}, errors.New("scheduled storage changed, review the schedule before enabling again")
+		}
+		*s = state{Storage: storage}
 	}
 	switch action {
 	case enable:
 		if !validInterval(every) {
 			return Plan{}, errors.New("choose a whole number of minutes between 1m and 24h")
 		}
-		s.Storage = storage
 		s.Enabled, s.Paused, s.Every, s.Next, s.Failures = true, false, every, now.Add(every), 0
 	case "pause", "resume":
 		if !s.Enabled {
@@ -141,9 +153,9 @@ func (s *state) valid() bool {
 	return (!s.Enabled || (s.Storage != "" && validInterval(s.Every))) && s.Failures >= 0
 }
 
-// Apply performs only the reviewed action. Scheduled ticks reload the current
+// Apply updates Status with the outcome. Scheduled ticks reload the current
 // approvals through refresh. Pausing or disabling invalidates a pending retry.
-func (p Plan) Apply(
+func (p *Plan) Apply(
 	ctx context.Context,
 	register func(context.Context, bool) error,
 	refresh func(context.Context) (Result, error),
@@ -164,7 +176,7 @@ func (p Plan) Apply(
 			return err
 		}
 	case disable:
-		if err = p.save(); err != nil {
+		if err = p.save(ctx); err != nil {
 			return err
 		}
 		return register(ctx, false)
@@ -176,10 +188,12 @@ func (p Plan) Apply(
 	case run:
 		result, runErr := refresh(ctx)
 		if result.Coalesced {
+			p.next.Result = result
+			p.next.Outcome = "Refresh already running"
 			return runErr
 		}
 		p.next.record(result, runErr, now())
-		if err = p.save(); err != nil {
+		if err = p.save(ctx); err != nil {
 			return err
 		}
 		if runErr != nil {
@@ -187,7 +201,7 @@ func (p Plan) Apply(
 		}
 		return nil
 	}
-	return p.save()
+	return p.save(ctx)
 }
 
 func (s *state) record(r Result, err error, now time.Time) {
@@ -208,12 +222,12 @@ func (s *state) record(r Result, err error, now time.Time) {
 	}
 }
 
-func (p Plan) save() error {
+func (p *Plan) save(ctx context.Context) error {
 	data, err := json.Marshal(p.next)
 	if err != nil {
 		return errors.New("cannot encode schedule")
 	}
-	lock, err := filesystem.TryLock(p.dir, "schedule.lock")
+	lock, err := filesystem.Lock(ctx, p.dir, "schedule.lock")
 	if err != nil {
 		return err
 	}

@@ -63,6 +63,9 @@ func Build(ctx context.Context, prefs config.Settings, choice Selection, extra [
 		return Inventory{}, err
 	}
 	m.Entries = selected
+	if !choice.All {
+		m.Retired = nil
+	}
 	m.Plugins, err = out.selectModules(m.Plugins, choice)
 	if err != nil {
 		return Inventory{}, err

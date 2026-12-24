@@ -66,9 +66,35 @@ func skillCommand(open OpenStore) *cobra.Command {
 		}
 		return nil
 	}
-	group.AddCommand(enable, off)
+	group.AddCommand(enable, off, removeSkillCommand())
 	addSkillActions(group, open)
 	return group
+}
+
+func removeSkillCommand() *cobra.Command {
+	var remove bool
+	uninstall := &cobra.Command{Use: "remove PROVIDER", Args: cobra.ExactArgs(1)}
+	uninstall.Flags().BoolVar(&remove, "apply", false, "revoke access and remove verified command files")
+	uninstall.RunE = func(cmd *cobra.Command, args []string) error {
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
+		}
+		p, err := PrepareCommandRemoval(prefs, args[0])
+		if err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
+		}
+		if !remove {
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), p.Summary()+"\nPreview only. Add --apply to revoke and remove.")
+			return err
+		}
+		if err = p.Apply(cmd.Context()); err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), "Command removed. Startup delivery stays unchanged.")
+		return err
+	}
+	return uninstall
 }
 
 func addSkillActions(group *cobra.Command, open OpenStore) {
@@ -190,7 +216,7 @@ func (a *providerAccess) recall(
 			local = append(local, n.Note)
 		}
 	}
-	copies := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, local)
+	copies := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, activeMemories(ctx, prefs, local))
 	type result struct {
 		agentNote
 
@@ -297,8 +323,12 @@ func rememberDecision(
 	if !portableCandidate(note) {
 		return result, errors.New("this decision is not eligible for memory sync")
 	}
+	hash, err := service.Fingerprint(note)
+	if err != nil {
+		return result, err
+	}
 	h := repository.History{ID: id, Channel: channel, Root: "command"}
-	comparison := service.Comparison{Change: &service.Change{Memory: note}, Next: service.Agreement{Accepted: id}}
+	comparison := service.Comparison{Change: &service.Change{Memory: note}, Next: service.Agreement{Accepted: hash}}
 	if err = db.CommitComparison(ctx, h, comparison); err != nil {
 		if current, readErr := db.SourceHistories(ctx, channel, id); readErr == nil && len(current) > 0 {
 			return result, nil

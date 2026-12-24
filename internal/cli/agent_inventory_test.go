@@ -82,4 +82,17 @@ func TestAgentInventoryModules(t *testing.T) {
 		!strings.Contains(agents[0].Excluded[0].Reason, "Module") {
 		t.Fatal(first, second, agents[0].Excluded[0])
 	}
+	const key = "team/onboarding/decision"
+	approvedSource(t, "module", "correct", key, "--text", "Private correction")
+	write(t, dir, "modules/onboarding/memories/decision.md", "Changed upstream")
+	runRefresh(t)
+	agents, err = cli.AgentInventory(t.Context(), prefs, testStore)
+	if err != nil || len(agents[1].Excluded) != 1 || len(agents[1].Available) != 1 {
+		t.Fatal(agents, err)
+	}
+	held := agents[1].Excluded[0]
+	if held.Note.ID != key || held.Note.Content != "Private correction" || !held.Delivery.Pending ||
+		held.Reason != "Module change pending review" || held.Action != cli.ActionModule {
+		t.Fatal(held)
+	}
 }

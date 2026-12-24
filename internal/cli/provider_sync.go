@@ -2,11 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
@@ -31,18 +32,22 @@ const LocalModule = "local"
 
 // Authorizations and approved revisions belong to this machine, never the library.
 type providerAccess struct {
-	Local      bool                              `json:"local,omitempty"`
-	Storage    string                            `json:"storage"`
-	Providers  []string                          `json:"providers"`
-	Generation string                            `json:"generation"`
-	Notes      map[string]string                 `json:"notes"`
-	Store      string                            `json:"store,omitempty"`
-	File       string                            `json:"file,omitempty"`
-	Epoch      string                            `json:"epoch,omitempty"`
-	SyncedAt   time.Time                         `json:"synced_at,omitzero"`
-	Records    map[string]ModuleMemory           `json:"records,omitempty"`
-	Filters    map[string]service.DeliveryFilter `json:"filters,omitempty"`
-	Skills     map[string]bool                   `json:"command_skills,omitempty"`
+	Local              bool                              `json:"local,omitempty"`
+	Storage            string                            `json:"storage"`
+	Providers          []string                          `json:"providers"`
+	Generation         string                            `json:"generation"`
+	ReceiptGenerations map[string]string                 `json:"receipt_generations,omitempty"`
+	Notes              map[string]string                 `json:"notes"`
+	Store              string                            `json:"store,omitempty"`
+	File               string                            `json:"file,omitempty"`
+	Epoch              string                            `json:"epoch,omitempty"`
+	SyncedAt           time.Time                         `json:"synced_at,omitzero"`
+	Records            map[string]ModuleMemory           `json:"records,omitempty"`
+	Filters            map[string]service.DeliveryFilter `json:"filters,omitempty"`
+	SeparateSkills     bool                              `json:"separate_skills,omitempty"`
+	Skills             map[string]bool                   `json:"command_skills,omitempty"`
+	CommandBundles     map[string]string                 `json:"command_bundles,omitempty"`
+	Limits             map[string]StartupLimit           `json:"startup_limits,omitempty"`
 }
 
 func syncStorage(prefs config.Settings) (string, error) {
@@ -79,9 +84,18 @@ func readAccess(prefs config.Settings) (providerAccess, []byte, error) {
 	if uuid.Validate(access.Generation) != nil {
 		return providerAccess{}, nil, errors.New("invalid local memory approval")
 	}
-	for _, f := range access.Filters {
+	for _, generation := range access.ReceiptGenerations {
+		if uuid.Validate(generation) != nil {
+			return providerAccess{}, nil, errors.New("invalid delivery receipt generation")
+		}
+	}
+	for tool, f := range access.Filters {
 		if f.Validate() != nil {
 			return providerAccess{}, nil, errors.New("invalid local memory filter")
+		}
+		if !access.SeparateSkills {
+			f.Skills = f.LegacySkills()
+			access.Filters[tool] = f
 		}
 	}
 	return access, data, nil
@@ -158,38 +172,63 @@ type ProviderPlan struct {
 	modules    []ModuleMemory
 	database   string
 	portable   PortableSync
+	expiries   map[string]ExpiryStatus
 	storage    string
 	prior      []byte
 }
 
-// PrepareConnections reviews both directions without overriding existing
-// import-only sources or enabling import for a receive-only connection.
+// InitialPreferences seeds a new provider list without reactivating past checkout approvals.
+func InitialPreferences(prefs config.Settings, tools []string, topics, topicsSet bool) config.Settings {
+	prefs.Portable.Providers = []string{}
+	if !filesystem.NewPlan(prefs.PrivateDir).Exists("recall") {
+		prefs.Portable.Providers = append(prefs.Portable.Providers, tools...)
+	}
+	if topicsSet || len(tools) > 0 {
+		prefs.Portable.ClaudeTopics = &topics
+	}
+	return prefs
+}
+
+// PrepareConnections reviews startup recipients and Claude topic import.
+// A nil topic choice preserves the default two-way connection behaviour.
 func PrepareConnections(
 	ctx context.Context,
 	prefs config.Settings,
 	open OpenStore,
 	tools []string,
+	topics *bool,
 ) (ProviderPlan, error) {
 	before := prefs
 	prior := SyncProviders(prefs)
-	sources := slices.Clone(prefs.Portable.Providers)
-	if sources == nil && len(prior) == 0 && len(tools) > 0 && !slices.Contains(tools, LocalModule) {
-		sources = slices.Clone(tools)
-	}
+	local := slices.Contains(tools, LocalModule)
 	was, on := slices.Contains(prior, claudeTool), slices.Contains(tools, claudeTool)
-	switch {
-	case was && !on && !slices.Contains(tools, LocalModule):
-		sources = slices.DeleteFunc(sources, func(name string) bool { return name == claudeTool })
-	case !was && on && !slices.Contains(sources, claudeTool):
-		sources = append(sources, claudeTool)
+	read := prefs.Portable.ImportsClaudeTopics()
+	if topics != nil {
+		read = *topics
+	} else if was != on && !local {
+		read = on
 	}
-	prefs.Portable.Providers = sources
+	if prefs.Portable.Providers == nil && len(prior) == 0 && !local && (len(tools) > 0 || topics != nil && read) {
+		prefs = InitialPreferences(prefs, tools, read, topics != nil)
+	} else if topics != nil || was != on && !local {
+		prefs.Portable.ClaudeTopics = &read
+	}
 	plan, err := PrepareProviderSync(ctx, prefs, open, tools)
 	if err != nil {
 		return ProviderPlan{}, err
 	}
 	if !slices.Equal(plan.access.Providers, prior) {
 		return ProviderPlan{}, errors.New("connections changed, review again")
+	}
+	// Keeping fewer recipients can still expand what they receive.
+	if plan.withdrawal && len(tools) > 0 && read && !before.Portable.ImportsClaudeTopics() {
+		plan.withdrawal = false
+		if err = plan.prepareHooks(); err != nil {
+			return ProviderPlan{}, err
+		}
+		if err = plan.review(ctx, open); err != nil {
+			return ProviderPlan{}, err
+		}
 	}
 	plan.initial = &before
 	return plan, nil
@@ -247,9 +286,9 @@ func reduction(prior, tools []string) bool {
 }
 
 func (p *ProviderPlan) review(ctx context.Context, open OpenStore) error {
-	cfg := p.prefs.Config
-	cfg.ReadOnly = true
-	db, err := open(ctx, cfg)
+	prefs := p.prefs
+	prefs.Config.ReadOnly = true
+	db, err := open(ctx, prefs.Config)
 	if err != nil {
 		return err
 	}
@@ -258,11 +297,14 @@ func (p *ProviderPlan) review(ctx context.Context, open OpenStore) error {
 	if err != nil {
 		return err
 	}
-	p.modules, err = deliveryModules(ctx, p.prefs, db)
+	p.modules, err = deliveryModules(ctx, prefs, db)
 	if err != nil {
 		return err
 	}
-	p.portable, err = reviewedCopies(ctx, p.prefs, db)
+	p.portable, err = reviewedCopies(ctx, prefs, db)
+	if err == nil && !p.dotfiles {
+		p.expiries = MemoryExpiries(ctx, prefs, slices.Concat(p.portable.Notes, p.portable.incoming))
+	}
 	return err
 }
 
@@ -364,12 +406,12 @@ func (p *ProviderPlan) Customise(choices map[string]service.DeliveryFilter) erro
 func (p *ProviderPlan) candidates() map[string]ModuleMemory {
 	items := make(map[string]ModuleMemory)
 	for _, n := range slices.Concat(p.portable.Notes, p.portable.incoming) {
-		if portableCandidate(n) {
+		if !p.expiries[n.ID].Withheld && portableCandidate(n) {
 			items[n.ID] = ModuleMemory{Note: n}
 		}
 	}
 	for _, n := range p.modules {
-		if portableCandidate(n.Note) {
+		if n.Note.Expiry == nil && portableCandidate(n.Note) {
 			items[n.key()] = n
 		}
 	}
@@ -378,12 +420,15 @@ func (p *ProviderPlan) candidates() map[string]ModuleMemory {
 
 // Unchanged checks the source and hook preview before first-time setup.
 func (p *ProviderPlan) Unchanged(other ProviderPlan) bool {
-	return p.storage == other.storage && p.database == other.database && bytes.Equal(p.prior, other.prior) &&
-		reflect.DeepEqual(
-			p.hooks.Preview(),
-			other.hooks.Preview(),
-		) && reflect.DeepEqual(p.portable.Notes, other.portable.Notes) &&
-		reflect.DeepEqual(p.portable.incoming, other.portable.incoming) && reflect.DeepEqual(p.modules, other.modules)
+	return slices.Equal(p.providers, other.providers) &&
+		slices.Equal(p.prefs.Portable.Providers, other.prefs.Portable.Providers) &&
+		p.prefs.Portable.ImportsClaudeTopics() == other.prefs.Portable.ImportsClaudeTopics() &&
+		p.storage == other.storage && p.database == other.database && bytes.Equal(p.prior, other.prior) &&
+		reflect.DeepEqual(p.hooks.Preview(), other.hooks.Preview()) &&
+		reflect.DeepEqual(p.portable.Notes, other.portable.Notes) &&
+		reflect.DeepEqual(p.portable.retired, other.portable.retired) &&
+		reflect.DeepEqual(p.portable.incoming, other.portable.incoming) &&
+		reflect.DeepEqual(p.modules, other.modules)
 }
 
 // Summary describes the receiving providers, their scope and publication policy.
@@ -391,9 +436,9 @@ func (p *ProviderPlan) Summary() string {
 	direction := ""
 	if p.initial != nil {
 		switch {
-		case slices.Contains(p.prefs.Portable.Providers, claudeTool):
+		case p.prefs.Portable.ImportsClaudeTopics():
 			direction = "Import Claude Code project topics. "
-		case slices.Contains(p.initial.Portable.Providers, claudeTool):
+		case p.initial.Portable.ImportsClaudeTopics():
 			direction = "Stop importing Claude Code project topics. "
 		default:
 			direction = "Automatic topic import off. "
@@ -405,6 +450,9 @@ func (p *ProviderPlan) Summary() string {
 	})
 	if len(removed) > 0 {
 		fmt.Fprintf(&b, "Stop delivery to %s. Their hooks stay installed and inactive.\n", strings.Join(removed, ", "))
+	}
+	if len(p.portable.retired) > 0 {
+		fmt.Fprintf(&b, "Copy retirement records to .cairn without note text · %d\n", len(p.portable.retired))
 	}
 	if p.dotfiles {
 		items := p.candidates()
@@ -439,7 +487,7 @@ func (p *ProviderPlan) Summary() string {
 	for _, tool := range p.providers {
 		fmt.Fprintf(&b, "%s · %s\n", tool, p.access.preview(tool, p.filters[tool], items))
 	}
-	b.WriteString("Future matches arrive in every session, across projects.\n")
+	b.WriteString("Active recipients get future matches in every session, across projects.\n")
 	changes := fmt.Sprintf("%d to copy", p.portable.Changed)
 	if len(p.portable.incoming) > 0 {
 		changes = fmt.Sprintf("%d incoming before copying", len(p.portable.incoming))
@@ -455,7 +503,7 @@ func (p *ProviderPlan) Summary() string {
 	if len(p.modules) > 0 {
 		fmt.Fprintf(&b, "%d approved module memories stay outside .cairn.\n", len(p.modules))
 	}
-	if direction == "" && slices.Contains(p.prefs.Portable.Providers, claudeTool) {
+	if direction == "" && p.prefs.Portable.ImportsClaudeTopics() {
 		direction = "Import Claude Code project topics. "
 	}
 	b.WriteString(direction + "Receive at startup. No skill required.\n")
@@ -494,7 +542,8 @@ func (p *ProviderPlan) connect(ctx context.Context, open OpenStore) error {
 	if !reflect.DeepEqual(*p.initial, current) {
 		return errors.New("settings changed, review connections again")
 	}
-	check, err := PrepareConnections(ctx, current, open, p.requested)
+	topics := p.prefs.Portable.ImportsClaudeTopics()
+	check, err := PrepareConnections(ctx, current, open, p.requested, &topics)
 	if err != nil {
 		return err
 	}
@@ -502,6 +551,9 @@ func (p *ProviderPlan) connect(ctx context.Context, open OpenStore) error {
 		return errors.New("sources changed, review connections again")
 	}
 	if p.withdrawal && p.storage == "" && len(p.access.Providers) == 0 {
+		if !reflect.DeepEqual(current.Portable, p.prefs.Portable) {
+			return p.prefs.Save(config.ProvidersKey)
+		}
 		return nil
 	}
 	// Revoke removed destinations before a newly enabled source can be
@@ -517,7 +569,7 @@ func (p *ProviderPlan) connect(ctx context.Context, open OpenStore) error {
 		p.access.Providers = keep
 		skillErr = reconcileAfterApproval(ctx, current, nil, true)
 	}
-	if !reflect.DeepEqual(current.Portable.Providers, p.prefs.Portable.Providers) {
+	if !reflect.DeepEqual(current.Portable, p.prefs.Portable) {
 		if err = p.prefs.Save(config.ProvidersKey); err != nil {
 			return errors.Join(err, skillErr)
 		}
@@ -558,7 +610,8 @@ func (p *ProviderPlan) ApplyAfterRefresh(ctx context.Context, open OpenStore) er
 	if next.database != p.database && p.database != "" || next.storage != p.storage && p.storage != "" {
 		return errors.New("library changed during refresh, review again")
 	}
-	if !reflect.DeepEqual(p.hooks.Preview(), next.hooks.Preview()) || p.access.Generation != next.access.Generation ||
+	if !reflect.DeepEqual(p.portable.retired, next.portable.retired) ||
+		!reflect.DeepEqual(p.hooks.Preview(), next.hooks.Preview()) || p.access.Generation != next.access.Generation ||
 		!slices.Equal(
 			p.access.Providers,
 			next.access.Providers,
@@ -583,8 +636,8 @@ func reconcileAfterApproval(ctx context.Context, prefs config.Settings, open Ope
 		defer db.DB.Close()
 	}
 	if _, err := reconcileModuleSkills(ctx, prefs, db); err != nil {
-		if errors.Is(err, errSkillCleanup) {
-			return fmt.Errorf("memory selection saved, %w", errSkillCleanup)
+		if errors.Is(err, ErrSkillCleanup) {
+			return fmt.Errorf("memory selection saved, %w", ErrSkillCleanup)
 		}
 		return errors.New("memory selection saved, refresh to check module skills")
 	}
@@ -613,6 +666,7 @@ func (p *ProviderPlan) apply(ctx context.Context, open OpenStore) error {
 		return err
 	}
 	if key != p.storage || !bytes.Equal(p.prior, raw) || prefs.StorageID() != p.prefs.StorageID() ||
+		prefs.Portable.ImportsClaudeTopics() != p.prefs.Portable.ImportsClaudeTopics() ||
 		!slices.Equal(prefs.Enabled(), p.prefs.Enabled()) {
 		return errors.New("memory settings changed, review again")
 	}
@@ -675,7 +729,13 @@ func (p *ProviderPlan) install(ctx context.Context, prefs config.Settings, open 
 		Filters:    p.filters,
 	}
 	if a.Store != "" && a.Store == p.access.Store {
+		a.ReceiptGenerations = make(map[string]string)
+		for _, tool := range p.retained() {
+			a.ReceiptGenerations[tool] = cmp.Or(p.access.ReceiptGenerations[tool], p.access.Generation)
+		}
 		a.Skills = p.access.Skills
+		a.CommandBundles = p.access.CommandBundles
+		a.Limits = p.access.Limits
 		a.restrict()
 	}
 	if err = a.bind(ctx, prefs, db); err != nil {
@@ -685,7 +745,7 @@ func (p *ProviderPlan) install(ctx context.Context, prefs config.Settings, open 
 	if err != nil || !reflect.DeepEqual(p.modules, modules) {
 		return errors.New("module selection changed, review again")
 	}
-	if err = a.setRecords(p.portable.Notes, modules); err != nil {
+	if err = a.setRecords(activeMemories(ctx, prefs, p.portable.Notes), modules); err != nil {
 		return err
 	}
 	if err = p.portable.Apply(ctx, db); err != nil {
@@ -710,6 +770,11 @@ func publishMemories(ctx context.Context, prefs config.Settings, db *repository.
 	access, prior, err := readAccess(prefs)
 	if err != nil || !access.Local && len(access.Providers) == 0 {
 		return err
+	}
+	for _, tool := range access.Providers {
+		if !access.Filters[tool].Paused && !hookInstalled(tool) {
+			r.HookReview++
+		}
 	}
 	batch, err := PreparePortableSync(ctx, prefs, db, r.Conflicts)
 	if err != nil {
@@ -747,7 +812,7 @@ func (a *providerAccess) publish(
 	if err != nil {
 		return err
 	}
-	if err = a.setRecords(batch.Notes, modules); err != nil {
+	if err = a.setRecords(activeMemories(ctx, prefs, batch.Notes), modules); err != nil {
 		return err
 	}
 	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, deliveryLock)
@@ -775,12 +840,11 @@ func (a *providerAccess) publish(
 }
 
 func syncDestinations(
-	ctx context.Context,
+	cmd *cobra.Command,
 	prefs config.Settings,
 	open OpenStore,
 	to string,
-	apply, jsonOut bool,
-	out io.Writer,
+	topics, apply, jsonOut bool,
 ) error {
 	if to == "" || jsonOut {
 		return errors.New("use --to PROVIDERS and optionally --apply without --json")
@@ -789,7 +853,12 @@ func syncDestinations(
 	if to != "none" {
 		tools = strings.Split(to, ",")
 	}
-	p, err := PrepareConnections(ctx, prefs, open, tools)
+	var source *bool
+	if cmd.Flags().Changed("claude-topics") {
+		source = &topics
+	}
+	ctx, out := cmd.Context(), cmd.OutOrStdout()
+	p, err := PrepareConnections(ctx, prefs, open, tools, source)
 	if err != nil {
 		return err
 	}

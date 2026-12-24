@@ -8,7 +8,7 @@ Cairn keeps a searchable history of decisions you want to reuse. Start with a ph
 
 Check `cairn --version`. This guide follows `main`. If you use 0.1.0, see the [versioned guide](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md). Install via [Homebrew](releases/homebrew.md#install) or [verify a manual download](releases/README.md#choose-a-download).
 
-**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database. Back up the matching library too. Version 0.2.0 rejects schema 8 and v2 module manifests.
+**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database. Back up the matching library too. Version 0.3.0 cannot open schema 9. Version 0.2.0 rejects schema 8 and v2 module manifests.
 
 ### Try a release candidate
 
@@ -40,8 +40,11 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | --- | --- |
 | Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review and choose **Apply**. |
 | Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
-| Edit or delete a note | Open the memory, then press **Enter** for actions. Expand identical sources before changing one copy. |
+| Edit or remove a note | Open the memory, then press **Enter** for actions. Choose **Remove on this machine** or [**Retire from my library**](#retire-a-memory). Expand identical sources before changing one copy. |
+| Compare or restore a version | Open a memory in **Memories → Enter → History**. Choose an earlier version to compare or restore. |
 | Check what Codex can receive | **Agents → Codex → Memories for Codex**. Check **Excluded memories** for missing entries and **Installed skills** for verified installations. |
+| Compare two agents | Open **Agents → Compare**. Choose **From** and **To**, then open a count to inspect the differences. |
+| Fix a broken project connection | In the affected checkout, open **Project connections** under **Needs attention**. Review the proposed repair or press **Esc** to leave it for later. |
 | Check what originated in Codex | **Agents → Codex → Memories from Codex**. Generated stores stay private. Use a reviewed Markdown excerpt or the [optional command](providers/command.md). |
 | Import skills or rules | **Local → Import files**. Select a provider, review the scan and choose the files to bring into Local. |
 | Follow a shared collection | **Add source**. A single repository or folder can supply multiple modules. |
@@ -51,9 +54,49 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | Export, back up or schedule | **Settings → Backup & automation**. [Choose a destination](backup.md). |
 | Change import sources | **Settings → Import sources & storage**. Review the provider selection before saving. |
 
+## Review memory history
+
+Open a single memory, press **Enter** and choose **History**. Expand grouped sources first. Versions appear newest first. Select a version and choose **Compare with** to see a diff. **Restore** previews the text and eligible recipients. **Esc** cancels. Applying creates a new version under the current permissions. Connected agents can receive it after sync in future sessions.
+
+```sh
+cairn memory history ID
+cairn memory history ID --diff 1,3
+cairn memory history ID --restore 1
+cairn memory history ID --restore 1 --approve CODE
+cairn memory history ID --clear
+```
+
+Use the version numbers shown for that memory. For a subscription, use `alias/module/entry` as the ID. Several private corrections can share a source revision. Restoring one creates another private correction and leaves the publisher’s files unchanged. Check both startup recipients and **Project recall** before approving a restore. A change to checkout access requires a fresh review.
+
+History remains in the private database until cleared or the local note is deleted. **Clear previous versions** keeps the current version. To confirm a CLI clear, repeat it with `--approve CODE` from its preview. Clearing history leaves source agreements, module rollback data, previous backups and existing conversations intact. Ordinary note exports contain the current version only. Upgrades preserve the available text and flag gaps in older history.
+
+## Compare two agents
+
+Open **Agents → Compare**. With Claude Code as **From** and Codex as **To**, Cairn starts with the memories available to Claude and the skills it can verify are installed for Claude. Choose **Reverse direction** to find items only Codex has. **Refresh** checks local state without syncing.
+
+* **Shared** means both agents can receive the memory or both skill installations were verified. Open a memory to compare the current revision with the last one sent to each startup hook. **Ready** means the current revision is waiting for startup. Older receipts may lack a revision number. A delivery receipt cannot tell you whether the model used a memory.
+* **Missing** includes disconnected agents, broken startup hooks and unverified installations. **Excluded** covers filters and sharing choices. **Incompatible** means Cairn cannot preserve a skill at that destination. An offline or incomplete inventory can omit items.
+* Open a difference and press **Enter** when a review is offered. Check the proposed recipients before approving. Press **Esc** to keep existing access. To undo a sharing change, restore the previous filter or recipient selection and check a new session.
+
+Run `cairn agent compare claude codex` for the same check. Add `--json` for counts, qualified IDs, source, project, revision and delivery details. Both formats omit memory text and private paths. Project and module names can still identify private work.
+
+Open a module’s **Skills** to check which agents have the approved files. **Older copy** means an earlier installation is still in place. Check that Cairn can write its backup directory and run `cairn sync` again. **Blocked** means you should check the provider directory for local edits, permission changes or a conflicting skill name. Save any personal changes before moving the conflicting copy. A skill issue leaves startup memories available.
+
+## Preview startup context
+
+Open **Agents**, select a connected agent and choose **Startup context**. The first row shows the encoded response size. Open it for the per-memory breakdown. By default every eligible memory across projects is included. Set a byte limit or select memories in the order you want them considered first. Review the result before saving. **Clear limit and order** restores the default for that agent.
+
+Use `cairn agent context codex` to preview without recording delivery. Try `cairn agent context codex --bytes 8000 --first ID,ID` with the IDs shown in the preview. Add `--apply` to save on this machine or use `--clear --apply` to reset. Add `--json` for IDs, revisions and byte counts without memory text.
+
+The count includes the client wrapper, escaping and newlines. After priorities, Cairn tries the remaining eligible memories in ID order. When a whole record will not fit, Cairn defers it and tries the next one. A deferred memory remains searchable with the same permissions. **Deferred** in a memory’s details refers to the last startup. The preview shows what would fit now.
+
+Clients may shorten a response. [Codex](https://learn.chatgpt.com/docs/hooks#large-hook-output) defaults to about 2,500 visible tokens per hook and [Claude Code](https://code.claude.com/docs/en/hooks) may preview strings over 10,000 characters. Neither count maps directly to bytes.
+
 ## Sync to your providers
 
-On first launch, Cairn offers to send memories to the providers you just selected. On an existing installation or a restored machine, open **Agents**, select an agent and choose **Connect** or **Change access**. This works from any directory.
+On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents**, select an agent and choose **Connect** or **Change access**. This works from any directory.
+
+On first launch, clearing Claude also turns off topic import unless you already chose an import setting. To send Claude Code topics only to Codex and Antigravity, select those two agents, leave Claude unchecked and tick **Import Claude topics** on the last row. Check the incoming count before connecting. Press **p** to keep the import private instead.
 
 1. Choose who receives memories on **this machine**. Press **Space** to toggle. Each agent starts with all eligible notes across projects. To limit one, press **c**, open **Only projects**, select with **Space** and press **Enter**. Press **Esc** to return.
 2. Press **Enter** to review the selection and count for each agent. **y** connects them and includes future matches. **Esc** goes back. Cairn saves all eligible local notes to your dotfiles, even those filtered out for an agent. Anyone with access to your dotfiles can read the copies. Hosted models may receive the notes sent to their clients.
@@ -72,11 +115,11 @@ Run `cairn sync` to refresh the library. You can save a filter before connecting
 
 ```sh
 cairn filters antigravity --only-project garden --apply
-cairn sync --to codex,antigravity
-cairn sync --to codex,antigravity --apply
+cairn sync --to codex,antigravity --claude-topics
+cairn sync --to codex,antigravity --claude-topics --apply
 ```
 
-Cairn publishes eligible changes on refresh and when saving a memory. Future sessions use the latest synced copies. To stop, use **g** → **x** → **Enter** → **y** or `cairn sync --to none --apply`. Copies and disabled hook entries remain. You can remove the `cairn agent portable` entries in [your provider settings](providers/README.md). Removing a connected Claude also stops automatic topic import. A separate private import selection stays private. Project access has separate controls.
+Cairn publishes eligible changes on refresh and when saving a memory. Future sessions use the latest synced copies. To stop delivery, use **g** → **x** → **Enter** → **y** or `cairn sync --to none --apply`. Copies and disabled hook entries remain. You can remove the `cairn agent portable` entries in [your provider settings](providers/README.md). Removing a connected Claude stops automatic topic import by default. An independent topic selection can continue privately. To stop reading topics, clear **Import Claude topics** or pass `--claude-topics=false` with `--to`. Project access has separate controls.
 
 ```sh
 cairn filters codex --only-project @personal
@@ -85,7 +128,21 @@ cairn filters codex --json
 cairn sync --json
 ```
 
-A filter command replaces that agent's selection. Review the full set before adding `--apply`. Use `--clear --apply` to allow every eligible note again. For a regular refresh while Cairn is closed, see [background sync](backup.md).
+Memory selectors replace that agent's previous memory selection. Review the full set before adding `--apply`. Use `--clear --apply` to allow every eligible note again. **Pending next refresh** means a matching topic still needs importing or publishing. Offline previews count approved copies only.
+
+In **Agents → Codex → Memory filters**, choose **Pause memory delivery** to stop new startup deliveries and recall. Imports, portable copies, approved skills and other recipients continue. **Resume memory delivery** needs an online check. Existing sessions can retain earlier notes.
+
+Cairn keeps older skill restrictions on upgrade. **Only skills** (`--only-skill`) replaces previous skill filters with the approved skills you select. **Exclude skills** (`--skill`) adds exclusions to the current selection. **All approved module skills** (`--clear-skills`) clears the skill filters. Every agent that reads a shared skill directory needs access. Review the affected readers before saving.
+
+```sh
+cairn filters codex --pause --apply
+cairn filters codex --resume --apply
+cairn filters codex --only-skill team/go-standards/check-migrations
+cairn filters codex --only-skill team/go-standards/check-migrations --apply
+cairn filters codex --clear-skills --apply
+```
+
+For a regular refresh while Cairn is closed, see [background sync](backup.md).
 
 ### Your local module
 
@@ -115,10 +172,54 @@ Replace the example repository and identifiers with your own. Repeat a reviewed 
 
 Downloaded content stays private. Only the [module references](architecture/manifest.md#subscriptions-in-v2) travel in the portable manifest. A restored machine waits for approval before fetching or delivering them. The next startup can use the last verified revision even if the Git host is offline.
 
+If an update stops between saving a revision and approving its local copy, the affected module stays out of startup. Run `cairn sync` to retry. Cairn verifies the saved revision and keeps any restrictions you added while offline. Unchanged modules remain available.
+
+To remove a recipient, open the module’s **Sharing** page, deselect the agent and choose **Review**. Use **Skills → Stop including skills** to withdraw managed skills while keeping memory delivery. Both changes work during a database outage without contacting the source. Existing sessions may keep earlier context. Check edited skill files manually. A shared skill directory requires approval from every reader.
+
+```sh
+cairn module share team/style --to codex
+cairn module share team/style --to none
+cairn module disable-skills team/style
+```
+
+Each command previews a separate change. Repeat it with the displayed `--approve CODE` to save. Adding recipients requires the database. To include skills again, reconnect to the source and choose **Skills → Review skills from source**.
+
+By default, Cairn accepts compatible memory updates automatically. Choose **Review each memory revision** before **Review selection**, or add `--review-revisions` to both preview and approval with `source add` or `source review --fetch`. This choice stays on this machine. Changed memories remain searchable at the last accepted revision and are withheld from new sessions until you review them in **Source & updates**. Other approved memories continue to sync.
+
+Change the policy for one module in **Source & updates** or preview `cairn module review-revisions team/style` or `cairn module auto-update team/style` and repeat with `--approve CODE`. Returning to automatic updates leaves existing changes pending. Skill approvals are separate.
+
+On a new machine, open a module marked **review source** and choose **Source & updates → Review source**. Check the host and saved selection before fetching. For a local source, choose its folder on this machine. Review the revision and recipients before connecting. **Esc** cancels the review. Disabled modules stay off.
+
+```sh
+cairn source review team/style
+cairn source review team/style --fetch HOST_CODE
+cairn source review team/style --fetch HOST_CODE --approve REVISION_CODE
+```
+
+Replace `team/style` with the key from `cairn module list`. Use the codes printed at each step. For a local source, add `--folder /absolute/path/to/catalogue` to both commands with `--fetch`. Only agents already [approved on this machine](#sync-to-your-providers) can receive the selected content.
+
 - Open a module’s **Sharing** to review its recipients. Check the effect on approved skills before applying. **Skills** shows installations and lets you review changes from the source.
 - Open **Source & updates** to inspect the revision, review pending changes, pause refresh, roll back, disable or remove a module. Pausing refresh keeps approved content available. Check for edited copies if Cairn reports manual cleanup.
 - Open a module memory and press **Enter** for actions. Corrections stay on this machine and can reach approved agents. **Exclude** hides the entry. **Copy to Local** creates an independent copy that survives removing the module.
 - To publish your own collection, see [module catalogues](architecture/catalogue.md). To move local notes and selected references to another machine, see [backup and export](backup.md).
+
+## Temporary memories
+
+Open a Local memory, press **Enter** for actions and choose **Memory expiry**. Memories stay permanent until you choose an end time, a local release tag or a branch merge. Review the event, affected agents and restore behaviour before saving. Open **Local → Archive** to review expired or withheld memories. Select a new end condition to extend a note or **Make permanent** to remove it. Current access settings still apply.
+
+```sh
+cairn memory expiry ID --at 2030-04-01T09:00:00+01:00
+cairn memory expiry ID --release v1.2.0
+cairn memory expiry ID --branch feature --target main
+cairn memory archive
+cairn memory expiry ID --reactivate
+```
+
+Repeat the selected change with `--approve CODE` from the preview. Dates use the specified instant on every machine. Git events require a project and a reviewed local checkout. The tag must point to a commit. A merge requires the source branch to be an ancestor of the target, including fast-forward. A squash merge alone cannot establish that. Missing tags, deleted branches or rewritten history leave the event unresolved. A missing or replaced checkout withholds the memory until you review the binding. Startup never fetches Git objects.
+
+Reviewing the same Git condition in a new checkout saves evidence on this machine only. The portable revision stays unchanged. If a newer synced revision shortens a deadline and there are no local edits, Cairn accepts the earlier date. Extending or removing the deadline requires review.
+
+Once Cairn observes expiry, the memory leaves normal search, recall and startup on that machine. Restoring a backup retains the condition. Existing conversations, source files and previously exported copies stay in place.
 
 ## Automatic memory sync
 
@@ -139,6 +240,16 @@ A changed source updates a clean copy. Portable changes require a newer revision
 If an older release already brought back a note, select it in **Memories**, press **d**, review the text and confirm with **y**. The portable file stays in place.
 
 For scripts, `cairn sync --json` reports new, updated, unchanged and skipped inputs. Check `conflicts` for IDs and `vault_conflicts` for the Obsidian count. Help and detection leave memories alone.
+
+## Review library health
+
+Choose **Library health** on Overview to check all projects and modules on this machine. Or run `cairn memory health --json` for counts without private text. The check uses local rules and the last available module snapshots. It does not merge notes or change who receives them.
+
+* **Exact duplicates** have identical text, scope and restrictions.
+* **Possible conflicts** include different values for the same preference in overlapping scopes. A personal default and a project override can both be intentional.
+* **Stale memories** include source changes awaiting review and notes with a line such as `Review by: 2026-06-01` once that date arrives in UTC.
+
+Choose **View comparison** to see the reason, sources, revisions and eligible agents. **Keep both** and **Dismiss** apply to those revisions on this machine. Find them under **Reviewed** to reopen them. To change a memory, open its individual entry and press **Enter** for actions.
 
 ## Bring in existing memories
 
@@ -165,7 +276,7 @@ For a partial Claude Code scan, open **Scan details** to review skipped items. Y
 3. **Enter** previews one group. Check the destination, scope and changes. Notes go to **Private Memories** and configuration to **Portable Library**. Press **d** to change the duplicate policy, **y** to confirm that group or **Esc** to go back.
 4. Press **t** for totals by destination. Scroll with the arrows, **PgUp** or **PgDn**. **Esc** returns to the list. Once every group is complete or removed, press **Enter** on a completed row to open its destination.
 
-If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves other new items pending. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to **Import files**. Scan again. Removing a completed row preserves its results and totals. Leaving **Import files** clears pending selections. Importing never installs a skill or pushes to Git.
+If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves all new items and possible duplicates in that group pending. You can still approve other groups. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to **Import files**. Scan again. Removing a completed row preserves its results and totals. Leaving **Import files** clears pending selections. Importing never installs a skill or pushes to Git.
 
 ## Switch agents
 
@@ -207,6 +318,20 @@ cairn setup claude:capture codex:startup antigravity:memory
 ```
 
 Memory access covers the checkout. Codex and Antigravity share a skill file. Other project skills stay untouched. If a custom hook blocks setup, choose `memory` for that agent and run `cairn sync` yourself. Check hook trust in each client and start a fresh session. Run `cairn agent status` to confirm the saved approvals.
+
+### Repair a project connection
+
+Open Cairn in the checkout. If a previously approved skill or hook is missing or has changed, open **Project connections** under **Needs attention** and choose **Review Codex repair** for Codex. Check the file changes and access level, then select **Apply**. Cairn leaves custom files in place. Review client trust in `/hooks` if a hook was restored and start a new session.
+
+For a scriptable check, inspect `state` and each agent's `attention` in the status report. Use the code from the preview for the same checkout.
+
+```sh
+cairn agent status --json
+cairn agent repair codex
+cairn agent repair codex --approve CODE
+```
+
+Reopen **Switch agent** to review a previous project, a replacement checkout or changed storage. You may need to select an older custom project label once after upgrading. **Disconnect checkout** revokes project access for all agents there. It leaves files, private memories and machine-wide [provider sync](#sync-to-your-providers) in place.
 
 ### Project memory access
 
@@ -354,7 +479,7 @@ Return to the list with **Esc** and choose a decision.
 
 Confirm with **y** to update only the private database. When you start from Overview, Cairn refreshes the list and highlights the next item, including any pending Obsidian changes. Press **Enter** to inspect it. When the list is empty, Cairn returns to Overview.
 
-If either version changed before you confirmed, reopen **x**. Check the original path, permissions and scope for unavailable or blocked sources. For a manual excerpt, reselect the original file with **i** then **f**. Use a different filename for an unrelated excerpt.
+If either version or the private database changed before you confirmed, reopen **x**. Check the original path, permissions and scope for unavailable or blocked sources. For a manual excerpt, reselect the original file with **i** then **f**. Use a different filename for an unrelated excerpt.
 
 ### Review from the command line
 
@@ -380,7 +505,9 @@ For automatic delivery, use **g** on Overview to [sync to your providers](#sync-
 | **Obsidian** | A [Markdown note](providers/obsidian.md#publish-a-memory) in the connected folder. A vault sync service may share it further. |
 | **e** then a provider | Explicitly export active instructions that can influence future sessions. |
 
-Only project instruction export needs a repository directory. Check scope, activation, path and diff before pressing **y**. **Esc** cancels. Cairn backs up changes and updates only its marked block on subsequent shares. External edits to the block stop the write. Repeat sharing to send a later edit.
+Only project instruction export needs a repository directory. Check scope, activation, path and diff before pressing **y**. **Esc** cancels. Cairn backs up changes and updates only the selected block. Repeat sharing to send a later edit. Ordinary sync leaves these files alone.
+
+Cairn remembers each confirmed destination privately. A removed block, another machine’s update or an existing block with no local record needs a fresh review. If the block was edited by hand, check the comparison and resolve the edit in the provider file first. If the file was saved but tracking failed, repeat the export and confirm the matching block without rewriting it.
 
 | Provider | Project guidance | Personal guidance under home |
 | --- | --- | --- |
@@ -391,6 +518,16 @@ Only project instruction export needs a repository directory. Check scope, activ
 | Kiro v3 | `.kiro/steering/cairn.md` | `.kiro/steering/cairn-personal.md` |
 
 Other clients may read project `AGENTS.md`. Cursor requests always-on attachment. Check activation in your client. Directory-specific notes and incompatible targets are excluded. Personal Claude and Codex writes require default profile paths.
+
+### Retire a memory
+
+**Remove on this machine** leaves the portable copy available elsewhere. **Retire from my library** stops future startup delivery, recall and search on this machine. It removes the managed copy and records the retirement in `.cairn`. For a subscribed memory, use **Exclude**.
+
+Run `cairn memory retire ID` to check the revision, startup recipients, project recall and portable copy. Repeat with `--approve CODE` after review. Include `--clear-history` in both commands to clear this machine’s private revision history. You can also use that option after retirement.
+
+Run `cairn sync` with the original library to retry an interrupted cleanup. If you switch to another copy of the library, Cairn keeps the retired memory hidden. It only removes a matching file on refresh if you have approved automatic copies to that library on this machine.
+
+Share the updated library as usual. Cairn never pushes this change automatically. Offline machines keep their copies until they receive and sync the updated library. Existing conversations, original agent files, Git history and old backups remain. If another machine has an independent edit, review it in `cairn conflicts`. Save it as a separate memory to keep it before retiring that revision.
 
 ### Restore on another machine
 
@@ -441,7 +578,11 @@ Without `--project`, list, search and backup select personal notes. Use `cairn m
 
 ## Preferences that travel with you
 
-`~/.cairn/settings.toml` contains the schema version, theme and ordered provider list. In **Settings**, press **Enter** to edit or **r** to reset. To choose another library, press **c** on Overview, enter its directory, select providers with **Space**, then **Ctrl+S** and **y**.
+`~/.cairn/settings.toml` contains the schema version, theme, ordered provider list and optional `claude_topics` setting. Older settings import topics when Claude is in the provider list. An explicit import choice is independent of project access.
+
+In **Settings**, press **Enter** to edit or **r** to reset. To choose another library, press **c** on Overview, enter its directory, select providers with **Space**, then **Ctrl+S** and **y**.
+
+Resetting **Providers** pauses project access. On a machine with previous checkout approvals, connecting agents for startup sync or importing privately keeps that access paused. To resume it, explicitly select the project providers in **Settings**.
 
 | Task | Command |
 | --- | --- |
@@ -449,7 +590,8 @@ Without `--project`, list, search and backup select personal notes. Use `cairn m
 | Set the theme | `cairn settings set theme heather` supports `auto`, `heather`, `ocean` or `plain`. |
 | Replace the provider list | `cairn settings set providers kiro,cursor,antigravity` |
 | Stop automatic provider delivery | `cairn sync --to none --apply` |
-| Disable import sources | `cairn settings set providers none` writes an empty list. Version 0.1.0 rejects this setting. See [rollback guidance](architecture/storage.md#rolling-back). |
+| Pause project access for all providers | `cairn settings set providers none` writes an empty list. An explicit Claude topic choice stays in effect. Version 0.1.0 rejects the empty list. See [rollback guidance](architecture/storage.md#rolling-back). |
+| Stop both startup delivery and Claude topic import | `cairn sync --to none --claude-topics=false --apply` |
 | Set the active project locally | `cairn settings set project "demo=$HOME/src/demo"` |
 | Return to personal scope | `cairn settings reset project` |
 
@@ -501,7 +643,7 @@ Plain `cairn import` writes to `.cairn`. **Check scripts and private content you
 
 - `--report` explains each action. `--dry-run` shows proposed text. Add `--json` for a structured report or a dry-run path list.
 - Duplicate checks compare content, kind, scope and restrictions, including within a selection. A skill counts as one bundle with assets and executable bits. Press **d** in review or add `--keep-duplicates` to include copies.
-- Resolve conflicts or deselect affected items and rescan. When satisfied, repeat the dry run without `--dry-run`. Cairn rechecks the source and library and backs up changed manifests locally.
+- A conflict blocks the selection. The report keeps each item’s action and marks new items and duplicates as `pending conflict review` in the reason. Resolve conflicts or deselect affected items and rescan. When satisfied, repeat the dry run without `--dry-run`. Cairn rechecks the source and library and backs up changed manifests locally.
 
 ### Additional providers
 

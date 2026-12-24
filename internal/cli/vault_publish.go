@@ -34,7 +34,7 @@ type VaultPublication struct {
 
 // CanPublish reports whether a connection covers a memory's scope.
 func (p VaultPlan) CanPublish(n models.Memory) bool {
-	return p.Connected() && p.prior.Storage == p.prefs.StorageID() &&
+	return n.Expiry == nil && p.Connected() && p.prior.Storage == p.prefs.StorageID() &&
 		n.Scope == (models.Scope{Project: p.prior.Project})
 }
 
@@ -92,6 +92,9 @@ func (p VaultPlan) publication(
 		return VaultPublication{}, errors.New("memory changed, reopen Memories")
 	}
 	if !p.CanPublish(n) {
+		if n.Expiry != nil {
+			return VaultPublication{}, errors.New("a vault file cannot preserve a memory expiry")
+		}
 		return VaultPublication{}, errors.New("choose a memory in the connected scope and storage")
 	}
 	folder, err := p.checkFolder()

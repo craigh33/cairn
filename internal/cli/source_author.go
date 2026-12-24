@@ -86,6 +86,9 @@ func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, o
 	if err != nil {
 		return err
 	}
+	if slices.ContainsFunc(items, func(item models.Artifact) bool { return item.Expiry != nil }) {
+		return errors.New("a published module cannot verify a private memory expiry")
+	}
 	p := modules.Publication{Dir: dir, ID: o.module, Name: o.name, Entries: items, Remove: o.remove, Repair: o.repair}
 	draft, err := p.Prepare(ctx)
 	if err != nil {

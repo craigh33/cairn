@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -83,34 +84,73 @@ type reader struct {
 	files, size int
 }
 
-// Fetch lists the declared modules and reads only selected IDs. Use ["*"] for
-// all modules and nil for the catalogue and manifest counts alone. A Git source reads committed
-// bytes. Use Check to inspect an author's uncommitted files.
-func Fetch(ctx context.Context, repo, ref, subdir string, selected []string) (Snapshot, error) {
+// Source reads catalogues from one resolved Git revision or a local folder.
+type Source struct {
+	dir      string
+	git      *gitTree
+	deadline time.Time
+}
+
+// Open resolves a repository and ref once. Call Close after the last catalogue.
+func Open(ctx context.Context, repo, ref string) (*Source, error) {
 	if err := ctx.Err(); err != nil {
-		return Snapshot{}, err
-	}
-	if subdir != "" && !safePath(subdir) {
-		return Snapshot{}, errors.New("invalid catalogue subdirectory")
+		return nil, err
 	}
 	address, local, err := repository(repo)
 	if err != nil {
-		return Snapshot{}, err
+		return nil, err
 	}
 	if local && !gitSource(address) {
 		if ref != "" {
-			return Snapshot{}, errors.New("a folder has no Git ref")
+			return nil, errors.New("a folder has no Git ref")
 		}
-		return (&reader{ctx: ctx, dir: address, base: subdir}).read(selected)
+		return &Source{dir: address}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
 	defer cancel()
 	tree, err := fetchGit(ctx, address, ref, local)
 	if err != nil {
+		return nil, err
+	}
+	deadline, _ := ctx.Deadline()
+	return &Source{dir: filepath.Join(tree.dir, "selected"), git: tree, deadline: deadline}, nil
+}
+
+// Close releases temporary Git storage. A user's local folder is never removed.
+func (s *Source) Close() error {
+	s.dir = ""
+	if s.git != nil {
+		return os.RemoveAll(s.git.dir)
+	}
+	return nil
+}
+
+// Read verifies one catalogue independently within the original fetch deadline.
+func (s *Source) Read(ctx context.Context, subdir string, selected []string) (Snapshot, error) {
+	if s.dir == "" || subdir != "" && !safePath(subdir) {
+		return Snapshot{}, errors.New("invalid catalogue directory")
+	}
+	if s.git != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, s.deadline)
+		defer cancel()
+	}
+	return (&reader{ctx: ctx, dir: s.dir, base: subdir, git: s.git}).read(selected)
+}
+
+// Fetch lists the declared modules and reads only selected IDs. Use ["*"] for
+// all modules and nil for the catalogue and manifest counts alone. A Git source reads committed
+// bytes. Use Check to inspect an author's uncommitted files.
+func Fetch(ctx context.Context, repo, ref, subdir string, selected []string) (Snapshot, error) {
+	if subdir != "" && !safePath(subdir) {
+		return Snapshot{}, errors.New("invalid catalogue subdirectory")
+	}
+	source, err := Open(ctx, repo, ref)
+	if err != nil {
 		return Snapshot{}, err
 	}
-	defer os.RemoveAll(tree.dir)
-	return (&reader{ctx: ctx, dir: filepath.Join(tree.dir, "selected"), base: subdir, git: tree}).read(selected)
+	defer source.Close()
+	return source.Read(ctx, subdir, selected)
 }
 
 // Check validates a local catalogue or a standalone module including uncommitted edits.

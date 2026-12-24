@@ -12,6 +12,8 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 )
 
+const localTool = "cairn"
+
 // Store persists batches atomically, comparing each expected revision.
 type Store interface {
 	Get(context.Context, string) (models.Memory, error)
@@ -26,10 +28,19 @@ type Change struct {
 }
 
 // Memories manages reviewed notes.
-type Memories struct{ store Store }
+type Memories struct {
+	store   Store
+	retired map[string]models.Retirement
+}
 
 // NewMemories binds a note service to its backing store.
 func NewMemories(store Store) Memories { return Memories{store: store} }
+
+// WithRetirements applies the current library's withdrawn identities to an import review.
+func (s Memories) WithRetirements(retired map[string]models.Retirement) Memories {
+	s.retired = retired
+	return s
+}
 
 // Add creates a new inactive note in the requested scope.
 func (s Memories) Add(ctx context.Context, scope models.Scope, content string) (models.Memory, error) {
@@ -44,7 +55,7 @@ func (s Memories) Add(ctx context.Context, scope models.Scope, content string) (
 			Kind:   models.Note,
 			Scope:  scope,
 			Path:   path + id + ".md",
-			Source: models.Origin{Tool: "cairn", Format: "markdown"},
+			Source: models.Origin{Tool: localTool, Format: "markdown"},
 		},
 	}
 	return s.save(ctx, note, content)

@@ -19,6 +19,8 @@ Use `claude` for Claude Code. To allow personal saves, preview again with `--wri
 
 Cursor can also search the Claude skills directory. Check its skill list before enabling the command if you use both clients. The Claude command contains no notes. It runs with the permissions you grant to Claude.
 
+In disposable Linux arm64 profiles, Claude Code 2.1.352 and Codex CLI 0.179.0 included the command body in the first request only on explicit invocation. A synced note reached both clients before installation, while installed and after removal. The local endpoint requested no tool calls.
+
 [Codex](https://developers.openai.com/codex/skills/) uses `allow_implicit_invocation: false`. Codex CLI 0.179.0 listed the client-specific path in an isolated profile. Check discovery on other versions. [Claude Code](https://code.claude.com/docs/en/skills) uses `disable-model-invocation: true`. Cairn skips clients where manual-only invocation is unverified, including [Antigravity](https://antigravity.google/docs/skills/). A project skill can share the name. Check its path before selecting it.
 
 ## Ask explicitly
@@ -45,4 +47,15 @@ A repeated request cannot overwrite a later correction or restore a deleted comm
 cairn skill disable codex --apply
 ```
 
-This revokes command access on this machine. It leaves the manual files in place. Automatic memory delivery and existing notes are unchanged.
+This revokes command access on this machine and leaves the files in place. Automatic memory delivery and existing notes are unchanged.
+
+## Remove command files
+
+Open **Agents → Codex → Optional Cairn command → Remove command files** or run the preview and check the paths before applying.
+
+```sh
+cairn skill remove codex
+cairn skill remove codex --apply
+```
+
+Use `claude` for Claude Code. Removal revokes command access first, even when the database is offline. It also works after disabling the command. Cairn keeps edited, linked and pre-existing bundles, including older installations without proof of ownership. Check the reported directory manually if cleanup is needed. Start a new session to check discovery.

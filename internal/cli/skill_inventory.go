@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path"
@@ -11,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/craigh33/cairn/internal/config"
-	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
@@ -19,9 +17,12 @@ import (
 
 // ModuleSkill describes a stored skill and the agents with verified installations.
 type ModuleSkill struct {
-	Key       string
-	Entry     models.Entry
-	Installed []string
+	Key        string
+	Entry      models.Entry
+	Installed  []string
+	Stale      []string
+	Blocked    []string
+	recipients []string
 }
 
 // ModuleSkills lists local and accepted module skills without applying changes.
@@ -57,58 +58,72 @@ func (l *moduleLibrary) skills(ctx context.Context, prefs config.Settings) ([]Mo
 		}
 		for id, entry := range sub.State.Current.Entries {
 			if entry.Kind == models.Bundle && !sub.State.Excluded[id] {
-				items = append(items, ModuleSkill{Key: sub.key(), Entry: entry.Entry})
+				items = append(items, ModuleSkill{Key: sub.key(), Entry: entry.Entry, recipients: sub.Choice.Providers})
 			}
 		}
 	}
 	slices.SortFunc(items, func(a, b ModuleSkill) int {
 		return strings.Compare(a.Key+"/"+a.Entry.Path, b.Key+"/"+b.Entry.Path)
 	})
-	data, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(moduleReceipts)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
+	if len(l.items) == 0 {
 		return items, ctx.Err()
 	}
-	var receipts map[string]skillReceipt
-	if json.Unmarshal(data, &receipts) != nil || receipts == nil {
-		return nil, errors.New("review invalid module skill receipts")
-	}
-	home, err := os.UserHomeDir()
+	access, _, err := readAccess(prefs)
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(home)
+	state := moduleSkills{access: access}
+	if _, err = state.load(prefs); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(state.home)
 	if err != nil {
 		return nil, errors.New("cannot open provider home")
 	}
 	defer root.Close()
-	state := moduleSkills{home: home, receipts: receipts}
+	// Verify retained copies against the accepted version while proposals await review.
+	current := *l
+	current.items = slices.Clone(l.items)
+	for i := range current.items {
+		current.items[i].State.Pending = nil
+	}
+	state.desired(ctx, current, false)
 	for i := range items {
-		item := &items[i]
-		item.Installed = state.installed(ctx, root, item)
+		if items[i].Key != LocalModule {
+			state.installed(ctx, root, &items[i])
+		}
 	}
 	return items, ctx.Err()
 }
 
-func (s *moduleSkills) installed(ctx context.Context, root *os.Root, item *ModuleSkill) []string {
-	if item.Key == LocalModule {
-		return item.Installed
-	}
-	var tools []string
+func (s *moduleSkills) installed(ctx context.Context, root *os.Root, item *ModuleSkill) {
 	for _, tool := range config.Providers() {
 		dir := path.Join(skillRoot(tool), path.Base(item.Entry.Path))
-		prior, ok := s.receipts[dir]
-		if !ok || prior.Tool != tool || prior.Module != item.Key || prior.Entry != item.Entry.ID {
+		wanted := s.wanted[dir]
+		i := slices.IndexFunc(wanted, func(next skillInstall) bool {
+			return next.receipt.Module == item.Key && next.receipt.Entry == item.Entry.ID
+		})
+		if i < 0 {
 			continue
 		}
-		if _, owned := s.owned(ctx, root, dir, prior); owned {
-			tools = append(tools, skillReaders(tool)...)
+		readers := skillReaders(tool)
+		c := s.inspect(ctx, root, dir)
+		switch {
+		case len(c.previous) > 0 && !c.remove && len(wanted) == 1 && s.receipts[dir] != wanted[i].receipt:
+			item.Stale = append(item.Stale, readers...)
+		case c.blocked != "":
+			item.Blocked = append(item.Blocked, readers...)
+		case len(c.previous) > 0 && s.receipts[dir] == wanted[i].receipt:
+			item.Installed = append(item.Installed, readers...)
 		}
 	}
-	slices.Sort(tools)
-	return slices.Compact(tools)
+	item.Installed = slices.DeleteFunc(item.Installed, func(tool string) bool {
+		return slices.Contains(item.Stale, tool) || slices.Contains(item.Blocked, tool)
+	})
+	for _, list := range []*[]string{&item.Installed, &item.Stale, &item.Blocked} {
+		slices.Sort(*list)
+		*list = slices.Compact(*list)
+	}
 }
 
 func (s *ModuleSkill) checkLocal(ctx context.Context, prefs config.Settings) {

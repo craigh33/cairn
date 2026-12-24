@@ -19,12 +19,46 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+func TestRetireNote(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Discontinued guidance"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	for _, approve := range []bool{false, true} {
+		s.show("Discontinued guidance")
+		s.complete(s.press(tea.KeyEnter))
+		s.press(tea.KeyEnter)
+		s.show("Remove on this machine")
+		s.press(tea.KeyPgDown)
+		s.show("› Retire from my library")
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Retire from my library?")
+		s.show("Offline machines")
+		if approve {
+			s.complete(s.press('y'))
+		} else {
+			s.press(tea.KeyEsc)
+		}
+	}
+	s.show("Memory retired")
+	if strings.Contains(s.model.View().Content, "Discontinued guidance") {
+		t.Fatal("retired note still visible")
+	}
+}
+
 func TestMemoryRows(t *testing.T) {
 	s, home := fresh(t)
 	const dir = ".claude/projects/alpha/memory/"
 	fixture(t, home, dir+"topic.md", "---\nname: example\ndescription: Use local fixtures\n---\nKeep tests isolated.")
 	fixture(t, home, dir+"other.md", "---\nname: Another topic\n---\nMore details.")
 	fixture(t, home, dir+"third.md", "Check generated files")
+	fixture(t, home, dir+"fourth.md", "---\r\nmetadata: internal\r\n---\r\n# Check local changes\r\nDetails")
+	fixture(t, home, dir+"fifth.md", "---\nname: [\n---\nReview translations")
+	fixture(t, home, dir+"sixth.md", "---\nmetadata: internal\n")
 	s.complete(s.model.Init())
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
@@ -32,10 +66,12 @@ func TestMemoryRows(t *testing.T) {
 		s.model.Update(tea.WindowSizeMsg{Width: width, Height: 24})
 		s.show("Use local fixtures")
 		s.show("Another topic")
+		s.show("Check local changes")
+		s.show("Review translations")
 		s.show("Source claude · Private")
 		s.show("alpha-")
 		s.show("revision 1")
-		if strings.Contains(s.model.View().Content, "---") {
+		if strings.Contains(s.model.View().Content, "---") || strings.Contains(s.model.View().Content, "metadata:") {
 			t.Fatal("frontmatter shown in list")
 		}
 	}
@@ -173,7 +209,7 @@ func TestModuleDelivery(t *testing.T) {
 		s.press(tea.KeyDown)
 	}
 	s.press(tea.KeyEnter)
-	for range 3 {
+	for range 4 {
 		s.press(tea.KeyDown)
 	}
 	s.complete(s.press(tea.KeyEnter))
@@ -218,11 +254,19 @@ func TestModuleDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.complete(s.press(tea.KeyEnter))
-	s.show("codex · Withheld")
+	s.show("codex · Withheld · Source excluded")
 	s.press(tea.KeyEsc)
 	if strings.Contains(s.model.View().Content, "Sent to codex") {
 		t.Fatal("stale delivery after excluding the module")
 	}
+	fixture(t, home, "team/modules/onboarding/memories/decision.md", "Changed upstream")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Module change pending review")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Change pending review · Source & updates")
+	s.show("Use a local database for onboarding.")
 }
 
 func TestMemorySources(t *testing.T) {
@@ -242,7 +286,7 @@ func TestMemorySources(t *testing.T) {
 	s.model.Update(tea.PasteMsg{Content: dir})
 	s.complete(s.press(tea.KeyEnter))
 	s.press(' ')
-	for range 3 {
+	for range 4 {
 		s.press(tea.KeyDown)
 	}
 	s.complete(s.press(tea.KeyEnter))

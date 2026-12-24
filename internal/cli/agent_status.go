@@ -3,9 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -13,6 +16,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -20,18 +24,25 @@ import (
 // No client is started and no private memories are read.
 type ProjectSetup struct {
 	Project string       `json:"project"`
+	State   string       `json:"state"`
 	Granted bool         `json:"grant_saved"`
 	Access  bool         `json:"access"`
 	Agents  []AgentSetup `json:"agents"`
+
+	grant projectGrant
 }
 
 // AgentSetup separates file checks from the permission to run each hook.
 type AgentSetup struct {
-	Tool    string `json:"tool"`
-	Skill   string `json:"skill"`
-	Hook    string `json:"hook"`
-	Startup bool   `json:"startup_approved"`
-	Capture bool   `json:"capture_approved"`
+	Tool      string `json:"tool"`
+	Skill     string `json:"skill"`
+	Hook      string `json:"hook"`
+	Startup   bool   `json:"startup_approved"`
+	Capture   bool   `json:"capture_approved"`
+	Managed   bool   `json:"skill_managed"`
+	Attention string `json:"attention,omitempty"`
+
+	baseline []byte
 }
 
 const (
@@ -41,35 +52,148 @@ const (
 	fileMissing     = "missing"
 	fileChanged     = "changed"
 	fileUnavailable = "unavailable"
+	projectPrevious = "previous"
+	projectReplaced = "changed-checkout"
+	projectStorage  = "changed-storage"
 )
+
+// A checkout hint survives moving to a different project in the machine profile.
+// The grant remains the sole authority for access.
+type checkoutHint struct {
+	Project  string `json:"project"`
+	Checkout string `json:"checkout"`
+	Storage  string `json:"storage"`
+}
+
+func (w Workspace) checkoutHintPath() string {
+	return "checkouts/" + models.StableID(agentName, models.Scope{}, w.Repo) + ".json"
+}
+
+func (w Workspace) checkoutHint(prefs config.Settings) checkoutHint {
+	if checkPrivateState(prefs.PrivateDir) != nil {
+		return checkoutHint{}
+	}
+	data, found, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(w.checkoutHintPath(), setupFileLimit)
+	var hint checkoutHint
+	if err != nil || !found || json.Unmarshal(data, &hint) != nil || !models.ValidName(hint.Project) {
+		return checkoutHint{}
+	}
+	return hint
+}
+
+func (w Workspace) connectionState(prefs config.Settings, grant projectGrant) string {
+	if checkPrivateState(prefs.PrivateDir) != nil || len(grant.access) == 0 {
+		return fileUnavailable
+	}
+	raw, found, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(w.accessFile(), setupFileLimit)
+	if err != nil {
+		return fileUnavailable
+	}
+	if string(raw) == "off" {
+		return "disconnected"
+	}
+	if bytes.Equal(raw, grant.access) {
+		return projectPrevious
+	}
+	hint := w.checkoutHint(prefs)
+	switch {
+	case hint.Project != "" && hint.Checkout != grant.checkout:
+		return projectReplaced
+	case hint.Project != "" && hint.Storage != grant.storage:
+		return projectStorage
+	case found:
+		return fileChanged
+	default:
+		return "new"
+	}
+}
 
 func projectSetup(prefs config.Settings, w Workspace) ProjectSetup {
 	setup := ProjectSetup{Project: w.Project, Agents: []AgentSetup{}}
+	setup.grant, _ = w.grant(prefs)
 	setup.Granted = w.checkGrant(prefs) == nil
+	setup.State = fileCurrent
+	if !setup.Granted {
+		setup.State = w.connectionState(prefs, setup.grant)
+	}
 	plan := filesystem.NewPlan(w.Repo)
+	receipts := filesystem.NewPlan(prefs.PrivateDir)
 	for _, tool := range service.ProjectAgents() {
 		if !slices.Contains(prefs.Portable.Providers, tool) {
 			continue
 		}
 		w.Tool = tool
 		setup.Access = setup.Granted
-		a := AgentSetup{
-			Tool:    tool,
-			Startup: setup.Granted && w.hasStartup(prefs, tool, false),
-			Capture: setup.Granted && w.hasStartup(prefs, tool, true),
-		}
+		a := AgentSetup{Tool: tool}
 		skill := w.recallSkill()
 		file := path.Join(skill.Extensions["native.path"], "SKILL.md")
 		a.Skill = setupFile(plan, file, skill.Files[0].Data)
+		if setup.Granted {
+			mode, _, _ := receipts.ReadLimit(w.startupFile(tool), setupFileLimit)
+			a.Capture = bytes.Equal(mode, setup.grant.hook(tool, true))
+			a.Startup = a.Capture || bytes.Equal(mode, setup.grant.hook(tool, false))
+			id := "builtin-cairn-" + setup.grant.checkout
+			name := w.managedReceipt(w.Repo, id, tool, file)
+			a.baseline, a.Managed, _ = receipts.ReadLimit(name, setupFileLimit)
+		}
+		if a.Managed && a.Skill == fileCurrent && plan.CheckBundle(path.Dir(file), skill.Files, true) != nil {
+			a.Skill = fileChanged
+		}
 		expected := [][]byte{hookFile(tool, a.Capture).Data}
 		if !a.Startup {
 			// Disconnect leaves an unapproved capture template on disk.
 			expected = append(expected, hookFile(tool, true).Data)
 		}
 		a.Hook = setupFile(plan, hookPath(tool), expected...)
+		var changes []string
+		if a.Managed && a.Skill != fileCurrent {
+			changes = append(changes, "skill "+a.Skill)
+		}
+		if a.Startup && !a.HookCurrent() {
+			changes = append(changes, "startup hook "+a.Hook)
+		}
+		a.Attention = strings.Join(changes, ", ")
 		setup.Agents = append(setup.Agents, a)
 	}
+	if setup.Granted && !setup.Access {
+		setup.State = "paused"
+	}
 	return setup
+}
+
+// Attention returns the first relevant action on a previously connected checkout.
+func (p ProjectSetup) Attention() string {
+	if len(p.Agents) == 0 {
+		return ""
+	}
+	switch p.State {
+	case projectPrevious:
+		return "Review access before returning to " + p.Project + "."
+	case projectReplaced:
+		return "Checkout replaced. Review access in Switch agent."
+	case projectStorage:
+		return "Storage changed. Review access in Switch agent."
+	case fileChanged:
+		return "Checkout or storage changed. Review access in Switch agent."
+	}
+	for _, a := range p.Agents {
+		if a.Attention != "" {
+			return a.Tool + " · " + a.Attention
+		}
+	}
+	return ""
+}
+
+// Disconnect rechecks the checkout and approval before revoking project access.
+func (p ProjectSetup) Disconnect() error {
+	prefs, w, err := reviewProject()
+	if err != nil {
+		return err
+	}
+	if !p.Granted || !reflect.DeepEqual(p, projectSetup(prefs, w)) {
+		return errors.New("project or access changed, review again")
+	}
+	return w.disconnect(prefs)
 }
 
 func (p ProjectSetup) startupAgents() []string {
@@ -112,22 +236,18 @@ func (p ProjectSetup) Summary() string {
 		b.WriteString("Project memory access approved for this checkout.\n")
 	} else {
 		b.WriteString("Project memory access off. Use Switch agent to review access.\n")
+		if hint := p.Attention(); hint != "" {
+			fmt.Fprintln(&b, hint)
+		}
 	}
 	for _, a := range p.Agents {
 		fmt.Fprintf(&b, "\n%s · %s\n", a.Tool, a.Label())
 		fmt.Fprintf(&b, "  Skill file · %s\n", a.Skill)
-		if a.Skill != fileCurrent {
-			fmt.Fprintf(&b, "  Preview the skill with cairn switch %s --with-memory\n", a.Tool)
-		}
 		if a.Startup || a.Hook != fileMissing {
 			fmt.Fprintf(&b, "  %s · %s\n", hookPath(a.Tool), a.Hook)
 		}
-		if a.Startup && !a.HookCurrent() {
-			flag := "--on-start"
-			if a.Capture {
-				flag = "--capture"
-			}
-			fmt.Fprintf(&b, "  Review the hook file. Preview with cairn switch %s %s\n", a.Tool, flag)
+		if a.Attention != "" {
+			fmt.Fprintf(&b, "  Review with cairn agent repair %s. Custom files are preserved.\n", a.Tool)
 		} else if a.Startup {
 			b.WriteString("  Check trust in /hooks and start a fresh session.\n")
 		}
@@ -160,7 +280,8 @@ func (a AgentSetup) Label() string {
 	}
 }
 
-func inspectProject(ctx context.Context) (ProjectSetup, error) {
+// InspectProject checks the current checkout without opening a database or contacting a client.
+func InspectProject(ctx context.Context) (ProjectSetup, error) {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return ProjectSetup{}, err
@@ -181,7 +302,7 @@ func agentStatusCommand(out, diagnostics io.Writer) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&json, "json", false, "show machine-readable setup details")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		setup, err := inspectProject(cmd.Context())
+		setup, err := InspectProject(cmd.Context())
 		if err == nil {
 			if json {
 				err = writeJSON(out, setup)

@@ -206,6 +206,34 @@ func (p *Plan) Apply(backup string) error {
 	return p.applyAt(backup, nil)
 }
 
+// RemoveChecked removes only the reviewed regular file in the original directory.
+// A missing file is already clean when retrying an interrupted removal.
+func (p *Plan) RemoveChecked(name, digest string, expected os.FileInfo) error {
+	if name == "" && digest == "" {
+		return nil
+	}
+	if !models.ValidPath(name) || expected == nil {
+		return errors.New("invalid cleanup path")
+	}
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	dir, err := root.Stat(".")
+	if err != nil || !os.SameFile(dir, expected) {
+		return errors.New("cleanup directory changed")
+	}
+	data, found, err := read(root, name)
+	if err != nil || !found {
+		return err
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
+		return errors.New("managed file changed, check it before cleanup")
+	}
+	return root.Remove(name)
+}
+
 // ApplyExisting refuses to recreate a missing root or write through a swapped folder.
 func (p *Plan) ApplyExisting(backup string, expected os.FileInfo) error {
 	if expected == nil || !expected.IsDir() {

@@ -94,7 +94,7 @@ func TestConnections(t *testing.T) {
 			t.Fatal("preview wrote", name)
 		}
 	}
-	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"codex", "claude"})
+	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"codex", "claude"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,8 +111,107 @@ func TestConnections(t *testing.T) {
 	}
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
 	prefs = checkSyncProviders(t, "codex")
-	if slices.Contains(prefs.Portable.Providers, "claude") {
+	if prefs.Portable.ImportsClaudeTopics() || !slices.Contains(prefs.Portable.Providers, "claude") {
 		t.Fatal("still importing from a disconnected agent")
+	}
+}
+
+func TestPrepareConnections(t *testing.T) {
+	home := privateHome(t)
+	const topic = ".claude/projects/garden/memory/style.md"
+	write(t, home, topic, "Use native plants")
+	preview := runProject(t, 0, "sync", "--to", "codex,antigravity", "--claude-topics")
+	if !strings.Contains(preview, "1 eligible") || !strings.Contains(preview, "Import Claude Code") {
+		t.Fatal(preview)
+	}
+	checkSyncProviders(t)
+	runProject(t, 0, "sync", "--to", "codex,antigravity", "--claude-topics", "--apply")
+	checkSyncProviders(t, "codex", gravity)
+	for _, recipient := range []struct{ tool, event string }{
+		{"codex", startEvent},
+		{gravity, `{"hookEventName":"SessionStart","conversationId":"top","rootConversationId":"top"}`},
+	} {
+		if got := portableStart(t, recipient.tool, recipient.event); strings.Count(got, "Use native plants") != 1 {
+			t.Fatal("missing topic", recipient.tool)
+		}
+	}
+	for _, file := range []string{".claude/settings.json", "AGENTS.md", "CLAUDE.md"} {
+		if _, err := os.Stat(filepath.Join(home, file)); !os.IsNotExist(err) {
+			t.Fatal("unexpected write", file, err)
+		}
+	}
+	runProject(t, 0, "sync", "--to", "codex,antigravity", "--claude-topics=false", "--apply")
+	write(t, home, topic, "Use wild flowers")
+	runRefresh(t)
+	if strings.Contains(portableStart(t, "codex", startEvent), "Use wild flowers") {
+		t.Fatal("imported while disabled")
+	}
+	preview = runProject(t, 0, "sync", "--to", "codex", "--claude-topics")
+	if !strings.Contains(preview, "1 incoming") {
+		t.Fatal(preview)
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--claude-topics", "--apply")
+	checkSyncProviders(t, "codex")
+	if !strings.Contains(portableStart(t, "codex", startEvent), "Use wild flowers") {
+		t.Fatal("missing edited topic")
+	}
+}
+
+func TestPrepareConnectionsProjectAccess(t *testing.T) {
+	t.Run("reset", func(t *testing.T) {
+		_, repo := switchHome(t)
+		runRefresh(t)
+		runProject(t, 0, "switch", "claude", "--project", "garden", "--capture", "--apply")
+		runProject(t, 0, "settings", "reset", "project")
+		runProject(t, 0, "settings", "reset", "providers")
+		runProject(t, 0, "memory", "add", "Use native plants")
+		runProject(t, 0, "sync", "--to", "claude", "--claude-topics=false", "--apply")
+		if !strings.Contains(portableStart(t, "claude", startEvent), "Use native plants") {
+			t.Fatal("startup delivery failed")
+		}
+		runProject(t, 0, "settings", "set", "project", "garden="+repo)
+		const prompt = "For this repo, always include test results."
+		if got := submitPrompt(t, "claude", repo, prompt); got != "" {
+			t.Fatal("sync reactivated capture", got)
+		}
+		runProject(t, 0, "settings", "set", "providers", "claude")
+		if !strings.Contains(submitPrompt(t, "claude", repo, prompt), "private suggestion") {
+			t.Fatal("explicit project provider did not resume capture")
+		}
+	})
+	for name, active := range map[string]bool{"enabled": true, "disabled": false} {
+		t.Run(name, func(t *testing.T) {
+			home, repo := switchHome(t)
+			runRefresh(t)
+			runProject(t, 0, "switch", "claude", "--capture", "--apply")
+			tools, flag := "claude", "--claude-topics=false"
+			if !active {
+				runProject(t, 0, "settings", "set", "providers", "codex")
+				tools, flag = "codex", "--claude-topics"
+			}
+			runProject(t, 0, "sync", "--to", tools, flag, "--apply")
+			const prompt = "For this repo, always include test results."
+			got := submitPrompt(t, "claude", repo, prompt)
+			if strings.Contains(got, "private suggestion") != active {
+				t.Fatalf("capture changed after topic selection: %q", got)
+			}
+			write(t, home, ".claude/projects/demo/memory/style.md", "Prefer native plants")
+			runRefresh(t)
+			if strings.Contains(portableStart(t, tools, startEvent), "Prefer native plants") == active {
+				t.Fatal("topic import did not follow its own selection")
+			}
+		})
+	}
+}
+
+func TestPrepareConnectionsTopicChoice(t *testing.T) {
+	home := privateHome(t)
+	runProject(t, 0, "sync", "--to", "codex", "--claude-topics=false", "--apply")
+	runProject(t, 0, "settings", "set", "providers", "codex,claude")
+	write(t, home, ".claude/projects/demo/memory/style.md", "Exclude this topic")
+	runRefresh(t)
+	if strings.Contains(portableStart(t, "codex", startEvent), "Exclude this topic") {
+		t.Fatal("changing project providers enabled a disabled topic source")
 	}
 }
 
@@ -132,7 +231,7 @@ func TestConnectionsInterrupted(t *testing.T) {
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
 	write(t, home, ".claude/projects/garden/memory/style.md", "New topic")
 	prefs := checkSyncProviders(t, "codex")
-	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"claude"})
+	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"claude"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

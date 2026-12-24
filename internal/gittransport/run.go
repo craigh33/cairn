@@ -1,4 +1,4 @@
-// Package gittransport confines noninteractive Git operations to private temporary repositories.
+// Package gittransport confines Git transfers and local checkout inspections.
 package gittransport
 
 import (
@@ -36,6 +36,10 @@ func Run(ctx context.Context, dir, protocol string, input []byte, args ...string
 	if len(args) == 0 || (protocol != "https" && protocol != "ssh" && protocol != "file") {
 		return nil, errors.New("unsupported Git command or transport")
 	}
+	return run(ctx, dir, protocol, input, args...)
+}
+
+func run(ctx context.Context, dir, protocol string, input []byte, args ...string) ([]byte, error) {
 	options := []string{"--no-pager", "--no-replace-objects", "-c", "core.hooksPath=" + os.DevNull,
 		"-c", "http.followRedirects=false", "-c", "fetch.fsckObjects=true", "-c", "fetch.unpackLimit=1",
 		"-c", "transfer.bundleURI=false", "-c", "credential.interactive=false"}
@@ -55,8 +59,11 @@ func Run(ctx context.Context, dir, protocol string, input []byte, args ...string
 		"GIT_ALLOW_PROTOCOL="+protocol,
 		"GIT_SSH_COMMAND=ssh -oBatchMode=yes -oStrictHostKeyChecking=yes",
 	)
-	if protocol == "file" {
+	if protocol == "file" || protocol == "" {
 		cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	}
+	if protocol == "" {
+		cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0", "GIT_GRAFT_FILE="+os.DevNull)
 	}
 	var out output
 	cmd.Stdout = &out

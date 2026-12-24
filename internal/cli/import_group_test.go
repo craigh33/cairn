@@ -1,7 +1,9 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -303,8 +305,65 @@ func TestGroupPrivateReportAgreement(t *testing.T) {
 		t.Fatal("expected two pending notes and a conflict", err)
 	}
 	rows := privateReport(t, append(args, ids...), ids, "new", "duplicate", "conflict")
+	for _, row := range rows {
+		if row["reason"] != after.Reason(row["id"]) {
+			t.Fatal("private report and group review disagree")
+		}
+	}
 	if !strings.Contains(rows[0]["reason"], "pending") || !strings.Contains(rows[1]["reason"], "pending") ||
 		after.Save(ctx, testStore) == nil {
 		t.Fatal("the whole selection must remain blocked")
+	}
+}
+
+func TestGroupPortableReportAgreement(t *testing.T) {
+	home := privateHome(t)
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		write(t, home, ".claude/rules/"+name, "Use the same checks")
+	}
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := cli.Workspace{Root: prefs.Config.Root, Tool: "claude"}
+	ctx := t.Context()
+	items, err := w.Discover(ctx, io.Discard)
+	if err != nil || len(items) != 3 {
+		t.Fatal("expected three rules", err)
+	}
+	ids := []string{items[0].ID, items[1].ID, items[2].ID}
+	group, err := w.GroupImport(prefs, items, ids, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transfer(t, 0, "import", "--from", "claude", ids[2])
+	write(t, w.Root, items[2].Path, "Local change")
+	raw := transfer(t, 0, append([]string{"import", "--report", "--json", "--from", "claude"}, ids...)...)
+	var rows []service.ImportDecision
+	if json.Unmarshal([]byte(raw), &rows) != nil || len(rows) != 3 ||
+		rows[0].Action != "new" || rows[1].Action != "duplicate" || rows[2].Action != "conflict" ||
+		rows[0].Reason != "pending conflict review" || rows[1].Reason != rows[0].Reason {
+		t.Fatal("unexpected portable report")
+	}
+	for _, keep := range []bool{false, true} {
+		plan, e := group.Preview(ctx, nil, keep)
+		if e == nil || plan.Conflicts != 1 || plan.Duplicates != 1 || plan.New != 0 || plan.Skipped != 0 ||
+			plan.Action(ids[0]) != "pending" || plan.Action(ids[1]) != "pending" || plan.Action(ids[2]) != "conflict" {
+			t.Fatal("expected two pending rules and a conflict", e)
+		}
+		if plan.Reason(ids[0]) != rows[0].Reason || plan.Reason(ids[1]) != rows[1].Reason ||
+			plan.Reason(ids[2]) != rows[2].Reason {
+			t.Fatal("portable report and group review disagree")
+		}
+		if plan.Save(ctx, nil) == nil {
+			t.Fatal("saved a blocked selection")
+		}
+	}
+	var diagnostics bytes.Buffer
+	if _, err = w.Prepare(ctx, items, ids, "", &diagnostics); err == nil || diagnostics.Len() > 0 {
+		t.Fatal("blocked selection should not report a skipped duplicate")
+	}
+	if _, err = os.Stat(filepath.Join(w.Root, items[0].Path)); !os.IsNotExist(err) {
+		t.Fatal("blocked selection wrote a rule")
 	}
 }

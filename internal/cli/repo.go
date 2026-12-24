@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -89,6 +90,8 @@ func readRepo(prefs config.Settings) (boundRepo, []byte, error) {
 type RepoPush struct {
 	backup.Push
 
+	Source       string   `json:"source"`
+	Route        string   `json:"route"`
 	Remote       string   `json:"remote"`
 	Base         string   `json:"base"`
 	Branch       string   `json:"branch"`
@@ -115,8 +118,14 @@ func PrepareRepoPush(ctx context.Context) (RepoPush, error) {
 	if err != nil {
 		return RepoPush{}, err
 	}
+	source := "custom library"
+	if home, homeErr := os.UserHomeDir(); homeErr == nil && prefs.Config.Root == filepath.Join(home, ".cairn") {
+		source = "~/.cairn"
+	}
 	return RepoPush{
 		Push:         p,
+		Source:       source,
+		Route:        "direct",
 		Remote:       b.Remote,
 		Base:         b.Base,
 		Branch:       b.Branch,
@@ -131,7 +140,8 @@ func (p RepoPush) Summary() string {
 	var out strings.Builder
 	fmt.Fprintf(
 		&out,
-		"Direct Git backup · %s\nBase %s · Working branch %s · %s/\n",
+		"Direct Git backup · %s → %s\nBase %s · Working branch %s · %s/\n",
+		p.Source,
 		p.Remote,
 		p.Base,
 		p.Branch,
@@ -186,7 +196,7 @@ func (p RepoPush) Apply(ctx context.Context, allowDelete bool) error {
 }
 
 func repoCommand() *cobra.Command {
-	var base, branch, folder, approve string
+	var base, branch, folder, approve, commit string
 	var preview, remove, apply, jsonOut bool
 	group := &cobra.Command{Use: "repo", Short: "Back up portable files on a separate Git branch"}
 	group.PersistentFlags().BoolVar(&jsonOut, "json", false, "print a redacted review")
@@ -235,8 +245,9 @@ func repoCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 	}
 	restore.Flags().BoolVar(&apply, "apply", false, "write the restored config into an empty directory")
+	restore.Flags().StringVar(&commit, "commit", "", "require the full working branch commit from the preview")
 	restore.RunE = func(cmd *cobra.Command, args []string) error {
-		if err := restoreRepo(cmd, args[0], apply, jsonOut); err != nil {
+		if err := restoreRepo(cmd, args[0], commit, apply, jsonOut); err != nil {
 			return exitError(report(cmd.ErrOrStderr(), err))
 		}
 		return nil
@@ -286,7 +297,7 @@ func pushRepo(cmd *cobra.Command, approve string, preview, remove, jsonOut bool)
 	return err
 }
 
-func restoreRepo(cmd *cobra.Command, destination string, apply, jsonOut bool) error {
+func restoreRepo(cmd *cobra.Command, destination, expected string, apply, jsonOut bool) error {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return err
@@ -303,14 +314,24 @@ func restoreRepo(cmd *cobra.Command, destination string, apply, jsonOut bool) er
 	if err != nil {
 		return err
 	}
+	if cmd.Flags().Changed("commit") && expected != commit {
+		return errors.New("backup commit differs from the reviewed commit, preview again before restoring")
+	}
 	if apply {
 		if err = target.Write(cmd.Context(), files); err != nil {
 			return err
 		}
 	}
 	if jsonOut {
-		return writeJSON(cmd.OutOrStdout(), files)
+		return writeJSON(cmd.OutOrStdout(), struct {
+			backup.Inventory
+
+			Commit string `json:"commit"`
+		}{files, commit})
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Backup %s at %s\n%s", b.Branch, commit, files.Summary())
+	if err == nil && !apply {
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), "To restore this revision, repeat with --apply --commit", commit)
+	}
 	return err
 }

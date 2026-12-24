@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -22,7 +24,7 @@ type PrivateImport struct {
 type noteComparison struct {
 	newNotes   []models.Memory
 	unchanged  map[string]string
-	states     map[string]PrivateNoteStatus
+	decisions  map[string]ImportDecision
 	duplicates int
 }
 
@@ -43,25 +45,62 @@ func (p PrivateImport) PossibleDuplicates() int {
 	return p.review.duplicates
 }
 
+// PrivateDecision keeps comparison metadata local when printing a private import.
+type PrivateDecision ImportDecision
+
+// MarshalJSON limits a private report to the four fields safe to share.
+func (d PrivateDecision) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		ID     string      `json:"id"`
+		Kind   models.Kind `json:"kind"`
+		Action string      `json:"action"`
+		Reason string      `json:"reason"`
+	}{d.ID, d.Kind, d.Action, d.Reason})
+}
+
+// String formats a private report row without local comparison metadata.
+func (d PrivateDecision) String() string {
+	return fmt.Sprintf("%s  %s  %s  %s", d.ID, d.Kind, d.Action, d.Reason)
+}
+
+// GoString keeps diagnostic formatting as private as the normal report.
+func (d PrivateDecision) GoString() string { return d.String() }
+
+// Decision returns the local comparison for a selected note, or zero for an unselected ID.
+func (p PrivateImport) Decision(id string) PrivateDecision {
+	return PrivateDecision(p.review.decisions[id])
+}
+
 // Status reports the selected note's classification, or an empty string for an unselected ID.
-func (p PrivateImport) Status(id string) PrivateNoteStatus { return p.review.states[id] }
+func (p PrivateImport) Status(id string) PrivateNoteStatus { return p.Decision(id).noteStatus() }
 
 // PrivateImportConflictError describes a blocked selection without retaining the note contents.
 // Callers can inspect every selected ID but cannot apply any part of the selection.
 type PrivateImportConflictError struct {
-	reason string
-	states map[string]PrivateNoteStatus
+	reason    string
+	decisions map[string]ImportDecision
 }
 
 func (e *PrivateImportConflictError) Error() string { return e.reason }
 
+// Decision returns the local comparison even when another note prevents the import.
+func (e *PrivateImportConflictError) Decision(id string) PrivateDecision {
+	return PrivateDecision(e.decisions[id])
+}
+
 // Status reports the selected note's classification, or an empty string for an unselected ID.
-func (e *PrivateImportConflictError) Status(id string) PrivateNoteStatus { return e.states[id] }
+func (e *PrivateImportConflictError) Status(id string) PrivateNoteStatus {
+	return e.Decision(id).noteStatus()
+}
 
 func cloneEntry(e models.Entry) models.Entry {
 	e.Extensions = maps.Clone(e.Extensions)
 	e.Tags = slices.Clone(e.Tags)
 	e.Targets = slices.Clone(e.Targets)
+	if e.Expiry != nil {
+		expiry := *e.Expiry
+		e.Expiry = &expiry
+	}
 	return e
 }
 
@@ -203,37 +242,52 @@ func (s Memories) compareImport(ctx context.Context, p PrivateImport) (noteCompa
 	if err != nil {
 		return noteComparison{}, err
 	}
-	result := noteComparison{unchanged: map[string]string{}, states: map[string]PrivateNoteStatus{}}
+	result := noteComparison{
+		unchanged: map[string]string{},
+		decisions: make(map[string]ImportDecision, len(p.candidates)),
+	}
 	var conflict error
 	for _, note := range p.candidates {
 		if err = ctx.Err(); err != nil {
 			return noteComparison{}, err
 		}
+		d := NewImportDecision(models.Artifact{Entry: note.Entry, Files: []models.File{{Data: []byte(note.Content)}}})
+		marker, retired := s.retired[note.ID]
 		baseline, e := idx.baseline(note)
 		switch {
+		case retired && MatchesRetirement(marker, note):
+			result.unchanged[note.ID] = marker.ID
+			d.Action, d.Reason = PortableUnchanged, "retired from this library"
+		case retired:
+			conflict = errors.New("source changed after retirement, review before saving a new memory")
+			d.Action, d.Reason = PortableConflict, conflict.Error()
 		case errors.Is(e, errNotePath), errors.Is(e, errNoteContent):
 			if conflict == nil {
 				conflict = e
 			}
-			result.states[note.ID] = NoteConflict
+			d.Action, d.Reason = PortableConflict, "a private note or its destination differs"
 		case e != nil:
 			return noteComparison{}, e
 		case baseline != "":
 			result.unchanged[note.ID] = baseline
-			result.states[note.ID] = NoteUnchanged
+			d.Action, d.Reason = PortableUnchanged, "already in private memories"
 		default:
-			result.states[note.ID] = NoteNew
+			d.Action, d.Reason = PortableNew, "new private note"
 			if idx.duplicate(note) {
-				result.states[note.ID] = NoteDuplicate
+				d.Action, d.Reason = PortableDuplicate, "same text and restrictions in this scope or selection"
 				result.duplicates++
 			} else {
 				idx.seen[note.Content] = append(idx.seen[note.Content], note.Entry)
 			}
 			result.newNotes = append(result.newNotes, note)
 		}
+		result.decisions[note.ID] = d
 	}
 	if conflict != nil {
-		return noteComparison{}, &PrivateImportConflictError{reason: conflict.Error(), states: result.states}
+		for id, d := range result.decisions {
+			result.decisions[id] = d.pending()
+		}
+		return noteComparison{}, &PrivateImportConflictError{reason: conflict.Error(), decisions: result.decisions}
 	}
 	return result, nil
 }
@@ -244,15 +298,29 @@ type PrivateNoteStatus string
 const (
 	// NoteNew would create a new private note.
 	NoteNew PrivateNoteStatus = "New"
-	// NoteUnchanged is already stored with matching metadata.
+	// NoteUnchanged matches a stored note or its retirement marker.
 	NoteUnchanged PrivateNoteStatus = "Unchanged"
 	// NoteDuplicate repeats text and restrictions in this scope or selection.
 	NoteDuplicate PrivateNoteStatus = "Duplicate"
-	// NoteConflict cannot replace a different private record.
+	// NoteConflict cannot replace a different private or retired record.
 	NoteConflict PrivateNoteStatus = "Conflict"
 	// NoteBlocked is unsafe or invalid for private import.
 	NoteBlocked PrivateNoteStatus = "Blocked"
 )
+
+func (d PrivateDecision) noteStatus() PrivateNoteStatus {
+	switch d.Action {
+	case PortableNew:
+		return NoteNew
+	case PortableUnchanged:
+		return NoteUnchanged
+	case PortableDuplicate:
+		return NoteDuplicate
+	case PortableConflict:
+		return NoteConflict
+	}
+	return ""
+}
 
 // InspectNotes checks independent candidates with one scope read. PrepareImport
 // rechecks the final selection, including duplicates within that selection.
@@ -280,9 +348,12 @@ func (s Memories) InspectNotes(
 			states[item.ID] = NoteBlocked
 			continue
 		}
+		marker, retired := s.retired[note.ID]
 		baseline, e := idx.baseline(note)
 		switch {
-		case e != nil:
+		case retired && MatchesRetirement(marker, note):
+			states[item.ID] = NoteUnchanged
+		case retired, e != nil:
 			states[item.ID] = NoteConflict
 		case baseline != "":
 			states[item.ID] = NoteUnchanged
@@ -309,7 +380,7 @@ func (s Memories) applySelection(ctx context.Context, p PrivateImport, keep bool
 	if err != nil {
 		return err
 	}
-	if !maps.Equal(current.unchanged, p.review.unchanged) || !maps.Equal(current.states, p.review.states) {
+	if !maps.Equal(current.unchanged, p.review.unchanged) || !maps.Equal(current.decisions, p.review.decisions) {
 		return errors.New("private notes changed, review the selection again")
 	}
 	if len(current.newNotes) == 0 {

@@ -197,6 +197,7 @@ func TestGroupedDuplicateChoices(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.show("0 new · 0 unchanged · 1 skipped")
 	s.show("skip duplicate")
+	s.show("same text and restrictions")
 	s.complete(s.press('d'))
 	s.show("1 new · 0 unchanged · 0 skipped")
 	s.show("keep duplicate")

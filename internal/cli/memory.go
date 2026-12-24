@@ -7,7 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
+
+	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
@@ -32,6 +35,9 @@ const (
 	cmdBackup    = "backup"
 	cmdRestore   = "restore"
 	cmdDelete    = "delete"
+	cmdRetire    = "retire"
+	cmdExpiry    = "expiry"
+	cmdArchive   = "archive"
 )
 
 // OpenStore constructs the selected backend after parsing local flags.
@@ -47,13 +53,20 @@ type options struct {
 
 // Execute runs Cairn with lazily opened storage.
 func Execute(ctx context.Context, args []string, version string, out, errOut io.Writer, open OpenStore) int {
-	if len(args) > 0 && (args[0] == cmdDiff || args[0] == "apply" || args[0] == cmdInventory) {
+	if len(args) == 0 {
+		return Run(args, version, out, errOut)
+	}
+	switch args[0] {
+	case cmdDiff, "apply", cmdInventory:
 		return restoreCommand(ctx, args[0], args[1:], out, errOut)
-	}
-	if len(args) > 0 && (args[0] == cmdScan || args[0] == "import") {
+	case cmdScan, "import":
 		return transferCommand(ctx, args[0], args[1:], out, errOut, open)
-	}
-	if len(args) == 0 || (args[0] != cmdMemory && args[0] != cmdInit) {
+	case cmdMemory:
+		if len(args) > 1 && args[1] == "health" {
+			return memoryHealth(ctx, args[2:], out, errOut, open)
+		}
+	case cmdInit:
+	default:
 		return Run(args, version, out, errOut)
 	}
 	cfg, err := config.Load()
@@ -68,6 +81,17 @@ func Execute(ctx context.Context, args []string, version string, out, errOut io.
 			return Run(nil, version, out, errOut)
 		}
 		command, args = args[0], args[1:]
+	}
+	actions := map[string]func(OpenStore) *cobra.Command{
+		"history": historyCommand, cmdRetire: retireCommand,
+		cmdExpiry: expiryCommand, cmdArchive: archiveCommand,
+	}
+	if action := actions[command]; action != nil {
+		cmd := action(open)
+		cmd.SetOut(out)
+		cmd.SetErr(errOut)
+		cmd.SetArgs(args)
+		return ExitCode(cmd.ExecuteContext(ctx), errOut)
 	}
 	if err := opts.parse(command, args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -154,11 +178,8 @@ func (o *options) run(ctx context.Context, command string, db *repository.Notes,
 			return err
 		}
 		return o.message(out, "initialised")
-	case cmdRestore:
-		if err := dotfiles.Restore(ctx, o.args[0], db); err != nil {
-			return err
-		}
-		return o.message(out, "restored")
+	case cmdRestore, cmdBackup:
+		return o.archive(ctx, command, db, out)
 	case cmdDelete:
 		if err := db.Delete(ctx, o.args[0], o.revision); err != nil {
 			return err
@@ -167,7 +188,7 @@ func (o *options) run(ctx context.Context, command string, db *repository.Notes,
 			return fmt.Errorf("deleted locally, retry cairn sync: %w", err)
 		}
 		return o.message(out, "deleted")
-	case cmdBackup, cmdSearch, cmdList:
+	case cmdSearch, cmdList:
 		return o.list(ctx, command, db, out)
 	default:
 		if command == cmdShow && strings.Contains(o.args[0], "/") {
@@ -197,6 +218,38 @@ func (o *options) single(ctx context.Context, command string, svc service.Memori
 	}
 }
 
+func (o *options) archive(ctx context.Context, command string, db *repository.Notes, out io.Writer) error {
+	if command == cmdRestore {
+		known, err := KnownRetirements(ctx, db, o.cfg.Root)
+		if err != nil {
+			return err
+		}
+		if err := dotfiles.RestoreWithRetirements(ctx, o.args[0], db, known); err != nil {
+			return err
+		}
+		return o.message(out, "restored")
+	}
+	notes, err := service.NewMemories(db).Search(ctx, o.scope, "")
+	if err != nil {
+		return err
+	}
+	retired, readErr := db.Retirements(ctx)
+	if readErr != nil {
+		return readErr
+	}
+	var markers []models.Retirement
+	for _, r := range retired {
+		if r.Marker.ScopeID == models.StableID("retired", o.scope, "") {
+			markers = append(markers, r.Marker)
+		}
+	}
+	slices.SortFunc(markers, func(a, b models.Retirement) int { return strings.Compare(a.ID, b.ID) })
+	if err := dotfiles.Backup(o.args[0], notes, markers...); err != nil {
+		return err
+	}
+	return o.message(out, "backed up")
+}
+
 func (o *options) list(ctx context.Context, command string, db *repository.Notes, out io.Writer) error {
 	var query string
 	if command == cmdSearch {
@@ -206,22 +259,18 @@ func (o *options) list(ctx context.Context, command string, db *repository.Notes
 	if err != nil {
 		return err
 	}
-	if command == cmdBackup {
-		if err := dotfiles.Backup(o.args[0], notes); err != nil {
-			return err
-		}
-		return o.message(out, "backed up")
-	}
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return err
 	}
+	notes = activeMemories(ctx, prefs, notes)
 	external, err := LibraryModules(ctx, prefs, db)
 	if err != nil {
 		return err
 	}
 	for _, item := range external {
-		if item.Note.Scope == o.scope && strings.Contains(strings.ToLower(item.Note.Content), strings.ToLower(query)) {
+		if item.Note.Expiry == nil && item.Note.Scope == o.scope &&
+			strings.Contains(strings.ToLower(item.Note.Content), strings.ToLower(query)) {
 			notes = append(notes, item.Qualified())
 		}
 	}

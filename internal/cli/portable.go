@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/craigh33/cairn/internal/config"
@@ -27,6 +29,7 @@ type PortableSync struct {
 	plan      *filesystem.Plan
 	batch     *dotfiles.NoteBatch
 	selected  []portableSelection
+	retired   []models.Retirement
 }
 
 type portableSelection struct {
@@ -82,10 +85,43 @@ func PreparePortableSync(
 		p.selected = append(p.selected, portableSelection{n.ID, digest, baseline})
 	}
 	p.Skipped = len(notes) - len(p.Notes)
+	if p.retired, err = p.reviewRetirements(ctx, db, false); err != nil {
+		return PortableSync{}, err
+	}
 	if err = p.batch.StageManifest(); err != nil {
 		return PortableSync{}, err
 	}
 	return p, ctx.Err()
+}
+
+func (p PortableSync) reviewRetirements(
+	ctx context.Context,
+	db *repository.Notes,
+	recheck bool,
+) ([]models.Retirement, error) {
+	if recheck && len(p.retired) == 0 {
+		return nil, nil
+	}
+	retired, err := db.Retirements(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if recheck {
+		for _, marker := range p.retired {
+			current := retired[marker.ID]
+			if current.Pending != "" || !reflect.DeepEqual(current.Marker, marker) {
+				return nil, errors.New("memory retirement changed since preview")
+			}
+		}
+		return p.retired, nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(retired)) {
+		r := retired[id]
+		if r.Pending == "" && p.batch.AddRetirement(r.Marker) {
+			p.retired = append(p.retired, r.Marker)
+		}
+	}
+	return p.retired, nil
 }
 
 func portableExclusions(notes []models.Memory, conflicts []string) map[string]bool {
@@ -121,7 +157,7 @@ func (p PortableSync) Apply(ctx context.Context, db *repository.Notes) error {
 	if len(p.Notes) != len(p.selected) || p.plan == nil {
 		return errors.New("invalid portable selection")
 	}
-	if len(p.selected) == 0 {
+	if len(p.selected)+len(p.retired) == 0 {
 		return ctx.Err()
 	}
 	if err := profile().CheckPath(p.root); err != nil {
@@ -137,6 +173,9 @@ func (p PortableSync) Apply(ctx context.Context, db *repository.Notes) error {
 			return err
 		}
 	}
+	if _, err = p.reviewRetirements(ctx, db, true); err != nil {
+		return err
+	}
 	if err = p.batch.Check(ctx); err != nil {
 		return err
 	}
@@ -144,10 +183,11 @@ func (p PortableSync) Apply(ctx context.Context, db *repository.Notes) error {
 		return err
 	}
 	for i, s := range p.selected {
-		if s.baseline != s.digest {
-			if err = db.ConfirmPortable(ctx, p.root, p.Notes[i]); err != nil {
-				return err
-			}
+		if s.baseline == s.digest {
+			continue
+		}
+		if err = db.ConfirmPortable(ctx, p.root, p.Notes[i]); err != nil {
+			return err
 		}
 	}
 	return ctx.Err()

@@ -44,7 +44,7 @@ func validPreferenceSource(source string, memory *PreferenceMemory, portable boo
 		return false
 	}
 	return slices.Contains(ProjectAgents(), source) ||
-		slices.Contains([]string{"cairn", "cursor", "kiro", "manual"}, source)
+		slices.Contains([]string{localTool, "cursor", "kiro", "manual"}, source)
 }
 
 // SuggestMemory queues one short standing rule from an explicitly selected

@@ -154,6 +154,8 @@ func TestScanProvider(t *testing.T) {
 	s.press(tea.KeyEsc)
 	s.show("Claude Code · File scan")
 	s.press(tea.KeyPgDown)
+	s.press(tea.KeyUp)
+	s.show("› Claude Code · File scan")
 	s.press(tea.KeyEnter)
 	s.show("Scan configuration files?")
 	s.complete(s.press('y'))

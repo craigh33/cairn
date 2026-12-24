@@ -43,7 +43,8 @@ func TestModuleSkills(t *testing.T) {
 	}
 	write(t, home, ".claude/skills/check/notes.md", "Local edit")
 	items, err = cli.ModuleSkills(t.Context(), prefs, testStore)
-	if err != nil || len(items) != 1 || len(items[0].Installed) != 0 {
+	if err != nil || len(items) != 1 || len(items[0].Installed) != 0 ||
+		!slices.Equal(items[0].Blocked, []string{"claude", "cursor"}) {
 		t.Fatal(items, err)
 	}
 	checkFile(t, filepath.Join(home, ".claude/skills/check/notes.md"), "Local edit")

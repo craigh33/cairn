@@ -1,6 +1,8 @@
 package tui_test
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,8 +11,159 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
 )
+
+func TestFirstChoice(t *testing.T) {
+	t.Run("reset", func(t *testing.T) {
+		s, home := firstSession(t)
+		fixture(t, home, ".local/state/cairn/recall/garden.txt", "previous approval")
+		fixture(t, home, ".claude/projects/demo/memory/topic.md", "Private topic")
+		s.complete(s.model.Init())
+		s.show("[✓] claude")
+		s.complete(s.press('p'))
+		s.complete(s.model.Init())
+		s.show("Overview")
+		prefs, err := config.ReadSettings("")
+		if err != nil || len(prefs.Enabled()) != 0 || !prefs.Portable.ImportsClaudeTopics() {
+			t.Fatal("private import changed project access", err)
+		}
+		s.press('/')
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Private topic")
+	})
+	s, home := firstSession(t)
+	fixture(t, home, ".cairn/settings.toml", "version = 1\nclaude_topics = false\n")
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Excluded topic")
+	s.complete(s.model.Init())
+	s.show("[✓] claude")
+	s.show("[ ] Import Claude topics")
+	s.complete(s.press('p'))
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("No notes")
+}
+
+func TestInitialSync(t *testing.T) {
+	s, home := firstSession(t)
+	const topic = ".claude/projects/demo/memory/topic.md"
+	fixture(t, home, topic, "Choose native plants")
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.press(' ')
+	s.show("Import off · Space on last row to keep importing Claude topics")
+	for range 4 {
+		s.press('j')
+	}
+	s.press(' ')
+	s.press('j')
+	s.show("› [ ] Import Claude topics")
+	s.press(' ')
+	s.press('c')
+	s.show("[✓] Import Claude topics")
+	s.show("[ ] claude")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Sync to codex, antigravity")
+	s.show("1 eligible")
+	s.press(tea.KeyEsc)
+	s.show("[✓] Import Claude topics")
+	s.complete(s.press(tea.KeyEnter))
+	fixture(t, home, topic, "Choose native flowers")
+	s.complete(s.press('y'))
+	s.show("sources changed")
+	for _, name := range []string{".cairn", ".codex/hooks.json", ".claude/settings.json"} {
+		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
+			t.Fatal("wrote before fresh approval", name, err)
+		}
+	}
+	s.press(tea.KeyEsc)
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.show("Sync configured")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Choose native flowers")
+	s.show("Source claude")
+	s.show("Ready for codex, antigravity")
+	s.press(tea.KeyEsc)
+	s.press('g')
+	s.show("[✓] Import Claude topics")
+	s.show("[ ] claude")
+	s.press('x')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Stop delivery and new copies?")
+	s.show("Import Claude Code project topics.")
+	s.complete(s.press('y'))
+	s.show("Startup delivery off · Claude topics import privately on refresh")
+	prefs, err := config.ReadSettings("")
+	if err != nil || slices.Contains(prefs.Enabled(), "claude") || !prefs.Portable.ImportsClaudeTopics() ||
+		len(cli.SyncProviders(prefs)) != 0 {
+		t.Fatal("lost private import when stopping delivery", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude/settings.json")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Claude hook", err)
+	}
+}
+
+func TestInitialSyncReceiveOnly(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Excluded topic")
+	s.complete(s.model.Init())
+	s.show("[✓] claude")
+	for range 5 {
+		s.press('j')
+	}
+	s.press(' ')
+	s.show("[ ] Import Claude topics")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Claude topic import off")
+	s.complete(s.press('y'))
+	s.show("Sync configured")
+	prefs, err := config.ReadSettings("")
+	if err != nil || !slices.Contains(prefs.Enabled(), "claude") || prefs.Portable.ImportsClaudeTopics() ||
+		!slices.Contains(cli.SyncProviders(prefs), "claude") {
+		t.Fatal("topic selection changed the agent", err)
+	}
+	s.complete(s.model.Init())
+	s.press('g')
+	s.show("[✓] claude")
+	s.show("[ ] Import Claude topics")
+}
+
+func TestStartSync(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Private decision")
+	s.complete(s.model.Init())
+	s.show("[✓] Import Claude topics")
+	var diagnostics strings.Builder
+	cmd := cli.Command(
+		"test",
+		io.Discard,
+		&diagnostics,
+		func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			if cfg.ReadOnly {
+				return sqlite.Preview(ctx, cfg.Database)
+			}
+			return sqlite.Open(ctx, cfg.Database)
+		},
+		nil,
+	)
+	cmd.SetArgs([]string{"sync", "--to", "local", "--apply"})
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err, diagnostics.String())
+	}
+	s.complete(s.press('p'))
+	s.show("sync settings changed")
+	if _, err := os.Stat(filepath.Join(home, ".cairn", "projects")); !os.IsNotExist(err) {
+		t.Fatal("published private import", err)
+	}
+}
 
 func TestAutoChooseBeforeSync(t *testing.T) {
 	s, home := firstSession(t)
@@ -21,11 +174,15 @@ func TestAutoChooseBeforeSync(t *testing.T) {
 	s.show("[✓] claude")
 	s.show("[✓] codex")
 	s.show("[ ] cursor")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
 	s.press(' ')
+	s.show("Import off · Space on last row")
 	s.press(tea.KeyRight)
 	s.show("[ ] claude")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Enable automatic")
+	s.show("Claude topic import off")
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	s.press(tea.KeyEsc)
 	s.show("Choose providers")
 	if s.press(tea.KeyEsc) == nil {

@@ -4,13 +4,11 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
-	"github.com/craigh33/cairn/internal/config"
 )
 
 const (
@@ -20,15 +18,21 @@ const (
 	agentSkills   = "Installed skills"
 	agentExcluded = "Excluded memories"
 	agentCommand  = "Optional Cairn command"
+	agentContext  = "Startup context"
 	cursorName    = "cursor"
 	syncOff       = "Off"
 )
 
 type agentState struct {
-	all      []cli.AgentInfo
-	current  cli.AgentInfo
-	title    string
-	memories []*cli.AgentMemory
+	all        []cli.AgentInfo
+	current    cli.AgentInfo
+	title      string
+	memories   []*cli.AgentMemory
+	comparison cli.AgentComparison
+	startup    cli.StartupPreview
+	difference cli.ComparisonItem
+	category   string
+	pickFrom   bool
 }
 
 func agentName(tool string) string {
@@ -76,9 +80,12 @@ func (m *Model) agentTitle() string {
 	if m.page == agentPage {
 		a := m.agents.current
 		title = agentName(a.Tool) + " · Disconnected"
-		if a.Hook {
+		switch {
+		case a.Connected && a.Paused:
+			title = agentName(a.Tool) + " · Memory delivery paused"
+		case a.Hook:
 			title = agentName(a.Tool) + " · Connected"
-		} else if a.Connected {
+		case a.Connected:
 			title = agentName(a.Tool) + " · Check startup hook"
 		}
 	}
@@ -105,6 +112,12 @@ func (m *Model) agentRows() []row {
 		return m.agentMenu()
 	case agentItems:
 		return m.agentContents()
+	case comparePage:
+		return m.comparisonRows()
+	case comparePick:
+		return m.comparisonAgents()
+	case compareItems:
+		return m.comparisonItems()
 	}
 	var rows []row
 	for i, a := range m.agents.all {
@@ -121,6 +134,8 @@ func (m *Model) agentRows() []row {
 			skills = "Skills unverified"
 		}
 		switch {
+		case a.Connected && a.Paused:
+			hint = "Memory delivery paused · " + skills
 		case a.Hook:
 			hint = fmt.Sprintf("%d available · %s", len(a.Available), skills)
 		case a.Connected:
@@ -134,7 +149,18 @@ func (m *Model) agentRows() []row {
 			return nil
 		}})
 	}
-	return rows
+	if len(rows) < 2 {
+		return rows
+	}
+	return append(rows, row{
+		section: "Across agents", label: "Compare", hint: "Memories and skills",
+		open: func() tea.Cmd {
+			if c := &m.agents.comparison; c.From != "" {
+				return m.compareAgents(c.From, c.To)
+			}
+			return m.compareAgents(m.agents.all[0].Tool, m.agents.all[1].Tool)
+		},
+	})
 }
 
 func (m *Model) agentMenu() []row {
@@ -181,12 +207,7 @@ func (m *Model) agentMenu() []row {
 	rows = append(
 		rows,
 		row{section: manageSection, label: label, hint: "Startup access and filters", open: func() tea.Cmd {
-			cmd := m.openSync()
-			if !a.Connected && !slices.Contains(m.receivers, a.Tool) {
-				m.choices = append(slices.Clone(m.receivers), a.Tool)
-			}
-			m.pos = slices.Index(config.Providers(), a.Tool)
-			return cmd
+			return m.openAgentAccess(a.Tool)
 		}},
 	)
 	if a.Connected {
@@ -212,11 +233,24 @@ func (m *Model) agentMenu() []row {
 			row{label: agentCommand, hint: hint, open: func() tea.Cmd { return m.customiseSync(a.Tool) }},
 		)
 	}
+	if a.Hook && !a.Paused {
+		rows = append(
+			rows,
+			row{
+				label: agentContext,
+				hint:  "Preview size and order",
+				open:  func() tea.Cmd { return m.previewStartup(nil) },
+			},
+		)
+	}
 	return rows
 }
 
 func (m *Model) agentContents() []row {
 	a := m.agents.current
+	if m.agents.title == agentContext {
+		return m.startupRows()
+	}
 	var rows []row
 	if m.agents.title == agentSkills {
 		for _, skill := range a.Skills {
@@ -245,7 +279,7 @@ func (m *Model) agentContents() []row {
 					open: func() tea.Cmd {
 						m.show(
 							agentSkills,
-							"Check the database connection and saved installation receipts, then reopen Agents.",
+							"Open the module’s Skills to check for older copies or blocked installs. Check the database connection and retry sync.",
 						)
 						return nil
 					},
@@ -279,7 +313,7 @@ func (m *Model) agentContents() []row {
 				n.Revision,
 			)
 			if item.Reason != "" {
-				detail += agentName(a.Tool) + " · " + item.Reason + "\n"
+				detail += agentName(a.Tool) + " · " + item.Reason + " · " + memoryAction(item.MemoryExclusion) + "\n"
 			}
 			if status := deliveryLabel(item.Delivery); status != "" {
 				detail += status + "\n"

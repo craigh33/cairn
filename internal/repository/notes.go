@@ -98,8 +98,15 @@ func (s *Notes) list(ctx context.Context, query string, args ...any) ([]models.M
 
 // Save commits all records together or leaves the old state intact.
 func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
-	if s.BeforeWrite != nil && len(changes) > 0 {
+	return s.save(ctx, changes, nil)
+}
+
+func (s *Notes) save(ctx context.Context, changes []service.Change, retired map[string]retirementChange) error {
+	if s.BeforeWrite != nil && len(changes)+len(retired) > 0 {
 		ids := make([]string, 0, len(changes))
+		for id := range retired {
+			ids = append(ids, id)
+		}
 		for _, change := range changes {
 			ids = append(ids, change.Memory.ID)
 		}
@@ -114,8 +121,13 @@ func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
 		return failure(ctx)
 	}
 	defer func() { _ = tx.Rollback() }()
+	for _, marker := range retired {
+		if err = restoreRetirement(ctx, tx, marker); err != nil {
+			return err
+		}
+	}
 	for _, change := range changes {
-		if err := saveOne(ctx, tx, change); err != nil {
+		if err := saveOne(ctx, tx, change, ""); err != nil {
 			return err
 		}
 	}
@@ -125,7 +137,7 @@ func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
 	return nil
 }
 
-func saveOne(ctx context.Context, tx *sql.Tx, change service.Change) error {
+func saveOne(ctx context.Context, tx *sql.Tx, change service.Change, reason string) error {
 	n := change.Memory
 	if n.Validate() != nil || n.Kind != models.Note || change.Expected < 0 {
 		return errors.New("invalid note")
@@ -136,15 +148,7 @@ func saveOne(ctx context.Context, tx *sql.Tx, change service.Change) error {
 	}
 	var result sql.Result
 	if change.Expected == 0 {
-		result, err = tx.ExecContext(
-			ctx,
-			"INSERT INTO cairn_notes (id,project,directory,revision,payload) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING",
-			n.ID,
-			n.Scope.Project,
-			n.Scope.Directory,
-			n.Revision,
-			string(body),
-		)
+		result, err = insertNote(ctx, tx, n, string(body))
 	} else {
 		if n.Revision <= change.Expected {
 			return errors.New("invalid next revision")
@@ -163,7 +167,36 @@ func saveOne(ctx context.Context, tx *sql.Tx, change service.Change) error {
 	if err != nil {
 		return failure(ctx)
 	}
-	return checkWrite(result)
+	if err = checkWrite(result); err != nil {
+		return err
+	}
+	if reason == "" {
+		switch {
+		case change.Expected > 0:
+			reason = "Edit"
+		case n.Source.Tool == "cairn":
+			reason = "Added"
+		default:
+			reason = "Import"
+		}
+	}
+	return recordRevision(ctx, tx, "", n.ID, n.Revision, reason, string(body))
+}
+
+func insertNote(ctx context.Context, tx *sql.Tx, n models.Memory, payload string) (sql.Result, error) {
+	// Compete for the same unique key as a concurrent retirement, even for an absent note.
+	reserved, err := tx.ExecContext(ctx, `INSERT INTO cairn_retirements (id,marker,pending,managed_path,managed_hash)
+		VALUES ($1,'','','','') ON CONFLICT (id) DO NOTHING`, n.ID)
+	if err != nil || checkWrite(reserved) != nil {
+		return reserved, err
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO cairn_notes (id,project,directory,revision,payload)
+		VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`, n.ID, n.Scope.Project, n.Scope.Directory, n.Revision, payload)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM cairn_retirements WHERE id=$1 AND marker=''", n.ID)
+	return result, err
 }
 
 func checkWrite(result sql.Result) error {
@@ -201,6 +234,9 @@ func (s *Notes) Delete(ctx context.Context, id string, revision int64) error {
 	}
 	if err = checkWrite(result); err != nil {
 		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM cairn_revisions WHERE stream='' AND id=$1", id); err != nil {
+		return failure(ctx)
 	}
 	if err = tx.Commit(); err != nil {
 		return failure(ctx)

@@ -20,13 +20,16 @@ import (
 
 // A declaration is portable. Its approval, accepted version and local path are not.
 type subscription struct {
-	Plugin  models.Plugin
-	Choice  models.ModuleSelection
-	Grant   moduleGrant
-	State   service.ModuleState
-	Version int64
-	bound   bool
-	trusted bool
+	Plugin   models.Plugin
+	Choice   models.ModuleSelection
+	Grant    moduleGrant
+	State    service.ModuleState
+	Version  int64
+	bound    bool
+	trusted  bool
+	mismatch bool
+	snapshot string
+	restore  *repository.Revision
 }
 
 type moduleGrant struct {
@@ -189,6 +192,10 @@ func LibraryModules(ctx context.Context, prefs config.Settings, db *repository.N
 	if err != nil {
 		return nil, err
 	}
+	return l.memories(), ctx.Err()
+}
+
+func (l *moduleLibrary) memories() []ModuleMemory {
 	var items []ModuleMemory
 	for _, s := range l.items {
 		if !s.trusted || !s.Choice.Enabled {
@@ -199,15 +206,15 @@ func LibraryModules(ctx context.Context, prefs config.Settings, db *repository.N
 			if !ok {
 				continue
 			}
-			targets := s.Choice.Providers
-			if _, pending := s.State.Pending[id]; pending {
-				targets = nil
-			}
-			items = append(items, ModuleMemory{Note: n, Module: s.key(), Providers: targets})
+			_, pending := s.State.Pending[id]
+			items = append(
+				items,
+				ModuleMemory{Note: n, Module: s.key(), Providers: s.Choice.Providers, Pending: pending},
+			)
 		}
 	}
 	slices.SortFunc(items, func(a, b ModuleMemory) int { return strings.Compare(a.key(), b.key()) })
-	return items, nil
+	return items
 }
 
 // Qualified returns a display-only memory whose ID cannot collide with local IDs.
@@ -257,11 +264,32 @@ func projectModules(
 
 func (s *subscription) verify(store string, r repository.ModuleRecord) {
 	s.Version = r.Version
-	s.bound = store != "" && store == s.Grant.Store && r.Version > 0 &&
+	loaded := store != "" && store == s.Grant.Store && r.Version > 0 &&
 		(s.trusted || s.Grant.Binding == s.binding()) &&
-		json.Unmarshal([]byte(r.Snapshot), &s.State) == nil &&
-		digestJSON(s.State) == s.Grant.Digest
+		json.Unmarshal([]byte(r.Snapshot), &s.State) == nil
+	s.bound = loaded && digestJSON(s.State) == s.Grant.Digest
+	if loaded {
+		s.snapshot = r.Snapshot
+	}
+	s.mismatch = loaded && s.trusted && !s.bound
 	s.trusted = s.trusted && s.bound
+	// Skills can be withdrawn without touching the database. Drop the old
+	// selection before comparing the next refresh with the accepted notes.
+	if !s.trusted || s.Choice.Skills {
+		return
+	}
+	for id, entry := range s.State.Pending {
+		base := s.State.Current.Entries[id].Kind
+		switch {
+		case base == models.Note && entry.Kind == models.Bundle:
+			s.State.Pending[id] = service.ModuleEntry{Entry: models.Entry{ID: id}}
+		case entry.Kind == models.Bundle || entry.Kind == "" && base == models.Bundle:
+			delete(s.State.Pending, id)
+		}
+	}
+	maps.DeleteFunc(s.State.Current.Entries, func(_ string, item service.ModuleEntry) bool {
+		return item.Kind == models.Bundle
+	})
 }
 
 func (s *subscription) loadGrant(local *filesystem.Plan, path string) {

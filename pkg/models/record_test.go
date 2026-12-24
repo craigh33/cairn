@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,6 +54,54 @@ func TestPathsStayWithinScope(t *testing.T) {
 	}
 	if (models.Scope{Directory: "subdir"}).Validate() == nil {
 		t.Error("directory lacks a project")
+	}
+}
+
+func TestRetirement(t *testing.T) {
+	t.Parallel()
+	hash := strings.Repeat("a", 64)
+	m := models.Retirement{
+		ID:           "decision",
+		ScopeID:      models.StableID("retired", models.Scope{}, ""),
+		Revision:     1,
+		Fingerprints: []string{hash},
+	}
+	valid := models.Manifest{Version: 1, Entries: []models.Entry{}, Retired: []models.Retirement{m}}
+	if err := valid.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	later := m
+	later.Revision = 2
+	later.Fingerprints = []string{strings.Repeat("b", 64), hash}
+	merged, err := later.Merge(m)
+	if err != nil || merged.Revision != 2 || !slices.Equal(merged.Fingerprints, []string{hash, later.Fingerprints[0]}) {
+		t.Fatal(merged, err)
+	}
+	later.ScopeID = models.StableID("retired", models.Scope{Project: "other"}, "")
+	if _, err = m.Merge(later); err == nil {
+		t.Fatal("merged different scopes")
+	}
+	records, err := valid.MergeRetirements(map[string]models.Retirement{m.ID: merged, "other": later})
+	if err != nil || len(records) != 1 || records[0].Revision != 2 || valid.Retired[0].Revision != 1 {
+		t.Fatal(records, err)
+	}
+	for _, invalid := range []func(*models.Retirement){
+		func(r *models.Retirement) { r.ScopeID = "../private" },
+		func(r *models.Retirement) { r.ID = "team/shared/decision" },
+		func(r *models.Retirement) { r.Revision = 0 },
+		func(r *models.Retirement) { r.Fingerprints = nil },
+		func(r *models.Retirement) { r.Fingerprints = []string{strings.ToUpper(hash)} },
+		func(r *models.Retirement) { r.Fingerprints = []string{hash, hash} },
+	} {
+		r := m
+		invalid(&r)
+		if r.Validate() == nil {
+			t.Fatal(r)
+		}
+	}
+	valid.Retired = append(valid.Retired, m)
+	if valid.Validate() == nil {
+		t.Fatal("duplicate retirement")
 	}
 }
 

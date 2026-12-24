@@ -43,7 +43,21 @@ func (m *Model) providerPicker(source string) {
 }
 
 func (m *Model) toggleProvider() {
-	m.toggleChoice(config.Providers()[m.pos])
+	providers := config.Providers()
+	picker := m.page == providerSync || m.page == choose && m.source == firstRun
+	if picker && m.pos == len(providers) {
+		m.importTopics, m.topicsSet = !m.importTopics, true
+		m.status = ""
+		return
+	}
+	tool := providers[m.pos]
+	m.toggleChoice(tool)
+	if picker && tool == claudeName && !m.topicsSet {
+		m.importTopics = slices.Contains(m.choices, tool)
+		if !m.importTopics {
+			m.status = topicsOffHint
+		}
+	}
 }
 
 func (m *Model) toggleChoice(name string) {
@@ -57,20 +71,20 @@ func (m *Model) toggleChoice(name string) {
 }
 
 func (m *Model) saveProviders() tea.Cmd {
+	if m.source == firstRun {
+		return m.initialSync(cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet))
+	}
 	value := strings.Join(m.choices, ",")
 	if value == "" {
 		value = config.NoProviders
 	}
-	if m.source != setup && m.source != firstRun {
+	if m.source != setup {
 		return m.changeSetting(config.ProvidersKey, value)
 	}
 	prefs := m.prefs
 	if err := prefs.Change(config.ProvidersKey, value); err != nil {
 		m.status = err.Error()
 		return nil
-	}
-	if m.source == firstRun {
-		return m.initialSync(prefs)
 	}
 	if os.Getenv("CAIRN_ROOT") == "" {
 		if err := prefs.Change(config.RootKey, prefs.Config.Root); err != nil {
@@ -100,7 +114,7 @@ func (m *Model) startLibrary(prefs config.Settings) tea.Cmd {
 		if err := prefs.Save(config.RootKey); err != nil {
 			return result{err: err}
 		}
-		return synced(ctx, prefs, open)
+		return synced(ctx, prefs, open, true)
 	})
 }
 

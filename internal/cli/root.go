@@ -23,11 +23,17 @@ Usage: cairn [--help | --version]
        cairn vault status | disconnect [--apply]
        cairn sync [--json] | sync --to PROVIDERS|local|none [--apply]
        cairn filters PROVIDER [--project NAME | --source NAME | --entry ID] [--apply]
-       cairn source add REPOSITORY [--module IDS] [--to PROVIDERS] [--skills] [--approve CODE]
+       cairn filters PROVIDER [--pause | --resume | --skill MODULE/ID | --only-skill MODULE/ID | --clear-skills] [--apply]
+       cairn source add REPOSITORY [--module IDS] [--to PROVIDERS] [--skills] [--review-revisions] [--approve CODE]
+       cairn source review ALIAS/MODULE [--fetch CODE] [--folder PATH] [--review-revisions] [--approve CODE]
        cairn source init|check DIRECTORY
        cairn module list | enable|disable|pause|resume|rollback|remove KEY [--approve CODE]
+       cairn module share KEY --to PROVIDERS|none [--approve CODE]
+       cairn module disable-skills KEY [--approve CODE]
+       cairn module review-revisions|auto-update KEY [--approve CODE]
        cairn module correct|copy|keep|accept|exclude KEY [--text TEXT] [--approve CODE]
-       cairn skill status|enable|disable PROVIDER [--write] [--apply]
+       cairn memory history ID [--diff A,B | --restore VERSION | --clear] [--approve CODE] [--json]
+       cairn skill status|enable|disable|remove PROVIDER [--write] [--apply]
        cairn schedule status|enable|pause|resume|run|disable
        cairn config export DESTINATION
        cairn repo set|push|restore
@@ -45,6 +51,8 @@ Usage: cairn [--help | --version]
        cairn preferences replace APPROVED_ID REVISION SUGGESTION_ID
        cairn preferences edit ID REVISION TEXT | remove ID REVISION
        cairn agent status [--json]
+       cairn agent compare FROM TO [--json]
+       cairn agent repair PROVIDER [--approve CODE]
        cairn agent search QUERY | remember TEXT | correct ID REVISION TEXT | disconnect
        cairn agent handoff | wrap-up REVISION TEXT | clear-handoff REVISION
        cairn agent session-start claude|codex|antigravity
@@ -52,10 +60,14 @@ Usage: cairn [--help | --version]
        cairn init [--root PATH] [--json]
        cairn memory add [--project NAME] TEXT
        cairn memory list [--project NAME]
+       cairn memory health [--json]
        cairn memory search [--project NAME] QUERY
        cairn memory show ID
+       cairn memory expiry ID (--at RFC3339 | --release TAG | --branch NAME --target NAME | --reactivate) [--approve CODE] [--json]
+       cairn memory archive [--json]
        cairn memory update --revision N ID TEXT
        cairn memory delete --revision N ID
+       cairn memory retire ID [--revision N] [--clear-history] [--approve CODE] [--json]
        cairn memory backup [--project NAME] NEW_DIRECTORY
        cairn memory restore DIRECTORY
        cairn memory pull [--root PATH] ID

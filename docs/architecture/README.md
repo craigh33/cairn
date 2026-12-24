@@ -141,4 +141,4 @@ The [catalogue reader](catalogue.md) verifies one Git revision for the requested
 
 After [building](../../CONTRIBUTING.md#local-setup), run `./bin/cairn --help`. Keep JSON on stdout and diagnostics on stderr. Return 0 for success, 1 for an operational or validation error and 2 for invalid syntax. Redact credentials.
 
-[Settings](../../internal/config/settings.go) resolve explicit overrides before environment values, then the machine profile and defaults. Portable settings contain only the schema version, theme and ordered provider list. Keep database connections and repository bindings local.
+[Settings](../../internal/config/settings.go) resolve explicit overrides before environment values, then the machine profile and defaults. Portable settings contain the schema version, theme, ordered provider list and optional Claude topic import preference. Keep database connections and repository bindings local.

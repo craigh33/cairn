@@ -29,9 +29,13 @@ const (
 	moduleReceipts = "module-skills.json"
 	skillFormat    = "agent-skills"
 	skillDocument  = "SKILL.md"
+	skillTaken     = "Name already in use"
+	skillEdited    = "Check local edits and permissions"
+	skillStaging   = "Check the skill backup directory and retry sync"
 )
 
-var errSkillCleanup = errors.New("module skills may still be active, check provider directories for manual cleanup")
+// ErrSkillCleanup indicates that an installation could not be safely removed.
+var ErrSkillCleanup = errors.New("module skills may still be active, check provider directories for manual cleanup")
 
 type skillReceipt struct {
 	Module string `json:"module"`
@@ -45,52 +49,85 @@ type skillInstall struct {
 	files   []models.File
 }
 
+type skillChange struct {
+	previous []models.File
+	remove   bool
+	blocked  string
+	install  *filesystem.Plan
+	dest     string
+}
+
 type moduleSkills struct {
 	home     string
 	access   providerAccess
 	receipts map[string]skillReceipt
-	wanted   map[string]skillInstall
-	skipped  int
+	wanted   map[string][]skillInstall
+	counts   skillCounts
 }
 
-func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repository.Notes) (int, error) {
+type skillCounts struct {
+	skipped, blocked int
+}
+
+func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repository.Notes) (skillCounts, error) {
 	private := filesystem.NewPlan(prefs.PrivateDir)
 	if !private.Exists(moduleReceipts) && !private.Exists(providerFile) {
-		return 0, nil
+		return skillCounts{}, nil
 	}
 	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, "module-skills.lock")
 	if err != nil {
-		return 0, err
+		return skillCounts{}, err
 	}
 	defer lock.Close()
-	before, exists, err := private.Read(moduleReceipts)
+	access, _, err := readAccess(prefs)
 	if err != nil {
-		return 0, err
+		return skillCounts{}, err
 	}
-	s := moduleSkills{receipts: map[string]skillReceipt{}, wanted: map[string]skillInstall{}}
-	if exists && (json.Unmarshal(before, &s.receipts) != nil || s.receipts == nil) {
-		return 0, errors.New("review invalid module skill receipts")
-	}
-	if s.home, err = os.UserHomeDir(); err != nil {
-		return 0, err
-	}
-	if s.access, _, err = readAccess(prefs); err != nil {
-		return 0, err
-	}
-	lib, err := loadModules(ctx, prefs, db)
+	s := moduleSkills{access: access}
+	before, err := s.plan(ctx, prefs, db)
 	if err != nil {
-		return 0, err
+		return skillCounts{}, err
 	}
-	s.desired(ctx, lib, db == nil)
 	applyErr := s.apply(ctx)
-	if len(s.receipts) == 0 && !exists {
-		return s.skipped, applyErr
+	if len(s.receipts) == 0 && len(before) == 0 {
+		return s.counts, applyErr
 	}
 	data, err := json.Marshal(s.receipts)
 	if err == nil && !bytes.Equal(before, data) {
 		err = filesystem.ReplacePrivate(prefs.PrivateDir, moduleReceipts, data, before)
 	}
-	return s.skipped, errors.Join(applyErr, err)
+	return s.counts, errors.Join(applyErr, err)
+}
+
+func (s *moduleSkills) plan(ctx context.Context, prefs config.Settings, db *repository.Notes) ([]byte, error) {
+	before, err := s.load(prefs)
+	if err != nil {
+		return nil, err
+	}
+	lib, err := loadModules(ctx, prefs, db)
+	if err != nil {
+		return nil, err
+	}
+	s.desired(ctx, lib, db == nil)
+	return before, ctx.Err()
+}
+
+func (s *moduleSkills) load(prefs config.Settings) ([]byte, error) {
+	before, exists, err := filesystem.NewPlan(prefs.PrivateDir).Read(moduleReceipts)
+	if err != nil {
+		return nil, err
+	}
+	s.receipts, s.wanted = map[string]skillReceipt{}, map[string][]skillInstall{}
+	if exists && (json.Unmarshal(before, &s.receipts) != nil || s.receipts == nil) {
+		return nil, errors.New("review invalid module skill receipts")
+	}
+	if s.home, err = os.UserHomeDir(); err != nil {
+		return nil, err
+	}
+	for dir := range s.receipts {
+		s.wanted[dir] = nil
+	}
+	return before, nil
 }
 
 func (s *moduleSkills) desired(ctx context.Context, lib moduleLibrary, offline bool) {
@@ -112,7 +149,7 @@ func (s *moduleSkills) retain(sub subscription, id string) {
 	for dest, receipt := range s.receipts {
 		if receipt.Module == sub.key() && (id == "" || receipt.Entry == id) &&
 			s.allowed(sub, receipt.Entry, receipt.Tool) {
-			s.wanted[dest] = skillInstall{receipt: receipt}
+			s.wanted[dest] = append(s.wanted[dest], skillInstall{receipt: receipt})
 		}
 	}
 }
@@ -120,7 +157,7 @@ func (s *moduleSkills) retain(sub subscription, id string) {
 func (s *moduleSkills) allowed(sub subscription, id, tool string) bool {
 	for _, reader := range skillReaders(tool) {
 		if !slices.Contains(sub.Choice.Providers, reader) || !slices.Contains(s.access.Providers, reader) ||
-			!s.access.Filters[reader].Allows(sub.key(), "", sub.key()+"/"+id) {
+			!s.access.Filters[reader].Skills.Allows(sub.key(), sub.key()+"/"+id) {
 			return false
 		}
 	}
@@ -168,7 +205,7 @@ func (s *moduleSkills) collect(ctx context.Context, sub subscription) {
 		}
 		item, ok := portableBundle(entry)
 		if !ok {
-			s.skipped++
+			s.counts.skipped++
 			continue
 		}
 		var served []string
@@ -177,7 +214,7 @@ func (s *moduleSkills) collect(ctx context.Context, sub subscription) {
 				continue
 			}
 			if !s.allowed(sub, id, tool) || !s.stage(ctx, sub.key(), tool, item) {
-				s.skipped++
+				s.counts.skipped++
 				continue
 			}
 			served = append(served, skillReaders(tool)...)
@@ -239,21 +276,11 @@ func (s *moduleSkills) stage(ctx context.Context, module, tool string, item mode
 	}
 	name := path.Base(item.Path)
 	dest := path.Join(skillRoot(tool), name)
-	if exists, duplicate := s.wanted[dest]; duplicate {
-		old := s.receipts[dest]
-		if old.Module == module && old.Entry == item.ID ||
-			old.Module == exists.receipt.Module && old.Entry == exists.receipt.Entry {
-			s.wanted[dest] = skillInstall{receipt: old}
-		} else {
-			s.wanted[dest] = skillInstall{}
-		}
-		return false
-	}
 	for i := range rendered {
 		rendered[i].Path = strings.TrimPrefix(rendered[i].Path, dest+"/")
 	}
 	receipt := skillReceipt{Module: module, Entry: item.ID, Tool: tool, Digest: skillDigest(rendered)}
-	s.wanted[dest] = skillInstall{receipt: receipt, files: rendered}
+	s.wanted[dest] = append(s.wanted[dest], skillInstall{receipt: receipt, files: rendered})
 	return true
 }
 
@@ -266,8 +293,53 @@ func skillDigest(files []models.File) string {
 	return digestJSON(assets)
 }
 
+// Inspect the same destination in previews and again under the reconciliation lock.
+func (s *moduleSkills) inspect(ctx context.Context, root *os.Root, dir string) skillChange {
+	prior, recorded := s.receipts[dir]
+	wanted := s.wanted[dir]
+	c := skillChange{remove: recorded && !slices.ContainsFunc(wanted, func(next skillInstall) bool {
+		return prior.Module == next.receipt.Module && prior.Entry == next.receipt.Entry &&
+			prior.Tool == next.receipt.Tool
+	})}
+	if _, err := root.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		if !recorded {
+			return skillChange{blocked: skillTaken}
+		}
+		var owned bool
+		c.previous, owned = s.owned(ctx, root, dir, prior)
+		if !owned {
+			c.blocked = skillEdited
+			return c
+		}
+	}
+	if len(wanted) > 1 {
+		c.blocked = skillTaken
+		return c
+	}
+	if len(wanted) == 0 || len(wanted[0].files) == 0 || (len(c.previous) > 0 && prior == wanted[0].receipt) {
+		return c
+	}
+	c.dest = dir
+	if len(c.previous) > 0 {
+		c.dest = path.Join(".local/state/cairn/backups/skills", uuid.NewString(), ".next")
+	}
+	plan := filesystem.NewPlan(s.home)
+	for _, f := range wanted[0].files {
+		f.Path = path.Join(c.dest, f.Path)
+		if err := plan.Add(f, nil); err != nil {
+			c.blocked = skillEdited
+			if c.dest != dir {
+				c.blocked = skillStaging
+			}
+			return c
+		}
+	}
+	c.install = plan
+	return c
+}
+
 func (s *moduleSkills) apply(ctx context.Context) error {
-	if len(s.receipts)+len(s.wanted) == 0 {
+	if len(s.wanted) == 0 {
 		return ctx.Err()
 	}
 	root, err := os.OpenRoot(s.home)
@@ -276,35 +348,32 @@ func (s *moduleSkills) apply(ctx context.Context) error {
 	}
 	defer root.Close()
 	var cleanup error
-	for dir, prior := range s.receipts {
+	for dir, wanted := range s.wanted {
 		if err = ctx.Err(); err != nil {
 			return err
 		}
-		next, keep := s.wanted[dir]
-		if !keep || next.receipt.Module != prior.Module || next.receipt.Entry != prior.Entry {
-			if !s.withdraw(ctx, root, dir, prior) {
-				delete(s.wanted, dir)
-				cleanup = errSkillCleanup
-				s.skipped++
+		c := s.inspect(ctx, root, dir)
+		if c.remove {
+			if c.blocked == skillEdited || (len(c.previous) > 0 && !withdrawSkill(root, dir, c.previous)) {
+				cleanup = ErrSkillCleanup
+				s.counts.blocked++
 				continue
 			}
 			delete(s.receipts, dir)
 		}
-	}
-	for dir, next := range s.wanted {
-		if err = ctx.Err(); err != nil {
-			return err
-		}
-		if len(next.files) == 0 {
+		if c.blocked != "" {
+			s.counts.blocked++
 			continue
 		}
-		if !s.install(ctx, root, dir, next) {
-			s.skipped++
-			continue
+		if c.install != nil {
+			if !c.apply(ctx, root, dir, wanted[0].files) {
+				s.counts.blocked++
+				continue
+			}
+			s.receipts[dir] = wanted[0].receipt
 		}
-		s.receipts[dir] = next.receipt
 	}
-	return cleanup
+	return errors.Join(cleanup, ctx.Err())
 }
 
 func (s *moduleSkills) owned(ctx context.Context, root *os.Root, dir string, prior skillReceipt) ([]models.File, bool) {
@@ -320,14 +389,7 @@ func (s *moduleSkills) owned(ctx context.Context, root *os.Root, dir string, pri
 	return files, true
 }
 
-func (s *moduleSkills) withdraw(ctx context.Context, root *os.Root, dir string, prior skillReceipt) bool {
-	if _, err := root.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-		return true
-	}
-	files, owned := s.owned(ctx, root, dir, prior)
-	if !owned {
-		return false
-	}
+func withdrawSkill(root *os.Root, dir string, files []models.File) bool {
 	for _, file := range files {
 		if err := root.Remove(path.Join(dir, file.Path)); err != nil {
 			return false
@@ -341,40 +403,20 @@ func (s *moduleSkills) withdraw(ctx context.Context, root *os.Root, dir string, 
 	return root.Remove(dir) == nil
 }
 
-func (s *moduleSkills) install(ctx context.Context, root *os.Root, dir string, next skillInstall) bool {
-	plan := filesystem.NewPlan(s.home)
-	dest := dir
-	var previous []models.File
-	if plan.Exists(dir) {
-		old, recorded := s.receipts[dir]
-		if !recorded || old.Module != next.receipt.Module || old.Entry != next.receipt.Entry {
-			return false
-		}
-		files, ok := s.owned(ctx, root, dir, old)
-		if !ok {
-			return false
-		}
-		if old == next.receipt {
-			return true
-		}
-		previous = files
-		dest = path.Join(".local/state/cairn/backups/skills", uuid.NewString(), ".next")
-	}
-	for _, f := range next.files {
-		f.Path = path.Join(dest, f.Path)
-		if err := plan.Add(f, nil); err != nil {
-			return false
-		}
-	}
-	if ctx.Err() != nil || applyPlan(plan) != nil || plan.CheckBundle(dest, next.files, true) != nil {
+func (c *skillChange) apply(ctx context.Context, root *os.Root, dir string, files []models.File) bool {
+	plan, dest := c.install, c.dest
+	if ctx.Err() != nil || applyPlan(plan) != nil || plan.CheckBundle(dest, files, true) != nil {
 		return false
 	}
 	if dest == dir {
 		return true
 	}
+	if c.remove {
+		return !plan.Exists(dir) && root.Rename(dest, dir) == nil
+	}
 	// Verify the complete replacement before moving the working bundle out of discovery.
 	backup := path.Join(path.Dir(dest), path.Base(dir))
-	if ctx.Err() != nil || plan.CheckBundle(dir, previous, true) != nil || root.Rename(dir, backup) != nil {
+	if ctx.Err() != nil || plan.CheckBundle(dir, c.previous, true) != nil || root.Rename(dir, backup) != nil {
 		return false
 	}
 	if err := root.Rename(dest, dir); err != nil {

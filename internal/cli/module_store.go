@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -117,6 +118,7 @@ func (l *moduleLibrary) save(
 	}
 	local := filesystem.NewPlan(prefs.PrivateDir)
 	records := make([]repository.ModuleRecord, 0, len(subs))
+	var receipts []string
 	for _, sub := range subs {
 		data, marshalErr := json.Marshal(sub.State)
 		if marshalErr != nil {
@@ -130,23 +132,139 @@ func (l *moduleLibrary) save(
 			Digest:  digestJSON(sub.State),
 			Notes:   sub.approvedNotes(),
 		}
-		if err = stageModuleGrant(local, l.grantFile(sub.key()), grant); err != nil {
+		if sub.trusted && sub.bound && sub.Choice.Enabled && grant.Policy == sub.Grant.Policy {
+			receipt, stageErr := l.stageRefresh(prefs, local, sub, grant)
+			if stageErr != nil {
+				return stageErr
+			}
+			receipts = append(receipts, receipt)
+		} else if err = stageModuleGrant(local, l.grantFile(sub.key()), grant); err != nil {
 			return err
 		}
-		records = append(
-			records,
-			repository.ModuleRecord{
-				Binding:  sub.Plugin.ID,
-				Module:   sub.Choice.ID,
-				Version:  sub.Version,
-				Snapshot: string(data),
-			},
-		)
+		record := repository.ModuleRecord{
+			Binding: sub.Plugin.ID, Module: sub.Choice.ID, Version: sub.Version, Snapshot: string(data),
+			Stream: digestJSON([]string{l.storage, sub.binding()}), Restore: sub.restore,
+		}
+		if prior := l.find(sub.key()); prior != nil && prior.bound {
+			record.Previous = prior.snapshot
+		}
+		records = append(records, record)
 	}
 	if err = db.SaveModules(ctx, l.storage, records); err != nil {
 		return err
 	}
-	return applyPlan(local)
+	return publishGrants(prefs, local, receipts...)
+}
+
+func publishGrants(prefs config.Settings, local *filesystem.Plan, receipts ...string) error {
+	if err := applyPlan(local); err != nil || len(receipts) == 0 {
+		return err
+	}
+	root, err := os.OpenRoot(prefs.PrivateDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, name := range receipts {
+		if err = root.Remove(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// The original recipients and skills bound the permissions allowed on retry.
+type refreshReceipt struct {
+	Digest    string   `json:"digest"`
+	Providers []string `json:"providers"`
+	Skills    bool     `json:"skills"`
+}
+
+func (l *moduleLibrary) stageRefresh(
+	prefs config.Settings, local *filesystem.Plan, sub subscription, grant moduleGrant,
+) (string, error) {
+	path := l.grantFile(sub.key())
+	raw, found, err := local.Read(path)
+	var prior moduleGrant
+	if err != nil || !found || json.Unmarshal(raw, &prior) != nil || digestJSON(prior) != digestJSON(sub.Grant) {
+		return "", errors.New("module approval changed, refresh again")
+	}
+	data, err := json.Marshal(grant)
+	if err != nil {
+		return "", err
+	}
+	if err = local.Add(models.File{Path: path, Data: data}, raw); err != nil {
+		return "", err
+	}
+	name := "refresh-" + digestJSON(path)
+	old, _, err := local.ReadLimit(name, setupFileLimit)
+	if err != nil {
+		return "", err
+	}
+	if sub.mismatch {
+		var receipt refreshReceipt
+		if json.Unmarshal(old, &receipt) != nil || sub.Choice.Skills && !receipt.Skills ||
+			!slices.Equal(sub.Choice.Providers, receipt.Providers) &&
+				!reduction(receipt.Providers, sub.Choice.Providers) {
+			return "", errors.New("module permissions changed, review again")
+		}
+		sub.Choice.Providers, sub.Choice.Skills = receipt.Providers, receipt.Skills
+		prior.Policy = sub.policy()
+		if receipt.Digest != digestJSON([]any{path, prior, sub.Version, grant.Digest}) {
+			return "", errors.New("module changed, review again")
+		}
+		return name, nil
+	}
+	receipt, err := json.Marshal(refreshReceipt{
+		Digest:    digestJSON([]any{path, prior, sub.Version + 1, grant.Digest}),
+		Providers: sub.Choice.Providers,
+		Skills:    sub.Choice.Skills,
+	})
+	if err != nil {
+		return "", err
+	}
+	return name, filesystem.ReplacePrivate(prefs.PrivateDir, name, receipt, old)
+}
+
+func (l *moduleLibrary) retryRefresh(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	item *subscription,
+) error {
+	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, "modules.lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	release, err := BeginModuleChange(ctx, prefs, item.key())
+	if err != nil {
+		return err
+	}
+	defer release()
+	current, err := loadModules(ctx, prefs, db)
+	if err != nil || current.storage != l.storage || current.store != l.store ||
+		!bytes.Equal(current.baseline, l.baseline) {
+		return errors.New("module configuration changed, refresh again")
+	}
+	sub := current.find(item.key())
+	if sub == nil || !sub.mismatch || !sub.Choice.Enabled {
+		return errors.New("module approval changed, refresh again")
+	}
+	local := filesystem.NewPlan(prefs.PrivateDir)
+	grant := sub.Grant
+	grant.Digest, grant.Notes = digestJSON(sub.State), sub.approvedNotes()
+	name, err := current.stageRefresh(prefs, local, *sub, grant)
+	if err != nil {
+		return err
+	}
+	if err = publishGrants(prefs, local, name); err != nil {
+		return err
+	}
+	sub.Grant, sub.trusted = grant, true
+	sub.verify(current.store, repository.ModuleRecord{Version: sub.Version, Snapshot: sub.snapshot})
+	*item = *sub
+	return nil
 }
 
 func stageModuleGrant(plan *filesystem.Plan, path string, grant moduleGrant) error {
@@ -163,20 +281,21 @@ func stageModuleGrant(plan *filesystem.Plan, path string, grant moduleGrant) err
 
 // ModuleInfo describes the writable library or a subscription without exposing paths or note content.
 type ModuleInfo struct {
-	Ref         string                 `json:"-"`
-	CanRollback bool                   `json:"-"`
-	PendingBase map[string]models.Kind `json:"-"`
-	Writable    bool                   `json:"writable,omitempty"`
-	Portable    int                    `json:"portable,omitempty"`
-	Automatic   bool                   `json:"automatic,omitempty"`
-	Key         string                 `json:"key"`
-	Commit      string                 `json:"commit,omitempty"`
-	Status      string                 `json:"status"`
-	Memories    int                    `json:"memories"`
-	Pending     []string               `json:"pending,omitempty"`
-	Providers   []string               `json:"providers,omitempty"`
-	Skills      bool                   `json:"skills,omitempty"`
-	SkillCount  int                    `json:"skill_count,omitempty"`
+	Ref             string                 `json:"-"`
+	CanRollback     bool                   `json:"-"`
+	PendingBase     map[string]models.Kind `json:"-"`
+	Writable        bool                   `json:"writable,omitempty"`
+	Portable        int                    `json:"portable,omitempty"`
+	Automatic       bool                   `json:"automatic,omitempty"`
+	Key             string                 `json:"key"`
+	Commit          string                 `json:"commit,omitempty"`
+	Status          string                 `json:"status"`
+	Memories        int                    `json:"memories"`
+	Pending         []string               `json:"pending,omitempty"`
+	ReviewRevisions bool                   `json:"review_revisions,omitempty"`
+	Providers       []string               `json:"providers,omitempty"`
+	Skills          bool                   `json:"skills,omitempty"`
+	SkillCount      int                    `json:"skill_count,omitempty"`
 }
 
 func (s *subscription) info() ModuleInfo {
@@ -194,6 +313,7 @@ func (s *subscription) info() ModuleInfo {
 		i.Status = "pinned"
 	}
 	if s.trusted {
+		i.ReviewRevisions = s.State.ReviewRevisions
 		i.Ref = s.Plugin.Ref
 		i.CanRollback = s.State.Previous != nil
 		i.Commit = s.State.Current.Commit
@@ -242,7 +362,14 @@ func (i ModuleInfo) Summary() string {
 	if to == "" {
 		to = "private"
 	}
-	return fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
+	text := fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
+	if i.Commit != "" && i.Memories > 0 {
+		if i.ReviewRevisions {
+			return text + " · Review each memory revision"
+		}
+		return text + " · Automatic compatible memory updates"
+	}
+	return text
 }
 
 // Modules lists the built-in local library first, followed by declared subscriptions.

@@ -2,8 +2,10 @@
 package models
 
 import (
+	"encoding/hex"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 )
@@ -48,13 +50,77 @@ type Entry struct {
 	Targets    []string          `json:"targets,omitempty"`
 	Activation string            `json:"activation,omitempty"`
 	Extensions map[string]string `json:"extensions,omitempty"`
+	Expiry     *Expiry           `json:"expiry,omitempty"`
 }
 
 // Manifest indexes the selected content of a portable checkout.
 type Manifest struct {
-	Version int      `json:"version"`
-	Entries []Entry  `json:"entries"`
-	Plugins []Plugin `json:"plugins,omitempty"`
+	Version int          `json:"version"`
+	Entries []Entry      `json:"entries"`
+	Plugins []Plugin     `json:"plugins,omitempty"`
+	Retired []Retirement `json:"retired,omitempty"`
+}
+
+// Retirement identifies the known versions of one withdrawn local note.
+type Retirement struct {
+	ID           string   `json:"id"`
+	ScopeID      string   `json:"scope_id"`
+	Revision     int64    `json:"revision"`
+	Fingerprints []string `json:"fingerprints"`
+}
+
+// Validate permits only stable note IDs, positive revisions and distinct digests.
+func (r Retirement) Validate() error {
+	if !ValidName(r.ID) || r.Revision < 1 || len(r.Fingerprints) == 0 || len(r.ScopeID) != 24 {
+		return errors.New("invalid retired memory")
+	}
+	if _, err := hex.DecodeString(r.ScopeID); err != nil || strings.ToLower(r.ScopeID) != r.ScopeID {
+		return errors.New("invalid retirement scope")
+	}
+	seen := map[string]bool{}
+	for _, hash := range r.Fingerprints {
+		if len(hash) != 64 || seen[hash] || hash != strings.ToLower(hash) {
+			return errors.New("invalid retirement fingerprint")
+		}
+		if _, err := hex.DecodeString(hash); err != nil {
+			return errors.New("invalid retirement fingerprint")
+		}
+		seen[hash] = true
+	}
+	return nil
+}
+
+// Merge combines the reviewed revisions of the same retired memory.
+func (r Retirement) Merge(other Retirement) (Retirement, error) {
+	if r.ID != other.ID || r.ScopeID != other.ScopeID {
+		return Retirement{}, errors.New("retirement identity or scope changed, review again")
+	}
+	if err := r.Validate(); err != nil {
+		return Retirement{}, err
+	}
+	if err := other.Validate(); err != nil {
+		return Retirement{}, err
+	}
+	r.Revision = max(r.Revision, other.Revision)
+	r.Fingerprints = slices.Concat(r.Fingerprints, other.Fingerprints)
+	slices.Sort(r.Fingerprints)
+	r.Fingerprints = slices.Compact(r.Fingerprints)
+	return r, nil
+}
+
+// MergeRetirements returns known revisions only for markers declared in this manifest.
+func (m Manifest) MergeRetirements(known map[string]Retirement) ([]Retirement, error) {
+	records := slices.Clone(m.Retired)
+	for i, marker := range m.Retired {
+		if prior, ok := known[marker.ID]; ok {
+			merged, err := marker.Merge(prior)
+			if err != nil {
+				return nil, err
+			}
+			records[i] = merged
+		}
+	}
+	return records, nil
 }
 
 // Memory is a reviewed, inactive note.
@@ -128,6 +194,9 @@ func (e Entry) Validate() error {
 	if e.Revision < 1 || e.Updated.IsZero() {
 		return errors.New("missing record revision or timestamp")
 	}
+	if e.Expiry != nil && (e.Kind != Note || !e.Expiry.Valid(e.Scope.Project)) {
+		return errors.New("invalid memory expiry")
+	}
 	switch e.Kind {
 	case Note, Guidance:
 		if e.Activation != "" {
@@ -153,6 +222,12 @@ func (m Manifest) Validate() error {
 		return err
 	}
 	ids, paths := map[string]bool{}, map[string]bool{}
+	for _, r := range m.Retired {
+		if r.Validate() != nil || ids[r.ID] {
+			return errors.New("invalid or duplicate retirement")
+		}
+		ids[r.ID] = true
+	}
 	for _, e := range m.Entries {
 		if err := e.Validate(); err != nil {
 			return err

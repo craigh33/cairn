@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/craigh33/cairn/db/migrations"
 	"github.com/craigh33/cairn/internal/cli"
@@ -17,7 +18,6 @@ import (
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/internal/repository/sqlite"
 	"github.com/craigh33/cairn/pkg/models"
-	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestMemoryCommands(t *testing.T) {
@@ -75,22 +75,32 @@ func legacyMemoryStore(t *testing.T, path, root string) models.Memory {
 		}
 	}
 	store := &repository.Notes{DB: db}
-	svc := service.NewMemories(store)
-	note, err := svc.Add(ctx, models.Scope{Project: "garden"}, "original decision")
-	if err != nil {
-		t.Fatal(err)
-	}
+	note := models.Memory{Entry: models.Entry{
+		ID: "decision", Kind: models.Note, Path: "projects/garden/notes/decision.md",
+		Scope: models.Scope{Project: "garden"}, Source: models.Origin{Tool: "cairn", Format: "markdown"},
+		Revision: 1, Updated: time.Now().UTC(),
+	}, Content: "original decision"}
 	if err = dotfiles.Backup(root, []models.Memory{note}); err != nil {
 		t.Fatal(err)
 	}
 	if err = store.RecordBaseline(ctx, root, note); err != nil {
 		t.Fatal(err)
 	}
-	edited, err := svc.Update(ctx, note.ID, note.Revision, "private decision")
+	note.Content, note.Revision = "private decision", 2
+	body, err := json.Marshal(note)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return edited
+	if _, err = db.ExecContext(
+		ctx,
+		"INSERT INTO cairn_notes(id,project,directory,revision,payload) VALUES($1,$2,'',2,$3)",
+		note.ID,
+		note.Scope.Project,
+		string(body),
+	); err != nil {
+		t.Fatal(err)
+	}
+	return note
 }
 
 func TestMemoryReadsPreserveLegacyStore(t *testing.T) {
