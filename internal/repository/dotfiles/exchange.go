@@ -77,6 +77,9 @@ func NewNoteBatch(plan *filesystem.Plan) (*NoteBatch, error) {
 		b.ids[e.ID] = i
 		b.paths[e.Path] = true
 	}
+	for _, marker := range manifest.Retired {
+		b.ids[marker.ID] = -1
+	}
 	return b, nil
 }
 
@@ -94,6 +97,9 @@ func (b *NoteBatch) push(note models.Memory, baseline string) (bool, error) {
 		return false, err
 	}
 	idx, found := b.ids[note.ID]
+	if found && idx < 0 {
+		return false, errors.New("memory retired from this library, review the independent edit")
+	}
 	var previous []byte
 	if !found && baseline != "" {
 		return false, errors.New("portable note was removed, review before recreating")

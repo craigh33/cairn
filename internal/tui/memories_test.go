@@ -19,6 +19,37 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+func TestRetireNote(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Discontinued guidance"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	for _, approve := range []bool{false, true} {
+		s.show("Discontinued guidance")
+		s.complete(s.press(tea.KeyEnter))
+		s.press(tea.KeyEnter)
+		s.show("Remove on this machine")
+		s.press(tea.KeyPgDown)
+		s.show("› Retire from my library")
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Retire from my library?")
+		s.show("Offline machines")
+		if approve {
+			s.complete(s.press('y'))
+		} else {
+			s.press(tea.KeyEsc)
+		}
+	}
+	s.show("Memory retired")
+	if strings.Contains(s.model.View().Content, "Discontinued guidance") {
+		t.Fatal("retired note still visible")
+	}
+}
+
 func TestMemoryRows(t *testing.T) {
 	s, home := fresh(t)
 	const dir = ".claude/projects/alpha/memory/"

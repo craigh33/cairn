@@ -19,8 +19,8 @@ const (
 )
 
 // Backup writes a new portable directory and refuses to replace an existing one.
-func Backup(path string, notes []models.Memory) error {
-	manifest := models.Manifest{Version: 1, Entries: make([]models.Entry, 0, len(notes))}
+func Backup(path string, notes []models.Memory, retired ...models.Retirement) error {
+	manifest := models.Manifest{Version: 1, Entries: make([]models.Entry, 0, len(notes)), Retired: retired}
 	for _, note := range notes {
 		if _, err := service.Fingerprint(note); err != nil {
 			return err
@@ -56,8 +56,22 @@ func Backup(path string, notes []models.Memory) error {
 	return nil
 }
 
-// Restore inserts all notes into the index in one transaction without modifying the source.
+type retirementStore interface {
+	RestoreMemories(context.Context, []service.Change, []models.Retirement) error
+}
+
+// Restore inserts notes and retirement markers in one transaction without modifying the source.
 func Restore(ctx context.Context, path string, store service.Store) error {
+	return RestoreWithRetirements(ctx, path, store, nil)
+}
+
+// RestoreWithRetirements also checks a current library before accepting an older backup.
+func RestoreWithRetirements(
+	ctx context.Context,
+	path string,
+	store service.Store,
+	known map[string]models.Retirement,
+) error {
 	plan := filesystem.NewPlan(path)
 	manifest, raw, err := Load(plan)
 	if err != nil {
@@ -78,7 +92,20 @@ func Restore(ctx context.Context, path string, store service.Store) error {
 		if err != nil {
 			return err
 		}
+		if marker, retired := known[entry.ID]; retired {
+			if !service.MatchesRetirement(marker, note) {
+				return errors.New("retired memory differs from backup, review it first")
+			}
+			manifest.Retired = append(manifest.Retired, marker)
+			continue
+		}
 		changes = append(changes, service.Change{Memory: note})
+	}
+	if db, ok := store.(retirementStore); ok {
+		return db.RestoreMemories(ctx, changes, manifest.Retired)
+	}
+	if len(manifest.Retired) > 0 {
+		return errors.New("store does not support retirement records")
 	}
 	return store.Save(ctx, changes)
 }

@@ -40,7 +40,7 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | --- | --- |
 | Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review and choose **Apply**. |
 | Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
-| Edit or delete a note | Open the memory, then press **Enter** for actions. Expand identical sources before changing one copy. |
+| Edit or remove a note | Open the memory, then press **Enter** for actions. Choose **Remove on this machine** or [**Retire from my library**](#retire-a-memory). Expand identical sources before changing one copy. |
 | Compare or restore a version | Open a memory in **Memories → Enter → History**. Choose an earlier version to compare or restore. |
 | Check what Codex can receive | **Agents → Codex → Memories for Codex**. Check **Excluded memories** for missing entries and **Installed skills** for verified installations. |
 | Compare two agents | Open **Agents → Compare**. Choose **From** and **To**, then open a count to inspect the differences. |
@@ -480,6 +480,14 @@ Cairn remembers each confirmed destination privately. A removed block, another m
 | Kiro v3 | `.kiro/steering/cairn.md` | `.kiro/steering/cairn-personal.md` |
 
 Other clients may read project `AGENTS.md`. Cursor requests always-on attachment. Check activation in your client. Directory-specific notes and incompatible targets are excluded. Personal Claude and Codex writes require default profile paths.
+
+### Retire a memory
+
+**Remove on this machine** leaves the portable copy available elsewhere. **Retire from my library** stops future startup delivery, recall and search on this machine. It removes the managed copy and records the retirement in `.cairn`. For a subscribed memory, use **Exclude**.
+
+Run `cairn memory retire ID` to check the revision, recipients and portable copy. Repeat with `--approve CODE` after review. Include `--clear-history` in both commands to clear this machine’s private revision history. You can also use that option after retirement.
+
+Run `cairn sync` to retry an interrupted cleanup. Share the updated library as usual. Cairn never pushes this change automatically. Offline machines keep their copies until they receive and sync the updated library. Existing conversations, original agent files, Git history and old backups remain. If another machine has an independent edit, review it in `cairn conflicts`. Save it as a separate memory to keep it before retiring that revision.
 
 ### Restore on another machine
 

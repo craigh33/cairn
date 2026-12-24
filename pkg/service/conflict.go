@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,6 +127,31 @@ func (c Comparison) compatible() bool {
 func equivalent(a, b models.Memory) bool {
 	a.Revision, a.Updated = b.Revision, b.Updated
 	return reflect.DeepEqual(a, b)
+}
+
+// MatchesRetirement checks an exact copy, or a native source without a stable clock.
+func MatchesRetirement(marker models.Retirement, n models.Memory) bool {
+	if marker.ID != n.ID || n.Revision > marker.Revision || marker.ScopeID != models.StableID("retired", n.Scope, "") {
+		return false
+	}
+	hashes, err := RetirementFingerprints(n)
+	return err == nil && slices.ContainsFunc(hashes, func(hash string) bool {
+		return slices.Contains(marker.Fingerprints, hash)
+	})
+}
+
+// RetirementFingerprints recognises a first native import even if its local timestamp changes.
+func RetirementFingerprints(n models.Memory) ([]string, error) {
+	hash, err := sourceFingerprint(n)
+	if err != nil {
+		return nil, err
+	}
+	if n.Revision != 1 || n.Source.Tool == localTool {
+		return []string{hash}, nil
+	}
+	n.Revision, n.Updated = 0, time.Time{}
+	native, err := sourceFingerprint(n)
+	return []string{hash, native}, err
 }
 
 func sourceFingerprint(n models.Memory) (string, error) {

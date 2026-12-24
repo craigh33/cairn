@@ -133,6 +133,7 @@ type Model struct {
 	shareNote                   models.Memory
 	syncEnabled                 bool
 	actionGroup, actionExternal bool
+	actionOwned                 bool
 	receivers                   []string
 	sharePos                    int
 

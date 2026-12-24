@@ -58,6 +58,7 @@ func Command(
 				"show",
 				"update",
 				"delete",
+				cmdRetire,
 				"backup",
 				"restore",
 				"pull",

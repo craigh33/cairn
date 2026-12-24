@@ -3,7 +3,10 @@ package cli
 import (
 	"context"
 
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -14,6 +17,33 @@ type NoteReview struct {
 	Unchanged          int
 	PossibleDuplicates int
 	plan               service.PrivateImport
+	root               string
+}
+
+func knownRetirements(ctx context.Context, db *repository.Notes, root string) (map[string]models.Retirement, error) {
+	records, err := db.Retirements(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if root == "" {
+		cfg, readErr := config.Load()
+		if readErr != nil {
+			return nil, readErr
+		}
+		root = cfg.Root
+	}
+	m, _, err := dotfiles.Load(filesystem.NewPlan(root))
+	if err != nil {
+		return nil, err
+	}
+	markers := map[string]models.Retirement{}
+	for _, marker := range m.Retired {
+		markers[marker.ID] = marker
+	}
+	for id, r := range records {
+		markers[id] = r.Marker
+	}
+	return markers, nil
 }
 
 // PrepareNotes plans an import of explicitly selected notes in the current scope.
@@ -23,7 +53,12 @@ func (w Workspace) PrepareNotes(
 	items []models.Artifact,
 	ids []string,
 ) (NoteReview, error) {
-	plan, err := service.NewMemories(db).PrepareImport(ctx, models.Scope{Project: w.Project}, items, ids)
+	markers, err := knownRetirements(ctx, db, w.Root)
+	if err != nil {
+		return NoteReview{}, err
+	}
+	svc := service.NewMemories(db).WithRetirements(markers)
+	plan, err := svc.PrepareImport(ctx, models.Scope{Project: w.Project}, items, ids)
 	if err != nil {
 		return NoteReview{}, err
 	}
@@ -32,6 +67,7 @@ func (w Workspace) PrepareNotes(
 		Unchanged:          plan.Unchanged(),
 		PossibleDuplicates: plan.PossibleDuplicates(),
 		plan:               plan,
+		root:               w.Root,
 	}, nil
 }
 
@@ -51,7 +87,7 @@ func (r GroupReview) FirstPrivateNote() models.Memory {
 
 // Apply saves only the reviewed private candidates, using a single database transaction.
 func (r NoteReview) Apply(ctx context.Context, db *repository.Notes) error {
-	return service.NewMemories(db).ApplyImport(ctx, r.plan)
+	return r.SaveSelection(ctx, db, "", true)
 }
 
 // FileConflicts routes a reviewed excerpt to conflict resolution only if the

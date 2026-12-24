@@ -29,6 +29,7 @@ type comparisonSet struct {
 	preview bool
 	history map[sourceKey]repository.History
 	deleted map[string]repository.PortableDeletion
+	retired map[string]repository.Retirement
 	seen    map[sourceKey]bool
 	pending []MemoryConflict
 	cfg     config.Config
@@ -54,6 +55,11 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 	}
 	key := sourceKey{channel, dir, n.ID}
 	set := r.comparisons
+	if record, ok := set.retired[n.ID]; ok {
+		set.seen[key] = true
+		r.compareRetired(repository.History{ID: n.ID, Channel: channel, Root: dir}, record.Marker, n)
+		return ctx.Err()
+	}
 	h, legacy, err := r.sourceHistory(ctx, key, n)
 	if err != nil {
 		return err
@@ -109,6 +115,14 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 	return nil
 }
 
+func (r *refresh) compareRetired(h repository.History, marker models.Retirement, n models.Memory) {
+	if service.MatchesRetirement(marker, n) {
+		r.Unchanged++
+		return
+	}
+	r.pending(h, service.Comparison{Incoming: n, Blocked: true, Reason: retiredSource})
+}
+
 func (r *refresh) sourceHistory(
 	ctx context.Context,
 	key sourceKey,
@@ -151,7 +165,7 @@ func (r *refresh) reportMissing(prefs config.Settings) {
 	set := r.comparisons
 	root, _ := filepath.Abs(prefs.Config.Root)
 	for key, h := range set.history {
-		if set.seen[key] || h.Agreement.Deleted > 0 {
+		if _, retired := set.retired[h.ID]; retired || set.seen[key] || h.Agreement.Deleted > 0 {
 			continue
 		}
 		switch h.Channel {

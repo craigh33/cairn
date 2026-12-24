@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
-	"github.com/craigh33/cairn/pkg/models"
 )
 
 const (
@@ -101,36 +100,9 @@ func (m *Model) applyRevision(plan cli.RevisionPlan) tea.Cmd {
 	if m.page == memoryHistory {
 		m.returnPage()
 	}
-	prefs, open, filter, pos, tool := m.prefs, m.open, m.query, m.pos, m.noteProvider
-	scope := models.Scope{Project: m.project}
-	return m.run("Updating memory history", true, func(ctx context.Context) result {
-		if err := plan.Apply(ctx, open); err != nil {
-			return result{err: err}
-		}
-		cfg := prefs.Config
-		cfg.ReadOnly = true
-		db, err := open(ctx, cfg)
-		if err != nil {
-			return result{err: err}
-		}
-		defer db.DB.Close()
-		var list []models.Memory
-		if tool != "" {
-			list, err = db.ListBySource(ctx, scope, tool)
-			db = nil
-		} else {
-			list, err = db.ListAll(ctx)
-		}
-		if err != nil {
-			return result{err: err}
-		}
-		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
-			ui.query, ui.noteProvider = filter, tool
-			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
-			ui.status = "Memory restored"
-			if plan.Clear {
-				ui.status = "Previous versions cleared"
-			}
-		})
-	})
+	message := "Memory restored"
+	if plan.Clear {
+		message = "Previous versions cleared"
+	}
+	return m.applyMemoryChange(message, plan.Apply)
 }

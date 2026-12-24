@@ -34,6 +34,8 @@ The optional targets list restricts rendering. Absence leaves destination select
 
 ## Reconciliation and recovery
 
+The optional `retired` array in v1 and v2 records owned note IDs, scope fingerprints, the last reviewed revision and fingerprints of known versions. It contains no note text, source paths or revision bodies. An ID can appear only once across active and retired entries. Complete backups carry these records. Selected exports omit them. Upgrade all readers before retiring a note. Older readers reject the unfamiliar field.
+
 Match by ID and compare the last common content hash with both sides. Identical content is a no-op. Increment revision and UTC updated time on accepted changes. Reject stale writes. Divergent edits require explicit resolution, even if one timestamp is newer. Missing files do not imply deletion. An explicit removal must refer to the intended revision. Preserve native precedence and order within the recorded scope. Warn when another source would shadow the output.
 
 To rebuild on a new machine, validate the manifest and relative content, bind each project, read selected files, then insert their IDs, revisions, origins and content into an empty local store in one transaction. A failed rebuild leaves the checkout untouched. Migrate future formats only with an explicit converter, a backup and validation of the complete result. Older readers reject unknown versions before writing.

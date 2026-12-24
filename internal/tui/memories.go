@@ -18,6 +18,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/provider/obsidian"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -146,8 +147,63 @@ func (m *Model) removeNote() tea.Cmd {
 	if strings.Contains(note.ID, "/") {
 		return m.reviewModule(cli.ModuleChange{Action: "exclude", Key: note.ID})
 	}
-	return m.ask(fmt.Sprintf("Delete revision %d?", note.Revision), note.Content, func() tea.Cmd {
+	detail := "Remove this memory and its private history here. A portable or source copy can return on a later import or restore.\n\n" + note.Content
+	return m.ask("Remove on this machine?", detail, func() tea.Cmd {
 		return m.writeNote(note, "")
+	})
+}
+
+func (m *Model) retireNote() tea.Cmd {
+	m.returnPage()
+	note, ok := m.singleNote()
+	if !ok {
+		return nil
+	}
+	prefs, open := m.prefs, m.open
+	return m.run("Checking copies and recipients", false, func(ctx context.Context) result {
+		plan, err := cli.PrepareRetirement(ctx, prefs, open, note.ID, note.Revision, false)
+		return result{err: err, apply: func(ui *Model) {
+			ui.ask("Retire from my library?", memoryTitle(note)+"\n"+plan.Summary(), func() tea.Cmd {
+				ui.cancelPrompt()
+				return ui.applyMemoryChange("Memory retired", plan.Apply)
+			})
+		}}
+	})
+}
+
+func (m *Model) applyMemoryChange(message string, apply func(context.Context, cli.OpenStore) error) tea.Cmd {
+	prefs, open, query, pos, tool, module := m.prefs, m.open, m.query, m.pos, m.noteProvider, m.noteModule
+	scope := models.Scope{Project: m.project}
+	return m.run("Updating memory", true, func(ctx context.Context) result {
+		applyErr := apply(ctx, open)
+		cfg := prefs.Config
+		cfg.ReadOnly = true
+		db, err := open(ctx, cfg)
+		if err != nil {
+			return result{err: cmp.Or(applyErr, err)}
+		}
+		defer db.DB.Close()
+		var list []models.Memory
+		if tool != "" {
+			list, err = db.ListBySource(ctx, scope, tool)
+			db = nil
+		} else {
+			list, err = db.ListAll(ctx)
+			if module == cli.LocalModule {
+				db = nil
+			}
+		}
+		if err != nil {
+			return result{err: cmp.Or(applyErr, err)}
+		}
+		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+			ui.query, ui.noteProvider, ui.noteModule = query, tool, module
+			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
+			ui.status = message
+			if applyErr != nil {
+				ui.status = applyErr.Error()
+			}
+		})
 	})
 }
 
@@ -187,7 +243,7 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
 			ui.status = "Memory saved"
 			if value == "" {
-				ui.status = "Memory deleted"
+				ui.status = "Memory deleted on this machine"
 			}
 			if syncErr != nil {
 				ui.status += " · Sync incomplete, refresh to retry"
@@ -300,17 +356,21 @@ func (m *Model) memoryActionRows() []row {
 	if m.actionGroup {
 		return []row{{label: "Expand sources", open: func() tea.Cmd { m.returnPage(); return m.noteKey("g") }}}
 	}
-	editLabel, deleteLabel, shareLabel := "Edit memory", "Delete memory", "Share a copy"
+	editLabel, deleteLabel, shareLabel := "Edit memory", "Remove on this machine", "Share a copy"
 	if m.actionExternal {
 		editLabel, deleteLabel, shareLabel = "Correct privately", "Exclude", "Copy to Local"
 	}
-	return []row{
+	rows := []row{
 		{label: editLabel, open: func() tea.Cmd { m.returnPage(); return m.editor(true) }},
 		{label: shareLabel, open: func() tea.Cmd { m.returnPage(); return m.chooseDestination() }},
 		{label: "Suggest a project preference", open: func() tea.Cmd { m.returnPage(); return m.suggestMemory() }},
 		{label: "History", hint: "Compare or restore revisions", open: m.openMemoryHistory},
 		{label: deleteLabel, open: func() tea.Cmd { m.returnPage(); return m.removeNote() }},
 	}
+	if m.actionOwned {
+		rows = append(rows, row{label: "Retire from my library", hint: "All synced machines", open: m.retireNote})
+	}
+	return rows
 }
 
 func (m *Model) memoryRow(r row) (row, string) {
@@ -434,6 +494,7 @@ func (m *Model) inspectNote() tea.Cmd {
 			maps.Copy(ui.delivery, delivery)
 			ui.actionGroup = len(sources) > 1
 			ui.actionExternal = len(modules) > 0
+			ui.actionOwned = len(modules) == 0 && note.Source.Tool != obsidian.Tool
 			ui.show(memoryDetails, b.String()+"\nChanges apply to new sessions.\n\n"+note.Content)
 		}}
 	})

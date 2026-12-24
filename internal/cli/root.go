@@ -64,6 +64,7 @@ Usage: cairn [--help | --version]
        cairn memory show ID
        cairn memory update --revision N ID TEXT
        cairn memory delete --revision N ID
+       cairn memory retire ID [--revision N] [--clear-history] [--approve CODE] [--json]
        cairn memory backup [--project NAME] NEW_DIRECTORY
        cairn memory restore DIRECTORY
        cairn memory pull [--root PATH] ID

@@ -2,6 +2,7 @@
 package models
 
 import (
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"strings"
@@ -52,9 +53,39 @@ type Entry struct {
 
 // Manifest indexes the selected content of a portable checkout.
 type Manifest struct {
-	Version int      `json:"version"`
-	Entries []Entry  `json:"entries"`
-	Plugins []Plugin `json:"plugins,omitempty"`
+	Version int          `json:"version"`
+	Entries []Entry      `json:"entries"`
+	Plugins []Plugin     `json:"plugins,omitempty"`
+	Retired []Retirement `json:"retired,omitempty"`
+}
+
+// Retirement identifies the known versions of one withdrawn local note.
+type Retirement struct {
+	ID           string   `json:"id"`
+	ScopeID      string   `json:"scope_id"`
+	Revision     int64    `json:"revision"`
+	Fingerprints []string `json:"fingerprints"`
+}
+
+// Validate permits only stable note IDs, positive revisions and distinct digests.
+func (r Retirement) Validate() error {
+	if !ValidName(r.ID) || r.Revision < 1 || len(r.Fingerprints) == 0 || len(r.ScopeID) != 24 {
+		return errors.New("invalid retired memory")
+	}
+	if _, err := hex.DecodeString(r.ScopeID); err != nil || strings.ToLower(r.ScopeID) != r.ScopeID {
+		return errors.New("invalid retirement scope")
+	}
+	seen := map[string]bool{}
+	for _, hash := range r.Fingerprints {
+		if len(hash) != 64 || seen[hash] || hash != strings.ToLower(hash) {
+			return errors.New("invalid retirement fingerprint")
+		}
+		if _, err := hex.DecodeString(hash); err != nil {
+			return errors.New("invalid retirement fingerprint")
+		}
+		seen[hash] = true
+	}
+	return nil
 }
 
 // Memory is a reviewed, inactive note.
@@ -153,6 +184,12 @@ func (m Manifest) Validate() error {
 		return err
 	}
 	ids, paths := map[string]bool{}, map[string]bool{}
+	for _, r := range m.Retired {
+		if r.Validate() != nil || ids[r.ID] {
+			return errors.New("invalid or duplicate retirement")
+		}
+		ids[r.ID] = true
+	}
 	for _, e := range m.Entries {
 		if err := e.Validate(); err != nil {
 			return err

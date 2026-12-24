@@ -248,8 +248,15 @@ func (s Memories) compareImport(ctx context.Context, p PrivateImport) (noteCompa
 			return noteComparison{}, err
 		}
 		d := NewImportDecision(models.Artifact{Entry: note.Entry, Files: []models.File{{Data: []byte(note.Content)}}})
+		marker, retired := s.retired[note.ID]
 		baseline, e := idx.baseline(note)
 		switch {
+		case retired && MatchesRetirement(marker, note):
+			result.unchanged[note.ID] = marker.ID
+			d.Action, d.Reason = PortableUnchanged, "retired from this library"
+		case retired:
+			conflict = errors.New("source changed after retirement, review before saving a new memory")
+			d.Action, d.Reason = PortableConflict, conflict.Error()
 		case errors.Is(e, errNotePath), errors.Is(e, errNoteContent):
 			if conflict == nil {
 				conflict = e

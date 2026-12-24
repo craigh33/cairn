@@ -56,6 +56,39 @@ func TestPathsStayWithinScope(t *testing.T) {
 	}
 }
 
+func TestRetirement(t *testing.T) {
+	t.Parallel()
+	hash := strings.Repeat("a", 64)
+	m := models.Retirement{
+		ID:           "decision",
+		ScopeID:      models.StableID("retired", models.Scope{}, ""),
+		Revision:     1,
+		Fingerprints: []string{hash},
+	}
+	valid := models.Manifest{Version: 1, Entries: []models.Entry{}, Retired: []models.Retirement{m}}
+	if err := valid.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []func(*models.Retirement){
+		func(r *models.Retirement) { r.ScopeID = "../private" },
+		func(r *models.Retirement) { r.ID = "team/shared/decision" },
+		func(r *models.Retirement) { r.Revision = 0 },
+		func(r *models.Retirement) { r.Fingerprints = nil },
+		func(r *models.Retirement) { r.Fingerprints = []string{strings.ToUpper(hash)} },
+		func(r *models.Retirement) { r.Fingerprints = []string{hash, hash} },
+	} {
+		r := m
+		invalid(&r)
+		if r.Validate() == nil {
+			t.Fatal(r)
+		}
+	}
+	valid.Retired = append(valid.Retired, m)
+	if valid.Validate() == nil {
+		t.Fatal("duplicate retirement")
+	}
+}
+
 func TestValidName(t *testing.T) {
 	t.Parallel()
 	grammar := regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)

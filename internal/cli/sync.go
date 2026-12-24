@@ -42,6 +42,7 @@ type SyncReport struct {
 	ClaudeTopics     int      `json:"claude_topics"`
 	New              int      `json:"new"`
 	Updated          int      `json:"updated"`
+	Retired          int      `json:"retired,omitempty"`
 	Unchanged        int      `json:"unchanged"`
 	Skipped          int      `json:"skipped"`
 	Conflicts        []string `json:"conflicts,omitempty"`
@@ -70,6 +71,9 @@ func (r SyncReport) Summary() string {
 	}
 	if r.Published+r.Withheld > 0 {
 		hint += fmt.Sprintf(" · %d copied to .cairn · %d withheld", r.Published, r.Withheld)
+	}
+	if r.Retired > 0 {
+		hint += fmt.Sprintf(" · %d retired", r.Retired)
 	}
 	return r.VaultStatus() + fmt.Sprintf(
 		"%d new · %d updated · %d unchanged · %d skipped · %d conflicts",
@@ -191,6 +195,19 @@ func (r *refresh) compareSources(ctx context.Context, prefs config.Settings, pre
 		return err
 	}
 	r.comparisons = newComparisons(history, preview, prefs)
+	r.comparisons.retired, err = r.db.Retirements(ctx)
+	if err != nil {
+		return err
+	}
+	if !preview && r.workspace.Project == "" {
+		for _, record := range r.comparisons.retired {
+			if record.Pending != "" {
+				if err = publishRetirement(ctx, prefs, r.db, record); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if err = r.portable(ctx, prefs); err != nil {
 		return err
 	}
@@ -244,6 +261,9 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 	}
 	if raw == nil {
 		return r.initialise(plan, prefs)
+	}
+	if err = r.applyRetirements(ctx, manifest.Retired); err != nil {
+		return err
 	}
 	for _, entry := range manifest.Entries {
 		if err = ctx.Err(); err != nil {

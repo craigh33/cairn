@@ -25,6 +25,13 @@ func (o *options) exchange(ctx context.Context, command string, db *repository.N
 	}
 	plan := filesystem.NewPlan(o.cfg.Root)
 	if command == cmdPull {
+		markers, readErr := knownRetirements(ctx, db, "")
+		if readErr != nil {
+			return readErr
+		}
+		if _, retired := markers[id]; retired {
+			return errors.New("memory retired from this library, review it before importing")
+		}
 		note, err := dotfiles.SelectedNote(plan, id)
 		if err != nil {
 			return err

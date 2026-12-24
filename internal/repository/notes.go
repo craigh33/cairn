@@ -98,8 +98,15 @@ func (s *Notes) list(ctx context.Context, query string, args ...any) ([]models.M
 
 // Save commits all records together or leaves the old state intact.
 func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
-	if s.BeforeWrite != nil && len(changes) > 0 {
+	return s.save(ctx, changes, nil)
+}
+
+func (s *Notes) save(ctx context.Context, changes []service.Change, retired map[string]models.Retirement) error {
+	if s.BeforeWrite != nil && len(changes)+len(retired) > 0 {
 		ids := make([]string, 0, len(changes))
+		for id := range retired {
+			ids = append(ids, id)
+		}
 		for _, change := range changes {
 			ids = append(ids, change.Memory.ID)
 		}
@@ -114,6 +121,11 @@ func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
 		return failure(ctx)
 	}
 	defer func() { _ = tx.Rollback() }()
+	for _, marker := range retired {
+		if err = restoreRetirement(ctx, tx, marker); err != nil {
+			return err
+		}
+	}
 	for _, change := range changes {
 		if err := saveOne(ctx, tx, change, ""); err != nil {
 			return err
@@ -136,15 +148,7 @@ func saveOne(ctx context.Context, tx *sql.Tx, change service.Change, reason stri
 	}
 	var result sql.Result
 	if change.Expected == 0 {
-		result, err = tx.ExecContext(
-			ctx,
-			"INSERT INTO cairn_notes (id,project,directory,revision,payload) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING",
-			n.ID,
-			n.Scope.Project,
-			n.Scope.Directory,
-			n.Revision,
-			string(body),
-		)
+		result, err = insertNote(ctx, tx, n, string(body))
 	} else {
 		if n.Revision <= change.Expected {
 			return errors.New("invalid next revision")
@@ -177,6 +181,22 @@ func saveOne(ctx context.Context, tx *sql.Tx, change service.Change, reason stri
 		}
 	}
 	return recordRevision(ctx, tx, "", n.ID, n.Revision, reason, string(body))
+}
+
+func insertNote(ctx context.Context, tx *sql.Tx, n models.Memory, payload string) (sql.Result, error) {
+	// Compete for the same unique key as a concurrent retirement, even for an absent note.
+	reserved, err := tx.ExecContext(ctx, `INSERT INTO cairn_retirements (id,marker,pending,managed_path,managed_hash)
+		VALUES ($1,'','','','') ON CONFLICT (id) DO NOTHING`, n.ID)
+	if err != nil || checkWrite(reserved) != nil {
+		return reserved, err
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO cairn_notes (id,project,directory,revision,payload)
+		VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO NOTHING`, n.ID, n.Scope.Project, n.Scope.Directory, n.Revision, payload)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM cairn_retirements WHERE id=$1 AND marker=''", n.ID)
+	return result, err
 }
 
 func checkWrite(result sql.Result) error {

@@ -34,6 +34,12 @@ After upgrading from 0.1.0, Cairn uses the saved checkout fingerprint to recogni
 
 After conflict review, the private revision may be ahead of the checkout revision. Cairn compares incoming revisions with the last accepted checkout revision. An older checkout requires review even if the text matches. If the text matches and the checkout revision is newer than the private revision, Cairn brings the private revision up to date so the next edit can be pushed.
 
+## Library retirement
+
+Schema 10 records each retired ID and any unfinished portable cleanup in the same transaction that removes the owned memory. An insert reserves the same ID until its transaction completes. Local removal leaves the portable entry intact. [Retirement](../usage.md#retire-a-memory) also replaces the portable entry with a record and removes the checked file. Interrupted cleanup resumes on `cairn sync` with the original library. Keep the database and portable library together when upgrading or rolling back.
+
+Note backups carry retirement records for their scope. A restore also checks the current library and private database. A machine with only a pre-retirement backup cannot recognise a later retirement until it receives a current library. The private revision stream stays out of portable backups.
+
 ## Personal defaults
 
 Personal defaults, checkout exceptions and recipients share a revisioned record in `cairn_preferences` in the configured database. A random ID in `~/.local/state/cairn/defaults/` selects the record for that storage profile. Keep this directory private. Copying only `.cairn` or connecting a new machine to the same database leaves defaults behind. Switching back to the original profile restores access.

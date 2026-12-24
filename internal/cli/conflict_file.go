@@ -129,6 +129,17 @@ func (r *refresh) compareFile(ctx context.Context, prefs config.Settings, file R
 		return err
 	}
 	r.comparisons = newComparisons(nil, true, prefs)
+	markers, err := knownRetirements(ctx, r.db, prefs.Config.Root)
+	if err != nil {
+		return err
+	}
+	if m, retired := markers[n.ID]; retired {
+		r.compareRetired(h, m, n)
+		if len(r.comparisons.pending) > 0 {
+			r.comparisons.pending[0].file = file
+		}
+		return ctx.Err()
+	}
 	local := r.byID[n.ID]
 	if local.ID == "" && h.Version == 0 {
 		return errors.New("import this reviewed note first")
@@ -186,7 +197,11 @@ func (r NoteReview) SaveSelection(ctx context.Context, db *repository.Notes, fil
 	if file != "" {
 		store = reviewedStore{Notes: db, file: file}
 	}
-	svc := service.NewMemories(store)
+	markers, err := knownRetirements(ctx, db, r.root)
+	if err != nil {
+		return err
+	}
+	svc := service.NewMemories(store).WithRetirements(markers)
 	if keep {
 		return svc.ApplyImport(ctx, r.plan)
 	}
