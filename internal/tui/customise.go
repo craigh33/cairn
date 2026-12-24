@@ -156,11 +156,11 @@ func (m *Model) pickFilter() tea.Cmd {
 	if s.group >= len(s.groups()) {
 		return m.editSelection()
 	}
-	if s.page == choose {
-		prefs.Portable.Providers = slices.Clone(m.choices)
-	} else if slices.Contains(m.choices, claudeName) && !slices.Contains(m.receivers, claudeName) &&
-		!slices.Contains(prefs.Portable.Providers, claudeName) {
-		prefs.Portable.Providers = append(slices.Clone(prefs.Portable.Providers), claudeName)
+	switch s.page {
+	case choose:
+		prefs.Portable.Providers = m.importSources(m.choices)
+	case providerSync:
+		prefs.Portable.Providers = m.importSources(prefs.Portable.Providers)
 	}
 	return m.run("Finding eligible memories", false, func(ctx context.Context) result {
 		items, err := cli.FilterCandidates(ctx, prefs, open, s.provider)

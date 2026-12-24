@@ -65,7 +65,9 @@ Run `cairn agent compare claude codex` for the same check. Add `--json` for coun
 
 ## Sync to your providers
 
-On first launch, Cairn offers to send memories to the providers you just selected. On an existing installation or a restored machine, open **Agents**, select an agent and choose **Connect** or **Change access**. This works from any directory.
+On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents**, select an agent and choose **Connect** or **Change access**. This works from any directory.
+
+To share Claude Code topics with just Codex and Antigravity, select those two agents, leave Claude unchecked and tick **Import Claude topics**. Check the incoming count before connecting. Press **p** on first launch to keep the import private instead.
 
 1. Choose who receives memories on **this machine**. Press **Space** to toggle. Each agent starts with all eligible notes across projects. To limit one, press **c**, open **Only projects**, select with **Space** and press **Enter**. Press **Esc** to return.
 2. Press **Enter** to review the selection and count for each agent. **y** connects them and includes future matches. **Esc** goes back. Cairn saves all eligible local notes to your dotfiles, even those filtered out for an agent. Anyone with access to your dotfiles can read the copies. Hosted models may receive the notes sent to their clients.
@@ -84,11 +86,11 @@ Run `cairn sync` to refresh the library. You can save a filter before connecting
 
 ```sh
 cairn filters antigravity --only-project garden --apply
-cairn sync --to codex,antigravity
-cairn sync --to codex,antigravity --apply
+cairn sync --to codex,antigravity --claude-topics
+cairn sync --to codex,antigravity --claude-topics --apply
 ```
 
-Cairn publishes eligible changes on refresh and when saving a memory. Future sessions use the latest synced copies. To stop, use **g** → **x** → **Enter** → **y** or `cairn sync --to none --apply`. Copies and disabled hook entries remain. You can remove the `cairn agent portable` entries in [your provider settings](providers/README.md). Removing a connected Claude also stops automatic topic import. A separate private import selection stays private. Project access has separate controls.
+Cairn publishes eligible changes on refresh and when saving a memory. Future sessions use the latest synced copies. To stop delivery, use **g** → **x** → **Enter** → **y** or `cairn sync --to none --apply`. Copies and disabled hook entries remain. You can remove the `cairn agent portable` entries in [your provider settings](providers/README.md). Removing a connected Claude stops automatic topic import by default. An independent topic selection can continue privately. To stop reading topics, clear **Import Claude topics** or pass `--claude-topics=false` with `--to`. Project access has separate controls.
 
 ```sh
 cairn filters codex --only-project @personal

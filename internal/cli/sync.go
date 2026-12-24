@@ -98,10 +98,15 @@ type Overview struct {
 	ModuleError error
 }
 
-// SyncOverview refreshes memories and reads the menu before closing the store.
-func SyncOverview(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, Overview, error) {
+// SyncOverview refreshes memories and reads the menu. First setup defers publication until approval.
+func SyncOverview(
+	ctx context.Context,
+	prefs config.Settings,
+	open OpenStore,
+	publish bool,
+) (SyncReport, Overview, error) {
 	var menu Overview
-	report, err := syncMemories(ctx, prefs, open, &menu, true)
+	report, err := syncMemories(ctx, prefs, open, &menu, publish)
 	return report, menu, err
 }
 
@@ -381,7 +386,7 @@ func (r *refresh) acceptVault(ctx context.Context, root string, note models.Memo
 }
 
 func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
-	var jsonOut, apply bool
+	var jsonOut, apply, topics bool
 	var to string
 	cmd := &cobra.Command{
 		Use:   "sync",
@@ -392,8 +397,8 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 			if err != nil {
 				return exitError(report(diagnostics, err))
 			}
-			if cmd.Flags().Changed("to") || apply {
-				if err = syncDestinations(cmd.Context(), prefs, open, to, apply, jsonOut, out); err != nil {
+			if cmd.Flags().Changed("to") || apply || cmd.Flags().Changed("claude-topics") {
+				if err = syncDestinations(cmd, prefs, open, to, topics, apply, jsonOut); err != nil {
 					return exitError(report(diagnostics, err))
 				}
 				return nil
@@ -425,6 +430,8 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	cmd.Flags().
 		StringVar(&to, "to", "", "preview sync to providers, local for dotfiles only, or none")
 	cmd.Flags().BoolVar(&apply, "apply", false, "apply provider sync settings with --to")
+	cmd.Flags().
+		BoolVar(&topics, "claude-topics", false, "with --to, import Claude topics independently of recipients (use =false to stop)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "show counts and conflicting IDs as JSON")
 	return cmd
 }

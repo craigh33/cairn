@@ -343,12 +343,24 @@ func memoryTitle(note models.Memory) string {
 	if note.Source.Tool != claudeName || !strings.HasPrefix(note.Content, "---") {
 		return note.Content
 	}
-	head, err := agentskills.Frontmatter([]byte(note.Content))
-	var fields struct{ Name, Description string }
-	if err != nil || yaml.Unmarshal(head, &fields) != nil {
+	content := strings.ReplaceAll(note.Content, "\r\n", "\n")
+	if !strings.HasPrefix(content, "---\n") {
 		return note.Content
 	}
-	return cmp.Or(strings.TrimSpace(fields.Description), strings.TrimSpace(fields.Name), note.Content)
+	head, err := agentskills.Frontmatter([]byte(content))
+	fallback := strings.TrimSuffix(path.Base(note.Path), ".md")
+	if err != nil {
+		return fallback
+	}
+	var fields struct{ Name, Description string }
+	if yaml.Unmarshal(head, &fields) == nil {
+		if title := cmp.Or(strings.TrimSpace(fields.Description), strings.TrimSpace(fields.Name)); title != "" {
+			return title
+		}
+	}
+	_, body, _ := strings.Cut(content, "\n---\n")
+	line, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
+	return cmp.Or(strings.TrimSpace(strings.TrimLeft(line, "#")), fallback)
 }
 
 func deliveryLabel(d cli.MemoryDelivery) string {

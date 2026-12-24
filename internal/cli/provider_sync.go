@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
@@ -162,13 +162,14 @@ type ProviderPlan struct {
 	prior      []byte
 }
 
-// PrepareConnections reviews both directions without overriding existing
-// import-only sources or enabling import for a receive-only connection.
+// PrepareConnections reviews startup recipients and Claude topic import.
+// A nil topic choice preserves the default two-way connection behaviour.
 func PrepareConnections(
 	ctx context.Context,
 	prefs config.Settings,
 	open OpenStore,
 	tools []string,
+	topics *bool,
 ) (ProviderPlan, error) {
 	before := prefs
 	prior := SyncProviders(prefs)
@@ -177,11 +178,16 @@ func PrepareConnections(
 		sources = slices.Clone(tools)
 	}
 	was, on := slices.Contains(prior, claudeTool), slices.Contains(tools, claudeTool)
-	switch {
-	case was && !on && !slices.Contains(tools, LocalModule):
-		sources = slices.DeleteFunc(sources, func(name string) bool { return name == claudeTool })
-	case !was && on && !slices.Contains(sources, claudeTool):
+	read := slices.Contains(sources, claudeTool)
+	if topics != nil {
+		read = *topics
+	} else if was != on && !slices.Contains(tools, LocalModule) {
+		read = on
+	}
+	if read && !slices.Contains(sources, claudeTool) {
 		sources = append(sources, claudeTool)
+	} else if !read {
+		sources = slices.DeleteFunc(sources, func(name string) bool { return name == claudeTool })
 	}
 	prefs.Portable.Providers = sources
 	plan, err := PrepareProviderSync(ctx, prefs, open, tools)
@@ -190,6 +196,16 @@ func PrepareConnections(
 	}
 	if !slices.Equal(plan.access.Providers, prior) {
 		return ProviderPlan{}, errors.New("connections changed, review again")
+	}
+	// Keeping fewer recipients can still expand what they receive.
+	if plan.withdrawal && len(tools) > 0 && read && !slices.Contains(before.Portable.Providers, claudeTool) {
+		plan.withdrawal = false
+		if err = plan.prepareHooks(); err != nil {
+			return ProviderPlan{}, err
+		}
+		if err = plan.review(ctx, open); err != nil {
+			return ProviderPlan{}, err
+		}
 	}
 	plan.initial = &before
 	return plan, nil
@@ -378,12 +394,13 @@ func (p *ProviderPlan) candidates() map[string]ModuleMemory {
 
 // Unchanged checks the source and hook preview before first-time setup.
 func (p *ProviderPlan) Unchanged(other ProviderPlan) bool {
-	return p.storage == other.storage && p.database == other.database && bytes.Equal(p.prior, other.prior) &&
-		reflect.DeepEqual(
-			p.hooks.Preview(),
-			other.hooks.Preview(),
-		) && reflect.DeepEqual(p.portable.Notes, other.portable.Notes) &&
-		reflect.DeepEqual(p.portable.incoming, other.portable.incoming) && reflect.DeepEqual(p.modules, other.modules)
+	return slices.Equal(p.providers, other.providers) &&
+		slices.Equal(p.prefs.Portable.Providers, other.prefs.Portable.Providers) &&
+		p.storage == other.storage && p.database == other.database && bytes.Equal(p.prior, other.prior) &&
+		reflect.DeepEqual(p.hooks.Preview(), other.hooks.Preview()) &&
+		reflect.DeepEqual(p.portable.Notes, other.portable.Notes) &&
+		reflect.DeepEqual(p.portable.incoming, other.portable.incoming) &&
+		reflect.DeepEqual(p.modules, other.modules)
 }
 
 // Summary describes the receiving providers, their scope and publication policy.
@@ -494,7 +511,8 @@ func (p *ProviderPlan) connect(ctx context.Context, open OpenStore) error {
 	if !reflect.DeepEqual(*p.initial, current) {
 		return errors.New("settings changed, review connections again")
 	}
-	check, err := PrepareConnections(ctx, current, open, p.requested)
+	topics := slices.Contains(p.prefs.Portable.Providers, claudeTool)
+	check, err := PrepareConnections(ctx, current, open, p.requested, &topics)
 	if err != nil {
 		return err
 	}
@@ -502,6 +520,9 @@ func (p *ProviderPlan) connect(ctx context.Context, open OpenStore) error {
 		return errors.New("sources changed, review connections again")
 	}
 	if p.withdrawal && p.storage == "" && len(p.access.Providers) == 0 {
+		if topics != slices.Contains(current.Portable.Providers, claudeTool) {
+			return p.prefs.Save(config.ProvidersKey)
+		}
 		return nil
 	}
 	// Revoke removed destinations before a newly enabled source can be
@@ -775,12 +796,11 @@ func (a *providerAccess) publish(
 }
 
 func syncDestinations(
-	ctx context.Context,
+	cmd *cobra.Command,
 	prefs config.Settings,
 	open OpenStore,
 	to string,
-	apply, jsonOut bool,
-	out io.Writer,
+	topics, apply, jsonOut bool,
 ) error {
 	if to == "" || jsonOut {
 		return errors.New("use --to PROVIDERS and optionally --apply without --json")
@@ -789,7 +809,12 @@ func syncDestinations(
 	if to != "none" {
 		tools = strings.Split(to, ",")
 	}
-	p, err := PrepareConnections(ctx, prefs, open, tools)
+	var source *bool
+	if cmd.Flags().Changed("claude-topics") {
+		source = &topics
+	}
+	ctx, out := cmd.Context(), cmd.OutOrStdout()
+	p, err := PrepareConnections(ctx, prefs, open, tools, source)
 	if err != nil {
 		return err
 	}

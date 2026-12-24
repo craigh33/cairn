@@ -297,7 +297,7 @@ func (m *Model) listView(p palette) string {
 		lines = append(
 			lines,
 			"c Customise for one agent · p Import privately",
-			"Claude imports topics. All receive at startup.",
+			"Selected agents receive eligible notes from all projects at startup.",
 		)
 	}
 	return strings.Join(lines, "\n")
@@ -699,6 +699,11 @@ func (m *Model) header(p palette) string {
 	case home, agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems,
 		modulesPage, moduleSkills, moduleRules, providerSync:
 		scope = allProjects
+	case choose, confirm:
+		if m.page == choose && m.source == firstRun || m.page == confirm &&
+			(m.askFrom == providerSync || m.askFrom == choose && m.source == firstRun) {
+			scope = allProjects
+		}
 	case notes:
 		if m.noteProvider == "" {
 			scope = allProjects
@@ -789,6 +794,8 @@ func (m *Model) View() tea.View {
 
 func (m *Model) choiceStatus() string {
 	switch {
+	case m.source == firstRun && len(m.choices) == 0 && m.importTopics:
+		return "Private import · No recipients"
 	case len(m.choices) == 0:
 		return "No providers · Library only"
 	case m.source == firstRun:
@@ -802,6 +809,9 @@ func (m *Model) choiceStatus() string {
 }
 
 func (m *Model) providerRows() []row {
+	if m.page == choose && m.source == firstRun {
+		return m.syncRows()
+	}
 	var rows []row
 	list := m.prefs.Enabled()
 	if m.page == share {
@@ -820,12 +830,6 @@ func (m *Model) providerRows() []row {
 			label = mark(slices.Contains(m.choices, name)) + name
 		}
 		hint := map[string]string{kiroName: "v3", "antigravity": "CLI", cursorName: "Project · preview only"}[name]
-		if m.page == choose && m.source == firstRun {
-			hint = m.sources[i].Status + " · " + syncDirection(name)
-			if label := m.selectionLabel(name); label != "" && slices.Contains(m.choices, name) {
-				hint = label + " · " + syncDirection(name)
-			}
-		}
 		if m.page == share || m.page == guidance {
 			hint = shareHint(name)
 		}

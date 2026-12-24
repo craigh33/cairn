@@ -94,7 +94,7 @@ func TestConnections(t *testing.T) {
 			t.Fatal("preview wrote", name)
 		}
 	}
-	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"codex", "claude"})
+	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"codex", "claude"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +116,47 @@ func TestConnections(t *testing.T) {
 	}
 }
 
+func TestPrepareConnections(t *testing.T) {
+	home := privateHome(t)
+	const topic = ".claude/projects/garden/memory/style.md"
+	write(t, home, topic, "Use native plants")
+	preview := runProject(t, 0, "sync", "--to", "codex,antigravity", "--claude-topics")
+	if !strings.Contains(preview, "1 eligible") || !strings.Contains(preview, "Import Claude Code") {
+		t.Fatal(preview)
+	}
+	checkSyncProviders(t)
+	runProject(t, 0, "sync", "--to", "codex,antigravity", "--claude-topics", "--apply")
+	checkSyncProviders(t, "codex", gravity)
+	for _, recipient := range []struct{ tool, event string }{
+		{"codex", startEvent},
+		{gravity, `{"hookEventName":"SessionStart","conversationId":"top","rootConversationId":"top"}`},
+	} {
+		if got := portableStart(t, recipient.tool, recipient.event); strings.Count(got, "Use native plants") != 1 {
+			t.Fatal("missing topic", recipient.tool)
+		}
+	}
+	for _, file := range []string{".claude/settings.json", "AGENTS.md", "CLAUDE.md"} {
+		if _, err := os.Stat(filepath.Join(home, file)); !os.IsNotExist(err) {
+			t.Fatal("unexpected write", file, err)
+		}
+	}
+	runProject(t, 0, "sync", "--to", "codex,antigravity", "--claude-topics=false", "--apply")
+	write(t, home, topic, "Use wild flowers")
+	runRefresh(t)
+	if strings.Contains(portableStart(t, "codex", startEvent), "Use wild flowers") {
+		t.Fatal("imported while disabled")
+	}
+	preview = runProject(t, 0, "sync", "--to", "codex", "--claude-topics")
+	if !strings.Contains(preview, "1 incoming") {
+		t.Fatal(preview)
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--claude-topics", "--apply")
+	checkSyncProviders(t, "codex")
+	if !strings.Contains(portableStart(t, "codex", startEvent), "Use wild flowers") {
+		t.Fatal("missing edited topic")
+	}
+}
+
 func TestConnectionsImportOnly(t *testing.T) {
 	switchHome(t)
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
@@ -132,7 +173,7 @@ func TestConnectionsInterrupted(t *testing.T) {
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
 	write(t, home, ".claude/projects/garden/memory/style.md", "New topic")
 	prefs := checkSyncProviders(t, "codex")
-	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"claude"})
+	p, err := cli.PrepareConnections(t.Context(), prefs, switchStore, []string{"claude"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

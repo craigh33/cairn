@@ -1,6 +1,8 @@
 package tui_test
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,8 +11,98 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
 )
+
+func TestInitialSync(t *testing.T) {
+	s, home := firstSession(t)
+	const topic = ".claude/projects/demo/memory/topic.md"
+	fixture(t, home, topic, "Choose native plants")
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.press(' ')
+	for range 4 {
+		s.press('j')
+	}
+	s.press(' ')
+	s.press('j')
+	s.show("› [ ] Import Claude topics")
+	s.press(' ')
+	s.press('c')
+	s.show("[✓] Import Claude topics")
+	s.show("[ ] claude")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Sync to codex, antigravity")
+	s.show("1 eligible")
+	s.press(tea.KeyEsc)
+	s.show("[✓] Import Claude topics")
+	s.complete(s.press(tea.KeyEnter))
+	fixture(t, home, topic, "Choose native flowers")
+	s.complete(s.press('y'))
+	s.show("sources changed")
+	for _, name := range []string{".cairn", ".codex/hooks.json", ".claude/settings.json"} {
+		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
+			t.Fatal("wrote before fresh approval", name, err)
+		}
+	}
+	s.press(tea.KeyEsc)
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.show("Sync configured")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Choose native flowers")
+	s.show("Source claude")
+	s.show("Ready for codex, antigravity")
+	s.press(tea.KeyEsc)
+	s.press('g')
+	s.show("[✓] Import Claude topics")
+	s.show("[ ] claude")
+	s.press('x')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	prefs, err := config.ReadSettings("")
+	if err != nil || !slices.Contains(prefs.Enabled(), "claude") || len(cli.SyncProviders(prefs)) != 0 {
+		t.Fatal("lost private import when stopping delivery", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude/settings.json")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Claude hook", err)
+	}
+}
+
+func TestStartSync(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Private decision")
+	s.complete(s.model.Init())
+	s.show("[✓] Import Claude topics")
+	var diagnostics strings.Builder
+	cmd := cli.Command(
+		"test",
+		io.Discard,
+		&diagnostics,
+		func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			if cfg.ReadOnly {
+				return sqlite.Preview(ctx, cfg.Database)
+			}
+			return sqlite.Open(ctx, cfg.Database)
+		},
+		nil,
+	)
+	cmd.SetArgs([]string{"sync", "--to", "local", "--apply"})
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err, diagnostics.String())
+	}
+	s.complete(s.press('p'))
+	s.show("sync settings changed")
+	if _, err := os.Stat(filepath.Join(home, ".cairn", "projects")); !os.IsNotExist(err) {
+		t.Fatal("published private import", err)
+	}
+}
 
 func TestAutoChooseBeforeSync(t *testing.T) {
 	s, home := firstSession(t)

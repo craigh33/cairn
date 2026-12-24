@@ -24,17 +24,20 @@ func (m *Model) openSync() tea.Cmd {
 	m.goTo(providerSync)
 	m.filters = nil
 	m.choices = slices.Clone(m.receivers)
-	if len(m.choices) == 0 && !m.syncEnabled {
-		m.choices = m.prefs.Enabled()
-	}
+	m.importTopics = slices.Contains(m.prefs.Portable.Providers, claudeName)
+	m.topicsSet = m.importTopics != slices.Contains(m.receivers, claudeName)
 	return nil
 }
 
-func syncDirection(name string) string {
-	if name == claudeName {
-		return "Import topics + receive at startup"
+func (m *Model) importSources(providers []string) []string {
+	sources := append([]string{}, providers...)
+	if !m.importTopics {
+		return slices.DeleteFunc(sources, func(tool string) bool { return tool == claudeName })
 	}
-	return "Receive at startup"
+	if !slices.Contains(sources, claudeName) {
+		sources = append(sources, claudeName)
+	}
+	return sources
 }
 
 func (m *Model) selectionLabel(tool string) string {
@@ -49,12 +52,17 @@ func (m *Model) selectionLabel(tool string) string {
 
 func (m *Model) syncRows() []row {
 	var rows []row
-	for _, tool := range config.Providers() {
+	for i, tool := range config.Providers() {
 		selected := slices.Contains(m.choices, tool)
 		active := slices.Contains(m.receivers, tool)
 		label := mark(selected) + tool
 		hint := syncOff
 		switch {
+		case m.page == choose:
+			hint = m.sources[i].Status
+			if selected {
+				hint = cmp.Or(m.selectionLabel(tool), hint)
+			}
 		case selected && active:
 			hint = "On · " + cli.FilterSummary(m.savedFilters[tool])
 		case selected:
@@ -62,17 +70,20 @@ func (m *Model) syncRows() []row {
 		case active:
 			hint = "Disconnect"
 		}
-		if tool == claudeName && active &&
-			!slices.Contains(m.prefs.Portable.Providers, tool) {
-			rows = append(rows, row{label: label, hint: hint + " · Receive at startup"})
-			continue
-		}
 		if tool == kiroName {
 			hint += " · CLI v3"
 		}
-		rows = append(rows, row{label: label, hint: hint + " · " + syncDirection(tool)})
+		rows = append(rows, row{label: label, hint: hint})
 	}
-	return rows
+	rows[0].section = "Receive at startup"
+	return append(
+		rows,
+		row{
+			section: "Import into Cairn",
+			label:   mark(m.importTopics) + "Import Claude topics",
+			hint:    "All projects · on refresh",
+		},
+	)
 }
 
 func (m *Model) syncKey(key string) tea.Cmd {
@@ -80,19 +91,31 @@ func (m *Model) syncKey(key string) tea.Cmd {
 	case " ", keySpace:
 		m.toggleProvider()
 	case "c":
-		return m.customiseSync(config.Providers()[m.pos])
+		if m.pos < len(config.Providers()) {
+			return m.customiseSync(config.Providers()[m.pos])
+		}
 	case "a":
 		m.choices = config.Providers()
+		if !m.topicsSet {
+			m.importTopics = true
+		}
 	case "x":
 		m.choices = nil
+		if !m.topicsSet {
+			m.importTopics = false
+		}
 	case keyEnter, "l":
 		prefs, tools, open, filters := m.prefs, slices.Clone(m.choices), m.open, maps.Clone(m.filters)
+		topics := m.importTopics
+		if m.page != providerSync {
+			topics = slices.Contains(prefs.Portable.Providers, claudeName)
+		}
 		if key == "l" {
 			tools = []string{cli.LocalModule}
 			filters = nil
 		}
 		return m.run("Checking memories and provider files", false, func(ctx context.Context) result {
-			plan, err := cli.PrepareConnections(ctx, prefs, open, tools)
+			plan, err := cli.PrepareConnections(ctx, prefs, open, tools, &topics)
 			if err == nil {
 				err = plan.Customise(filters)
 			}
@@ -109,6 +132,9 @@ func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
 	case len(tools) == 0:
 		title = stopSync
 		message = "Automatic sync off"
+		if m.importTopics {
+			message += " · Claude topics import privately on refresh"
+		}
 	case slices.Contains(tools, cli.LocalModule):
 		title = localSync
 		message = "Syncing local notes to .cairn · No connected agents"

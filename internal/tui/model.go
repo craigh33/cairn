@@ -155,6 +155,7 @@ type Model struct {
 	accept                    func() tea.Cmd
 	toggleDuplicates          func() tea.Cmd
 	choices                   []string
+	importTopics, topicsSet   bool
 	source                    string
 	generation                int
 	cancel                    context.CancelFunc
@@ -196,11 +197,14 @@ func openLibrary(ctx context.Context, open cli.OpenStore) result {
 	if prefs.Portable.Providers == nil && !cli.ProviderSyncEnabled(prefs) {
 		return firstChoice(ctx, prefs)
 	}
-	return synced(ctx, prefs, open)
+	return synced(ctx, prefs, open, true)
 }
 
-func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) result {
-	report, menu, err := cli.SyncOverview(ctx, prefs, open)
+func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore, publish bool) result {
+	report, menu, err := cli.SyncOverview(ctx, prefs, open, publish)
+	if !publish && report.Coalesced {
+		return result{err: errors.New("refresh already running, review setup again")}
+	}
 	if errors.Is(err, repository.ErrDatabaseUnavailable) {
 		return refreshed(ctx, "Database offline · g Manage access · r Retry", report)
 	}
@@ -820,19 +824,12 @@ func (m *Model) noteKey(key string) tea.Cmd {
 }
 
 func (m *Model) pickKey(key string) tea.Cmd {
-	if key == "c" && m.page == choose && m.source == firstRun {
+	if key == "c" && m.page == choose && m.source == firstRun && m.pos < len(config.Providers()) {
 		return m.customiseSync(config.Providers()[m.pos])
 	}
 	if key == "p" && m.page == choose && m.source == firstRun {
 		prefs := m.prefs
-		value := strings.Join(m.choices, ",")
-		if value == "" {
-			value = config.NoProviders
-		}
-		if err := prefs.Change(config.ProvidersKey, value); err != nil {
-			m.status = err.Error()
-			return nil
-		}
+		prefs.Portable.Providers = m.importSources(m.choices)
 		return m.startSync(prefs, nil)
 	}
 	if key == keySpace || key == " " {

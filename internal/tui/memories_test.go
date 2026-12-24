@@ -25,6 +25,9 @@ func TestMemoryRows(t *testing.T) {
 	fixture(t, home, dir+"topic.md", "---\nname: example\ndescription: Use local fixtures\n---\nKeep tests isolated.")
 	fixture(t, home, dir+"other.md", "---\nname: Another topic\n---\nMore details.")
 	fixture(t, home, dir+"third.md", "Check generated files")
+	fixture(t, home, dir+"fourth.md", "---\r\nmetadata: internal\r\n---\r\n# Check local changes\r\nDetails")
+	fixture(t, home, dir+"fifth.md", "---\nname: [\n---\nReview translations")
+	fixture(t, home, dir+"sixth.md", "---\nmetadata: internal\n")
 	s.complete(s.model.Init())
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
@@ -32,10 +35,12 @@ func TestMemoryRows(t *testing.T) {
 		s.model.Update(tea.WindowSizeMsg{Width: width, Height: 24})
 		s.show("Use local fixtures")
 		s.show("Another topic")
+		s.show("Check local changes")
+		s.show("Review translations")
 		s.show("Source claude · Private")
 		s.show("alpha-")
 		s.show("revision 1")
-		if strings.Contains(s.model.View().Content, "---") {
+		if strings.Contains(s.model.View().Content, "---") || strings.Contains(s.model.View().Content, "metadata:") {
 			t.Fatal("frontmatter shown in list")
 		}
 	}

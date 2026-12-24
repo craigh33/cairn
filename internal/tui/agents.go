@@ -4,13 +4,11 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
-	"github.com/craigh33/cairn/internal/config"
 )
 
 const (
@@ -202,12 +200,7 @@ func (m *Model) agentMenu() []row {
 	rows = append(
 		rows,
 		row{section: manageSection, label: label, hint: "Startup access and filters", open: func() tea.Cmd {
-			cmd := m.openSync()
-			if !a.Connected && !slices.Contains(m.receivers, a.Tool) {
-				m.choices = append(slices.Clone(m.receivers), a.Tool)
-			}
-			m.pos = slices.Index(config.Providers(), a.Tool)
-			return cmd
+			return m.openAgentAccess(a.Tool)
 		}},
 	)
 	if a.Connected {

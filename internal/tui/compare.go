@@ -69,7 +69,7 @@ func (m *Model) comparisonRows() []row {
 		if side.status != cli.AgentConnected {
 			rows = append(rows, row{
 				label: "Review " + agentName(side.tool) + " access", hint: side.status,
-				open: func() tea.Cmd { return m.compareAccess(side.tool) },
+				open: func() tea.Cmd { return m.openAgentAccess(side.tool) },
 			})
 		}
 	}
@@ -157,11 +157,14 @@ func (m *Model) comparisonItems() []row {
 	return rows
 }
 
-func (m *Model) compareAccess(tool string) tea.Cmd {
+func (m *Model) openAgentAccess(tool string) tea.Cmd {
 	cmd := m.openSync()
 	m.choices = slices.Clone(m.receivers)
 	if !slices.Contains(m.choices, tool) {
 		m.choices = append(m.choices, tool)
+		if tool == claudeName {
+			m.importTopics = true
+		}
 	}
 	m.pos = slices.Index(config.Providers(), tool)
 	return cmd
@@ -171,7 +174,7 @@ func (m *Model) reviewDifference() tea.Cmd {
 	item, to := m.agents.difference, m.agents.comparison.To
 	switch item.Action {
 	case cli.ActionAccess:
-		return m.compareAccess(to)
+		return m.openAgentAccess(to)
 	case cli.ActionFilters:
 		return m.customiseSync(to)
 	case cli.ActionManaged:
