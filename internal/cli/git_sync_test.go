@@ -215,6 +215,51 @@ func TestPrepareGitSync(t *testing.T) {
 	}
 }
 
+func TestGitPlanSummary(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	laptop := privateHome(t)
+	repo := filepath.Join(laptop, "garden")
+	write(t, repo, ".git/HEAD", "fixture")
+	t.Chdir(repo)
+	runProject(t, 0, "settings", "set", "providers", "codex")
+	runProject(t, 0, "setup", "codex:capture", "--project", "garden", "--apply")
+	runProject(t, 0, "settings", "set", "providers", "none")
+	runProject(t, 0, "sync")
+	if projectStatus(t).Access {
+		t.Fatal("expected paused access")
+	}
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, laptop, "init", "--bare", "--template=", "-b", "main", remote)
+	approvedSource(t, "repo", "sync", "enable", remote)
+
+	t.Chdir(privateHome(t))
+	runProject(t, 0, "settings", "set", "providers", "none")
+	runProject(t, 0, "sync")
+	approvedSource(t, "repo", "sync", "enable", remote)
+	runProject(t, 0, "settings", "set", "providers", "codex,claude")
+	approvedSource(t, "repo", "sync", "review")
+
+	t.Setenv("HOME", laptop)
+	t.Setenv("USERPROFILE", laptop)
+	t.Chdir(laptop)
+	preview := runProject(t, 0, "repo", "sync", "review")
+	if !strings.Contains(preview, "project access, startup and capture can resume for codex") ||
+		!strings.Contains(preview, "Import Claude Code project topics") {
+		t.Fatal(preview)
+	}
+	t.Chdir(repo)
+	if projectStatus(t).Access {
+		t.Fatal("preview resumed access")
+	}
+	approvedSource(t, "repo", "sync", "review")
+	status := projectStatus(t)
+	if !status.Access || len(status.Agents) == 0 || !status.Agents[0].Capture {
+		t.Fatal(status)
+	}
+}
+
 func TestGitPlanDiff(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("requires Git")
@@ -235,6 +280,7 @@ func TestGitPlanDiff(t *testing.T) {
 	const skill = "---\nname: cedar\ndescription: Cedar guide\n---\nGuide"
 	write(t, laptop, ".cairn/personal/skills/cedar/SKILL.md", skill)
 	write(t, laptop, ".cairn/personal/skills/cedar/asset.dat", "private binary\x00payload")
+	write(t, laptop, ".cairn/personal/skills/cedar/marker", "")
 	got := runProject(t, 0, "repo", "sync", "run", "--json")
 	if !strings.Contains(got, "entry/cedar") || !strings.Contains(got, "module/team") ||
 		!strings.Contains(got, "settings") {
@@ -254,6 +300,7 @@ func TestGitPlanDiff(t *testing.T) {
 	}
 	diff := runProject(t, 0, "repo", "sync", "review", "--diff", "entry/cedar")
 	if !strings.Contains(diff, "Cedar guide") || !strings.Contains(diff, "binary file omitted") ||
+		!strings.Contains(diff, "marker · empty file on remote only") ||
 		strings.Contains(diff, "private binary") ||
 		strings.Contains(diff, "local:team") {
 		t.Fatal("incorrect skill review", diff)
@@ -264,6 +311,12 @@ func TestGitPlanDiff(t *testing.T) {
 		t.Fatal("settings not received")
 	}
 	checkFile(t, filepath.Join(desktop, ".cairn", "personal", "skills", "cedar", "SKILL.md"), skill)
+	write(t, desktop, ".cairn/personal/skills/cedar/extra", "")
+	diff = runProject(t, 0, "repo", "sync", "review", "--diff", "entry/cedar")
+	if !strings.Contains(diff, "extra · empty file on local only") || strings.Contains(diff, "asset.dat") ||
+		strings.Contains(diff, "marker") {
+		t.Fatal("incorrect asset review", diff)
+	}
 	if _, err := os.Stat(filepath.Join(desktop, ".codex", "hooks.json")); !os.IsNotExist(err) {
 		t.Fatal("module reference granted access")
 	}

@@ -4,19 +4,15 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
-	"github.com/craigh33/cairn/pkg/models"
 )
 
 const (
@@ -248,7 +244,7 @@ func (s *gitState) reconcile(
 ) (backup.Merge, error) {
 	j := s.Journal
 	if j != nil {
-		local = j.installed(local)
+		local = backup.ResumeRemovals(local, j.Removals, j.Agreement)
 		published := j.Commit != j.Before.Head
 		switch {
 		case x.Tips.Head == j.Commit && j.Remote == x.Remote.Digest() && (published || j.Local == local.Digest()):
@@ -294,21 +290,4 @@ func (s *gitState) reconcile(
 		m.Remote = m.Local
 	}
 	return m, nil
-}
-
-// A bundle scan still sees assets left by an interrupted removal. Reconcile the
-// reviewed result only when all remaining files match the recorded installation.
-func (j *gitReceipt) installed(local backup.Inventory) backup.Inventory {
-	if len(j.Removals) == 0 {
-		return local
-	}
-	candidate := local
-	candidate.Files = slices.DeleteFunc(slices.Clone(local.Files), func(f models.File) bool {
-		hash, ok := j.Removals[f.Path]
-		return ok && hash == fmt.Sprintf("%x", sha256.Sum256(f.Data))
-	})
-	if candidate.Digest() == j.Local {
-		return candidate
-	}
-	return local
 }

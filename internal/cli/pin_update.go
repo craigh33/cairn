@@ -102,12 +102,12 @@ func (l *moduleLibrary) resumePin(prefs config.Settings, opts SourceOptions) {
 	if err != nil || !found || json.Unmarshal(data, &r) != nil || !strings.EqualFold(r.To, opts.Ref) || !isPin(r.From) {
 		return
 	}
-	base := digestJSON(l.baseline)
-	if base != r.Before && base != r.After {
-		return
-	}
 	index := slices.IndexFunc(l.manifest.Plugins, func(p models.Plugin) bool { return p.ID == opts.Alias })
 	if index < 0 || len(l.manifest.Plugins[index].Modules) != len(r.Proofs) {
+		return
+	}
+	base := digestJSON(l.manifest.Plugins[index])
+	if base != r.Before && base != r.After {
 		return
 	}
 	items := slices.Clone(l.items)
@@ -135,8 +135,12 @@ func (l *moduleLibrary) publishPin(
 	grants *filesystem.Plan,
 ) error {
 	name := "pin-" + digestJSON([]string{l.storage, l.store, records[0].Binding})
-	retry := l.find(records[0].Binding + "/" + records[0].Module).resuming
-	if !retry {
+	first := l.find(records[0].Binding + "/" + records[0].Module)
+	if !first.resuming {
+		plugin := first.Plugin
+		l.pin.Before = digestJSON(plugin)
+		plugin.Ref = l.pin.To
+		l.pin.After = digestJSON(plugin)
 		if err := l.stagePin(prefs, name, records, grants); err != nil {
 			return err
 		}
@@ -153,7 +157,7 @@ func (l *moduleLibrary) publishPin(
 		defer root.Close()
 		return root.Remove(name)
 	}
-	if retry {
+	if first.resuming {
 		return err
 	}
 	// Restore only the versions saved by this update, even if the request was cancelled.

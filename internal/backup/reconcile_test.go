@@ -2,7 +2,9 @@ package backup_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +14,33 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
+
+func TestResumeRemovals(t *testing.T) {
+	t.Parallel()
+	const manifest = `{"version":1,"entries":[{"id":"cedar","kind":"skill","scope":{},"source":{"tool":"kiro","format":"skill"},"path":"personal/skills/cedar","revision":2,"updated":"2026-12-12T00:00:00Z"}]}`
+	installed := backup.Inventory{Files: []models.File{
+		{Path: "personal/skills/cedar/SKILL.md", Data: []byte("Guide")},
+		{Path: "cairn.json", Data: []byte(manifest)},
+	}}
+	merge, err := backup.Reconcile(installed, installed, nil, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := models.File{Path: "personal/skills/cedar/assets/old.md", Data: []byte("Original")}
+	removals := map[string]string{asset.Path: fmt.Sprintf("%x", sha256.Sum256(asset.Data))}
+	local := backup.Inventory{Files: slices.Insert(slices.Clone(installed.Files), 1, asset)}
+	if got := backup.ResumeRemovals(local, removals, merge.Agreement); got.Digest() != installed.Digest() {
+		t.Fatal("left a reviewed asset in the bundle")
+	}
+	for _, i := range []int{0, 1} {
+		edited := backup.Inventory{Files: slices.Clone(local.Files)}
+		edited.Files[i].Data = []byte("Changed")
+		before := edited.Digest()
+		if got := backup.ResumeRemovals(edited, removals, merge.Agreement); got.Digest() != before {
+			t.Fatal("hid an edit to", edited.Files[i].Path)
+		}
+	}
+}
 
 func TestReconcile(t *testing.T) {
 	t.Parallel()

@@ -34,38 +34,40 @@ func (s *gitState) prepareInstall(prefs config.Settings, before, after backup.In
 			out.grants[sub.key()] = nil
 		}
 	}
-	pins := map[string]string{}
+	next := map[string]subscription{}
+	disables := map[string]string{}
 	for _, plugin := range after.References {
 		for _, choice := range plugin.Modules {
 			sub := subscription{Plugin: plugin, Choice: choice}
 			key := sub.key()
-			old := prior[key]
-			if old.policy() == sub.policy() {
-				delete(out.grants, key)
-				continue
-			}
+			next[key] = sub
 			out.grants[key] = nil
-			revoked := old.Choice.Enabled && !choice.Enabled
-			if !revoked && old.Plugin.Ref != plugin.Ref && isPin(old.Plugin.Ref) && isPin(plugin.Ref) &&
-				old.Plugin.Repo == plugin.Repo && old.Plugin.Path == plugin.Path {
-				pins[key] = plugin.Ref
+			if prior[key].Choice.Enabled && !choice.Enabled {
+				disables[plugin.ID] += "cairn module disable " + key + ", then "
 			}
 		}
 	}
 	private := filesystem.NewPlan(prefs.PrivateDir)
 	for key := range out.grants {
+		old, sub := prior[key], next[key]
+		if old.policy() == sub.policy() {
+			delete(out.grants, key)
+			continue
+		}
 		data, _, err := private.Read(out.library.grantFile(key))
 		if err != nil {
 			return out, err
 		}
 		out.grants[key] = data
-		old := prior[key]
-		if pins[key] != "" && json.Unmarshal(data, &old.Grant) == nil &&
+		plugin := sub.Plugin
+		if old.Plugin.Ref != plugin.Ref && isPin(old.Plugin.Ref) && isPin(plugin.Ref) &&
+			old.Plugin.Repo == plugin.Repo && old.Plugin.Path == plugin.Path && json.Unmarshal(data, &old.Grant) == nil &&
 			old.Grant.Store == s.Store && old.Grant.Binding == old.binding() {
 			return out, fmt.Errorf(
-				"%s is pinned locally, review and approve cairn source add with --ref %s and all subscribed modules before retrying Git sync",
+				"%s is pinned locally, review and approve %scairn source add with --ref %s and all subscribed modules before retrying Git sync",
 				key,
-				pins[key],
+				disables[plugin.ID],
+				plugin.Ref,
 			)
 		}
 	}

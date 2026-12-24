@@ -257,7 +257,7 @@ func TestGitReceiptRemovals(t *testing.T) {
 	t.Chdir(home)
 	remote := filepath.Join(t.TempDir(), "dotfiles.git")
 	sourceGit(t, home, "init", "--bare", "--template=", "-b", "main", remote)
-	runProject(t, 0, "sync")
+	runProject(t, 0, "sync", "--to", "local", "--apply")
 	const manifest = `{"version":1,"entries":[{"id":"cedar","kind":"skill","scope":{},"source":{"tool":"kiro","format":"skill"},"path":"personal/skills/cedar","revision":2,"updated":"2026-12-12T00:00:00Z"}]}`
 	const skill = "---\nname: cedar\ndescription: Cedar guide\n---\nUpdated guide"
 	write(t, home, ".cairn/cairn.json", manifest)
@@ -283,8 +283,8 @@ func TestGitReceiptRemovals(t *testing.T) {
 	if err = json.Unmarshal(raw, &pending); err != nil {
 		t.Fatal(err)
 	}
-	pending["journal"] = fmt.Appendf(nil, `{"local":%q,"removals":{"%s":"%x","%s":"%x"}}`,
-		installed.Digest(), name, hash, asset, sha256.Sum256([]byte("old example")))
+	pending["journal"] = fmt.Appendf(nil, `{"local":%q,"agreement":%s,"removals":{"%s":"%x","%s":"%x"}}`,
+		installed.Digest(), pending["agreement"], name, hash, asset, sha256.Sum256([]byte("old example")))
 	raw, err = json.Marshal(pending)
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +292,11 @@ func TestGitReceiptRemovals(t *testing.T) {
 	write(t, prefs.PrivateDir, "git-sync.json", string(raw))
 	path := noteFile(t, prefs.Config.Root, name, "edited")
 	leftover := noteFile(t, prefs.Config.Root, asset, "old example")
-	runProject(t, 1, "repo", "sync", "run")
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Unrelated note"))[0]
+	if _, err = cli.RunGitSync(t.Context(), prefs, testStore); err == nil ||
+		!strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "move") {
+		t.Fatal("missing cleanup instructions", err)
+	}
 	checkFile(t, path, "edited")
 	write(t, prefs.Config.Root, name, "retired")
 	runProject(t, 0, "repo", "sync", "run")
@@ -302,6 +306,9 @@ func TestGitReceiptRemovals(t *testing.T) {
 		}
 	}
 	checkFile(t, filepath.Join(prefs.Config.Root, "personal/skills/cedar/SKILL.md"), skill)
+	if got := sourceGit(t, remote, "show", "cairn:.cairn/personal/notes/"+id+".md"); got != "Unrelated note" {
+		t.Fatal("lost independent edit", got)
+	}
 	if status, issue := cli.GitSyncStatus(prefs); issue != nil || status.Retry || len(status.Pending) != 0 {
 		t.Fatal("cleanup still pending", status, issue)
 	}

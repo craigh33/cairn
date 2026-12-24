@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"path"
@@ -62,6 +63,42 @@ type syncTree struct {
 	items    map[string]syncItem
 	original Inventory
 	version  int
+}
+
+// ResumeRemovals omits leftover assets only when the rest of their bundle
+// matches the reviewed installation. Edits to other entries remain independent.
+func ResumeRemovals(local Inventory, removals, agreement map[string]string) Inventory {
+	if len(removals) == 0 {
+		return local
+	}
+	tree, err := splitInventory(local)
+	if err != nil {
+		return local
+	}
+	omit := make(map[string]bool)
+	for key, item := range tree.items {
+		if item.entry == nil || item.entry.Kind != models.Bundle {
+			continue
+		}
+		var leftovers []string
+		kept := item.files[:0]
+		for _, f := range item.files {
+			if hash, ok := removals[f.Path]; ok && hash == fmt.Sprintf("%x", sha256.Sum256(f.Data)) {
+				leftovers = append(leftovers, f.Path)
+				continue
+			}
+			kept = append(kept, f)
+		}
+		item.files = kept
+		if len(leftovers) == 0 || item.digest() != agreement[key] {
+			continue
+		}
+		for _, name := range leftovers {
+			omit[name] = true
+		}
+	}
+	local.Files = slices.DeleteFunc(slices.Clone(local.Files), func(f models.File) bool { return omit[f.Path] })
+	return local
 }
 
 // Reconcile merges two checked portable inventories using their last per-item

@@ -455,7 +455,7 @@ func (p *SourcePlan) connect(ctx context.Context, prefs config.Settings, db *rep
 	}
 	if p.PreviousPin != "" {
 		l.pin = &pinReceipt{
-			From: p.PreviousPin, To: p.plugin.Ref, Before: digestJSON(l.baseline),
+			From: p.PreviousPin, To: p.plugin.Ref,
 			manifest: filesystem.NewPlan(prefs.Config.Root), Proofs: make(map[string][2]string),
 		}
 		if err := l.pin.manifest.BindRoot(); err != nil {

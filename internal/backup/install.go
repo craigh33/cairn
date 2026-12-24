@@ -177,7 +177,11 @@ func (p *Installation) Apply(ctx context.Context) error {
 	}
 	for name, hash := range p.remove {
 		if err := p.plan.RemoveChecked(name, hash, p.dir); err != nil {
-			return err
+			return fmt.Errorf(
+				"move %q outside the local library to keep your edits, then retry Git sync: %w",
+				name,
+				err,
+			)
 		}
 	}
 	return p.Check(ctx, true)

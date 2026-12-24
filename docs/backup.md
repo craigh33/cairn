@@ -131,7 +131,7 @@ Local memories are available offline. Disabled modules stay off. Run `cairn sour
 
 On each machine, open **Backup & automation → Two-way Git sync → Connect a repository**. Choose the same repository, base, sync branch and folder on both. Use a dedicated branch you control. Anyone with repository access can read your portable files and Git history.
 
-Review **Receive**, **Publish**, the local agents and any pending conflicts before enabling. A new machine needs its own agent and source approvals. Local overrides, credentials, databases, downloaded modules and access grants stay on each machine.
+Review **Receive**, **Publish**, the local agents and any pending conflicts before enabling. A new machine needs its own agent and source approvals. On a machine you’ve used before, incoming provider settings can resume approved project access, startup and capture. The preview also shows when Claude topic import will start or stop. Local overrides, credentials, databases, downloaded modules and access grants stay on each machine.
 
 ```sh
 cairn repo sync enable git@github.com:you/dotfiles.git --branch cairn --path .cairn
@@ -142,7 +142,7 @@ cairn repo sync run
 
 Opening Cairn, running `cairn sync` or a scheduled refresh can now publish future portable notes and retirements. Agent startup stays local. Independent edits travel both ways. Changes to settings, skills, module references or restrictions need review. Each item keeps its last agreed version so unrelated edits can still sync.
 
-If another machine updates a module you pinned locally, review the new commit with `cairn source add --ref` as shown above. Include every subscribed module for that source, approve the change, then rerun sync. Unrelated notes can sync while the pin is pending.
+If another machine updates a module you pinned locally, review the new commit with `cairn source add --ref` as shown above. If the same change disables a module, run the suggested `cairn module disable` command locally first. Include every subscribed module when updating the pin, approve the change, then rerun sync. Unrelated notes can sync while the pin is pending.
 
 If two machines edit the same note, choose **Compare conflicting edits**. Inspect the differences, choose a version, then confirm the new preview. Leaving a conflict pending keeps each copy in place. To keep an independent edit of a retired memory, save it under a new ID first.
 

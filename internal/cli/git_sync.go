@@ -20,6 +20,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 // GitPlan is the review of one portable exchange. Private paths stay out of JSON.
@@ -34,6 +35,7 @@ type GitPlan struct {
 	Items       []string       `json:"items,omitempty"`
 	Modules     []string       `json:"changed_modules,omitempty"`
 	Recipients  []string       `json:"recipients,omitempty"`
+	Effects     []string       `json:"settings_effects,omitempty"`
 	Code        string         `json:"approval"`
 
 	review        bool
@@ -48,9 +50,12 @@ func (p *GitPlan) Summary() string {
 	fmt.Fprintf(&out, "Two-way Git sync · %s · %s · %s\n", p.Destination, p.Branch, p.Folder)
 	fmt.Fprintf(
 		&out,
-		"Repository readers can see portable files and history. Local agents · %s (local filters apply)\n",
+		"Repository readers can see portable files and history. All-project recipients · %s (local filters apply)\n",
 		cmp.Or(strings.Join(p.Recipients, ", "), "none"),
 	)
+	for _, effect := range p.Effects {
+		fmt.Fprintln(&out, effect)
+	}
 	fmt.Fprintln(
 		&out,
 		"Opening Cairn, sync and scheduled refresh may publish future portable notes and retirements. New skills, settings and module references need review. Local approvals stay here.",
@@ -98,9 +103,18 @@ func (p *GitPlan) Diff(key string) (string, error) {
 	slices.Sort(names)
 	var out strings.Builder
 	for _, name := range slices.Compact(names) {
-		a, b := left[name], right[name]
+		a, local := left[name]
+		b, remote := right[name]
 		if a.Executable != b.Executable {
 			fmt.Fprintf(&out, "%s · executable local %t, remote %t\n", name, a.Executable, b.Executable)
+		}
+		if bytes.Equal(a.Data, b.Data) {
+			if !local {
+				fmt.Fprintf(&out, "%s · empty file on remote only\n", name)
+			} else if !remote {
+				fmt.Fprintf(&out, "%s · empty file on local only\n", name)
+			}
+			continue
 		}
 		if !utf8.Valid(a.Data) || !utf8.Valid(b.Data) || bytes.IndexByte(a.Data, 0) >= 0 ||
 			bytes.IndexByte(b.Data, 0) >= 0 {
@@ -224,7 +238,7 @@ func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repos
 	}
 	if p.review {
 		approved := p.Code
-		p.describe(state.Binding, local, x.Remote, access.Providers)
+		p.describe(state.Binding, local, x, access.Providers, prefs.Portable)
 		p.Modules = slices.Sorted(maps.Keys(install.grants))
 		p.Code = digestJSON([]any{"git-sync", state, prior, raw, install.grants, x.Tips, local.Digest(), m.Local.Digest(), m.Remote.Digest(), p.choices})[:16]
 		if approved == "" {
@@ -243,8 +257,14 @@ func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repos
 	return state.commit(ctx, prefs, db, prior, access.Generation, install, x, m, commit, report)
 }
 
-func (p *GitPlan) describe(b backup.Binding, local, remote backup.Inventory, providers []string) {
-	p.local, p.remote = local, remote
+func (p *GitPlan) describe(
+	b backup.Binding,
+	local backup.Inventory,
+	x *backup.Exchange,
+	providers []string,
+	current config.Preferences,
+) {
+	p.local, p.remote = local, x.Remote
 	p.Binding, p.Destination, p.Branch, p.Folder, p.Recipients = b, b.Remote, b.Branch, b.Folder, providers
 	if filepath.IsAbs(b.Remote) {
 		p.Destination = "[local repository]"
@@ -252,13 +272,37 @@ func (p *GitPlan) describe(b backup.Binding, local, remote backup.Inventory, pro
 	keys := slices.Concat(p.Incoming, p.Outgoing, p.Pending)
 	slices.Sort(keys)
 	p.Items = nil
-	left, right := local.Descriptions(), remote.Descriptions()
+	left, right := local.Descriptions(), x.Remote.Descriptions()
 	for _, key := range slices.Compact(keys) {
 		item := fmt.Sprintf("%s · local %s · remote %s", key, cmp.Or(left[key], "absent"), cmp.Or(right[key], "absent"))
 		if side := p.choices[key]; side != "" {
 			item += " · keep " + side
 		}
 		p.Items = append(p.Items, item)
+	}
+	p.Effects = nil
+	if !slices.Contains(p.Incoming, "settings") {
+		return
+	}
+	next := x.Preferences
+	for _, agent := range service.ProjectAgents() {
+		was, now := slices.Contains(current.Providers, agent), slices.Contains(next.Providers, agent)
+		switch {
+		case !was && now:
+			p.Effects = append(
+				p.Effects,
+				"Previously approved project access, startup and capture can resume for "+agent+".",
+			)
+		case was && !now:
+			p.Effects = append(p.Effects, "Pause project access, startup and capture for "+agent+".")
+		}
+	}
+	if current.ImportsClaudeTopics() != next.ImportsClaudeTopics() {
+		if next.ImportsClaudeTopics() {
+			p.Effects = append(p.Effects, "Import Claude Code project topics on this machine.")
+		} else {
+			p.Effects = append(p.Effects, "Stop importing Claude Code project topics on this machine.")
+		}
 	}
 }
 

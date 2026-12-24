@@ -65,6 +65,49 @@ func TestPrepareInstall(t *testing.T) {
 	}
 }
 
+func TestPrepareInstallDisable(t *testing.T) {
+	repo, first := pinnedCatalogue(t, "Team guidance")
+	sourceGit(t, repo, "commit", "--allow-empty", "-m", "next release")
+	next := sourceGit(t, repo, "rev-parse", "HEAD")
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, repo, "init", "--bare", "--template=", "-b", "main", remote)
+	add := []string{"source", "add", repo, "--as", "team", "--module", "rules", "--ref"}
+	const id = "team/rules/shared"
+	laptop := privateHome(t)
+	t.Chdir(laptop)
+	approvedSource(t, append(add, first)...)
+	approvedSource(t, "module", "correct", id, "--text", "My correction")
+	approvedSource(t, "repo", "sync", "enable", remote)
+
+	t.Chdir(privateHome(t))
+	approvedSource(t, append(add, first)...)
+	approvedSource(t, "repo", "sync", "enable", remote)
+	approvedSource(t, append(add, next)...)
+	approvedSource(t, "module", "disable", "team/rules")
+	approvedSource(t, "repo", "sync", "review")
+
+	t.Setenv("HOME", laptop)
+	t.Setenv("USERPROFILE", laptop)
+	t.Chdir(laptop)
+	_, err := cli.PrepareGitSync(t.Context(), testStore, backup.Binding{})
+	if err == nil || !strings.Contains(err.Error(), "cairn module disable team/rules") ||
+		!strings.Contains(err.Error(), next) {
+		t.Fatal("expected disable and pin review instructions", err)
+	}
+	approvedSource(t, "module", "disable", "team/rules")
+	approvedSource(t, append(add, next)...)
+	if got := runProject(t, 0, "repo", "sync", "run"); strings.Contains(got, "module/team") {
+		t.Fatal(got)
+	}
+	if got := runProject(t, 0, "module", "list"); !strings.Contains(got, "team/rules · disabled") {
+		t.Fatal(got)
+	}
+	approvedSource(t, "module", "enable", "team/rules")
+	if got := runProject(t, 0, "memory", "show", id); !strings.Contains(got, "My correction") {
+		t.Fatal(got)
+	}
+}
+
 func TestGitInstall(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("requires Git")

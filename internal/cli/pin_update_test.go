@@ -170,11 +170,24 @@ func TestPinUpdateRetry(t *testing.T) {
 	write(t, prefs.Config.Root, "cairn.json", strings.ReplaceAll(string(original), "claude", "codex"))
 	execute(t, testStore, 1, update...)
 	write(t, prefs.Config.Root, "cairn.json", string(original))
+	retry := reviewedSource(t, update...)
+	execute(t, testStore, 0, "memory", "add", "Unrelated note")
+	execute(t, testStore, 0, "sync")
+	changed, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 1, retry...)
+	codex := startWithStore(t, "codex", unavailable)
+	if strings.Contains(codex, "Private correction") {
+		t.Fatal("exposed the correction before retry")
+	}
 	approvedSource(t, update...)
+	checkFile(t, manifest, strings.Replace(string(changed), before, after, 1))
 	if got := execute(t, testStore, 0, "module", "list"); !strings.Contains(got, after) {
 		t.Fatal(got)
 	}
-	if !strings.Contains(sourceSession(t), "Private correction") || startWithStore(t, "codex", unavailable) != "{}" {
+	if !strings.Contains(sourceSession(t), "Private correction") || startWithStore(t, "codex", unavailable) != codex {
 		t.Fatal("retry changed the correction or recipients")
 	}
 	if receipts, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "pin-*")); err != nil || len(receipts) != 0 {

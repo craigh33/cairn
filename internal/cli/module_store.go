@@ -37,7 +37,6 @@ func (l *moduleLibrary) writeManifest(prefs config.Settings) error {
 	}
 	file := models.File{Path: moduleManifest, Data: append(data, '\n')}
 	if l.pin != nil {
-		l.pin.After = digestJSON(file.Data)
 		return l.pin.manifest.Add(file, l.baseline)
 	}
 	plan := filesystem.NewPlan(prefs.Config.Root)

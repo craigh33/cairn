@@ -199,10 +199,14 @@ func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
 	if g.tips.Head == "" || !g.owned[manifestName] {
 		return Inventory{}, "", errors.New("backup branch has no portable configuration")
 	}
-	return g.inventory(ctx)
+	inv, _, err := g.inventory(ctx)
+	if err != nil {
+		return Inventory{}, "", err
+	}
+	return inv, g.tips.Head, nil
 }
 
-func (g *checkout) inventory(ctx context.Context) (Inventory, string, error) {
+func (g *checkout) inventory(ctx context.Context) (Inventory, config.Preferences, error) {
 	var inv Inventory
 	var size int
 	for name, fingerprint := range g.files {
@@ -212,7 +216,7 @@ func (g *checkout) inventory(ctx context.Context) (Inventory, string, error) {
 		data, readErr := g.blob(ctx, name)
 		size += len(data)
 		if readErr != nil || size > gittransport.MaxTransfer {
-			return Inventory{}, "", errors.New("cannot restore backup within file limits")
+			return Inventory{}, config.Preferences{}, errors.New("cannot restore backup within file limits")
 		}
 		inv.Files = append(
 			inv.Files,
@@ -220,16 +224,16 @@ func (g *checkout) inventory(ctx context.Context) (Inventory, string, error) {
 		)
 	}
 	if err := inv.validate(); err != nil {
-		return Inventory{}, "", err
+		return Inventory{}, config.Preferences{}, err
 	}
 	dir := filepath.Join(g.dir, "restore")
 	if err := writeFiles(ctx, dir, inv); err != nil {
-		return Inventory{}, "", err
+		return Inventory{}, config.Preferences{}, err
 	}
 	prefs, err := config.ReadSettings(dir)
 	if err != nil {
-		return Inventory{}, "", err
+		return Inventory{}, config.Preferences{}, err
 	}
 	clean, err := Build(ctx, prefs, Selection{All: true}, nil)
-	return clean, g.tips.Head, err
+	return clean, prefs.Portable, err
 }

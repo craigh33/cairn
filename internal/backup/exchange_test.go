@@ -2,11 +2,28 @@ package backup_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/pkg/models"
 )
+
+func TestDescriptions(t *testing.T) {
+	t.Parallel()
+	const manifest = `{"version":1,"entries":[{
+		"id":"checks","kind":"rule","scope":{"project":"cedar","directory":"backend"},
+		"source":{"tool":"claude","format":"markdown"},"path":"projects/cedar/rules/checks.md",
+		"revision":1,"updated":"2026-12-12T00:00:00Z","activation":"**/*.go"
+	}]}`
+	inv := backup.Inventory{Files: []models.File{{Path: "cairn.json", Data: []byte(manifest)}}}
+	got := inv.Descriptions()["entry/checks"]
+	for _, want := range []string{"claude", "markdown", "cedar", `directory "backend"`, `activation "**/*.go"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+}
 
 func TestExchange(t *testing.T) {
 	t.Parallel()

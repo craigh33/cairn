@@ -14,10 +14,11 @@ import (
 
 // Exchange holds one validated remote snapshot and its isolated index until Close.
 type Exchange struct {
-	Remote Inventory
-	Tips   Tips
-	repo   *checkout
-	commit string
+	Remote      Inventory
+	Preferences config.Preferences
+	Tips        Tips
+	repo        *checkout
+	commit      string
 }
 
 // OpenExchange reads the selected branch, using the base only on first setup.
@@ -33,7 +34,7 @@ func OpenExchange(ctx context.Context, binding Binding, established bool) (*Exch
 		return nil, errors.New("sync branch or library missing, review your repository before reconnecting")
 	}
 	if g.owned[manifestName] {
-		exchange.Remote, _, err = g.inventory(ctx)
+		exchange.Remote, exchange.Preferences, err = g.inventory(ctx)
 		if err != nil {
 			g.close()
 			return nil, err
@@ -76,13 +77,20 @@ func (i *Inventory) Descriptions() map[string]string {
 	}
 	for _, e := range m.Entries {
 		labels["entry/"+e.ID] = fmt.Sprintf(
-			"%s r%d · %s · %s · %s",
+			"%s r%d · %s/%s · %s · %s",
 			e.Kind,
 			e.Revision,
 			e.Source.Tool,
+			e.Source.Format,
 			cmp.Or(e.Scope.Project, "personal"),
 			cmp.Or(strings.Join(e.Targets, ", "), "local policy"),
 		)
+		if e.Scope.Directory != "" {
+			labels["entry/"+e.ID] += fmt.Sprintf(" · directory %q", e.Scope.Directory)
+		}
+		if e.Activation != "" {
+			labels["entry/"+e.ID] += fmt.Sprintf(" · activation %q", e.Activation)
+		}
 		if e.Expiry != nil {
 			labels["entry/"+e.ID] += " · expires " + cmp.Or(
 				e.Expiry.At,
