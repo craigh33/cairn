@@ -189,7 +189,7 @@ func (m *Model) pickFilter() tea.Cmd {
 	}
 	switch s.page {
 	case choose:
-		prefs = m.initialPreferences()
+		prefs = cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet)
 	case providerSync:
 		topics := m.importTopics
 		prefs.Portable.ClaudeTopics = &topics

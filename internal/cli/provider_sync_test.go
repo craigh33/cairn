@@ -158,6 +158,27 @@ func TestPrepareConnections(t *testing.T) {
 }
 
 func TestPrepareConnectionsProjectAccess(t *testing.T) {
+	t.Run("reset", func(t *testing.T) {
+		_, repo := switchHome(t)
+		runRefresh(t)
+		runProject(t, 0, "switch", "claude", "--project", "garden", "--capture", "--apply")
+		runProject(t, 0, "settings", "reset", "project")
+		runProject(t, 0, "settings", "reset", "providers")
+		runProject(t, 0, "memory", "add", "Use native plants")
+		runProject(t, 0, "sync", "--to", "claude", "--claude-topics=false", "--apply")
+		if !strings.Contains(portableStart(t, "claude", startEvent), "Use native plants") {
+			t.Fatal("startup delivery failed")
+		}
+		runProject(t, 0, "settings", "set", "project", "garden="+repo)
+		const prompt = "For this repo, always include test results."
+		if got := submitPrompt(t, "claude", repo, prompt); got != "" {
+			t.Fatal("sync reactivated capture", got)
+		}
+		runProject(t, 0, "settings", "set", "providers", "claude")
+		if !strings.Contains(submitPrompt(t, "claude", repo, prompt), "private suggestion") {
+			t.Fatal("explicit project provider did not resume capture")
+		}
+	})
 	for name, active := range map[string]bool{"enabled": true, "disabled": false} {
 		t.Run(name, func(t *testing.T) {
 			home, repo := switchHome(t)

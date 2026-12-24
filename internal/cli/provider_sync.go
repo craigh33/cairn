@@ -177,6 +177,18 @@ type ProviderPlan struct {
 	prior      []byte
 }
 
+// InitialPreferences seeds a new provider list without reactivating past checkout approvals.
+func InitialPreferences(prefs config.Settings, tools []string, topics, topicsSet bool) config.Settings {
+	prefs.Portable.Providers = []string{}
+	if !filesystem.NewPlan(prefs.PrivateDir).Exists("recall") {
+		prefs.Portable.Providers = append(prefs.Portable.Providers, tools...)
+	}
+	if topicsSet || len(tools) > 0 {
+		prefs.Portable.ClaudeTopics = &topics
+	}
+	return prefs
+}
+
 // PrepareConnections reviews startup recipients and Claude topic import.
 // A nil topic choice preserves the default two-way connection behaviour.
 func PrepareConnections(
@@ -188,18 +200,17 @@ func PrepareConnections(
 ) (ProviderPlan, error) {
 	before := prefs
 	prior := SyncProviders(prefs)
-	if prefs.Portable.Providers == nil && len(prior) == 0 && !slices.Contains(tools, LocalModule) &&
-		(len(tools) > 0 || topics != nil && *topics) {
-		prefs.Portable.Providers = append([]string{}, tools...)
-	}
+	local := slices.Contains(tools, LocalModule)
 	was, on := slices.Contains(prior, claudeTool), slices.Contains(tools, claudeTool)
 	read := prefs.Portable.ImportsClaudeTopics()
 	if topics != nil {
 		read = *topics
-	} else if was != on && !slices.Contains(tools, LocalModule) {
+	} else if was != on && !local {
 		read = on
 	}
-	if topics != nil || was != on && !slices.Contains(tools, LocalModule) {
+	if prefs.Portable.Providers == nil && len(prior) == 0 && !local && (len(tools) > 0 || topics != nil && read) {
+		prefs = InitialPreferences(prefs, tools, read, topics != nil)
+	} else if topics != nil || was != on && !local {
 		prefs.Portable.ClaudeTopics = &read
 	}
 	plan, err := PrepareProviderSync(ctx, prefs, open, tools)

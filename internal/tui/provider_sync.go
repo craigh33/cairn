@@ -29,15 +29,6 @@ func (m *Model) openSync() tea.Cmd {
 	return nil
 }
 
-func (m *Model) initialPreferences() config.Settings {
-	prefs, topics := m.prefs, m.importTopics
-	prefs.Portable.Providers = append([]string{}, m.choices...)
-	if m.topicsSet || len(m.choices) > 0 {
-		prefs.Portable.ClaudeTopics = &topics
-	}
-	return prefs
-}
-
 func (m *Model) selectionLabel(tool string) string {
 	if f, ok := m.filters[tool]; ok {
 		return cli.FilterSummary(f)

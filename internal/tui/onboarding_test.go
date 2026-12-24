@@ -18,6 +18,23 @@ import (
 )
 
 func TestFirstChoice(t *testing.T) {
+	t.Run("reset", func(t *testing.T) {
+		s, home := firstSession(t)
+		fixture(t, home, ".local/state/cairn/recall/garden.txt", "previous approval")
+		fixture(t, home, ".claude/projects/demo/memory/topic.md", "Private topic")
+		s.complete(s.model.Init())
+		s.show("[✓] claude")
+		s.complete(s.press('p'))
+		s.complete(s.model.Init())
+		s.show("Overview")
+		prefs, err := config.ReadSettings("")
+		if err != nil || len(prefs.Enabled()) != 0 || !prefs.Portable.ImportsClaudeTopics() {
+			t.Fatal("private import changed project access", err)
+		}
+		s.press('/')
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Private topic")
+	})
 	s, home := firstSession(t)
 	fixture(t, home, ".cairn/settings.toml", "version = 1\nclaude_topics = false\n")
 	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Excluded topic")

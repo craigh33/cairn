@@ -69,7 +69,7 @@ func (m *Model) toggleChoice(name string) {
 
 func (m *Model) saveProviders() tea.Cmd {
 	if m.source == firstRun {
-		return m.initialSync(m.initialPreferences())
+		return m.initialSync(cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet))
 	}
 	value := strings.Join(m.choices, ",")
 	if value == "" {

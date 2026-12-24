@@ -578,13 +578,16 @@ Without `--project`, list, search and backup select personal notes. Use `cairn m
 
 In **Settings**, press **Enter** to edit or **r** to reset. To choose another library, press **c** on Overview, enter its directory, select providers with **Space**, then **Ctrl+S** and **y**.
 
+Resetting **Providers** pauses project access. On a machine with previous checkout approvals, connecting agents for startup sync or importing privately keeps that access paused. To resume it, explicitly select the project providers in **Settings**.
+
 | Task | Command |
 | --- | --- |
 | See effective settings | `cairn settings list --json` |
 | Set the theme | `cairn settings set theme heather` supports `auto`, `heather`, `ocean` or `plain`. |
 | Replace the provider list | `cairn settings set providers kiro,cursor,antigravity` |
 | Stop automatic provider delivery | `cairn sync --to none --apply` |
-| Disable import sources | `cairn settings set providers none` writes an empty list. Version 0.1.0 rejects this setting. See [rollback guidance](architecture/storage.md#rolling-back). |
+| Pause project access for all providers | `cairn settings set providers none` writes an empty list. An explicit Claude topic choice stays in effect. Version 0.1.0 rejects the empty list. See [rollback guidance](architecture/storage.md#rolling-back). |
+| Stop both startup delivery and Claude topic import | `cairn sync --to none --claude-topics=false --apply` |
 | Set the active project locally | `cairn settings set project "demo=$HOME/src/demo"` |
 | Return to personal scope | `cairn settings reset project` |
 

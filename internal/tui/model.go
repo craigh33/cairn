@@ -845,7 +845,7 @@ func (m *Model) pickKey(key string) tea.Cmd {
 		return m.customiseSync(config.Providers()[m.pos])
 	}
 	if key == "p" && m.page == choose && m.source == firstRun {
-		return m.startSync(m.initialPreferences(), nil)
+		return m.startSync(cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet), nil)
 	}
 	if key == keySpace || key == " " {
 		m.toggleProvider()
