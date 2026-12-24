@@ -87,6 +87,40 @@ func TestGitSync(t *testing.T) {
 	}
 }
 
+func TestRefreshGitLibrary(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	laptop := privateHome(t)
+	t.Chdir(laptop)
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, laptop, "init", "--bare", "--template=", "-b", "main", remote)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Initial decision"))[0]
+	runProject(t, 0, "memory", "add", "Other decision")
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	approvedSource(t, "repo", "sync", "enable", remote)
+	desktop := privateHome(t)
+	t.Chdir(desktop)
+	runProject(t, 0, "sync")
+	approvedSource(t, "repo", "sync", "enable", remote)
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Private edit")
+	t.Setenv("HOME", laptop)
+	t.Setenv("USERPROFILE", laptop)
+	t.Chdir(laptop)
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Published edit")
+	runProject(t, 0, "repo", "sync", "run")
+	t.Setenv("HOME", desktop)
+	t.Setenv("USERPROFILE", desktop)
+	t.Chdir(desktop)
+	report := runRefresh(t)
+	if report.GitIncoming != 1 || report.Unchanged != 1 || len(report.Conflicts) != 1 || report.Conflicts[0] != id {
+		t.Fatal("missing conflict on receipt", report)
+	}
+	if privateVersion(t, id).Content != "Private edit" {
+		t.Fatal("overwrote private edit")
+	}
+}
+
 func TestGitPlan(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("requires Git")

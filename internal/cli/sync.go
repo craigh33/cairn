@@ -195,7 +195,7 @@ func syncMemories(
 	}
 	if git {
 		var p GitPlan
-		report.GitUnavailable = p.exchange(ctx, prefs, db) != nil
+		report.GitUnavailable = p.exchange(ctx, prefs, db, &report) != nil
 		if !report.GitUnavailable {
 			report.GitIncoming, report.GitOutgoing = len(p.Incoming), len(p.Outgoing)
 		}

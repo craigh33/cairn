@@ -71,6 +71,49 @@ func TestGitSyncStatus(t *testing.T) {
 	}
 }
 
+func TestGitStateReconcile(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	for _, name := range []string{"existing branch", "changed branch"} {
+		t.Run(name, func(t *testing.T) {
+			home := privateHome(t)
+			t.Chdir(home)
+			repo := t.TempDir()
+			remote := filepath.Join(t.TempDir(), "dotfiles.git")
+			sourceGit(t, repo, "init", "--template=", "-b", "cairn")
+			write(t, repo, ".tmux.conf", "keep")
+			sourceGit(t, repo, "add", ".tmux.conf")
+			sourceGit(t, repo, "commit", "-m", "dotfiles")
+			sourceGit(t, repo, "clone", "--bare", repo, remote)
+			runProject(t, 0, "sync")
+			args := reviewedSource(t, "repo", "sync", "enable", remote)
+			lock := noteFile(t, remote, "refs/heads/cairn.lock", "busy")
+			runProject(t, 1, args...)
+			if err := os.Remove(lock); err != nil {
+				t.Fatal(err)
+			}
+			if name == "changed branch" {
+				sourceGit(t, repo, "commit", "--allow-empty", "-m", "other changes")
+				sourceGit(t, repo, "push", remote, "cairn")
+				runProject(t, 1, "repo", "sync", "run")
+				approvedSource(t, "repo", "sync", "review")
+			} else {
+				runProject(t, 0, "repo", "sync", "run")
+			}
+			tip := sourceGit(t, remote, "rev-parse", "cairn")
+			before := sourceGit(t, repo, "rev-parse", "HEAD")
+			if sourceGit(t, remote, "rev-parse", "cairn^") != before ||
+				sourceGit(t, remote, "show", "cairn:.tmux.conf") != "keep" {
+				t.Fatal("retry changed unrelated history")
+			}
+			sourceGit(t, remote, "show", "cairn:.cairn/cairn.json")
+			sourceGit(t, remote, "update-ref", "refs/heads/cairn", before, tip)
+			runProject(t, 1, "repo", "sync", "run")
+		})
+	}
+}
+
 func TestRunGitSync(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("requires Git")

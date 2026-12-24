@@ -136,7 +136,7 @@ func PrepareGitSync(
 	if len(choices) > 0 {
 		p.choices = maps.Clone(choices[0])
 	}
-	err = p.exchange(ctx, prefs, db)
+	err = p.exchange(ctx, prefs, db, nil)
 	return p, err
 }
 
@@ -177,11 +177,11 @@ func (p *GitPlan) run(ctx context.Context, prefs config.Settings, open OpenStore
 		return err
 	}
 	defer db.DB.Close()
-	return p.exchange(ctx, prefs, db)
+	return p.exchange(ctx, prefs, db, nil)
 }
 
 // exchange runs under refresh.lock for writes. Never hold the consent lock during a fetch.
-func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repository.Notes) error {
+func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repository.Notes, report *SyncReport) error {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	state, prior, err := readGitState(prefs)
@@ -236,8 +236,10 @@ func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repos
 	if err = x.Check(ctx); err != nil {
 		return err
 	}
-	state.Head = x.Tips.Head
-	return state.commit(ctx, prefs, db, prior, access.Generation, install, x, m, commit)
+	if len(x.Remote.Files) > 0 {
+		state.Head = x.Tips.Head
+	}
+	return state.commit(ctx, prefs, db, prior, access.Generation, install, x, m, commit, report)
 }
 
 func (p *GitPlan) describe(b backup.Binding, local, remote backup.Inventory, providers []string) {
@@ -269,6 +271,7 @@ func (s *gitState) commit(
 	x *backup.Exchange,
 	m backup.Merge,
 	commit string,
+	report *SyncReport,
 ) error {
 	if err := s.verify(ctx, prefs, db, prior, generation); err != nil {
 		return err
@@ -314,7 +317,7 @@ func (s *gitState) commit(
 		err = x.Send(ctx, preflight)
 	}
 	if len(m.Incoming) > 0 || retry {
-		err = errors.Join(err, refreshGitLibrary(ctx, prefs, db))
+		err = errors.Join(err, refreshGitLibrary(ctx, prefs, db, report))
 	}
 	if err != nil {
 		return err
@@ -324,7 +327,7 @@ func (s *gitState) commit(
 	return err
 }
 
-func refreshGitLibrary(ctx context.Context, prefs config.Settings, db *repository.Notes) error {
+func refreshGitLibrary(ctx context.Context, prefs config.Settings, db *repository.Notes, prior *SyncReport) error {
 	current, err := config.ReadSettings("")
 	if err != nil || current.Config != prefs.Config {
 		return errors.New("local library changed, run cairn sync")
@@ -337,5 +340,16 @@ func refreshGitLibrary(ctx context.Context, prefs config.Settings, db *repositor
 	if err != nil {
 		return err
 	}
-	return publishMemories(ctx, current, db, &report)
+	err = publishMemories(ctx, current, db, &report)
+	if prior != nil {
+		// GitIncoming counts the received changes. Use the final review state after importing them.
+		prior.Conflicts, prior.Withheld, prior.HookReview = report.Conflicts, report.Withheld, report.HookReview
+		prior.VaultConflicts, prior.VaultPending = report.VaultConflicts, report.VaultPending
+		prior.VaultMissing, prior.VaultUnavailable = report.VaultMissing, report.VaultUnavailable
+		prior.Portable, prior.ClaudeTopics, prior.VaultNotes = report.Portable, report.ClaudeTopics, report.VaultNotes
+		prior.Published += report.Published
+		prior.Unchanged = min(prior.Unchanged, report.Unchanged)
+		prior.Skipped = prior.SkillSkipped + report.Skipped
+	}
+	return err
 }

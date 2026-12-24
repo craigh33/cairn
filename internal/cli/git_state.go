@@ -226,6 +226,8 @@ func (s *gitState) reconcile(
 	if j != nil && x.Tips.Head == j.Commit && j.Remote == x.Remote.Digest() &&
 		(j.Commit != j.Before.Head || j.Local == local.Digest()) {
 		s.Agreement = j.Agreement
+	} else if j != nil && s.Head == "" && !p.review && x.Tips != j.Before {
+		return backup.Merge{}, errors.New("repository changed before first publication, run cairn repo sync review")
 	}
 	retired, err := db.Retirements(ctx)
 	if err != nil {
