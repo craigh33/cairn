@@ -19,11 +19,16 @@ func TestOpenGitSync(t *testing.T) {
 	}
 	s, home := fresh(t)
 	t.Setenv("PATH", filepath.Dir(git))
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	remote := filepath.Join(t.TempDir(), "dotfiles.git")
-	if data, err := exec.Command("git", "init", "--bare", "--template=", "-b", "main", remote).
-		CombinedOutput(); err != nil {
+	cmd := exec.CommandContext(t.Context(), "git", "init", "--bare", "--template=", "-b", "main", remote)
+	cmd.Dir = home
+	cmd.Env = []string{
+		"PATH=" + filepath.Dir(git),
+		"HOME=" + home,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+	}
+	if data, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal(err, string(data))
 	}
 	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
@@ -89,6 +94,28 @@ func TestOpenGitSync(t *testing.T) {
 	s.show("Overview")
 }
 
+func TestOpenGitSyncInvalidSettings(t *testing.T) {
+	s, home := fresh(t)
+	const file = ".local/state/cairn/git-sync.json"
+	fixture(t, home, file, "{")
+	s.complete(s.model.Init())
+	s.press('b')
+	s.press('d')
+	s.show("invalid Git sync settings")
+	s.show("› Disconnect Git sync")
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.show("Disconnect Git sync?")
+	s.press(tea.KeyEsc)
+	if raw, err := os.ReadFile(filepath.Join(home, file)); err != nil || string(raw) != "{" {
+		t.Fatal("cancel changed settings", err)
+	}
+	s.press(tea.KeyEnter)
+	s.complete(s.press('y'))
+	s.show("Two-way Git sync · Off")
+	s.show("Connect a repository")
+}
+
 func TestGitConflicts(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -96,8 +123,6 @@ func TestGitConflicts(t *testing.T) {
 	}
 	s, home := fresh(t)
 	t.Setenv("PATH", filepath.Dir(git))
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	author := t.TempDir()
 	remote := filepath.Join(t.TempDir(), "dotfiles.git")
 	const manifest = `{"version":1,"entries":[]}`
@@ -110,8 +135,17 @@ func TestGitConflicts(t *testing.T) {
 		{"-c", "user.name=Example", "-c", "user.email=fixture@example.org", "commit", "-m", "First library"},
 		{"clone", "--bare", "--template=", ".", remote},
 	} {
-		cmd := exec.Command("git", args...)
+		cmd := exec.CommandContext(
+			t.Context(),
+			"git",
+			append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)...)
 		cmd.Dir = author
+		cmd.Env = []string{
+			"PATH=" + filepath.Dir(git),
+			"HOME=" + home,
+			"GIT_CONFIG_NOSYSTEM=1",
+			"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		}
 		if data, err := cmd.CombinedOutput(); err != nil {
 			t.Fatal(err, string(data))
 		}

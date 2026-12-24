@@ -215,6 +215,11 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore, publ
 	if !publish && report.Coalesced {
 		return result{err: errors.New("refresh already running, review setup again")}
 	}
+	if err == nil && !report.Coalesced && !report.GitUnavailable {
+		state, issue := cli.GitSyncStatus(prefs)
+		report.GitUnavailable = issue != nil
+		report.GitPending = len(state.Pending)
+	}
 	return syncResult(ctx, report, menu, err)
 }
 

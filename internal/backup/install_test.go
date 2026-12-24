@@ -37,7 +37,7 @@ func TestPrepareInstall(t *testing.T) {
 		if err = os.WriteFile(filepath.Join(dir, file), []byte("keep"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = backup.PrepareInstall(prefs, old, proposed); err == nil {
+		if _, err = backup.PrepareInstall(prefs, old, proposed, nil); err == nil {
 			t.Fatal("claimed an existing asset", file)
 		}
 	}
@@ -47,7 +47,7 @@ func TestPrepareInstall(t *testing.T) {
 	if err = os.Symlink(dir+".save", dir); err != nil {
 		t.Skip("requires symlinks")
 	}
-	if _, err = backup.PrepareInstall(prefs, old, proposed); err == nil {
+	if _, err = backup.PrepareInstall(prefs, old, proposed, nil); err == nil {
 		t.Fatal("followed a linked bundle")
 	}
 }

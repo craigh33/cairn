@@ -45,6 +45,21 @@ func OpenExchange(ctx context.Context, binding Binding, established bool) (*Exch
 // Close releases the bare scratch repository.
 func (e *Exchange) Close() { e.repo.close() }
 
+// Includes checks the history of the original tip after an interrupted push.
+func (e *Exchange) Includes(ctx context.Context, commit string) bool {
+	if e.Tips.Head == "" || len(commit) != len(e.Tips.Head) ||
+		strings.Trim(commit, "0123456789abcdef") != "" {
+		return false
+	}
+	g := e.repo
+	if _, err := g.git(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules",
+		"--no-auto-maintenance", "--unshallow", "--", g.address, heads+g.binding.Branch); err != nil {
+		return false
+	}
+	_, err := g.git(ctx, "merge-base", "--is-ancestor", commit, e.Tips.Head)
+	return err == nil
+}
+
 // Descriptions summarises checked portable revisions without note text or host paths.
 func (i *Inventory) Descriptions() map[string]string {
 	labels := make(map[string]string)

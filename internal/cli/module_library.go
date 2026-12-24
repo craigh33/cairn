@@ -28,6 +28,7 @@ type subscription struct {
 	bound    bool
 	trusted  bool
 	mismatch bool
+	resuming bool
 	snapshot string
 	restore  *repository.Revision
 }
@@ -64,6 +65,7 @@ func (s *subscription) binding() string {
 
 type moduleLibrary struct {
 	manifest       models.Manifest
+	pin            *pinReceipt
 	baseline       []byte
 	storage, store string
 	items          []subscription
@@ -264,13 +266,11 @@ func projectModules(
 
 func (s *subscription) verify(store string, r repository.ModuleRecord) {
 	s.Version = r.Version
+	s.snapshot = r.Snapshot
 	loaded := store != "" && store == s.Grant.Store && r.Version > 0 &&
 		(s.trusted || s.Grant.Binding == s.binding()) &&
 		json.Unmarshal([]byte(r.Snapshot), &s.State) == nil
 	s.bound = loaded && digestJSON(s.State) == s.Grant.Digest
-	if loaded {
-		s.snapshot = r.Snapshot
-	}
 	s.mismatch = loaded && s.trusted && !s.bound
 	s.trusted = s.trusted && s.bound
 	// Skills can be withdrawn without touching the database. Drop the old

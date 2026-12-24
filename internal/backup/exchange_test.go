@@ -40,7 +40,19 @@ func TestExchange(t *testing.T) {
 	if err = x.Send(ctx, ctx.Err); err == nil {
 		t.Fatal("reused a moved remote tip")
 	}
-	git(t, b.Remote, "update-ref", "-d", "refs/heads/"+b.Branch, rev)
+	tree := git(t, b.Remote, "rev-parse", rev+"^{tree}")
+	child := git(t, b.Remote, "commit-tree", tree, "-p", rev, "-m", "later edit")
+	unrelated := git(t, b.Remote, "commit-tree", tree, "-m", "different history")
+	git(t, b.Remote, "update-ref", "refs/heads/"+b.Branch, child, rev)
+	advanced, err := backup.OpenExchange(ctx, b, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer advanced.Close()
+	if !advanced.Includes(ctx, rev) || advanced.Includes(ctx, unrelated) {
+		t.Fatal("incorrect publication ancestry")
+	}
+	git(t, b.Remote, "update-ref", "-d", "refs/heads/"+b.Branch, child)
 	if _, err = backup.OpenExchange(ctx, b, true); err == nil {
 		t.Fatal("recreated a missing branch")
 	}

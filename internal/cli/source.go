@@ -136,6 +136,7 @@ func PrepareSource(ctx context.Context, prefs config.Settings, open OpenStore, o
 		return plan, err
 	}
 	plan.baseline, plan.store, plan.storage = digestJSON(l.baseline), l.store, l.storage
+	l.resumePin(prefs, o)
 	p, err := plan.repository(prefs, &l)
 	if err != nil {
 		return plan, err
@@ -441,6 +442,7 @@ func (p *SourcePlan) connect(ctx context.Context, prefs config.Settings, db *rep
 			return err
 		}
 	}
+	l.resumePin(prefs, p.options)
 	if err := l.verifyBindings(ctx, prefs, db, p.subs, p.PreviousPin); err != nil {
 		return err
 	}
@@ -450,6 +452,16 @@ func (p *SourcePlan) connect(ctx context.Context, prefs config.Settings, db *rep
 	l.manifest.Version = 2
 	if err := p.addPlugin(&l.manifest); err != nil {
 		return err
+	}
+	if p.PreviousPin != "" {
+		l.pin = &pinReceipt{
+			From: p.PreviousPin, To: p.plugin.Ref, Before: digestJSON(l.baseline),
+			manifest: filesystem.NewPlan(prefs.Config.Root), Proofs: make(map[string][2]string),
+		}
+		if err := l.pin.manifest.BindRoot(); err != nil {
+			return err
+		}
+		defer l.pin.manifest.Release()
 	}
 	if err := l.writeManifest(prefs); err != nil {
 		return err
@@ -550,6 +562,10 @@ func (p *SourcePlan) reconcileSelection(old, sub *subscription, snapshot modules
 		return errors.New("cannot verify prior module, restore its binding or choose a new alias")
 	}
 	sub.Version = old.Version
+	if old.resuming {
+		sub.State = old.State
+		return nil
+	}
 	rewind := snapshot.Ref != "" && !snapshot.IsAncestor(old.State.Current.Commit)
 	next := sub.State.Current
 	sub.State = old.State

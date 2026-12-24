@@ -4,18 +4,25 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
-const gitFile = "git-sync.json"
+const (
+	gitFile        = "git-sync.json"
+	gitConsentLock = "git-sync.lock"
+)
 
 // GitStatus describes the local opt-in without probing the repository or store.
 type GitStatus struct {
@@ -41,6 +48,7 @@ type gitState struct {
 
 // Record keys and fingerprints. A successful push may have been interrupted before acknowledgement.
 type gitReceipt struct {
+	Removals  map[string]string `json:"removals,omitempty"`
 	Modules   bool              `json:"modules,omitempty"`
 	Before    backup.Tips       `json:"before"`
 	Remote    string            `json:"remote"`
@@ -130,7 +138,12 @@ func (s *gitState) verify(
 	db *repository.Notes,
 	prior []byte,
 	generation string,
+	install gitInstall,
+	installed bool,
 ) error {
+	if err := install.Check(ctx, installed); err != nil {
+		return err
+	}
 	current, err := config.ReadSettings("")
 	if err != nil || current.Config != prefs.Config || current.PrivateDir != prefs.PrivateDir {
 		return errors.New("git sync library changed")
@@ -175,7 +188,7 @@ func (s *gitState) save(ctx context.Context, prefs config.Settings, prior []byte
 	if err != nil {
 		return nil, errors.New("cannot encode private Git sync state")
 	}
-	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, "git-sync.lock")
+	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, gitConsentLock)
 	if err != nil {
 		return nil, err
 	}
@@ -192,27 +205,38 @@ func (s *gitState) save(ctx context.Context, prefs config.Settings, prior []byte
 
 // PauseGitSync prevents further cycles while retaining the agreement.
 func PauseGitSync(ctx context.Context, prefs config.Settings) error {
-	s, raw, err := readGitState(prefs)
-	if err != nil || s.Binding.Remote == "" {
-		return err
-	}
-	s.Paused = true
-	_, err = s.save(ctx, prefs, raw)
-	return err
+	return stopGitSync(ctx, prefs, true)
 }
 
 // DisconnectGitSync revokes only two-way sync and forgets the local agreement.
 func DisconnectGitSync(ctx context.Context, prefs config.Settings) error {
+	return stopGitSync(ctx, prefs, false)
+}
+
+func stopGitSync(ctx context.Context, prefs config.Settings, pause bool) error {
 	if err := checkPrivateState(prefs.PrivateDir); err != nil {
 		return err
 	}
-	raw, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(gitFile)
-	if err != nil || !found {
+	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, gitConsentLock)
+	if err != nil {
 		return err
 	}
-	var disconnected gitState
-	_, err = disconnected.save(ctx, prefs, raw)
-	return err
+	defer lock.Close()
+	// A push can advance the agreement while we wait. Pause the latest copy.
+	s, raw, err := readGitState(prefs)
+	if raw == nil || pause && (err != nil || s.Binding.Remote == "") {
+		return err
+	}
+	if pause {
+		s.Paused = true
+	} else {
+		s = gitState{}
+	}
+	next, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return filesystem.ReplacePrivate(prefs.PrivateDir, gitFile, next, raw)
 }
 
 func (s *gitState) reconcile(
@@ -223,11 +247,18 @@ func (s *gitState) reconcile(
 	p *GitPlan,
 ) (backup.Merge, error) {
 	j := s.Journal
-	if j != nil && x.Tips.Head == j.Commit && j.Remote == x.Remote.Digest() &&
-		(j.Commit != j.Before.Head || j.Local == local.Digest()) {
-		s.Agreement = j.Agreement
-	} else if j != nil && s.Head == "" && !p.review && x.Tips != j.Before {
-		return backup.Merge{}, errors.New("repository changed before first publication, run cairn repo sync review")
+	if j != nil {
+		local = j.installed(local)
+		published := j.Commit != j.Before.Head
+		switch {
+		case x.Tips.Head == j.Commit && j.Remote == x.Remote.Digest() && (published || j.Local == local.Digest()):
+			s.Agreement = j.Agreement
+		case published && x.Tips.Head != j.Commit && x.Tips.Head != j.Before.Head && x.Includes(ctx, j.Commit):
+			// The exact commit binds the published tree, even when a later edit changed the inventory.
+			s.Agreement = j.Agreement
+		case s.Head == "" && !p.review && x.Tips != j.Before:
+			return backup.Merge{}, errors.New("repository changed before first publication, run cairn repo sync review")
+		}
 	}
 	retired, err := db.Retirements(ctx)
 	if err != nil {
@@ -263,4 +294,21 @@ func (s *gitState) reconcile(
 		m.Remote = m.Local
 	}
 	return m, nil
+}
+
+// A bundle scan still sees assets left by an interrupted removal. Reconcile the
+// reviewed result only when all remaining files match the recorded installation.
+func (j *gitReceipt) installed(local backup.Inventory) backup.Inventory {
+	if len(j.Removals) == 0 {
+		return local
+	}
+	candidate := local
+	candidate.Files = slices.DeleteFunc(slices.Clone(local.Files), func(f models.File) bool {
+		hash, ok := j.Removals[f.Path]
+		return ok && hash == fmt.Sprintf("%x", sha256.Sum256(f.Data))
+	})
+	if candidate.Digest() == j.Local {
+		return candidate
+	}
+	return local
 }

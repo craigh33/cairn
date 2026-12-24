@@ -19,10 +19,11 @@ import (
 
 // PinRefresh changes only commits in a previously exported sharing configuration.
 type PinRefresh struct {
-	Summary string `json:"summary"`
-	Code    string `json:"approval,omitempty"`
-	path    string
-	plan    *filesystem.Plan
+	Summary   string `json:"summary"`
+	Code      string `json:"approval,omitempty"`
+	path      string
+	directory string
+	plan      *filesystem.Plan
 }
 
 // PreparePinRefresh compares a team declaration with locally accepted versions without fetching.
@@ -42,7 +43,7 @@ func PreparePinRefresh(ctx context.Context, open OpenStore, path string) (PinRef
 	if err = backup.CheckExportPath(prefs, p.path); err != nil {
 		return p, err
 	}
-	id, err := filesystem.DirectoryID(p.path)
+	p.directory, err = filesystem.DirectoryID(p.path)
 	if err != nil {
 		return p, err
 	}
@@ -78,7 +79,7 @@ func PreparePinRefresh(ctx context.Context, open OpenStore, path string) (PinRef
 	if err != nil {
 		return p, err
 	}
-	p.Code = digestJSON([]any{p.path, id, storage, raw, next.Digest()})[:16]
+	p.Code = digestJSON([]any{p.path, p.directory, storage, raw, next.Digest()})[:16]
 	return p, p.plan.Add(next.Files[0], raw)
 }
 
@@ -114,6 +115,9 @@ func (p PinRefresh) Apply(ctx context.Context, open OpenStore) error {
 		return err
 	}
 	defer current.plan.Release()
+	if id, issue := filesystem.DirectoryID(current.path); issue != nil || id != current.directory {
+		return errors.New("sharing directory changed, review the configuration again")
+	}
 	return applyPlan(current.plan)
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -94,6 +95,51 @@ func TestTeamSuggestions(t *testing.T) {
 	}
 }
 
+func TestTeamPlanRestorePreference(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "switch", "codex", "--on-start", "--project", "garden", "--apply")
+	write(
+		t,
+		home,
+		".cairn/"+ruleFile,
+		"version=1\nproject='garden'\n[[rules]]\nsource='claude'\ntext='Keep reviews short'\n",
+	)
+	root := filepath.Join(home, "style")
+	key := copyKey(t)
+	approvedSource(t, "team", "offer", key, "--output", root)
+	approvedSource(t, "team", "keep", "style/"+key, "--from", root)
+	args := []string{"team", "accept", "style/" + key, "--from", root}
+	approval := reviewedSource(t, args...)
+	backup := filepath.Join(home, ".local/state/cairn/backups")
+	write(t, home, ".local/state/cairn/backups", "unavailable")
+	runProject(t, 1, approval...)
+	saved := suggestions(t)
+	if len(saved.Items) != 1 || len(saved.Items[0].Targets) != 0 {
+		t.Fatal(saved)
+	}
+	if !strings.Contains(runProject(t, 0, "team", "list", "--from", root), "Kept local") {
+		t.Fatal("lost prior decision")
+	}
+	if err := os.Remove(backup); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 1, approval...)
+	retry := reviewedSource(t, args...)
+	runProject(t, 0, "preferences", "approve", saved.Items[0].ID, "1", "codex")
+	runProject(t, 1, retry...)
+	saved = suggestions(t)
+	approvedSource(t, args...)
+	if !reflect.DeepEqual(suggestions(t), saved) {
+		t.Fatal("retry changed the private suggestion")
+	}
+	if !strings.Contains(runProject(t, 0, "team", "list", "--from", root), "Previously accepted") {
+		t.Fatal("missing decision after retry")
+	}
+	if strings.Contains(runProject(t, 0, args...), "--approve") {
+		t.Fatal("accepted a duplicate preference")
+	}
+}
+
 func TestTeamPlanInstall(t *testing.T) {
 	home, repo := switchHome(t)
 	runProject(t, 0, "switch", "codex", "--on-start", "--project", "garden", "--apply")
@@ -140,6 +186,22 @@ func TestTeamPlanInstall(t *testing.T) {
 	}
 	name := filepath.Join(repo, teamFile)
 	if err = os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(home, ".local/state/cairn/backups")
+	write(t, home, ".local/state/cairn/backups", "unavailable")
+	runProject(t, 1, reviewedSource(t, args...)...)
+	if err := os.Remove(backup); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(name); !os.IsNotExist(err) {
+		t.Fatal("left a rule without a receipt", err)
+	}
+	write(t, repo, teamFile, teamText)
+	if !strings.Contains(runProject(t, 0, args...), "Local override") {
+		t.Fatal("accepted an identical unmanaged file")
+	}
+	if err := os.Remove(name); err != nil {
 		t.Fatal(err)
 	}
 	approvedSource(t, args...)

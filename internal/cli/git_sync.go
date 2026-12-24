@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -273,19 +274,17 @@ func (s *gitState) commit(
 	commit string,
 	report *SyncReport,
 ) error {
-	if err := s.verify(ctx, prefs, db, prior, generation); err != nil {
-		return err
-	}
-	err := install.Check(ctx, false)
+	err := s.verify(ctx, prefs, db, prior, generation, install, false)
 	if err != nil {
 		return err
 	}
 	retry := s.Journal != nil
 	cleanup := len(install.grants) > 0 || retry && s.Journal.Modules
 	s.Paused, s.Pending = false, m.Pending
-	changed := len(m.Incoming) > 0 || commit != x.Tips.Head
-	if changed {
+	removals := install.Removals()
+	if len(m.Incoming) > 0 || commit != x.Tips.Head || len(removals) > 0 {
 		s.Journal = &gitReceipt{
+			Removals:  removals,
 			Before:    x.Tips,
 			Modules:   cleanup,
 			Commit:    commit,
@@ -307,14 +306,21 @@ func (s *gitState) commit(
 			return err
 		}
 	}
+	var consent *os.File
 	preflight := func() error {
-		if issue := install.Check(ctx, true); issue != nil {
+		// Pause and disconnect cannot return between the consent check and the push.
+		lock, issue := filesystem.Lock(ctx, prefs.PrivateDir, gitConsentLock)
+		if issue != nil {
 			return issue
 		}
-		return s.verify(ctx, prefs, db, prior, generation)
+		consent = lock
+		return s.verify(ctx, prefs, db, prior, generation, install, true)
 	}
-	if changed || retry {
+	if s.Journal != nil {
 		err = x.Send(ctx, preflight)
+	}
+	if consent != nil {
+		_ = consent.Close()
 	}
 	if len(m.Incoming) > 0 || retry {
 		err = errors.Join(err, refreshGitLibrary(ctx, prefs, db, report))

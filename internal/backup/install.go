@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,7 +29,7 @@ type Installation struct {
 }
 
 // PrepareInstall refuses to overwrite unrelated files, including untracked skill assets.
-func PrepareInstall(prefs config.Settings, before, after Inventory) (*Installation, error) {
+func PrepareInstall(prefs config.Settings, before, after Inventory, pending map[string]string) (*Installation, error) {
 	if err := after.validate(); err != nil {
 		return nil, err
 	}
@@ -48,8 +49,30 @@ func PrepareInstall(prefs config.Settings, before, after Inventory) (*Installati
 		p.Close()
 		return nil, err
 	}
+	if len(pending) == 0 {
+		return p, nil
+	}
+	tracked := map[string]bool{}
+	for _, inventory := range []Inventory{before, after} {
+		for _, f := range inventory.Files {
+			tracked[strings.ToLower(f.Path)] = true
+		}
+	}
+	for name, hash := range pending {
+		if !safePath(name) || name != config.PreferencesFile &&
+			!strings.HasPrefix(name, "personal/") && !strings.HasPrefix(name, "projects/") {
+			p.Close()
+			return nil, errors.New("invalid pending removal")
+		}
+		if !tracked[strings.ToLower(name)] {
+			p.remove[name] = hash
+		}
+	}
 	return p, nil
 }
+
+// Removals records the reviewed hashes before a new manifest stops tracking the old files.
+func (p *Installation) Removals() map[string]string { return maps.Clone(p.remove) }
 
 // Close releases the checkout handle after a review, cancellation or installation.
 func (p *Installation) Close() { p.plan.Release() }
@@ -147,11 +170,10 @@ func (p *Installation) Apply(ctx context.Context) error {
 	if err := p.Check(ctx, false); err != nil {
 		return err
 	}
-	if p.before == p.after {
-		return nil
-	}
-	if err := p.plan.ApplyExclusive(p.backup); err != nil {
-		return err
+	if p.before != p.after {
+		if err := p.plan.ApplyExclusive(p.backup); err != nil {
+			return err
+		}
 	}
 	for name, hash := range p.remove {
 		if err := p.plan.RemoveChecked(name, hash, p.dir); err != nil {

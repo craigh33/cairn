@@ -13,6 +13,7 @@ import (
 
 type gitMenu struct {
 	state     cli.GitStatus
+	err       error
 	conflicts *cli.GitPlan
 	selected  string
 }
@@ -32,16 +33,14 @@ const (
 
 func (m *Model) openGitSync() {
 	state, err := cli.GitSyncStatus(m.prefs)
-	if err != nil {
-		m.status = err.Error()
-		return
-	}
 	m.pos = 0
-	m.automationState.git = &gitMenu{state: state}
+	m.automationState.git = &gitMenu{state: state, err: err}
 }
 
 func (g *gitMenu) rows() []string {
 	switch {
+	case g.err != nil:
+		return []string{gitDisconnect}
 	case g.selected != "":
 		return []string{gitDiff, gitLocal, gitRemote}
 	case g.conflicts != nil:
@@ -58,7 +57,9 @@ func (g *gitMenu) rows() []string {
 func (g *gitMenu) view(pos, height int) string {
 	var b strings.Builder
 	state := "Off"
-	if g.state.Enabled {
+	if g.err != nil {
+		state = "Unavailable"
+	} else if g.state.Enabled {
 		state = "On"
 		if g.state.Paused {
 			state = "Paused"
@@ -75,6 +76,8 @@ func (g *gitMenu) view(pos, height int) string {
 	}
 	fmt.Fprintf(&b, "Two-way Git sync · %s\n", clean(state))
 	switch {
+	case g.err != nil:
+		fmt.Fprintln(&b, clean(g.err.Error()))
 	case g.selected != "":
 		fmt.Fprintf(&b, "%s · Review before replacing either copy\n", clean(g.selected))
 	case g.conflicts != nil:

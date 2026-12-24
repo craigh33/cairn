@@ -294,6 +294,8 @@ Once confirmed, the terminal uses this project for new memories and manual scans
 
 Check the preview before changing projects. It lists any access, startup or capture permissions that will pause or resume on this checkout. Use **Project recognition → Undo project choice** to remove the saved choice. The portable fingerprint stays available to other checkouts.
 
+Upgrade every machine sharing a library to 0.5 before adding a portable project identity. Cairn 0.4 cannot read a manifest with the `projects` field. To downgrade, pause Git sync on all machines and back up the current library. Remove only the top-level `projects` field from `.cairn/cairn.json` in each copy, including the sync branch. Keep the entries, retirements and plugins. Use 0.4 to preview `cairn config export ./library-check --all` outside the library before resuming work.
+
 From a shell, run `cairn project status` and then `cairn project bind` to review a suggestion, or `cairn project bind garden` to choose a name. The other actions are `cairn project separate`, `cairn project skip` and `cairn project undo`. Repeat the reviewed command with `--approve CODE` from its preview.
 
 ## Switch agents
@@ -579,7 +581,9 @@ Run `cairn memory retire ID` to check the revision, startup recipients, project 
 
 Run `cairn sync` with the original library to retry an interrupted cleanup. If you switch to another copy of the library, Cairn keeps the retired memory hidden. It only removes a matching file on refresh if you have approved automatic copies to that library on this machine.
 
-If you enabled [two-way Git sync](backup.md#sync-two-machines), the next sync can publish the retirement. Otherwise share the updated library as usual. Offline machines keep their copies until they receive and sync the updated library. Existing conversations, original agent files, Git history and old backups remain. If another machine has an independent edit, review it in `cairn conflicts`. Save it as a separate memory to keep it before retiring that revision.
+If you enabled [two-way Git sync](backup.md#sync-two-machines), the next sync can publish the retirement. Otherwise share the updated library as usual. Offline machines keep their copies until they receive and sync the updated library. Existing conversations, original agent files, Git history and old backups remain.
+
+If an independent edit holds up a retirement in Git sync, use `cairn repo sync review --diff entry/ID`. Save the edit as a separate memory if you want to keep it, then [choose which version to keep](backup.md#sync-two-machines). Use `cairn conflicts` for edits already in your local library.
 
 ### Restore on another machine
 

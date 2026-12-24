@@ -410,29 +410,59 @@ func (p TeamPlan) restorePreference(
 	if err != nil {
 		return p, err
 	}
+	private, err := os.Stat(prefs.PrivateDir)
+	if err != nil {
+		return p, err
+	}
+	progress := filesystem.NewPlan(prefs.PrivateDir)
+	pending := s.marker + ".pending"
+	prior, _, err := progress.ReadLimit(pending, setupFileLimit)
+	if err != nil {
+		return p, err
+	}
 	for _, rule := range local.Items {
 		p.details += "\n" + udiff.Unified("Local · "+rule.Source, s.Key, rule.Text, s.wording())
 	}
-	transfer, err := collection.Select(s.rule.Key(local.Project), false)
-	if err != nil {
-		p.Blocked, p.Code = true, ""
-		p.details += "\n" + err.Error()
-		return p, ctx.Err()
+	// Only the private ID assigned to this restore can complete an interrupted decision.
+	resume := slices.ContainsFunc(local.Items, func(rule service.Preference) bool {
+		return rule.Portable && rule.Copy() == s.rule && string(prior) == digestJSON([]any{s.stamp, s.prior, rule.ID})
+	})
+	p.Code = digestJSON([]any{p.Code, prior, local.Preferences, collection.raw})
+	var transfer PreferenceTransfer
+	stamp := prior
+	if resume {
+		p.details += "\nSuggestion already saved. Finish recording acceptance without changing project preferences."
+	} else {
+		transfer, err = collection.Select(s.rule.Key(local.Project), false)
+		if err != nil {
+			p.Blocked, p.Code = true, ""
+			p.details += "\n" + err.Error()
+			return p, ctx.Err()
+		}
+		p.details += "\nSave an inactive private suggestion. Approve recipients separately in Project preferences."
+		p.Code = digestJSON([]any{p.Code, transfer.approval()})
+		stamp = []byte(digestJSON([]any{s.stamp, s.prior, transfer.LocalID()}))
+		if err = progress.Add(models.File{Path: pending, Data: stamp}, prior); err != nil {
+			return p, err
+		}
 	}
-	p.details += "\nSave an inactive private suggestion. Approve recipients separately in Project preferences."
-	p.Code = digestJSON([]any{p.Code, transfer.approval()})
 	marker := filesystem.NewPlan(prefs.PrivateDir)
 	if err = marker.Add(models.File{Path: s.marker, Data: []byte("accepted/" + s.stamp)}, s.prior); err != nil {
 		return p, err
 	}
 	p.commit = func(ctx context.Context) error {
-		if saveErr := transfer.Apply(ctx, open); saveErr != nil {
+		if saveErr := applyPlan(progress); saveErr != nil {
 			return saveErr
 		}
-		if applyPlan(marker) != nil {
-			return errors.New("preference saved, could not update team review status")
+		if !resume {
+			if saveErr := transfer.Apply(ctx, open); saveErr != nil {
+				return saveErr
+			}
 		}
-		return nil
+		if applyPlan(marker) != nil {
+			return errors.New("preference saved, review again to finish recording acceptance")
+		}
+		return progress.RemoveChecked(pending, string(digest(stamp)), private)
 	}
 	return p, nil
 }
@@ -482,7 +512,13 @@ func (p TeamPlan) install(ctx context.Context, w Workspace, grant projectGrant, 
 		return p, err
 	}
 	p.Code = digestJSON([]any{p.Code, rendered[0].Path, rendered[0].Data, old, prior})
-	p.commit = func(context.Context) error { return files.Updates.Apply() }
+	p.commit = func(context.Context) error {
+		if bindErr := files.plan.BindRoot(); bindErr != nil {
+			return bindErr
+		}
+		defer files.plan.Release()
+		return files.plan.ApplyWithReceipts(filepath.Join(files.prefs.PrivateDir, "backups"), files.receipts)
+	}
 	return p, nil
 }
 

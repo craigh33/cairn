@@ -42,6 +42,13 @@ func TestPinRefresh(t *testing.T) {
 	execute(t, testStore, 1, approval...)
 	checkFile(t, path, string(raw))
 	approval = reviewedSource(t, args...)
+	if err = os.Rename(dir, dir+".original"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "cairn.json", string(raw))
+	execute(t, testStore, 1, approval...)
+	checkFile(t, path, string(raw))
+	approval = reviewedSource(t, args...)
 	write(t, dir, "cairn.json", strings.Replace(string(raw), before, strings.Repeat("a", 40), 1))
 	execute(t, testStore, 1, approval...)
 	write(t, dir, "cairn.json", strings.Replace(string(raw), `"enabled": true`, `"enabled": false`, 1))

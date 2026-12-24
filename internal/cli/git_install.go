@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -69,7 +70,8 @@ func (s *gitState) prepareInstall(prefs config.Settings, before, after backup.In
 		}
 	}
 	var err error
-	out.Installation, err = backup.PrepareInstall(prefs, before, after)
+	previous := cmp.Or(s.Journal, &gitReceipt{})
+	out.Installation, err = backup.PrepareInstall(prefs, before, after, previous.Removals)
 	return out, err
 }
 

@@ -2,13 +2,16 @@ package cli_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 )
@@ -186,5 +189,120 @@ func TestRunGitSync(t *testing.T) {
 	runProject(t, 1, "repo", "sync", "run")
 	if refs := sourceGit(t, remote, "branch", "--list"); refs != "" {
 		t.Fatal("silently recreated a deleted branch")
+	}
+}
+
+func TestGitReceipt(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	home := privateHome(t)
+	t.Chdir(home)
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, home, "init", "--bare", "--template=", "-b", "main", remote)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "First"))[0]
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	approvedSource(t, "repo", "sync", "enable", remote)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Second")
+	lock := noteFile(t, remote, "refs/heads/cairn.lock", "busy")
+	runProject(t, 0, "sync")
+	state := filepath.Join(prefs.PrivateDir, "git-sync.json")
+	raw, err := os.ReadFile(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pending map[string]any
+	if err = json.Unmarshal(raw, &pending); err != nil || pending["journal"] == nil {
+		t.Fatal("missing publication journal", err)
+	}
+	if err = os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "repo", "sync", "run")
+	journal, ok := pending["journal"].(map[string]any)
+	if !ok {
+		t.Fatal("invalid publication journal")
+	}
+	journal["commit"] = sourceGit(t, remote, "rev-parse", "cairn")
+	other := privateHome(t)
+	t.Chdir(other)
+	runProject(t, 0, "sync")
+	approvedSource(t, "repo", "sync", "enable", remote)
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	runProject(t, 0, "memory", "update", "--revision", "2", id, "Third")
+	runProject(t, 0, "sync")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(home)
+	raw, err = json.Marshal(pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, prefs.PrivateDir, "git-sync.json", string(raw))
+	runProject(t, 0, "repo", "sync", "run")
+	if n := privateVersion(t, id); n.Content != "Third" {
+		t.Fatal("held a later remote edit after successful publication", n.Content)
+	}
+}
+
+func TestGitReceiptRemovals(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	home := privateHome(t)
+	t.Chdir(home)
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, home, "init", "--bare", "--template=", "-b", "main", remote)
+	runProject(t, 0, "sync")
+	const manifest = `{"version":1,"entries":[{"id":"cedar","kind":"skill","scope":{},"source":{"tool":"kiro","format":"skill"},"path":"personal/skills/cedar","revision":2,"updated":"2026-12-12T00:00:00Z"}]}`
+	const skill = "---\nname: cedar\ndescription: Cedar guide\n---\nUpdated guide"
+	write(t, home, ".cairn/cairn.json", manifest)
+	write(t, home, ".cairn/personal/skills/cedar/SKILL.md", skill)
+	approvedSource(t, "repo", "sync", "enable", remote)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := backup.Build(t.Context(), prefs, backup.Selection{All: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(prefs.PrivateDir, "git-sync.json")
+	raw, err := os.ReadFile(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "personal/retired.md"
+	const asset = "personal/skills/cedar/assets/example.txt"
+	hash := sha256.Sum256([]byte("retired"))
+	var pending map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &pending); err != nil {
+		t.Fatal(err)
+	}
+	pending["journal"] = fmt.Appendf(nil, `{"local":%q,"removals":{"%s":"%x","%s":"%x"}}`,
+		installed.Digest(), name, hash, asset, sha256.Sum256([]byte("old example")))
+	raw, err = json.Marshal(pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, prefs.PrivateDir, "git-sync.json", string(raw))
+	path := noteFile(t, prefs.Config.Root, name, "edited")
+	leftover := noteFile(t, prefs.Config.Root, asset, "old example")
+	runProject(t, 1, "repo", "sync", "run")
+	checkFile(t, path, "edited")
+	write(t, prefs.Config.Root, name, "retired")
+	runProject(t, 0, "repo", "sync", "run")
+	for _, file := range []string{path, leftover} {
+		if _, err = os.Stat(file); !os.IsNotExist(err) {
+			t.Fatal("file survived cleanup", file, err)
+		}
+	}
+	checkFile(t, filepath.Join(prefs.Config.Root, "personal/skills/cedar/SKILL.md"), skill)
+	if status, issue := cli.GitSyncStatus(prefs); issue != nil || status.Retry || len(status.Pending) != 0 {
+		t.Fatal("cleanup still pending", status, issue)
 	}
 }

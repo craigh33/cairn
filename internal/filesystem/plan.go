@@ -206,6 +206,25 @@ func (p *Plan) Apply(backup string) error {
 	return p.applyAt(backup, nil)
 }
 
+// ApplyWithReceipts rolls back unchanged writes in a bound checkout if saving the private receipts fails.
+func (p *Plan) ApplyWithReceipts(backup string, receipts *Plan) error {
+	if p.anchor == nil || len(p.anchor.missing) != 0 || receipts == nil {
+		return errors.New("review an existing checkout and its receipts before saving")
+	}
+	root, err := p.anchor.open()
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err = p.applyChanges(root, backup, false); err != nil {
+		return err
+	}
+	if err = receipts.Apply(backup); err != nil {
+		return errors.Join(err, p.rollback(root, len(p.changes)))
+	}
+	return nil
+}
+
 // RemoveChecked removes only the reviewed regular file in the original directory.
 // A missing file is already clean when retrying an interrupted removal.
 func (p *Plan) RemoveChecked(name, digest string, expected os.FileInfo) error {

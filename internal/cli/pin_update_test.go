@@ -1,11 +1,15 @@
 package cli_test
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/craigh33/cairn/internal/config"
 )
 
 func TestPinUpdate(t *testing.T) {
@@ -84,6 +88,98 @@ func TestPinUpdate(t *testing.T) {
 		t.Fatal(string(data), err)
 	}
 	execute(t, testStore, 1, append(add, before)...)
+}
+
+func TestPinUpdateRetry(t *testing.T) {
+	repo, before := pinnedCatalogue(t, "Original")
+	sourceGit(t, repo, "commit", "--allow-empty", "-m", "new pin")
+	after := sourceGit(t, repo, "rev-parse", "HEAD")
+	add := []string{"source", "add", repo, "--as", "team", "--module", "rules", "--ref"}
+	privateHome(t)
+	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	approvedSource(t, append(add, before, "--to", "claude")...)
+	approvedSource(t, "module", "correct", "team/rules/shared", "--text", "Private correction")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(prefs.Config.Root, "cairn.json")
+	original, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := slices.Concat(add, []string{strings.ToUpper(after)})
+	ctx := t.Context()
+	db, err := testStore(ctx, prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	if _, err = db.DB.ExecContext(ctx, `CREATE TRIGGER stop_pin BEFORE UPDATE ON cairn_modules
+ BEGIN SELECT RAISE(ABORT, 'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 1, reviewedSource(t, update...)...)
+	if _, err = db.DB.ExecContext(ctx, "DROP TRIGGER stop_pin"); err != nil {
+		t.Fatal(err)
+	}
+	checkFile(t, manifest, string(original))
+
+	// Block only the grant backup after the private row has been saved.
+	files, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "modules", "*", "team", "rules.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	grant, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := filepath.Rel(prefs.PrivateDir, files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := fmt.Sprintf("%x-%x.bak", sha256.Sum256([]byte(filepath.ToSlash(name))), sha256.Sum256(grant))
+	dir := filepath.Join(prefs.PrivateDir, "backups", block)
+	if err = os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 1, reviewedSource(t, update...)...)
+	checkFile(t, manifest, string(original))
+	checkFile(t, files[0], string(grant))
+	got := execute(t, testStore, 0, "memory", "show", "team/rules/shared")
+	if !strings.Contains(got, "Private correction") {
+		t.Fatal(got)
+	}
+	// Leave the exact crash state after SQL commit, before either file was written.
+	stop := fmt.Sprintf(`CREATE TRIGGER stop_rollback BEFORE UPDATE ON cairn_modules
+ WHEN json_extract(NEW.snapshot, '$.current.commit') = '%s'
+ BEGIN SELECT RAISE(ABORT, 'interrupted'); END`, before)
+	if _, err = db.DB.ExecContext(ctx, stop); err != nil {
+		t.Fatal(err)
+	}
+	stale := reviewedSource(t, update...)
+	execute(t, testStore, 1, stale...)
+	if err = os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	checkFile(t, manifest, string(original))
+	checkFile(t, files[0], string(grant))
+	execute(t, testStore, 1, "memory", "show", "team/rules/shared")
+	execute(t, testStore, 1, stale...)
+	execute(t, testStore, 1, append(update, "--to", "codex")...)
+	write(t, prefs.Config.Root, "cairn.json", strings.ReplaceAll(string(original), "claude", "codex"))
+	execute(t, testStore, 1, update...)
+	write(t, prefs.Config.Root, "cairn.json", string(original))
+	approvedSource(t, update...)
+	if got := execute(t, testStore, 0, "module", "list"); !strings.Contains(got, after) {
+		t.Fatal(got)
+	}
+	if !strings.Contains(sourceSession(t), "Private correction") || startWithStore(t, "codex", unavailable) != "{}" {
+		t.Fatal("retry changed the correction or recipients")
+	}
+	if receipts, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "pin-*")); err != nil || len(receipts) != 0 {
+		t.Fatal(receipts, err)
+	}
 }
 
 func TestPinSiblings(t *testing.T) {

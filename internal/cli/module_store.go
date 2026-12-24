@@ -35,15 +35,19 @@ func (l *moduleLibrary) writeManifest(prefs config.Settings) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	file := models.File{Path: moduleManifest, Data: append(data, '\n')}
+	if l.pin != nil {
+		l.pin.After = digestJSON(file.Data)
+		return l.pin.manifest.Add(file, l.baseline)
+	}
 	plan := filesystem.NewPlan(prefs.Config.Root)
-	if err = plan.Add(models.File{Path: moduleManifest, Data: data}, l.baseline); err != nil {
+	if err = plan.Add(file, l.baseline); err != nil {
 		return err
 	}
 	if err = applyPlan(plan); err != nil {
 		return err
 	}
-	l.baseline = data
+	l.baseline = file.Data
 	return nil
 }
 
@@ -150,6 +154,9 @@ func (l *moduleLibrary) save(
 			record.Previous = prior.snapshot
 		}
 		records = append(records, record)
+	}
+	if l.pin != nil {
+		return l.publishPin(ctx, prefs, db, records, local)
 	}
 	if err = db.SaveModules(ctx, l.storage, records); err != nil {
 		return err
