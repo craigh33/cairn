@@ -574,6 +574,7 @@ func (p *SourcePlan) reconcileSelection(old, sub *subscription, snapshot modules
 		if err := validatePinUpdate(snapshot, old, next); err != nil {
 			return err
 		}
+		sub.State.HistoryRef = cmp.Or(old.State.HistoryRef, p.PreviousPin)
 	}
 	if old.Grant.Policy == sub.policy() || p.PreviousPin != "" {
 		sub.State.Refresh(next, rewind)

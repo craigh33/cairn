@@ -155,7 +155,7 @@ cairn repo sync review --remote entry/ID --approve CODE
 
 Use `--local` to keep this machine’s version. The selected diff can contain private text. A changed remote or local library requires a new review. After an interrupted transfer, restore access and run sync again.
 
-**Pause Git sync** (`cairn repo sync pause`) stops automatic transfers. Review and approve `cairn repo sync review` to resume. **Disconnect Git sync** (`cairn repo sync disconnect`) forgets the local connection. Both work offline. If a push has already started, Cairn waits for it to finish before confirming. Neither action deletes remote history, disables a local timer or revokes an agent’s existing access.
+**Pause Git sync** (`cairn repo sync pause`) stops automatic transfers. Review and approve `cairn repo sync review` to resume. **Disconnect Git sync** (`cairn repo sync disconnect`) forgets the local connection and pending retries. Both work offline. Once Cairn starts applying changes, it finishes that attempt, including the push and local refresh, before confirming either action. Neither action deletes remote history, disables a local timer or revokes an agent’s existing access.
 
 ## Opt into background sync
 

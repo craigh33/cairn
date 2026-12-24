@@ -1,15 +1,19 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 )
 
 func TestGitSync(t *testing.T) {
@@ -84,6 +88,51 @@ func TestGitSync(t *testing.T) {
 		if strings.Contains(output, id) || !strings.Contains(output, "Desktop decision") {
 			t.Fatal("incorrect startup after retirement", output)
 		}
+	}
+}
+
+func TestGitStateCommit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	laptop := privateHome(t)
+	t.Chdir(laptop)
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, laptop, "init", "--bare", "--template=", "-b", "main", remote)
+	runProject(t, 0, "sync")
+	approvedSource(t, "repo", "sync", "enable", remote)
+	t.Chdir(privateHome(t))
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Incoming note"))[0]
+	approvedSource(t, "repo", "sync", "enable", remote)
+
+	t.Setenv("HOME", laptop)
+	t.Setenv("USERPROFILE", laptop)
+	t.Chdir(laptop)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disconnect error
+	open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		db, err := testStore(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		db.BeforeWrite = func(ctx context.Context, _ ...string) (func(), error) {
+			wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			defer cancel()
+			disconnect = cli.DisconnectGitSync(wait, prefs)
+			return func() {}, nil
+		}
+		return db, nil
+	}
+	state, err := cli.RunGitSync(t.Context(), prefs, open)
+	if !errors.Is(disconnect, context.DeadlineExceeded) || err != nil || state.Retry || !state.Enabled {
+		t.Fatal("disconnect interrupted the local refresh", disconnect, err, state)
+	}
+	if err = cli.DisconnectGitSync(t.Context(), prefs); err != nil || privateVersion(t, id).Content != "Incoming note" {
+		t.Fatal("failed to disconnect after the refresh", err)
 	}
 }
 

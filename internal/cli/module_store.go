@@ -147,7 +147,7 @@ func (l *moduleLibrary) save(
 		}
 		record := repository.ModuleRecord{
 			Binding: sub.Plugin.ID, Module: sub.Choice.ID, Version: sub.Version, Snapshot: string(data),
-			Stream: digestJSON([]string{l.storage, sub.binding()}), Restore: sub.restore,
+			Stream: sub.historyStream(l.storage), Restore: sub.restore,
 		}
 		if prior := l.find(sub.key()); prior != nil && prior.bound {
 			record.Previous = prior.snapshot

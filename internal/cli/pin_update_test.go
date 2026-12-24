@@ -91,8 +91,16 @@ func TestPinUpdate(t *testing.T) {
 }
 
 func TestPinUpdateRetry(t *testing.T) {
-	repo, before := pinnedCatalogue(t, "Original")
-	sourceGit(t, repo, "commit", "--allow-empty", "-m", "new pin")
+	repo, _ := pinnedCatalogue(t, "Original")
+	extra := noteFile(t, filepath.Dir(repo), "extra.md", "Before")
+	publish := []string{"source", "init", repo, "--module", "rules", "--file", "extra=" + extra}
+	approvedSource(t, publish...)
+	sourceGit(t, repo, "add", ".")
+	sourceGit(t, repo, "commit", "-m", "extra")
+	before := sourceGit(t, repo, "rev-parse", "HEAD")
+	write(t, filepath.Dir(repo), "extra.md", "After")
+	approvedSource(t, publish...)
+	sourceGit(t, repo, "commit", "-am", "new pin")
 	after := sourceGit(t, repo, "rev-parse", "HEAD")
 	add := []string{"source", "add", repo, "--as", "team", "--module", "rules", "--ref"}
 	privateHome(t)
@@ -150,6 +158,8 @@ func TestPinUpdateRetry(t *testing.T) {
 	if !strings.Contains(got, "Private correction") {
 		t.Fatal(got)
 	}
+	execute(t, testStore, 0, "memory", "history", "team/rules/extra")
+	execute(t, testStore, 1, "memory", "history", "team/rules/extra", "--diff", "1,2")
 	// Leave the exact crash state after SQL commit, before either file was written.
 	stop := fmt.Sprintf(`CREATE TRIGGER stop_rollback BEFORE UPDATE ON cairn_modules
  WHEN json_extract(NEW.snapshot, '$.current.commit') = '%s'
@@ -190,6 +200,8 @@ func TestPinUpdateRetry(t *testing.T) {
 	if !strings.Contains(sourceSession(t), "Private correction") || startWithStore(t, "codex", unavailable) != codex {
 		t.Fatal("retry changed the correction or recipients")
 	}
+	execute(t, testStore, 0, "memory", "history", "team/rules/extra", "--diff", "1,2")
+	execute(t, testStore, 0, "memory", "history", "team/rules/shared", "--diff", "1,2")
 	if receipts, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "pin-*")); err != nil || len(receipts) != 0 {
 		t.Fatal(receipts, err)
 	}

@@ -34,6 +34,7 @@ type ModuleVersion struct {
 
 // ModuleState keeps local edits, pending decisions and one rollback point private.
 type ModuleState struct {
+	HistoryRef      string                 `json:"history_ref,omitempty"`
 	Kept            map[string]ModuleEntry `json:"kept,omitempty"`
 	Current         ModuleVersion          `json:"current"`
 	Previous        *ModuleVersion         `json:",omitempty"`

@@ -163,6 +163,38 @@ func TestMemoryHistoryModule(t *testing.T) {
 	})
 }
 
+func TestMemoryHistoryPin(t *testing.T) {
+	repo, first := pinnedCatalogue(t, "Original")
+	sourceGit(t, repo, "commit", "--allow-empty", "-m", "second")
+	second := sourceGit(t, repo, "rev-parse", "HEAD")
+	sourceGit(t, repo, "commit", "--allow-empty", "-m", "third")
+	third := sourceGit(t, repo, "rev-parse", "HEAD")
+	other, ref := pinnedCatalogue(t, "Different source")
+
+	privateHome(t)
+	const id = "team/rules/shared"
+	add := []string{"source", "add", repo, "--as", "team", "--module", "rules", "--ref"}
+	approvedSource(t, append(add, first)...)
+	approvedSource(t, "module", "correct", id, "--text", "First correction")
+	approvedSource(t, "module", "correct", id, "--text", "Second correction")
+	stale := reviewedSource(t, "memory", "history", id, "--restore", "2")
+	approvedSource(t, append(add, second)...)
+	execute(t, testStore, 1, stale...)
+	approvedSource(t, append(add, third)...)
+	diff := execute(t, testStore, 0, "memory", "history", id, "--diff", "1,3")
+	if !strings.Contains(diff, "-Original") || !strings.Contains(diff, "+Second correction") {
+		t.Fatal(diff)
+	}
+	approvedSource(t, "memory", "history", id, "--restore", "2")
+	if got := execute(t, testStore, 0, "memory", "show", id); !strings.Contains(got, "First correction") {
+		t.Fatal(got)
+	}
+
+	approvedSource(t, "module", "remove", "team/rules")
+	approvedSource(t, "source", "add", other, "--as", "team", "--module", "rules", "--ref", ref)
+	execute(t, testStore, 1, "memory", "history", id, "--restore", "2")
+}
+
 func TestMemoryHistoryUpgrade(t *testing.T) {
 	historyDrivers(t, func(t *testing.T, home string) {
 		id := save(t, "--file", noteFile(t, home, "note.md", "Forgotten"), "--from", "codex").IDs[0]

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -61,6 +62,13 @@ func (s *subscription) policy() string {
 
 func (s *subscription) binding() string {
 	return digestJSON([]string{s.key(), s.Plugin.Repo, s.Plugin.Path, s.Plugin.Ref, s.Grant.Folder})
+}
+
+// Reviewed pin advances keep the original history binding. Grants always use the current pin.
+func (s *subscription) historyStream(storage string) string {
+	first := *s
+	first.Plugin.Ref = cmp.Or(s.State.HistoryRef, s.Plugin.Ref)
+	return digestJSON([]string{storage, first.binding()})
 }
 
 type moduleLibrary struct {

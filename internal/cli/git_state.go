@@ -179,16 +179,15 @@ func (s *gitState) check(prefs config.Settings, store string) error {
 	return nil
 }
 
+// The committing exchange holds gitConsentLock across both saves.
 func (s *gitState) save(ctx context.Context, prefs config.Settings, prior []byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	next, err := json.Marshal(s)
 	if err != nil {
 		return nil, errors.New("cannot encode private Git sync state")
 	}
-	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, gitConsentLock)
-	if err != nil {
-		return nil, err
-	}
-	defer lock.Close()
 	actual, _, err := filesystem.NewPlan(prefs.PrivateDir).Read(gitFile)
 	if err != nil || !bytes.Equal(actual, prior) {
 		return nil, errors.New("git sync consent changed, review again")

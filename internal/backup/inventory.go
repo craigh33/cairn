@@ -54,6 +54,7 @@ type Inventory struct {
 	References   []models.Plugin `json:"references,omitempty"`
 	Private      []string        `json:"private,omitempty"`
 	Corrections  []string        `json:"corrections,omitempty"`
+	settingsHash string
 }
 
 // Build takes explicit private copies separately from the portable files on disk.
@@ -273,6 +274,7 @@ func (out *Inventory) settings(plan *filesystem.Plan, prefs config.Settings) err
 		return errors.New("review potentially sensitive settings")
 	}
 	// Re-encode the validated allowlist. Comments and machine settings cannot travel.
+	out.settingsHash = fmt.Sprintf("%x", sha256.Sum256(raw))
 	data, err := toml.Marshal(prefs.Portable)
 	if err != nil {
 		return errors.New("invalid portable preferences")

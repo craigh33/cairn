@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -240,7 +239,10 @@ func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repos
 		approved := p.Code
 		p.describe(state.Binding, local, x, access.Providers, prefs.Portable)
 		p.Modules = slices.Sorted(maps.Keys(install.grants))
-		p.Code = digestJSON([]any{"git-sync", state, prior, raw, install.grants, x.Tips, local.Digest(), m.Local.Digest(), m.Remote.Digest(), p.choices})[:16]
+		p.Code = digestJSON([]any{
+			"git-sync", state, prior, raw, install.grants, install.Removals(),
+			x.Tips, local.Digest(), m.Local.Digest(), m.Remote.Digest(), p.choices,
+		})[:16]
 		if approved == "" {
 			return nil
 		}
@@ -318,7 +320,13 @@ func (s *gitState) commit(
 	commit string,
 	report *SyncReport,
 ) error {
-	err := s.verify(ctx, prefs, db, prior, generation, install, false)
+	// Keep the journal until installation, publication and local refresh finish.
+	consent, err := filesystem.Lock(ctx, prefs.PrivateDir, gitConsentLock)
+	if err != nil {
+		return err
+	}
+	defer consent.Close()
+	err = s.verify(ctx, prefs, db, prior, generation, install, false)
 	if err != nil {
 		return err
 	}
@@ -350,21 +358,10 @@ func (s *gitState) commit(
 			return err
 		}
 	}
-	var consent *os.File
-	preflight := func() error {
-		// Pause and disconnect cannot return between the consent check and the push.
-		lock, issue := filesystem.Lock(ctx, prefs.PrivateDir, gitConsentLock)
-		if issue != nil {
-			return issue
-		}
-		consent = lock
-		return s.verify(ctx, prefs, db, prior, generation, install, true)
-	}
 	if s.Journal != nil {
-		err = x.Send(ctx, preflight)
-	}
-	if consent != nil {
-		_ = consent.Close()
+		err = x.Send(ctx, func() error {
+			return s.verify(ctx, prefs, db, prior, generation, install, true)
+		})
 	}
 	if len(m.Incoming) > 0 || retry {
 		err = errors.Join(err, refreshGitLibrary(ctx, prefs, db, report))

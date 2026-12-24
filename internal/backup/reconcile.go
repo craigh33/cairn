@@ -65,8 +65,8 @@ type syncTree struct {
 	version  int
 }
 
-// ResumeRemovals omits leftover assets only when the rest of their bundle
-// matches the reviewed installation. Edits to other entries remain independent.
+// ResumeRemovals omits unchanged settings and leftover assets from reviewed
+// deletions. Edits to other entries remain independent.
 func ResumeRemovals(local Inventory, removals, agreement map[string]string) Inventory {
 	if len(removals) == 0 {
 		return local
@@ -75,7 +75,10 @@ func ResumeRemovals(local Inventory, removals, agreement map[string]string) Inve
 	if err != nil {
 		return local
 	}
-	omit := make(map[string]bool)
+	omit := map[string]bool{
+		config.PreferencesFile: local.settingsHash != "" && removals[config.PreferencesFile] == local.settingsHash &&
+			agreement["settings"] == "",
+	}
 	for key, item := range tree.items {
 		if item.entry == nil || item.entry.Kind != models.Bundle {
 			continue

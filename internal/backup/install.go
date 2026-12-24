@@ -103,10 +103,12 @@ func (p *Installation) stage(before, after Inventory) error {
 	delete(old, manifestName)
 	for name, f := range old {
 		raw, found, err := p.plan.Read(name)
-		if err != nil || !found || name != config.PreferencesFile && !bytes.Equal(raw, f.Data) {
+		hash := fmt.Sprintf("%x", sha256.Sum256(raw))
+		if err != nil || !found || name == config.PreferencesFile && hash != before.settingsHash ||
+			name != config.PreferencesFile && !bytes.Equal(raw, f.Data) {
 			return errors.New("local item changed before removal")
 		}
-		p.remove[name] = fmt.Sprintf("%x", sha256.Sum256(raw))
+		p.remove[name] = hash
 	}
 	return nil
 }

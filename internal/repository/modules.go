@@ -15,6 +15,8 @@ type ModuleRecord struct {
 	Snapshot         string
 	Stream, Previous string
 	Restore          *Revision
+	Rollback         bool
+	appended         map[string]int64
 }
 
 // Modules loads private data for the current library only. An older preview has no modules.
@@ -54,6 +56,7 @@ func (s *Notes) Modules(ctx context.Context, library string) ([]ModuleRecord, er
 }
 
 // SaveModules atomically checks every reviewed revision before publishing a batch.
+// The same records retain the appended versions for rollback if grant publication fails.
 func (s *Notes) SaveModules(ctx context.Context, library string, records []ModuleRecord) error {
 	if len(records) == 0 {
 		return ctx.Err()
@@ -63,7 +66,8 @@ func (s *Notes) SaveModules(ctx context.Context, library string, records []Modul
 		return failure(ctx)
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, r := range records {
+	for i := range records {
+		r := &records[i]
 		if !models.ValidName(r.Binding) || !models.ValidName(r.Module) || library == "" || r.Snapshot == "" {
 			return errors.New("invalid module record")
 		}

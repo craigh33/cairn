@@ -313,3 +313,53 @@ func TestGitReceiptRemovals(t *testing.T) {
 		t.Fatal("cleanup still pending", status, issue)
 	}
 }
+
+func TestGitReceiptSettings(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	home := privateHome(t)
+	t.Chdir(home)
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, home, "init", "--bare", "--template=", "-b", "main", remote)
+	runProject(t, 0, "sync")
+	const settings = "version = 1\ntheme = 'ocean'\n"
+	write(t, home, ".cairn/settings.toml", settings)
+	approvedSource(t, "repo", "sync", "enable", remote)
+	clone := t.TempDir()
+	sourceGit(t, home, "clone", "--branch", "cairn", remote, clone)
+	sourceGit(t, clone, "rm", ".cairn/settings.toml")
+	sourceGit(t, clone, "commit", "-m", "remove preferences")
+	sourceGit(t, clone, "push", "origin", "cairn")
+
+	file := filepath.Join(home, ".cairn", "settings.toml")
+	review := []string{"repo", "sync", "review", "--remote", "settings"}
+	stale := reviewedSource(t, review...)
+	write(t, home, ".cairn/settings.toml", settings+"# changed after preview\n")
+	runProject(t, 1, stale...)
+	checkFile(t, file, settings+"# changed after preview\n")
+
+	for _, edit := range []string{settings + "# local comment\n", "version=1\ntheme='heather'\n", ""} {
+		args := reviewedSource(t, review...)
+		lock := noteFile(t, home, ".cairn/.cairn-preferences.lock", "busy")
+		runProject(t, 1, args...)
+		if err := os.Remove(lock); err != nil {
+			t.Fatal(err)
+		}
+		if edit == "" {
+			got := runProject(t, 0, "repo", "sync", "run", "--json")
+			if _, err := os.Stat(file); !os.IsNotExist(err) || strings.Contains(got, "settings") {
+				t.Fatal("did not finish reviewed preference deletion", err, got)
+			}
+			continue
+		}
+		write(t, home, ".cairn/settings.toml", edit)
+		for range 2 {
+			got := runProject(t, 0, "repo", "sync", "run", "--json")
+			checkFile(t, file, edit)
+			if !strings.Contains(got, "settings") {
+				t.Fatal("lost local preference change", got)
+			}
+		}
+	}
+}

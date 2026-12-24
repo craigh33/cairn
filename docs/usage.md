@@ -616,6 +616,8 @@ The database receives complete Markdown, including properties. **x** on Overview
 3. Press **d** to choose destinations. Toggle with **Space**, review with **Ctrl+S** and confirm with **y**. Clearing all destinations detaches the file and leaves existing copies in place. Disabling a provider pauses updates.
 4. Press **r** on a file to review changes for its **entire scope**. Check shared paths, executable assets and skipped items before confirming with **y**. The first approval on a new machine records matching files locally.
 
+When upgrading from 0.4, check the project directory before approving files marked **0.4 copy**. Cairn records their fingerprints for this checkout and leaves those files unchanged. Press **r** again to review changes from the portable library. Cairn skips files you edited locally.
+
 Cairn can create new files after review. It skips incompatible rules, unsupported clients, external edits, removed managed files and existing files without a matching approval. Resolve differences and review again. See [provider compatibility](providers/README.md#moving-between-agents).
 
 ## Try it offline

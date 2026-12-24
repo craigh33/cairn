@@ -161,10 +161,10 @@ func (l *moduleLibrary) publishPin(
 		return err
 	}
 	// Restore only the versions saved by this update, even if the request was cancelled.
-	for i, row := range records {
-		records[i] = repository.ModuleRecord{
-			Binding: row.Binding, Module: row.Module, Version: row.Version + 1, Snapshot: row.Previous,
-		}
+	for i := range records {
+		records[i].Version++
+		records[i].Snapshot = records[i].Previous
+		records[i].Rollback = true
 	}
 	const timeout = 5 * time.Second
 	rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)

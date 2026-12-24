@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,5 +181,54 @@ func TestManagedCheckout(t *testing.T) {
 	plan, err = cli.PrepareSwitch(t.Context(), opts, switchStore)
 	if err != nil || len(plan.Skills) != 0 || !strings.Contains(plan.Summary(), "baseline") {
 		t.Fatal(plan.Notices, err)
+	}
+}
+
+func TestPendingLegacyReceipt(t *testing.T) {
+	home, repo := switchHome(t)
+	runProject(t, 0, "settings", "set", "project", "garden="+repo)
+	w := cli.Workspace{Root: filepath.Join(home, ".cairn"), Repo: repo, Project: "garden"}
+	const original = "Build first."
+	write(t, repo, "CLAUDE.md", original)
+	a := findAdoption(t, w, 1)
+	plan, err := a.Prepare(t.Context(), []string{a.Items[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = plan.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	item := managedItem(t, w)
+	key := strings.Join([]string{w.Root, repo, w.Project, item.ID, "claude", "CLAUDE.md"}, "\x00")
+	receipt := fmt.Sprintf(".local/state/cairn/managed/%x.sha256", sha256.Sum256([]byte(key)))
+	write(t, home, receipt, fmt.Sprintf("%x", sha256.Sum256([]byte(original))))
+	write(t, w.Root, item.Path, "Run the tests.")
+	review := pending(t, w, 0)
+	if !review.NeedsApproval() || !strings.Contains(strings.Join(review.Matches, " "), "0.4") {
+		t.Fatal("missing checkout review", review.Notices)
+	}
+	write(t, repo, "CLAUDE.md", "Local edit")
+	if review.Apply() == nil || pending(t, w, 0).NeedsApproval() {
+		t.Fatal("approved a changed file")
+	}
+	write(t, repo, "CLAUDE.md", original)
+	if err = os.Rename(filepath.Join(repo, ".git"), filepath.Join(home, "old-git")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, repo, ".git/HEAD", "fixture")
+	if review.Apply() == nil {
+		t.Fatal("approved a replaced checkout")
+	}
+	if err = pending(t, w, 0).Apply(); err != nil {
+		t.Fatal(err)
+	}
+	checkFile(t, filepath.Join(repo, "CLAUDE.md"), original)
+	if err = pending(t, w, 1).Apply(); err != nil {
+		t.Fatal(err)
+	}
+	checkFile(t, filepath.Join(repo, "CLAUDE.md"), "Run the tests.")
+	write(t, repo, "CLAUDE.md", original)
+	if pending(t, w, 0).NeedsApproval() {
+		t.Fatal("reused a legacy receipt after checkout approval")
 	}
 }
