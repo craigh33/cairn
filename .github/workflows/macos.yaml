@@ -9,6 +9,7 @@ on:
       - go.sum
       - cmd/**
       - db/**
+      - docs/images/**
       - internal/**
       - pkg/**
       - scripts/check_archives.py
