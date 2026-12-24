@@ -128,3 +128,59 @@ func TestPreferenceListsKeepStartupApprovalsSeparateFromHooks(t *testing.T) {
 		}
 	}
 }
+
+func TestInspectProject(t *testing.T) {
+	home, repo := switchHome(t)
+	runRefresh(t)
+	runProject(t, 0, "setup", "codex:startup", "--project", "orchard", "--apply")
+	original, err := cli.InspectProject(t.Context())
+	if err != nil || original.State != "current" || !original.Access || original.Attention() != "" {
+		t.Fatal(original, err)
+	}
+	hints, err := filepath.Glob(filepath.Join(home, ".local", "state", "cairn", "checkouts", "*.json"))
+	if err != nil || len(hints) != 1 {
+		t.Fatal("missing private checkout hint", err)
+	}
+	data, err := os.ReadFile(hints[0])
+	if err != nil || strings.Contains(string(data), home) || strings.Contains(string(data), repo) {
+		t.Fatal("unexpected checkout details in private hint", err)
+	}
+
+	other := filepath.Join(home, "other")
+	write(t, other, ".git/HEAD", "fixture")
+	t.Chdir(other)
+	if fresh := projectStatus(t); fresh.State != "new" || fresh.Attention() != "" {
+		t.Fatal(fresh)
+	}
+	runProject(t, 0, "setup", "claude:memory", "--project", "orchard", "--apply")
+	if original.Disconnect() == nil || !projectStatus(t).Access {
+		t.Fatal("stale disconnect revoked access in a different checkout")
+	}
+
+	t.Chdir(repo)
+	previous := projectStatus(t)
+	if previous.State != "previous" || previous.Access || previous.Project != "orchard" || previous.Attention() == "" {
+		t.Fatal(previous)
+	}
+	runProject(t, 1, "agent", "search", "decision")
+	choices, err := cli.SwitchProjects(t.Context(), switchStore)
+	if err != nil || choices.Projects[0] != "orchard" || choices.Setup.Access {
+		t.Fatal("expected the saved label without its grant", err)
+	}
+	runProject(t, 0, "setup", "codex:memory", "--apply")
+	if status := projectStatus(t); !status.Access || !status.Agents[0].Startup || status.Attention() != "" {
+		t.Fatal(status)
+	}
+
+	t.Setenv("CAIRN_DATABASE", filepath.Join(home, "replacement.sqlite"))
+	if status := projectStatus(t); status.State != "changed-storage" || status.Access || status.Attention() == "" {
+		t.Fatal(status)
+	}
+	t.Setenv("CAIRN_DATABASE", "")
+	replaceCheckout(t, home, repo)
+	if status := projectStatus(t); status.State != "changed-checkout" || status.Access || status.Attention() == "" {
+		t.Fatal(status)
+	}
+	runProject(t, 1, "agent", "repair", "codex")
+	runProject(t, 1, "agent", "search", "decision")
+}

@@ -42,6 +42,8 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
 | Edit or delete a note | Open the memory, then press **Enter** for actions. Expand identical sources before changing one copy. |
 | Check what Codex can receive | **Agents → Codex → Memories for Codex**. Check **Excluded memories** for missing entries and **Installed skills** for verified installations. |
+| Compare two agents | Open **Agents → Compare**. Choose **From** and **To**, then open a count to inspect the differences. |
+| Fix a broken project connection | In the affected checkout, open **Project connections** under **Needs attention**. Review the proposed repair or press **Esc** to leave it for later. |
 | Check what originated in Codex | **Agents → Codex → Memories from Codex**. Generated stores stay private. Use a reviewed Markdown excerpt or the [optional command](providers/command.md). |
 | Import skills or rules | **Local → Import files**. Select a provider, review the scan and choose the files to bring into Local. |
 | Follow a shared collection | **Add source**. A single repository or folder can supply multiple modules. |
@@ -50,6 +52,16 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | Switch project agents | **Settings → Switch agent**. [Review project access and handoffs](#switch-agents). |
 | Export, back up or schedule | **Settings → Backup & automation**. [Choose a destination](backup.md). |
 | Change import sources | **Settings → Import sources & storage**. Review the provider selection before saving. |
+
+## Compare two agents
+
+Open **Agents → Compare**. With Claude Code as **From** and Codex as **To**, Cairn starts with the memories available to Claude and the skills it can verify are installed for Claude. Choose **Reverse direction** to find items only Codex has. **Refresh** checks local state without syncing.
+
+* **Shared** means both agents can receive the memory or both skill installations were verified. Open a memory to compare the current revision with the last one sent to each startup hook. **Ready** means the current revision is waiting for startup. Older receipts may lack a revision number. A delivery receipt cannot tell you whether the model used a memory.
+* **Missing** includes disconnected agents, broken startup hooks and unverified installations. **Excluded** covers filters and sharing choices. **Incompatible** means Cairn cannot preserve a skill at that destination. An offline or incomplete inventory can omit items.
+* Open a difference and press **Enter** when a review is offered. Check the proposed recipients before approving. Press **Esc** to keep existing access. To undo a sharing change, restore the previous filter or recipient selection and check a new session.
+
+Run `cairn agent compare claude codex` for the same check. Add `--json` for counts, qualified IDs, source, project, revision and delivery details. Both formats omit memory text and private paths. Project and module names can still identify private work.
 
 ## Sync to your providers
 
@@ -207,6 +219,20 @@ cairn setup claude:capture codex:startup antigravity:memory
 ```
 
 Memory access covers the checkout. Codex and Antigravity share a skill file. Other project skills stay untouched. If a custom hook blocks setup, choose `memory` for that agent and run `cairn sync` yourself. Check hook trust in each client and start a fresh session. Run `cairn agent status` to confirm the saved approvals.
+
+### Repair a project connection
+
+Open Cairn in the checkout. If a previously approved skill or hook is missing or has changed, open **Project connections** under **Needs attention** and choose **Review Codex repair** for Codex. Check the file changes and access level, then select **Apply**. Cairn leaves custom files in place. Review client trust in `/hooks` if a hook was restored and start a new session.
+
+For a scriptable check, inspect `state` and each agent's `attention` in the status report. Use the code from the preview for the same checkout.
+
+```sh
+cairn agent status --json
+cairn agent repair codex
+cairn agent repair codex --approve CODE
+```
+
+Reopen **Switch agent** to review a previous project, a replacement checkout or changed storage. You may need to select an older custom project label once after upgrading. **Disconnect checkout** revokes project access for all agents there. It leaves files, private memories and machine-wide [provider sync](#sync-to-your-providers) in place.
 
 ### Project memory access
 

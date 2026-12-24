@@ -18,6 +18,7 @@ type AgentMemory struct {
 	Module   string
 	Delivery MemoryDelivery
 	Reason   string
+	action   string
 }
 
 // AgentInfo separates startup access, imported memories and installed skills.
@@ -28,6 +29,8 @@ type AgentInfo struct {
 	Offline, SkillsUnavailable bool
 	Available, Excluded, From  []*AgentMemory
 	Skills                     []ModuleSkill
+	receipt                    deliveryReceipt
+	filter                     service.DeliveryFilter
 }
 
 // AgentInventory checks all modules and projects without changing any grants.
@@ -54,7 +57,7 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 			local = append(local, item.Note)
 		}
 	}
-	status := deliveries(prefs, records, (Workspace{Root: cfg.Root}).PortableCopies(ctx, local))
+	status, receipts := access.deliveries(prefs, records, (Workspace{Root: cfg.Root}).PortableCopies(ctx, local))
 	lib, err := loadModules(ctx, prefs, db)
 	if err != nil {
 		return nil, err
@@ -63,7 +66,8 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 	grouped := make(map[bool][]AgentInfo)
 	for _, tool := range config.Providers() {
 		a := AgentInfo{Tool: tool, Connected: slices.Contains(access.Providers, tool), Offline: db == nil}
-		a.Hook = a.Connected && hookInstalled(tool)
+		a.receipt, a.Hook = receipts[tool]
+		a.filter = access.Filters[tool]
 		a.Command, a.Remember = access.commandStatus(tool)
 		a.SkillsUnavailable = skillErr != nil || db == nil && len(lib.items) > 0
 		for _, skill := range skills {
@@ -72,7 +76,7 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 			}
 		}
 		for _, item := range records {
-			a.include(item, status[item.key()], access.Filters[tool])
+			a.include(item, status[item.key()])
 		}
 		grouped[a.Connected] = append(grouped[a.Connected], a)
 	}
@@ -112,7 +116,7 @@ func (a *providerAccess) inventory(
 	return append(records, modules...), ctx.Err()
 }
 
-func (a *AgentInfo) include(item ModuleMemory, d MemoryDelivery, filter service.DeliveryFilter) {
+func (a *AgentInfo) include(item ModuleMemory, d MemoryDelivery) {
 	memory := &AgentMemory{Note: item.Qualified(), Module: cmp.Or(item.Module, LocalModule), Delivery: d}
 	if item.Note.Source.Tool == a.Tool {
 		a.From = append(a.From, memory)
@@ -123,18 +127,23 @@ func (a *AgentInfo) include(item ModuleMemory, d MemoryDelivery, filter service.
 	}
 	source := cmp.Or(item.Module, item.Note.Source.Tool)
 	project := cmp.Or(item.Note.Scope.Project, service.PersonalProject)
+	filter := a.filter
 	switch {
 	case !a.Connected:
 		memory.Reason = "Agent disconnected"
+		memory.action = ActionAccess
 	case !a.Hook:
 		memory.Reason = "Startup hook missing or changed"
+		memory.action = ActionAccess
 	case item.Module != "" && !slices.Contains(item.Providers, a.Tool):
 		memory.Reason = "Module has no approval for this memory"
+		memory.action = ActionModule
 	case !portableCandidate(item.Note):
 		memory.Reason = "Private · ineligible for sync"
 	case item.Module == "" && d.Copy != CopyCurrent:
 		memory.Reason = "No current copy in .cairn"
 	case !filter.Allows(source, project, item.key()):
+		memory.action = ActionFilters
 		switch {
 		case slices.Contains(filter.Entries, item.key()),
 			len(filter.OnlyEntries) > 0 && !slices.Contains(filter.OnlyEntries, item.key()):

@@ -122,6 +122,7 @@ type Model struct {
 	foundRules                  []foundRule
 	copies                      cli.PortableRules
 	switcher                    switchState
+	repair                      cli.ProjectSetup
 	weather                     hillWeather
 	adoption                    cli.Adoption
 	overview                    []string
@@ -315,7 +316,13 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 	if offline {
 		message += " · Last startup used offline copy"
 	}
+	// Outside a checkout, the portable library works without project access.
+	project, projectErr := cli.InspectProject(ctx)
 	return result{apply: func(ui *Model) {
+		ui.repair = cli.ProjectSetup{}
+		if projectErr == nil {
+			ui.repair = project
+		}
 		ui.receivers, ui.savedFilters, ui.syncEnabled = receivers, filters, enabled
 		ui.overview = overviewLines(sources, report)
 		ui.reviewHint = ""
@@ -726,6 +733,9 @@ func (m *Model) enter() tea.Cmd {
 	case customise, filterPicker:
 		return m.filterKey(keyEnter)
 	case home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
+		comparePage,
+		comparePick,
+		compareItems,
 		cataloguePage,
 		moduleRecipients,
 		pendingPage,
@@ -733,16 +743,15 @@ func (m *Model) enter() tea.Cmd {
 		moduleSharing,
 		moduleSkills,
 		moduleRules,
+		projectConnections,
 		moduleOptions:
 		return m.openPage()
 	case importGroups:
 		return m.importKey(keyEnter)
-	case conflictPage, portablePreferences, personalDefaults, defaultAgents, recipients:
+	case conflictPage, preferences, portablePreferences, personalDefaults, defaultAgents, recipients:
 		return m.actionKey(keyEnter)
 	case replaceRule:
 		return m.reviewReplacement()
-	case preferences:
-		return m.preferenceKey(keyEnter)
 	case switchAgent:
 		return m.previewSwitch()
 	case unavailable:
@@ -772,14 +781,16 @@ func (m *Model) enter() tea.Cmd {
 	case review:
 		return m.applyReview()
 	case inspect:
-		if m.back == notes && m.prompt == memoryDetails {
-			m.page = notes
+		m.page = m.back
+		if m.page == notes && m.prompt == memoryDetails {
 			m.rememberPage(memoryActions)
 			m.page, m.pos = memoryActions, 0
 			return nil
 		}
-		m.page = m.back
 		m.offset = 0
+		if m.page == compareItems && m.prompt == compareDetail {
+			return m.reviewDifference()
+		}
 	}
 	return nil
 }
@@ -896,10 +907,10 @@ func (m *Model) escape() tea.Cmd {
 	case notes:
 		m.memoryList = memoryList{}
 		m.returnPage()
-	case providerSync:
+	case providerSync, comparePage:
 		m.filters = nil
 		m.returnPage()
-		if m.page == agentPage {
+		if m.page == agentPage || m.page == agentsPage {
 			return m.refreshAgent()
 		}
 	case vaultPage:
@@ -926,6 +937,14 @@ func (m *Model) settingsKey(key string) tea.Cmd {
 
 func (m *Model) showShortcuts() {
 	switch m.page {
+	case comparePage, comparePick, compareItems:
+		m.show(shortcuts, "Compare shows memories available to the first agent and its verified skills. "+
+			"Reverse direction to check the other agent. Shared means available to both. "+
+			"Open an item to see which revision each startup hook received. "+
+			"Cairn cannot tell whether the model used it. Refresh rechecks local evidence without changing access.")
+	case projectConnections:
+		m.show(shortcuts, "Enter opens a review. Esc leaves access unchanged. "+
+			"Disconnect affects all agents in this checkout. Check hook trust inside the agent.")
 	case switchAgent:
 		if m.switcher.levels != nil {
 			m.show(shortcuts, setupHelp)

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -260,14 +261,26 @@ func (s *switchSnapshot) inspectRecall(ctx context.Context, open OpenStore) erro
 }
 
 func (s *switchSnapshot) stageGrant(old []byte, startup ...string) error {
+	w := s.workspace
+	name := w.checkoutHintPath()
+	prior, _, err := s.receipts.ReadLimit(name, setupFileLimit)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(checkoutHint{Project: w.Project, Checkout: s.grant.checkout, Storage: s.grant.storage})
+	if err != nil {
+		return err
+	}
+	if err = s.receipts.Add(models.File{Path: name, Data: data}, prior); err != nil {
+		return err
+	}
 	if bytes.Equal(old, s.grant.access) {
 		s.retainedHooks(startup)
 		return nil
 	}
 	// Drop stale hook approvals before reconnecting. Switching back to a
 	// previous checkout or database must not make those hooks active again.
-	w := s.workspace
-	if err := w.disableStartup(s.receipts, startup...); err != nil {
+	if err = w.disableStartup(s.receipts, startup...); err != nil {
 		return err
 	}
 	return s.receipts.Add(models.File{Path: w.accessFile(), Data: s.grant.access}, old)

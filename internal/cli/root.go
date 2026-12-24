@@ -45,6 +45,8 @@ Usage: cairn [--help | --version]
        cairn preferences replace APPROVED_ID REVISION SUGGESTION_ID
        cairn preferences edit ID REVISION TEXT | remove ID REVISION
        cairn agent status [--json]
+       cairn agent compare FROM TO [--json]
+       cairn agent repair PROVIDER [--approve CODE]
        cairn agent search QUERY | remember TEXT | correct ID REVISION TEXT | disconnect
        cairn agent handoff | wrap-up REVISION TEXT | clear-handoff REVISION
        cairn agent session-start claude|codex|antigravity

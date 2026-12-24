@@ -19,9 +19,10 @@ import (
 
 // ModuleSkill describes a stored skill and the agents with verified installations.
 type ModuleSkill struct {
-	Key       string
-	Entry     models.Entry
-	Installed []string
+	Key        string
+	Entry      models.Entry
+	Installed  []string
+	recipients []string
 }
 
 // ModuleSkills lists local and accepted module skills without applying changes.
@@ -57,7 +58,7 @@ func (l *moduleLibrary) skills(ctx context.Context, prefs config.Settings) ([]Mo
 		}
 		for id, entry := range sub.State.Current.Entries {
 			if entry.Kind == models.Bundle && !sub.State.Excluded[id] {
-				items = append(items, ModuleSkill{Key: sub.key(), Entry: entry.Entry})
+				items = append(items, ModuleSkill{Key: sub.key(), Entry: entry.Entry, recipients: sub.Choice.Providers})
 			}
 		}
 	}

@@ -25,10 +25,14 @@ const (
 )
 
 type agentState struct {
-	all      []cli.AgentInfo
-	current  cli.AgentInfo
-	title    string
-	memories []*cli.AgentMemory
+	all        []cli.AgentInfo
+	current    cli.AgentInfo
+	title      string
+	memories   []*cli.AgentMemory
+	comparison cli.AgentComparison
+	difference cli.ComparisonItem
+	category   string
+	pickFrom   bool
 }
 
 func agentName(tool string) string {
@@ -105,6 +109,12 @@ func (m *Model) agentRows() []row {
 		return m.agentMenu()
 	case agentItems:
 		return m.agentContents()
+	case comparePage:
+		return m.comparisonRows()
+	case comparePick:
+		return m.comparisonAgents()
+	case compareItems:
+		return m.comparisonItems()
 	}
 	var rows []row
 	for i, a := range m.agents.all {
@@ -134,7 +144,18 @@ func (m *Model) agentRows() []row {
 			return nil
 		}})
 	}
-	return rows
+	if len(rows) < 2 {
+		return rows
+	}
+	return append(rows, row{
+		section: "Across agents", label: "Compare", hint: "Memories and skills",
+		open: func() tea.Cmd {
+			if c := &m.agents.comparison; c.From != "" {
+				return m.compareAgents(c.From, c.To)
+			}
+			return m.compareAgents(m.agents.all[0].Tool, m.agents.all[1].Tool)
+		},
+	})
 }
 
 func (m *Model) agentMenu() []row {

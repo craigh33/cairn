@@ -12,6 +12,10 @@ Schema 8 adds a store identity and versioned module records keyed by library, re
 
 A startup hook reads local permissions and the latest approved revision for the calling agent. A database outage permits a verified local copy. A changed identity, missing approval or mismatched content prevents delivery. Local edits invalidate affected records before the database write. An interrupted publication can withhold a note until the next successful refresh. Changes on other machines only become visible after reconnection.
 
+After a successful hook response, the private delivery receipt records the fingerprint and revision number per qualified entry for that agent and approval generation. Older fingerprints still identify a current revision. If an old fingerprint differs and no number was recorded, the previous revision is unknown.
+
+Project setup saves a private checkout hint with the project label and checkout and storage identities. Cairn can use it to recognise a returning checkout. Access still requires a matching grant and active local binding. The hint and receipts stay outside the portable library.
+
 ## Memory comparisons
 
 Schema 7 adds a private history row per source and memory. Existing comparison hashes still protect private changes. Cairn records a full base when the two copies agree, a safe refresh succeeds or you approve a version.

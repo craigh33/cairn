@@ -138,6 +138,10 @@ func (m *Model) filterKey(key string) tea.Cmd {
 		if m.page == agentPage {
 			return m.refreshAgent()
 		}
+		if m.page == compareItems {
+			m.returnPage()
+			return m.compareAgents(m.agents.comparison.From, m.agents.comparison.To)
+		}
 	case "e":
 		return m.editSelection()
 	case keyEnter:

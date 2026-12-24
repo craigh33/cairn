@@ -42,6 +42,8 @@ func (m *Model) rememberPage(next string) {
 		agentsPage,
 		agentPage,
 		agentItems,
+		comparePage,
+		compareItems,
 		modulesPage,
 		moduleUpdates,
 		moduleSharing,
@@ -50,6 +52,7 @@ func (m *Model) rememberPage(next string) {
 		moduleOptions,
 		cataloguePage,
 		pendingPage,
+		projectConnections,
 		notes,
 		providers:
 		if next == customise || next == filterPicker || next == scan && from == providers || next == importGroups {
@@ -118,8 +121,11 @@ func (m *Model) toolsRows() []row {
 }
 
 func (m *Model) overviewRows() []row {
-	if m.page == advanced {
+	switch m.page {
+	case advanced:
 		return m.toolsRows()
+	case projectConnections:
+		return m.repairRows()
 	}
 	items := m.modules.items
 	if len(items) == 0 {
@@ -174,43 +180,39 @@ func (m *Model) overviewRows() []row {
 			open:  func() tea.Cmd { m.goTo(advanced); return nil },
 		},
 	)
-	attention := len(rows)
+	var attention []row
+	repair := m.repair.Attention()
+	if repair != "" {
+		attention = append(attention, row{label: projectConnections, hint: repair, open: m.openProjectRepair})
+	}
 	if m.claudeSkipped {
-		rows = append(
-			rows,
-			row{
-
-				label: "Claude Code · File scan",
-				hint:  "Retry skipped files",
-				open:  func() tea.Cmd { return m.scanProvider(claudeName) },
-			},
-		)
+		attention = append(attention, row{
+			label: "Claude Code · File scan",
+			hint:  "Retry skipped files",
+			open:  func() tea.Cmd { return m.scanProvider(claudeName) },
+		})
 	}
 	if m.reviewHint != "" {
-		rows = append(
-			rows,
-			row{
-
-				label: "Review configuration",
-				hint:  strings.TrimPrefix(m.reviewHint, "a  "),
-				open:  m.discoverConfig,
-			},
-		)
+		attention = append(attention, row{
+			label: "Review configuration",
+			hint:  strings.TrimPrefix(m.reviewHint, "a  "),
+			open:  m.discoverConfig,
+		})
 	}
 	if m.moduleProblem != "" {
-		rows = append(
-			rows,
-			row{
-				label: "Module error",
-				hint:  "Open for details",
-				open:  func() tea.Cmd { m.show("Module error", m.moduleProblem); return nil },
-			},
-		)
+		attention = append(attention, row{
+			label: "Module error",
+			hint:  "Open for details",
+			open:  func() tea.Cmd { m.show("Module error", m.moduleProblem); return nil },
+		})
 	}
-	if len(rows) > attention {
-		rows[attention].section = "Needs attention"
+	if len(attention) > 0 {
+		attention[0].section = "Needs attention"
 	}
-	return rows
+	if repair != "" {
+		return append(attention, rows...)
+	}
+	return append(rows, attention...)
 }
 
 func memoryCount(n int) string {

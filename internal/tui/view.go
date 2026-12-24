@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 )
 
@@ -78,7 +79,7 @@ func (m *Model) rows() []row {
 		return m.filterRows()
 	case customise:
 		return m.selection.rows()
-	case agentsPage, agentPage, agentItems:
+	case agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems:
 		return m.agentRows()
 	case modulesPage,
 		cataloguePage,
@@ -90,7 +91,7 @@ func (m *Model) rows() []row {
 		moduleRules,
 		moduleOptions:
 		return m.moduleRows()
-	case home, advanced:
+	case home, advanced, projectConnections:
 		return m.overviewRows()
 	case vaultPage:
 		return m.vaultRows()
@@ -194,6 +195,13 @@ func colours(theme string) palette {
 }
 
 func (m *Model) scopeName() string {
+	if m.page == inspect && m.back == compareItems {
+		return allProjects
+	}
+	if m.page == projectConnections || m.page == confirm && m.askFrom == projectConnections ||
+		m.page == inspect && m.back == projectConnections {
+		return m.repair.Project
+	}
 	if m.page == inspect && m.prompt == currentCheckout {
 		return m.switcher.setup.Project
 	}
@@ -343,6 +351,9 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 			agentsPage,
 			agentPage,
 			agentItems,
+			comparePage,
+			comparePick,
+			compareItems,
 			modulesPage,
 			cataloguePage,
 			moduleRecipients,
@@ -393,6 +404,8 @@ func (m *Model) contextFooter() string {
 		return "Enter Choose or toggle  e Type IDs  Esc Back"
 	case automationScreen:
 		return "↑↓ Move  Enter Choose  Esc Back"
+	case projectConnections:
+		return "↑↓ Move  Enter Open  Esc Later"
 	case switchAgent:
 		return m.switchFooter()
 	case personalDefaults:
@@ -434,6 +447,18 @@ func (m *Model) contextFooter() string {
 
 func (m *Model) pageFooter() string {
 	switch m.page {
+	case inspect:
+		if m.back == compareItems && m.prompt == compareDetail {
+			action := map[string]string{
+				cli.ActionAccess: "Review access", cli.ActionFilters: "Review filters",
+				cli.ActionManaged: managed, cli.ActionModule: "Open module",
+			}[m.agents.difference.Action]
+			if action != "" {
+				return "Enter " + action + "  ↑↓ Scroll  Esc"
+			}
+		}
+	case comparePage, comparePick, compareItems:
+		return "↑↓ Move  Enter Open  Esc Back"
 	case agentsPage, agentPage, agentItems:
 		return m.agentFooter()
 	case modulesPage,
@@ -550,6 +575,18 @@ func (m *Model) title() string {
 	switch m.page {
 	case agentsPage, agentPage, agentItems:
 		return m.agentTitle()
+	case comparePage, compareItems:
+		c := m.agents.comparison
+		title := agentName(c.From) + " → " + agentName(c.To)
+		if m.page == compareItems {
+			return m.agents.category + " · " + title
+		}
+		return title
+	case comparePick:
+		if m.agents.pickFrom {
+			return "Choose first agent"
+		}
+		return "Choose second agent"
 	case modulesPage,
 		cataloguePage,
 		moduleRecipients,
@@ -595,6 +632,20 @@ func (m *Model) pageStatus() string {
 		return status
 	}
 	switch m.page {
+	case comparePage, compareItems:
+		c := m.agents.comparison
+		switch {
+		case c.Offline:
+			return "Offline copy · Skills may be unverified"
+		case c.SkillsUnavailable:
+			return "Some skill installations are unverified"
+		case c.FromStatus != cli.AgentConnected:
+			return agentName(c.From) + " · " + c.FromStatus
+		case c.ToStatus != cli.AgentConnected:
+			return agentName(c.To) + " · " + c.ToStatus
+		default:
+			return "Shared means available to both · Open an item for delivery details"
+		}
 	case preferences:
 		if group := m.foundRule(); group != nil {
 			if len(group.sources) > 1 {
@@ -607,6 +658,14 @@ func (m *Model) pageStatus() string {
 			}
 			return "Found in project memories · Unsaved"
 		}
+	case projectConnections:
+		if m.repair.Access && m.width < narrow {
+			return m.repairRows()[m.pos].hint
+		}
+		if m.repair.Access {
+			return "Repairs keep the existing access level"
+		}
+		return m.repair.Attention()
 	case switchAgent:
 		if m.switcher.levels != nil {
 			return m.setupStatus()
@@ -637,7 +696,8 @@ const allProjects = "All projects"
 func (m *Model) header(p palette) string {
 	scope := m.scopeName()
 	switch m.page {
-	case home, agentsPage, agentPage, agentItems, modulesPage, moduleSkills, moduleRules, providerSync:
+	case home, agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems,
+		modulesPage, moduleSkills, moduleRules, providerSync:
 		scope = allProjects
 	case notes:
 		if m.noteProvider == "" {
@@ -682,10 +742,14 @@ func (m *Model) View() tea.View {
 			advanced,
 			agentsPage,
 			agentPage,
+			comparePage,
+			comparePick,
+			compareItems,
 			moduleOptions,
 			modulesPage,
 			moduleUpdates,
 			moduleSharing,
+			projectConnections,
 			cataloguePage,
 			choose:
 			if n := len(m.rows()); n > m.bodyHeight() {

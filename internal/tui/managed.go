@@ -36,8 +36,18 @@ func managedList(ctx context.Context, w cli.Workspace, status string) result {
 			ui.show(managed, "No configuration yet. Press Esc then a to adopt your existing agent files.")
 			return
 		}
+		pos := 0
+		if ui.page == compareItems {
+			pos = slices.IndexFunc(items, func(item models.Artifact) bool {
+				return cli.LocalModule+"/"+item.ID == ui.agents.difference.ID
+			})
+			if pos < 0 {
+				ui.status = "The skill has changed · Refresh the comparison"
+				return
+			}
+		}
 		ui.goTo(managed)
-		ui.items = items
+		ui.items, ui.pos = items, pos
 		ui.status = status
 	}}
 }
