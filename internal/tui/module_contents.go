@@ -58,6 +58,14 @@ func (m *Model) moduleMenu() []row {
 	}})
 	if item.Writable {
 		rows = append(rows, row{label: importFiles, hint: "Review before adding", open: m.detect})
+		rows = append(
+			rows,
+			row{
+				label: archivePage,
+				hint:  "Expired or held memories",
+				open:  func() tea.Cmd { return m.readNotes(cli.LocalModule, "", true) },
+			},
+		)
 	} else {
 		hint := item.Status
 		if len(item.Pending) > 0 {

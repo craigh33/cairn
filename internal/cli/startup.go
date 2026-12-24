@@ -206,7 +206,7 @@ func (w Workspace) refreshSession(
 			notes = nil
 		}
 	}
-	text.message = sessionContext(text.message, notes, w.Project, h.Text != "")
+	text.message = sessionContext(text.message, activeMemories(ctx, prefs, notes), w.Project, h.Text != "")
 	return report, text, nil
 }
 

@@ -63,6 +63,16 @@ func TestPortableRestrictions(t *testing.T) {
 	}
 }
 
+func TestSamePortablePolicy(t *testing.T) {
+	t.Parallel()
+	current := syncNote().Entry
+	next := current
+	next.Expiry = &models.Expiry{At: "2031-02-01T15:00:00Z"}
+	if service.SamePortablePolicy(next, current) || !service.SamePortablePolicy(next, next) {
+		t.Fatal("did not distinguish an expiry from a permanent note")
+	}
+}
+
 func TestPortableSkillFingerprint(t *testing.T) {
 	t.Parallel()
 	first := models.Artifact{

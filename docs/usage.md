@@ -203,6 +203,22 @@ Replace `team/style` with the key from `cairn module list`. Use the codes printe
 - Open a module memory and press **Enter** for actions. Corrections stay on this machine and can reach approved agents. **Exclude** hides the entry. **Copy to Local** creates an independent copy that survives removing the module.
 - To publish your own collection, see [module catalogues](architecture/catalogue.md). To move local notes and selected references to another machine, see [backup and export](backup.md).
 
+## Temporary memories
+
+Open a Local memory, press **Enter** for actions and choose **Memory expiry**. Memories stay permanent until you choose an end time, a local release tag or a branch merge. Review the event, affected agents and restore behaviour before saving. Open **Local → Archive** to review expired or withheld memories. Select a new end condition to extend a note or **Make permanent** to remove it. Current access settings still apply.
+
+```sh
+cairn memory expiry ID --at 2030-04-01T09:00:00+01:00
+cairn memory expiry ID --release v1.2.0
+cairn memory expiry ID --branch feature --target main
+cairn memory archive
+cairn memory expiry ID --reactivate
+```
+
+Repeat the selected change with `--approve CODE` from the preview. Dates use the specified instant on every machine. Git events require a project and a reviewed local checkout. The tag must point to a commit. A merge requires the source branch to be an ancestor of the target, including fast-forward. A squash merge alone cannot establish that. Missing tags, deleted branches or rewritten history leave the event unresolved. A missing or replaced checkout withholds the memory until you review the binding. Startup never fetches Git objects.
+
+Once Cairn observes expiry, the memory leaves normal search, recall and startup on that machine. Restoring a backup retains the condition. Git evidence is checked separately on each machine. Existing conversations, source files and previously exported copies stay in place.
+
 ## Automatic memory sync
 
 Launch, **r** on Overview and `cairn sync` refresh the private database across projects. The project you select limits new notes and manual scans. You can still search all scopes from Overview.

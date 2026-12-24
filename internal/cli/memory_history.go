@@ -14,6 +14,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 // MemoryHistory describes a single live memory. Revisions are newest first.
@@ -158,10 +159,10 @@ func (h MemoryHistory) Review(ctx context.Context, open OpenStore, version int64
 	if err != nil {
 		return RevisionPlan{}, err
 	}
-	return fresh.plan(prefs, version)
+	return fresh.plan(ctx, prefs, version)
 }
 
-func (h MemoryHistory) plan(prefs config.Settings, version int64) (RevisionPlan, error) {
+func (h MemoryHistory) plan(ctx context.Context, prefs config.Settings, version int64) (RevisionPlan, error) {
 	p := RevisionPlan{ID: h.ID, Version: version, Clear: version == 0}
 	if len(h.Revisions) < 2 || h.store == "" {
 		return p, errors.New("no earlier versions retained")
@@ -200,10 +201,12 @@ func (h MemoryHistory) plan(prefs config.Settings, version int64) (RevisionPlan,
 		p.Portable = true
 		effect += " Eligible for copying to .cairn."
 	}
-	for _, tool := range a.Providers {
-		if eligible && a.allows(tool, candidate) && hookInstalled(tool) {
-			p.Recipients = append(p.Recipients, tool)
-		}
+	if candidate.Note.Expiry != nil && MemoryExpiries(ctx, prefs, []models.Memory{candidate.Note})[h.ID].Withheld {
+		eligible = false
+		effect += " The memory stays in Archive."
+	}
+	if eligible {
+		p.Recipients = a.recipients(candidate)
 	}
 	diff, err := h.compare(h.Revisions[0].Version, version)
 	if err != nil {
@@ -237,7 +240,7 @@ func (p RevisionPlan) Apply(ctx context.Context, open OpenStore) error {
 	if err != nil {
 		return err
 	}
-	next, err := h.plan(prefs, p.Version)
+	next, err := h.plan(ctx, prefs, p.Version)
 	if err != nil || p.Code == "" || p.Code != next.Code {
 		return errors.New("memory or approvals changed, review again")
 	}
@@ -314,7 +317,7 @@ func (o historyOptions) run(cmd *cobra.Command, open OpenStore, id string) error
 		}
 		_, err = fmt.Fprintln(out, text)
 	case o.clearHistory || o.restore > 0:
-		p, planErr := h.plan(prefs, o.restore)
+		p, planErr := h.plan(ctx, prefs, o.restore)
 		if planErr != nil {
 			return planErr
 		}

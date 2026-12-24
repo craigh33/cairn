@@ -142,7 +142,7 @@ func (a *providerAccess) startupEligible(
 			local = append(local, n.Note)
 		}
 	}
-	current := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, local)
+	current := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, activeMemories(ctx, prefs, local))
 	return slices.DeleteFunc(records, func(n ModuleMemory) bool {
 		return n.Module == "" && current[n.key()] != CopyCurrent || !a.approved(tool, n)
 	})

@@ -63,6 +63,8 @@ Usage: cairn [--help | --version]
        cairn memory health [--json]
        cairn memory search [--project NAME] QUERY
        cairn memory show ID
+       cairn memory expiry ID (--at RFC3339 | --release TAG | --branch NAME --target NAME | --reactivate) [--approve CODE] [--json]
+       cairn memory archive [--json]
        cairn memory update --revision N ID TEXT
        cairn memory delete --revision N ID
        cairn memory retire ID [--revision N] [--clear-history] [--approve CODE] [--json]

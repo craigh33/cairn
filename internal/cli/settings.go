@@ -57,6 +57,8 @@ func Command(
 				"health",
 				"search",
 				"show",
+				cmdExpiry,
+				cmdArchive,
 				"update",
 				"delete",
 				cmdRetire,

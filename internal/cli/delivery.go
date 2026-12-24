@@ -23,6 +23,7 @@ type MemoryDelivery struct {
 	Deferred      []string
 	Withheld      []MemoryExclusion
 	Pending       bool
+	Expiry        ExpiryStatus
 }
 
 // MemoryExclusion describes why a connected recipient cannot receive this revision.
@@ -42,6 +43,8 @@ func (a *providerAccess) exclusion(tool string, n ModuleMemory, hook bool, copyS
 		e.Reason, e.Action = "Module has no approval for this memory", ActionModule
 	case n.Pending:
 		e.Reason, e.Action = "Module change pending review", ActionModule
+	case n.Module != "" && n.Note.Expiry != nil:
+		e.Reason = "Temporary memories require a local expiry review"
 	case !portableCandidate(n.Note):
 		e.Reason = "Private · ineligible for sync"
 	case n.Module == "" && copyState != CopyCurrent:
@@ -58,12 +61,21 @@ func (a *providerAccess) exclusion(tool string, n ModuleMemory, hook bool, copyS
 func (a *providerAccess) allows(tool string, n ModuleMemory) bool {
 	source := n.Note.Source.Tool
 	if n.Module != "" {
-		if n.Pending || !slices.Contains(n.Providers, tool) {
+		if n.Pending || n.Note.Expiry != nil || !slices.Contains(n.Providers, tool) {
 			return false
 		}
 		source = n.Module
 	}
 	return slices.Contains(a.Providers, tool) && a.Filters[tool].Allows(source, n.Note.Scope.Project, n.key())
+}
+
+func (a *providerAccess) recipients(n ModuleMemory) []string {
+	if !portableCandidate(n.Note) {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(a.Providers), func(tool string) bool {
+		return !a.allows(tool, n) || !hookInstalled(tool)
+	})
 }
 
 func (a *providerAccess) approved(tool string, n ModuleMemory) bool {
@@ -95,14 +107,14 @@ func MemoryDeliveries(ctx context.Context, prefs config.Settings, notes []models
 		records = append(records, ModuleMemory{Note: n})
 	}
 	a, _, _ := readAccess(prefs)
-	status, _ := a.deliveries(prefs, records, copies)
+	status, _ := a.deliveries(prefs, records, copies, MemoryExpiries(ctx, prefs, notes))
 	return status
 }
 
 // ModuleDeliveries reports current receipts keyed by binding/module/ID.
 func ModuleDeliveries(prefs config.Settings, notes []ModuleMemory) map[string]MemoryDelivery {
 	a, _, _ := readAccess(prefs)
-	status, _ := a.deliveries(prefs, notes, nil)
+	status, _ := a.deliveries(prefs, notes, nil, nil)
 	return status
 }
 
@@ -110,6 +122,7 @@ func (a *providerAccess) deliveries(
 	prefs config.Settings,
 	notes []ModuleMemory,
 	copies map[string]CopyStatus,
+	expiries map[string]ExpiryStatus,
 ) (map[string]MemoryDelivery, map[string]deliveryReceipt) {
 	receipts := map[string]deliveryReceipt{}
 	for _, tool := range a.Providers {
@@ -120,10 +133,12 @@ func (a *providerAccess) deliveries(
 	result := make(map[string]MemoryDelivery, len(notes))
 	for _, n := range notes {
 		key := n.key()
-		d := MemoryDelivery{Copy: copies[key], Pending: n.Pending}
+		d := MemoryDelivery{Copy: copies[key], Pending: n.Pending, Expiry: expiries[key]}
 		for _, tool := range a.Providers {
 			saved, ok := receipts[tool]
 			switch {
+			case d.Expiry.Withheld:
+				d.Withheld = append(d.Withheld, MemoryExclusion{Tool: tool, Reason: d.Expiry.Reason})
 			case !ok || n.Module == "" && d.Copy != CopyCurrent || !a.approved(tool, n):
 				d.Withheld = append(d.Withheld, a.exclusion(tool, n, ok, d.Copy))
 			case saved.Deferred[key] == a.Notes[key]:

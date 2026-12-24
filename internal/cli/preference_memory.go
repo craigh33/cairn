@@ -89,6 +89,9 @@ func hasProjectAgent(prefs config.Settings) bool {
 }
 
 func suggestRule(project string, note models.Memory, rules *service.Preferences) (bool, error) {
+	if note.Expiry != nil {
+		return false, errors.New("a project preference cannot preserve a memory expiry")
+	}
 	if note.Source.Tool == claudeTool && note.Source.Format == "auto-memory" {
 		// Check the whole source before excluding metadata from the proposal.
 		if !eligibleMemory(note, models.Scope{Project: project}) {

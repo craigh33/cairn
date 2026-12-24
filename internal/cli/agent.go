@@ -267,6 +267,7 @@ func projectMemory(
 	if err != nil {
 		return err
 	}
+	current = activeMemories(ctx, prefs, current)
 	current = append(current, projectModules(ctx, prefs, db, scope, action)...)
 	result := agentResult{Project: project, Status: "matches", Notes: []agentNote{}}
 	vault := approvedVault(prefs, w, action)

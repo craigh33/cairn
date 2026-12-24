@@ -133,6 +133,9 @@ func (h *healthReview) collect(inventory memoryInventory, preview *refresh) {
 	}
 	for _, record := range inventory.records {
 		n := record.Qualified()
+		if inventory.status[n.ID].Expiry.Withheld {
+			continue
+		}
 		notes = append(notes, n)
 		d := inventory.status[n.ID]
 		agents := slices.Concat(d.Active, d.Ready, d.Deferred)

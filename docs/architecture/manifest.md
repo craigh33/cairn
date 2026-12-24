@@ -28,6 +28,8 @@ Use `cairn module list --json` to inspect status. The Go validators also check r
 
 ## Translation
 
+An owned note can carry one optional `expiry` condition. Use an absolute `at` timestamp with zone, a local `release` tag, or a `branch` and distinct `target` in the note’s project. Cairn records a new `generation` when an operator changes the condition. The manifest retains the note for archive and backup. Checkout paths, verified Git objects, approvals and observed expiry state stay on this machine. A restored Git condition needs a new checkout review. Older clients that reject unknown fields cannot use a manifest containing temporary notes.
+
 A project CLAUDE.md and an AGENTS.md in the same project can each produce an instruction with the same scope and content. Keep both origins until review. A Claude paths rule and a Kiro fileMatch rule both become a rule carrying its original activation, base and native metadata. Skip rendering when activation would change. Notes have no activation. A skill path represents a whole directory including SKILL.md, references, scripts and assets. Preserve file bytes and modes. Do not execute helpers.
 
 The optional targets list restricts rendering. Absence leaves destination selection to the user. Tags support search. Keep untranslatable, safe provider metadata as namespaced string extensions and preserve portable source bytes. Keep raw private originals, local hashes, absolute paths, account identifiers, checkout bindings and credentials out of Git.

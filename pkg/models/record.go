@@ -49,6 +49,7 @@ type Entry struct {
 	Targets    []string          `json:"targets,omitempty"`
 	Activation string            `json:"activation,omitempty"`
 	Extensions map[string]string `json:"extensions,omitempty"`
+	Expiry     *Expiry           `json:"expiry,omitempty"`
 }
 
 // Manifest indexes the selected content of a portable checkout.
@@ -158,6 +159,9 @@ func (e Entry) Validate() error {
 	}
 	if e.Revision < 1 || e.Updated.IsZero() {
 		return errors.New("missing record revision or timestamp")
+	}
+	if e.Expiry != nil && (e.Kind != Note || !e.Expiry.Valid(e.Scope.Project)) {
+		return errors.New("invalid memory expiry")
 	}
 	switch e.Kind {
 	case Note, Guidance:

@@ -231,6 +231,9 @@ func (p *GuidanceReview) publish(ctx context.Context, db *repository.Notes) erro
 }
 
 func (w Workspace) checkShare(ctx context.Context, db *repository.Notes, note models.Memory) error {
+	if note.Expiry != nil {
+		return errors.New("a guidance file cannot preserve a memory expiry")
+	}
 	if _, err := service.Fingerprint(note); err != nil {
 		return err
 	}

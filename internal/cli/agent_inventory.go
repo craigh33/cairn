@@ -125,7 +125,12 @@ func (a *providerAccess) inventory(
 		}
 	}
 	copies := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, inventory.local)
-	inventory.status, inventory.receipts = a.deliveries(prefs, inventory.records, copies)
+	inventory.status, inventory.receipts = a.deliveries(
+		prefs,
+		inventory.records,
+		copies,
+		MemoryExpiries(ctx, prefs, inventory.local),
+	)
 	return inventory, ctx.Err()
 }
 

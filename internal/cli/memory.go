@@ -36,6 +36,8 @@ const (
 	cmdRestore   = "restore"
 	cmdDelete    = "delete"
 	cmdRetire    = "retire"
+	cmdExpiry    = "expiry"
+	cmdArchive   = "archive"
 )
 
 // OpenStore constructs the selected backend after parsing local flags.
@@ -80,8 +82,12 @@ func Execute(ctx context.Context, args []string, version string, out, errOut io.
 		}
 		command, args = args[0], args[1:]
 	}
-	if factory := map[string]func(OpenStore) *cobra.Command{"history": historyCommand, cmdRetire: retireCommand}[command]; factory != nil {
-		cmd := factory(open)
+	actions := map[string]func(OpenStore) *cobra.Command{
+		"history": historyCommand, cmdRetire: retireCommand,
+		cmdExpiry: expiryCommand, cmdArchive: archiveCommand,
+	}
+	if action := actions[command]; action != nil {
+		cmd := action(open)
 		cmd.SetOut(out)
 		cmd.SetErr(errOut)
 		cmd.SetArgs(args)
@@ -257,12 +263,14 @@ func (o *options) list(ctx context.Context, command string, db *repository.Notes
 	if err != nil {
 		return err
 	}
+	notes = activeMemories(ctx, prefs, notes)
 	external, err := LibraryModules(ctx, prefs, db)
 	if err != nil {
 		return err
 	}
 	for _, item := range external {
-		if item.Note.Scope == o.scope && strings.Contains(strings.ToLower(item.Note.Content), strings.ToLower(query)) {
+		if item.Note.Expiry == nil && item.Note.Scope == o.scope &&
+			strings.Contains(strings.ToLower(item.Note.Content), strings.ToLower(query)) {
 			notes = append(notes, item.Qualified())
 		}
 	}

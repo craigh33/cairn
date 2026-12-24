@@ -79,6 +79,8 @@ func TestReconcileProtectsLocalState(t *testing.T) {
 	local.Content = "Private edit"
 	maxed := original
 	maxed.Revision = math.MaxInt64
+	temporary := original
+	temporary.Expiry = &models.Expiry{At: "2031-02-01T15:00:00Z"}
 	for name, test := range map[string]struct {
 		source, current models.Memory
 		baseline        string
@@ -87,6 +89,7 @@ func TestReconcileProtectsLocalState(t *testing.T) {
 		"both edited":       {incoming, local, base},
 		"local edit":        {syncNote(), local, base},
 		"local deletion":    {incoming, models.Memory{}, base},
+		"expiry removed":    {incoming, temporary, fingerprint(t, temporary)},
 		"stale portable":    {original, local, fingerprint(t, local)},
 		"revision overflow": {incoming, maxed, fingerprint(t, maxed)},
 	} {

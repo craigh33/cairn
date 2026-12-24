@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -53,7 +54,8 @@ func Reconcile(source, current models.Memory, baseline string) (*Change, error) 
 	if old == next {
 		return nil, nil //nolint:nilnil // Identical snapshots need no pending database change.
 	}
-	if old != baseline || !sameSyncIdentity(source.Entry, current.Entry) {
+	if old != baseline || !sameSyncIdentity(source.Entry, current.Entry) ||
+		current.Expiry != nil && !reflect.DeepEqual(source.Expiry, current.Expiry) {
 		return nil, ErrSyncConflict
 	}
 	if native && current.Revision < math.MaxInt64 {

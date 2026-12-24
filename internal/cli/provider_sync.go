@@ -165,6 +165,7 @@ type ProviderPlan struct {
 	modules    []ModuleMemory
 	database   string
 	portable   PortableSync
+	expiries   map[string]ExpiryStatus
 	storage    string
 	prior      []byte
 }
@@ -286,6 +287,9 @@ func (p *ProviderPlan) review(ctx context.Context, open OpenStore) error {
 		return err
 	}
 	p.portable, err = reviewedCopies(ctx, p.prefs, db)
+	if err == nil && !p.dotfiles {
+		p.expiries = MemoryExpiries(ctx, p.prefs, slices.Concat(p.portable.Notes, p.portable.incoming))
+	}
 	return err
 }
 
@@ -387,12 +391,12 @@ func (p *ProviderPlan) Customise(choices map[string]service.DeliveryFilter) erro
 func (p *ProviderPlan) candidates() map[string]ModuleMemory {
 	items := make(map[string]ModuleMemory)
 	for _, n := range slices.Concat(p.portable.Notes, p.portable.incoming) {
-		if portableCandidate(n) {
+		if !p.expiries[n.ID].Withheld && portableCandidate(n) {
 			items[n.ID] = ModuleMemory{Note: n}
 		}
 	}
 	for _, n := range p.modules {
-		if portableCandidate(n.Note) {
+		if n.Note.Expiry == nil && portableCandidate(n.Note) {
 			items[n.key()] = n
 		}
 	}
@@ -715,7 +719,7 @@ func (p *ProviderPlan) install(ctx context.Context, prefs config.Settings, open 
 	if err != nil || !reflect.DeepEqual(p.modules, modules) {
 		return errors.New("module selection changed, review again")
 	}
-	if err = a.setRecords(p.portable.Notes, modules); err != nil {
+	if err = a.setRecords(activeMemories(ctx, prefs, p.portable.Notes), modules); err != nil {
 		return err
 	}
 	if err = p.portable.Apply(ctx, db); err != nil {
@@ -782,7 +786,7 @@ func (a *providerAccess) publish(
 	if err != nil {
 		return err
 	}
-	if err = a.setRecords(batch.Notes, modules); err != nil {
+	if err = a.setRecords(activeMemories(ctx, prefs, batch.Notes), modules); err != nil {
 		return err
 	}
 	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, deliveryLock)

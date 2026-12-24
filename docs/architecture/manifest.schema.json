@@ -1,5 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "shortRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!refs/|HEAD$|-)(?!.*\\.\\.)[^ ~^:?*\\[\\\\\\x00-\\x1f\\x7f]+$"
+    }
+  },
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -130,6 +138,29 @@
             "type": "string",
             "pattern": "\\S"
           },
+          "expiry": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "generation": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$"
+              },
+              "at": { "type": "string", "format": "date-time" },
+              "release": { "$ref": "#/$defs/shortRef" },
+              "branch": { "$ref": "#/$defs/shortRef" },
+              "target": { "$ref": "#/$defs/shortRef" }
+            },
+            "dependentRequired": {
+              "branch": ["target"],
+              "target": ["branch"]
+            },
+            "oneOf": [
+              { "required": ["at"] },
+              { "required": ["release"] },
+              { "required": ["branch", "target"] }
+            ]
+          },
           "extensions": {
             "type": "object",
             "additionalProperties": {
@@ -147,6 +178,14 @@
           "revision"
         ],
         "allOf": [
+          {
+            "if": { "required": ["expiry"] },
+            "then": {
+              "properties": { "kind": { "const": "note" } },
+              "if": { "properties": { "expiry": { "not": { "required": ["at"] } } } },
+              "then": { "properties": { "scope": { "required": ["project"] } } }
+            }
+          },
           {
             "if": {
               "properties": {

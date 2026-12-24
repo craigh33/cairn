@@ -39,6 +39,15 @@ func TestThreeWayMemory(t *testing.T) {
 	if _, err = blocked.ResolveMemory(&source.Content); err == nil {
 		t.Fatal("review bypassed restriction")
 	}
+	source.Targets = nil
+	local.Expiry = &models.Expiry{At: "2031-02-01T15:00:00Z"}
+	expiry, err := service.CompareMemory(source, local, same.Next, "")
+	if err != nil || !expiry.Blocked || expiry.Change != nil {
+		t.Fatal("refresh discarded expiry", err)
+	}
+	if _, err = expiry.ResolveMemory(&source.Content); err == nil {
+		t.Fatal("resolution discarded expiry")
+	}
 }
 
 func TestLegacyMemoryAgreement(t *testing.T) {

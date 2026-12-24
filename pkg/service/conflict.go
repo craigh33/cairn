@@ -45,6 +45,11 @@ func CompareMemory(source, local models.Memory, prior Agreement, legacy string) 
 		c.Blocked = true
 		return c, nil
 	}
+	if key != prior.Accepted && local.Expiry != nil && !reflect.DeepEqual(local.Expiry, source.Expiry) {
+		c.Reason = "review the local expiry before changing this condition"
+		c.Blocked = true
+		return c, nil
+	}
 	// A checkout can move back to a matching version and then replay an
 	// obsolete edit. Check its revision before accepting matching content.
 	if c.staleRevision(key, legacy) {

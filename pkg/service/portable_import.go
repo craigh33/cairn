@@ -3,6 +3,7 @@ package service
 import (
 	"crypto/sha256"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/craigh33/cairn/pkg/models"
@@ -86,7 +87,8 @@ func SamePortablePolicy(old, current models.Entry) bool {
 }
 
 func sameActivation(a, b models.Entry) bool {
-	return a.Scope == b.Scope && a.Kind == b.Kind && a.Activation == b.Activation && slices.Equal(a.Targets, b.Targets)
+	return a.Scope == b.Scope && a.Kind == b.Kind && a.Activation == b.Activation &&
+		reflect.DeepEqual(a.Expiry, b.Expiry) && slices.Equal(a.Targets, b.Targets)
 }
 
 func sameRestrictions(a, b models.Entry) bool {

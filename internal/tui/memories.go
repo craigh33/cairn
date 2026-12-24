@@ -23,14 +23,14 @@ import (
 )
 
 func (m *Model) searchNotes(query string) tea.Cmd {
-	return m.readNotes("", query)
+	return m.readNotes("", query, false)
 }
 
 func (m *Model) moduleMemories(key string) tea.Cmd {
-	return m.readNotes(key, "")
+	return m.readNotes(key, "", false)
 }
 
-func (m *Model) readNotes(module, query string) tea.Cmd {
+func (m *Model) readNotes(module, query string, archive bool) tea.Cmd {
 	prefs, open := m.prefs, m.open
 	return m.run("Loading memories", false, func(ctx context.Context) result {
 		db, err := open(ctx, prefs.Config)
@@ -56,6 +56,7 @@ func (m *Model) readNotes(module, query string) tea.Cmd {
 				ui.status = "Skills unavailable · Showing memories only"
 			}
 			ui.noteModule = module
+			ui.archive = archive
 			ui.query = query
 		})
 	})
@@ -263,6 +264,9 @@ func scopeLabel(scope models.Scope) string {
 }
 
 func (m *Model) inModule(id string) bool {
+	if m.delivery[id].Expiry.Withheld != m.archive {
+		return false
+	}
 	if m.noteModule == "" {
 		return true
 	}
@@ -321,6 +325,8 @@ const wideMemories = 120
 
 func (m *Model) memoryRows() []row {
 	switch m.page {
+	case expiryPage:
+		return m.expiryRows()
 	case memoryActions:
 		return m.memoryActionRows()
 	case memoryHistory:
@@ -329,6 +335,9 @@ func (m *Model) memoryRows() []row {
 		return m.revisionActions()
 	}
 	rows := m.noteRows()
+	if m.archive {
+		return rows
+	}
 	switch {
 	case m.query != "" && m.noteModule == "" && m.noteProvider == "":
 		for _, skill := range m.searchSkills {
@@ -357,6 +366,13 @@ func (m *Model) memoryActionRows() []row {
 	if m.actionGroup {
 		return []row{{label: "Expand sources", open: func() tea.Cmd { m.returnPage(); return m.noteKey("g") }}}
 	}
+	if m.archive {
+		return []row{
+			{label: expiryPage, open: m.openExpiry},
+			{label: "History", open: m.openMemoryHistory},
+			{label: "Retire from my library", open: m.retireNote},
+		}
+	}
 	editLabel, deleteLabel, shareLabel := "Edit memory", "Remove on this machine", "Share a copy"
 	if m.actionExternal {
 		editLabel, deleteLabel, shareLabel = "Correct privately", "Exclude", "Copy to Local"
@@ -369,6 +385,7 @@ func (m *Model) memoryActionRows() []row {
 		{label: deleteLabel, open: func() tea.Cmd { m.returnPage(); return m.removeNote() }},
 	}
 	if m.actionOwned {
+		rows = append(rows, row{label: expiryPage, hint: "Set or change the end condition", open: m.openExpiry})
 		rows = append(rows, row{label: "Retire from my library", hint: "All synced machines", open: m.retireNote})
 	}
 	return rows
@@ -386,6 +403,9 @@ func (m *Model) memoryRow(r row) (row, string) {
 		storage = "Module " + note.ID[:strings.LastIndex(note.ID, "/")]
 	}
 	meta := "Source " + note.Source.Tool + " · " + storage
+	if d.Expiry.Reason != "" {
+		meta = d.Expiry.Reason + " · " + meta
+	}
 	if d.Pending {
 		meta = "Module change pending review · " + meta
 	}
@@ -526,6 +546,9 @@ func describeSources(
 	for _, n := range sources {
 		d := delivery[n.ID]
 		fmt.Fprintf(b, "Source %s · revision %d\n", n.Source.Tool, n.Revision)
+		if n.Expiry != nil {
+			fmt.Fprintln(b, expiryLabel(*n.Expiry)+" · "+d.Expiry.Reason)
+		}
 		if i := strings.LastIndexByte(n.ID, '/'); i >= 0 {
 			fmt.Fprintf(b, "Module %s · Local snapshot\n", n.ID[:i])
 			if d.Pending {

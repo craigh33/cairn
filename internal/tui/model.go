@@ -89,6 +89,7 @@ const advanced = "Settings & tools"
 
 type memoryList struct {
 	revisions    cli.MemoryHistory
+	archive      bool
 	expanded     bool
 	noteProvider string
 	delivery     map[string]cli.MemoryDelivery
@@ -132,6 +133,7 @@ type Model struct {
 	reviewHint                  string
 	shareVault                  cli.VaultPlan
 	shareNote                   models.Memory
+	expiryNote                  models.Memory
 	syncEnabled                 bool
 	actionGroup, actionExternal bool
 	actionOwned                 bool
@@ -748,6 +750,7 @@ func (m *Model) enter() tea.Cmd {
 	case home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
 		memoryHistory, revisionOptions,
 		healthPage, healthItems, healthReview,
+		expiryPage,
 		comparePage,
 		comparePick,
 		compareItems,
@@ -811,6 +814,9 @@ func (m *Model) enter() tea.Cmd {
 }
 
 func (m *Model) noteKey(key string) tea.Cmd {
+	if m.archive && key != "g" {
+		return nil
+	}
 	switch key {
 	case "v":
 		return m.suggestMemory()

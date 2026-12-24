@@ -216,7 +216,7 @@ func (a *providerAccess) recall(
 			local = append(local, n.Note)
 		}
 	}
-	copies := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, local)
+	copies := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, activeMemories(ctx, prefs, local))
 	type result struct {
 		agentNote
 

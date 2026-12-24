@@ -121,7 +121,7 @@ func (m *Model) rows() []row {
 		return m.managedRows()
 	case share, guidance, targets, choose, destinations:
 		return m.providerRows()
-	case notes, memoryActions, memoryHistory, revisionOptions:
+	case notes, memoryActions, memoryHistory, revisionOptions, expiryPage:
 		return m.memoryRows()
 	case adopt:
 		return m.adoptionRows()
@@ -389,6 +389,9 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 func (m *Model) contextFooter() string {
 	switch m.page {
 	case notes:
+		if m.archive {
+			return "Enter Review   / Filter   Esc Back"
+		}
 		if m.noteModule != "" && m.noteModule != "local" {
 			return "Enter View   e Correct   d Exclude   s Copy to Local   / Filter   Esc"
 		}
@@ -459,7 +462,7 @@ func (m *Model) pageFooter() string {
 				return "Enter " + action + "  ↑↓ Scroll  Esc"
 			}
 		}
-	case comparePage, comparePick, compareItems, healthPage, healthItems, healthReview:
+	case comparePage, comparePick, compareItems, healthPage, healthItems, healthReview, expiryPage:
 		return "↑↓ Move  Enter Open  Esc Back"
 	case agentsPage, agentPage, agentItems:
 		return m.agentFooter()
@@ -864,6 +867,9 @@ func (m *Model) emptyList() string {
 		return "No preferences yet.\nPress o for portable copies or\np for personal defaults."
 	}
 	if m.page == notes {
+		if m.archive {
+			return "No archived memories"
+		}
 		if m.noteProvider != "" {
 			return "No saved notes here. Press i for Providers."
 		}

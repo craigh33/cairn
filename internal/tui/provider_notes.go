@@ -72,6 +72,8 @@ func (m *Model) libraryTitle() string {
 	title := m.page
 	if m.page == notes {
 		switch {
+		case m.archive:
+			title = archivePage + " · Local"
 		case m.noteModule == cli.LocalModule:
 			title += " · local · Your writable notes"
 		case m.noteModule != "":
