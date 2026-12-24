@@ -129,6 +129,7 @@ type Model struct {
 	switcher                    switchState
 	repair                      cli.ProjectSetup
 	binding                     cli.ProjectBinding
+	earlierHandoff              bool
 	weather                     hillWeather
 	adoption                    cli.Adoption
 	overview                    []string

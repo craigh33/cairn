@@ -56,6 +56,7 @@ const (
 	fileChanged     = "changed"
 	fileUnavailable = "unavailable"
 	projectPrevious = "previous"
+	projectLegacy   = "legacy-approval"
 	projectReplaced = "changed-checkout"
 	projectStorage  = "changed-storage"
 )
@@ -99,11 +100,21 @@ func (w Workspace) connectionState(prefs config.Settings, grant projectGrant) st
 		return projectPrevious
 	}
 	hint := w.checkoutHint(prefs)
+	different := hint.Project != "" && hint.Checkout != grant.checkout
+	if different {
+		dir, issue := filesystem.DirectoryID(w.Repo)
+		if issue != nil {
+			return fileUnavailable
+		}
+		if hint.Checkout != dir {
+			return projectReplaced
+		}
+	}
 	switch {
-	case hint.Project != "" && hint.Checkout != grant.checkout:
-		return projectReplaced
 	case hint.Project != "" && hint.Storage != grant.storage:
 		return projectStorage
+	case different:
+		return projectLegacy
 	case found:
 		return fileChanged
 	default:
@@ -175,6 +186,8 @@ func (p ProjectSetup) Attention() string {
 	switch p.State {
 	case projectPrevious:
 		return "Review access before returning to " + p.Project + "."
+	case projectLegacy:
+		return "After upgrading, approve project access again in Switch agent."
 	case projectReplaced:
 		return "Checkout replaced. Review access in Switch agent."
 	case projectStorage:

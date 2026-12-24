@@ -167,6 +167,68 @@ func TestProjectChoice(t *testing.T) {
 	}
 }
 
+func TestProjectAccess(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "setup", "codex:capture", "--project", "garden", "--apply")
+	if got := runProject(t, 0, "project", "separate"); !strings.Contains(got, "Pause existing access for garden") {
+		t.Fatal(got)
+	}
+	approvedSource(t, "project", "separate")
+	requireGrantOff(t, repo)
+	bind, err := cli.PrepareProjectBinding(t.Context(), "bind", "garden")
+	if err != nil || !strings.Contains(bind.Summary(), "Resume existing access for garden") ||
+		!strings.Contains(bind.Summary(), "codex · capture") {
+		t.Fatal(bind.Summary(), err)
+	}
+	undo, err := cli.PrepareProjectBinding(t.Context(), "undo", "")
+	if err != nil || !strings.Contains(undo.Summary(), "codex · capture") {
+		t.Fatal(undo.Summary(), err)
+	}
+	receipts, err := filepath.Glob(filepath.Join(home, ".local/state/cairn/recall/*.txt.codex"))
+	if err != nil || len(receipts) != 1 {
+		t.Fatal(receipts, err)
+	}
+	if err = os.WriteFile(receipts[0], []byte("off"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if bind.Apply(t.Context()) == nil || undo.Apply(t.Context()) == nil {
+		t.Fatal("accepted stale startup approval")
+	}
+	requireGrantOff(t, repo)
+	stale := reviewedSource(t, "project", "bind", "garden")
+	if err = os.Remove(receipts[0]); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 1, stale...)
+	approvedSource(t, "project", "bind", "garden")
+	if state := projectStatus(t); !state.Access || state.Agents[0].Startup {
+		t.Fatal(state)
+	}
+}
+
+func TestProjectSeparate(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	first := filepath.Join(home, "garden-demo")
+	second := filepath.Join(repo, "demo")
+	for _, folder := range []string{first, second} {
+		sourceGit(t, home, "init", "--template=", "-b", "main", folder)
+	}
+	t.Chdir(first)
+	label := projectStatus(t).Project
+	runProject(t, 0, "memory", "add", "--project", label, "Private decision")
+	t.Chdir(second)
+	if got := projectStatus(t).Project; got != label {
+		t.Fatal("expected matching inferred names", got, label)
+	}
+	approvedSource(t, "project", "separate")
+	runProject(t, 0, "setup", "codex:memory", "--apply")
+	if got := runProject(t, 0, "agent", "search", "decision"); strings.Contains(got, "Private decision") {
+		t.Fatal("separate project reused the other checkout's scope")
+	}
+}
+
 func TestProjectRemotes(t *testing.T) {
 	home, repo := projectHome(t)
 	stale := reviewedSource(t, "project", "bind", "garden")

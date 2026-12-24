@@ -10,7 +10,41 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/service"
 )
+
+func TestProjectRows(t *testing.T) {
+	s, _, _ := syncedSwitch(t)
+	s.press('m')
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "recall", "*.txt"))
+	if err != nil || len(files) != 1 {
+		t.Fatal("missing approval", err)
+	}
+	db := importStore(t)
+	older := service.Handoff{Revision: 1, Text: "Check the old migration"}
+	if err = db.SaveHandoff(t.Context(), "recall/"+filepath.Base(files[0]), older); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.model.Init())
+	s.press(tea.KeyPgDown)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Review earlier handoff")
+	if strings.Contains(s.model.View().Content, older.Text) {
+		t.Fatal("displayed a handoff before review")
+	}
+	s.press(tea.KeyPgDown)
+	s.show("› Review earlier handoff")
+	s.complete(s.press(tea.KeyEnter))
+	s.show(older.Text)
+}
 
 func TestOpenProjectBinding(t *testing.T) {
 	s, home := fresh(t)

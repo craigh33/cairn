@@ -13,14 +13,21 @@ import (
 const projectRecognition = "Project recognition"
 
 func (m *Model) openProjectBinding() tea.Cmd {
+	setup, open := m.repair, m.open
 	return m.run("Checking this checkout", false, func(ctx context.Context) result {
 		binding, err := cli.PrepareProjectBinding(ctx, "status", "")
+		var earlier bool
+		if err == nil && setup.Access && setup.Project == binding.Project {
+			text, readErr := setup.ReadLegacyHandoff(ctx, open)
+			earlier = readErr == nil && text != ""
+		}
 		return result{apply: func(ui *Model) {
 			if err != nil {
 				ui.show(projectRecognition, err.Error())
 				return
 			}
 			ui.binding = binding
+			ui.earlierHandoff = earlier
 			ui.goTo(projectRecognition)
 		}}
 	})
@@ -88,6 +95,23 @@ func (m *Model) projectRows() []row {
 		m.show(projectRecognition, p.Summary())
 		return nil
 	}})
+	if m.earlierHandoff {
+		rows = append(
+			rows,
+			row{label: "Review earlier handoff", hint: "Before upgrade · private", open: func() tea.Cmd {
+				setup, open := m.repair, m.open
+				return m.run("Checking earlier handoff", false, func(ctx context.Context) result {
+					text, err := setup.ReadLegacyHandoff(ctx, open)
+					return result{err: err, apply: func(ui *Model) {
+						ui.show(
+							"Earlier handoff · "+setup.Project,
+							"Saved at this path before the upgrade. Verify the checkout before using it.\n\n"+text,
+						)
+					}}
+				})
+			}},
+		)
+	}
 	if p.Bound || p.Skipped {
 		return rows
 	}

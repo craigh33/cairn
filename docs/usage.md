@@ -292,7 +292,7 @@ Run Cairn inside the Git checkout and open **Project recognition** on Overview. 
 
 Once confirmed, the terminal uses this project for new memories and manual scans in this checkout. **Settings → Default project** still applies elsewhere. Press **p** on Overview to see the current choice.
 
-To change a saved choice, open **Project recognition → Undo project choice**. Check which local permissions this will turn off and whether an older approval on this checkout will resume. The portable fingerprint stays available to other checkouts.
+Check the preview before changing projects. It lists any access, startup or capture permissions that will pause or resume on this checkout. Use **Project recognition → Undo project choice** to remove the saved choice. The portable fingerprint stays available to other checkouts.
 
 From a shell, run `cairn project status` and then `cairn project bind` to review a suggestion, or `cairn project bind garden` to choose a name. The other actions are `cairn project separate`, `cairn project skip` and `cairn project undo`. Repeat the reviewed command with `--approve CODE` from its preview.
 
@@ -356,6 +356,8 @@ Reopen **Switch agent** to review a previous project, a replacement checkout or 
 **Any process able to run Cairn in the approved checkout can search, add and correct eligible project notes, including future ones. It can read, replace or clear the handoff.** A hosted model may receive queries and results. Review the checkout and shell permissions before approval.
 
 **Reconnecting after an upgrade?** Run `cairn agent status` in the checkout. Older approvals, a replacement checkout at the same path or a change of database can leave access off. Review the project in **Switch agent** and choose memory access again. Enable startup or capture separately for each agent that needs it. Your notes stay in their original database.
+
+After reapproving the same project at the same path, open **Project recognition → Review earlier handoff** to read a summary saved before 0.5. Earlier versions identified the checkout by path alone. Check that the summary still applies before saving a new handoff. Agents and startup hooks never receive the old summary automatically.
 
 The `agent` commands exclude personal notes, subdirectory notes, restricted targets and detected secrets. Secret detection is best effort. These limits do not restrict other shell commands. Keep a trusted `cairn` on the agent’s PATH and grant permission to run it.
 

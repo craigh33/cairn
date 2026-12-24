@@ -17,6 +17,7 @@ import (
 	"github.com/craigh33/cairn/internal/gittransport"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const (
@@ -68,6 +69,7 @@ type ProjectBinding struct {
 	Project    string   `json:"project,omitempty"`
 	Suggested  string   `json:"suggested,omitempty"`
 	Reason     string   `json:"reason"`
+	Access     string   `json:"access,omitempty"`
 	Code       string   `json:"approval,omitempty"`
 	Candidates []string `json:"candidates,omitempty"`
 	Matches    []string `json:"matches,omitempty"`
@@ -98,6 +100,9 @@ func PrepareProjectBinding(ctx context.Context, action, project string) (Project
 	}
 	p.local = filesystem.NewPlan(prefs.PrivateDir)
 	p.library = filesystem.NewPlan(w.Root)
+	if prefs.Machine.Repository == w.Repo {
+		w.Project = prefs.Machine.Project
+	}
 	grant, err := w.grant(prefs)
 	if err != nil {
 		return p, err
@@ -114,27 +119,34 @@ func PrepareProjectBinding(ctx context.Context, action, project string) (Project
 	p.Project = w.Project
 	if p.Bound {
 		p.Project = choice.Project
-	} else if prefs.Machine.Repository == w.Repo {
-		p.Project = prefs.Machine.Project
 	}
-	review, err := p.reviewProject(ctx, w, prefs)
+	current := p.Project
+	review, err := p.reviewProject(ctx, w, prefs, grant.checkout)
 	if err != nil || action == cmdStatus {
 		return p, err
 	}
-	if err = p.stageChoice(w, grant, old); err != nil {
+	baselines, err := p.stageChoice(w, grant, old, prefs, current)
+	if err != nil {
 		return p, err
 	}
 	changes := p.local.Preview()
-	var baselines [][]byte
 	for _, file := range changes {
 		before, _ := p.local.Baseline(file.Path)
 		baselines = append(baselines, before)
 	}
-	p.Code = digestJSON([]any{w.Repo, grant.checkout, grant.storage, prefs.Machine, p, old, review, changes, baselines, p.library.Preview()})[:16]
+	p.Code = digestJSON([]any{
+		w.Repo, grant.checkout, grant.storage, prefs.Machine, prefs.Portable.Providers,
+		p, old, review, changes, baselines, p.library.Preview(),
+	})[:16]
 	return p, ctx.Err()
 }
 
-func (p *ProjectBinding) reviewProject(ctx context.Context, w Workspace, prefs config.Settings) (string, error) {
+func (p *ProjectBinding) reviewProject(
+	ctx context.Context,
+	w Workspace,
+	prefs config.Settings,
+	checkout string,
+) (string, error) {
 	switch p.Action {
 	case projectUndo:
 		return "", p.undo(w, prefs)
@@ -178,8 +190,8 @@ func (p *ProjectBinding) reviewProject(ctx context.Context, w Workspace, prefs c
 		err = p.bind(m, raw, sources)
 	case projectSeparate:
 		current := p.Project
-		p.Project = w.Project
-		for slices.Contains(p.Candidates, p.Project) || prefs.Machine.Project == p.Project || p.Bound && p.Project == current {
+		p.Project = "project-" + models.StableID("separate", models.Scope{}, w.Repo+"\x00"+checkout)
+		for slices.Contains(p.Candidates, p.Project) || prefs.Machine.Project == p.Project || p.Project == current {
 			p.Project = "project-" + models.StableID("separate", models.Scope{}, w.Repo+"\x00"+p.Project)
 		}
 		p.Reason = "Use a separate project on this machine. Keep the portable project identities unchanged."
@@ -253,7 +265,9 @@ func (p *ProjectBinding) bind(m models.Manifest, raw []byte, sources gittranspor
 	return p.library.Add(models.File{Path: "cairn.json", Data: append(data, '\n')}, raw)
 }
 
-func (p *ProjectBinding) stageChoice(w Workspace, grant projectGrant, old []byte) error {
+func (p *ProjectBinding) stageChoice(
+	w Workspace, grant projectGrant, old []byte, prefs config.Settings, current string,
+) ([][]byte, error) {
 	next := projectChoice{Checkout: grant.checkout, Storage: grant.storage}
 	switch p.Action {
 	case projectBind, projectSeparate:
@@ -265,9 +279,42 @@ func (p *ProjectBinding) stageChoice(w Workspace, grant projectGrant, old []byte
 	}
 	data, err := json.Marshal(next)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return p.local.Add(models.File{Path: w.projectFile(), Data: data}, old)
+	if err = p.local.Add(models.File{Path: w.projectFile(), Data: data}, old); err != nil {
+		return nil, err
+	}
+	resume := current != w.Project && (p.Action == projectUndo || next.Project == w.Project)
+	pause := current == w.Project && next.Project != "" && next.Project != w.Project
+	if prefs.Machine.Repository != w.Repo || (!resume && !pause) {
+		return nil, nil
+	}
+	raw, _, err := p.local.ReadLimit(w.accessFile(), setupFileLimit)
+	if err != nil || !bytes.Equal(raw, grant.access) {
+		return [][]byte{raw}, err
+	}
+	p.Access = "Pause existing access for " + w.Project + "."
+	if resume {
+		p.Access = "Resume existing access for " + w.Project + "."
+	}
+	receipts := [][]byte{raw}
+	for _, tool := range service.ProjectAgents() {
+		mode, _, readErr := p.local.ReadLimit(w.startupFile(tool), setupFileLimit)
+		if readErr != nil {
+			return nil, readErr
+		}
+		receipts = append(receipts, mode)
+		if !slices.Contains(prefs.Portable.Providers, tool) {
+			continue
+		}
+		switch {
+		case bytes.Equal(mode, grant.hook(tool, true)):
+			p.Access += "\n" + tool + " · capture and startup"
+		case bytes.Equal(mode, grant.hook(tool, false)):
+			p.Access += "\n" + tool + " · startup"
+		}
+	}
+	return receipts, nil
 }
 
 func (p *ProjectBinding) undo(w Workspace, prefs config.Settings) error {
@@ -277,12 +324,6 @@ func (p *ProjectBinding) undo(w Workspace, prefs config.Settings) error {
 	p.Reason = "Forget this choice on this machine. Portable matches stay available."
 	if !p.Bound {
 		return nil
-	}
-	if prefs.Machine.Repository == w.Repo && prefs.Machine.Project != "" && prefs.Machine.Project != p.Project {
-		w.Project = prefs.Machine.Project
-		if grant, err := w.grant(prefs); err == nil && w.connectionState(prefs, grant) == projectPrevious {
-			p.Reason += " Resume existing access for " + w.Project + "."
-		}
 	}
 	w.Project = p.Project
 	grant, err := w.grant(prefs)
@@ -303,6 +344,9 @@ func (p *ProjectBinding) undo(w Workspace, prefs config.Settings) error {
 // Summary explains recognition and the separate access review without exposing a URL or path.
 func (p *ProjectBinding) Summary() string {
 	lines := []string{"Project · " + p.Project, p.Reason}
+	if p.Access != "" {
+		lines = append(lines, p.Access)
+	}
 	switch p.Action {
 	case cmdStatus:
 		switch {
@@ -322,8 +366,13 @@ func (p *ProjectBinding) Summary() string {
 		if p.library != nil && len(p.library.Paths()) > 0 {
 			lines = append(lines, "Save the project name and remote fingerprint in .cairn for other machines.")
 		}
-		lines = append(lines, "No new agent access. Existing approvals stay with their original project and checkout.",
-			"Review access separately with cairn setup.")
+		if p.Access == "" {
+			lines = append(
+				lines,
+				"No new agent access. Existing approvals stay with their original project and checkout.",
+				"Review access separately with cairn setup.",
+			)
+		}
 	}
 	return strings.Join(lines, "\n")
 }
