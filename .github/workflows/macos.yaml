@@ -1,0 +1,41 @@
+name: macOS
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/macos.yaml
+      - go.mod
+      - go.sum
+      - cmd/**
+      - db/**
+      - docs/images/**
+      - internal/**
+      - pkg/**
+      - scripts/check_archives.py
+      - scripts/check_memories.py
+
+permissions:
+  contents: read
+
+jobs:
+  native-install:
+    name: native-install (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check native SQLite paths
+        run: go test ./internal/repository/sqlite
+      - name: Check first launch, project switching and sharing on macOS
+        run: go test ./internal/tui ./internal/cli ./pkg/provider/claude -run 'Test(Auto|Adoption|Managed|InstallFromKeg|Share|MemoryRoots|SyncTopics|DefaultStart|Switch|ProjectMemoryAccess)'
+      - name: Build native executable
+        run: go build -o cairn-native ./cmd
+      - name: Install, remove the original and use SQLite
+        run: python3 scripts/check_archives.py --binary cairn-native
