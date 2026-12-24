@@ -101,7 +101,7 @@ func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
 	return s.save(ctx, changes, nil)
 }
 
-func (s *Notes) save(ctx context.Context, changes []service.Change, retired map[string]models.Retirement) error {
+func (s *Notes) save(ctx context.Context, changes []service.Change, retired map[string]retirementChange) error {
 	if s.BeforeWrite != nil && len(changes)+len(retired) > 0 {
 		ids := make([]string, 0, len(changes))
 		for id := range retired {

@@ -199,15 +199,6 @@ func (r *refresh) compareSources(ctx context.Context, prefs config.Settings, pre
 	if err != nil {
 		return err
 	}
-	if !preview && r.workspace.Project == "" {
-		for _, record := range r.comparisons.retired {
-			if record.Pending != "" {
-				if err = publishRetirement(ctx, prefs, r.db, record); err != nil {
-					return err
-				}
-			}
-		}
-	}
 	if err = r.portable(ctx, prefs); err != nil {
 		return err
 	}
@@ -260,7 +251,9 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		return ctx.Err()
 	}
 	if raw == nil {
-		return r.initialise(plan, prefs)
+		if err = r.initialise(plan, prefs); err != nil {
+			return err
+		}
 	}
 	if err = r.applyRetirements(ctx, manifest.Retired); err != nil {
 		return err
@@ -283,7 +276,7 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		}
 		r.Portable++
 	}
-	return nil
+	return r.reconcileRetirements(ctx, prefs, manifest)
 }
 
 func (r *refresh) initialise(plan *filesystem.Plan, prefs config.Settings) error {

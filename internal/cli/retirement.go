@@ -126,14 +126,10 @@ func (p Retirement) copies(prefs config.Settings, store string) (Retirement, err
 	}
 	for _, prior := range m.Retired {
 		if prior.ID == p.ID {
-			marker := &p.record.Marker
-			if prior.ScopeID != marker.ScopeID {
-				return p, errors.New("retirement scope changed, review again")
+			p.record.Marker, err = p.record.Marker.Merge(prior)
+			if err != nil {
+				return p, err
 			}
-			marker.Revision = max(marker.Revision, prior.Revision)
-			marker.Fingerprints = append(marker.Fingerprints, prior.Fingerprints...)
-			slices.Sort(marker.Fingerprints)
-			marker.Fingerprints = slices.Compact(marker.Fingerprints)
 		}
 	}
 	p.record.ManagedPath, p.record.ManagedHash, err = dotfiles.RetiredCopy(plan, m, p.record.Marker)
@@ -224,9 +220,18 @@ func publishRetirement(
 	db *repository.Notes,
 	r repository.Retirement,
 ) error {
+	if err := profile().CheckPath(prefs.Config.Root); err != nil {
+		return err
+	}
 	storage, err := syncStorage(prefs)
-	if err != nil || storage != r.Pending {
+	if err != nil || r.Pending != "" && storage != r.Pending {
 		return errors.New("retired locally, reconnect the original library and retry cairn sync")
+	}
+	if r.Pending == "" {
+		r.Pending = storage
+		if err = db.QueueRetirement(ctx, r); err != nil {
+			return err
+		}
 	}
 	backup := filepath.Join(prefs.PrivateDir, "backups")
 	if err = dotfiles.PublishRetirement(prefs.Config.Root, backup, r.Marker, r.ManagedPath, r.ManagedHash); err != nil {
@@ -239,11 +244,19 @@ const retiredSource = "source changed after retirement, review it and save a sep
 
 func (r *refresh) applyRetirements(ctx context.Context, markers []models.Retirement) error {
 	scope := models.StableID("retired", models.Scope{Project: r.workspace.Project}, "")
+	var updates []models.Retirement
 	for _, m := range markers {
 		if r.workspace.Project != "" && m.ScopeID != scope {
 			continue
 		}
-		if _, done := r.comparisons.retired[m.ID]; done {
+		if prior, done := r.comparisons.retired[m.ID]; done {
+			merged, err := prior.Marker.Merge(m)
+			if err != nil {
+				return err
+			}
+			updates = append(updates, merged)
+			prior.Marker = merged
+			r.comparisons.retired[m.ID] = prior
 			continue
 		}
 		current := r.byID[m.ID]
@@ -267,6 +280,40 @@ func (r *refresh) applyRetirements(ctx context.Context, markers []models.Retirem
 			delete(r.byID, m.ID)
 			delete(r.paths, current.Path)
 			r.Retired++
+		}
+	}
+	if !r.comparisons.preview && len(updates) > 0 {
+		return r.db.RestoreMemories(ctx, nil, updates)
+	}
+	return ctx.Err()
+}
+
+func (r *refresh) reconcileRetirements(ctx context.Context, prefs config.Settings, manifest models.Manifest) error {
+	if r.comparisons.preview || r.workspace.Project != "" || len(r.comparisons.retired) == 0 {
+		return ctx.Err()
+	}
+	replay := map[string]bool{}
+	for _, m := range manifest.Retired {
+		current := r.comparisons.retired[m.ID].Marker
+		replay[m.ID] = current.Revision != m.Revision || !slices.Equal(current.Fingerprints, m.Fingerprints)
+	}
+	for _, entry := range manifest.Entries {
+		replay[entry.ID] = entry.Kind == models.Note
+	}
+	plan := filesystem.NewPlan(prefs.Config.Root)
+	for id, record := range r.comparisons.retired {
+		if record.Pending == "" {
+			if !replay[id] {
+				continue
+			}
+			var err error
+			record.ManagedPath, record.ManagedHash, err = dotfiles.RetiredCopy(plan, manifest, record.Marker)
+			if err != nil {
+				continue
+			}
+		}
+		if err := publishRetirement(ctx, prefs, r.db, record); err != nil {
+			return err
 		}
 	}
 	return ctx.Err()

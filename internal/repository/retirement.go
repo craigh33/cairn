@@ -164,6 +164,10 @@ func retire(ctx context.Context, tx *sql.Tx, r Retirement, current models.Memory
 	return nil
 }
 
+type retirementChange struct {
+	prior, next models.Retirement
+}
+
 // RestoreMemories applies a complete backup atomically without resurrecting a retired identity.
 func (s *Notes) RestoreMemories(ctx context.Context, changes []service.Change, markers []models.Retirement) error {
 	retired, err := s.Retirements(ctx)
@@ -179,16 +183,44 @@ func (s *Notes) RestoreMemories(ctx context.Context, changes []service.Change, m
 			return errors.New("backup contains a different version of a retired memory, review it first")
 		}
 	}
-	withdraw := map[string]models.Retirement{}
+	withdraw := map[string]retirementChange{}
 	for _, m := range markers {
-		if _, done := retired[m.ID]; !done {
-			withdraw[m.ID] = m
+		prior := retired[m.ID].Marker
+		if prior.ID != "" {
+			m, err = prior.Merge(m)
+			if err != nil {
+				return err
+			}
+			if m.Revision == prior.Revision && slices.Equal(m.Fingerprints, prior.Fingerprints) {
+				continue
+			}
 		}
+		withdraw[m.ID] = retirementChange{prior: prior, next: m}
+	}
+	if len(keep)+len(withdraw) == 0 {
+		return ctx.Err()
 	}
 	return s.save(ctx, keep, withdraw)
 }
 
-func restoreRetirement(ctx context.Context, tx *sql.Tx, m models.Retirement) error {
+func restoreRetirement(ctx context.Context, tx *sql.Tx, change retirementChange) error {
+	m := change.next
+	if change.prior.ID != "" {
+		before, err := json.Marshal(change.prior)
+		if err != nil {
+			return err
+		}
+		after, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, "UPDATE cairn_retirements SET marker=$1 WHERE id=$2 AND marker=$3",
+			string(after), m.ID, string(before))
+		if err != nil || checkWrite(result) != nil {
+			return errors.New("memory retirement changed, review again")
+		}
+		return nil
+	}
 	var payload string
 	var n models.Memory
 	err := tx.QueryRowContext(ctx, "SELECT payload FROM cairn_notes WHERE id=$1", m.ID).Scan(&payload)
@@ -205,10 +237,29 @@ func restoreRetirement(ctx context.Context, tx *sql.Tx, m models.Retirement) err
 	return retire(ctx, tx, Retirement{Marker: m}, n, false)
 }
 
+// QueueRetirement records the exact managed copy to clean up after replaying an older checkout.
+func (s *Notes) QueueRetirement(ctx context.Context, r Retirement) error {
+	raw, err := json.Marshal(r.Marker)
+	if err != nil {
+		return err
+	}
+	res, err := s.DB.ExecContext(ctx, `UPDATE cairn_retirements SET pending=$1,managed_path=$2,managed_hash=$3
+		WHERE id=$4 AND marker=$5 AND pending=''`, r.Pending, r.ManagedPath, r.ManagedHash, r.Marker.ID, string(raw))
+	if err != nil {
+		return failure(ctx)
+	}
+	return checkWrite(res)
+}
+
 // FinishRetirement forgets the private file location only after the checked cleanup succeeds.
 func (s *Notes) FinishRetirement(ctx context.Context, r Retirement) error {
+	raw, err := json.Marshal(r.Marker)
+	if err != nil {
+		return err
+	}
 	res, err := s.DB.ExecContext(ctx, `UPDATE cairn_retirements SET pending='',managed_path='',managed_hash=''
-		WHERE id=$1 AND pending=$2 AND managed_path=$3 AND managed_hash=$4`, r.Marker.ID, r.Pending, r.ManagedPath, r.ManagedHash)
+		WHERE id=$1 AND pending=$2 AND managed_path=$3 AND managed_hash=$4 AND marker=$5`,
+		r.Marker.ID, r.Pending, r.ManagedPath, r.ManagedHash, string(raw))
 	if err != nil {
 		return failure(ctx)
 	}

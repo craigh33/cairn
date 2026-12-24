@@ -80,6 +80,10 @@ func RestoreWithRetirements(
 	if raw == nil {
 		return errors.New("missing backup manifest")
 	}
+	manifest.Retired, err = manifest.MergeRetirements(known)
+	if err != nil {
+		return err
+	}
 	changes := make([]service.Change, 0, len(manifest.Entries))
 	for _, entry := range manifest.Entries {
 		if err := ctx.Err(); err != nil {

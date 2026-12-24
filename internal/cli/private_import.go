@@ -37,11 +37,15 @@ func knownRetirements(ctx context.Context, db *repository.Notes, root string) (m
 		return nil, err
 	}
 	markers := map[string]models.Retirement{}
-	for _, marker := range m.Retired {
-		markers[marker.ID] = marker
-	}
 	for id, r := range records {
 		markers[id] = r.Marker
+	}
+	retired, err := m.MergeRetirements(markers)
+	if err != nil {
+		return nil, err
+	}
+	for _, marker := range retired {
+		markers[marker.ID] = marker
 	}
 	return markers, nil
 }

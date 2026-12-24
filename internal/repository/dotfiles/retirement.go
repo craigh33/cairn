@@ -67,18 +67,13 @@ func PublishRetirement(root, backup string, marker models.Retirement, path, hash
 	if idx >= 0 && m.Retired[idx].ScopeID != marker.ScopeID {
 		return errors.New("retirement scope changed, review again")
 	}
+	if err = checkRetiredPath(m, marker.ID, path); err != nil {
+		return err
+	}
 	if idx >= 0 && m.Retired[idx].Revision == marker.Revision &&
 		slices.Equal(m.Retired[idx].Fingerprints, marker.Fingerprints) {
-		if err = checkRetiredPath(m, marker.ID, path); err != nil {
-			return err
-		}
 		return plan.RemoveChecked(path, hash, dir)
 	}
-	current, digest, err := RetiredCopy(plan, m, marker)
-	if err != nil || current != path || digest != hash {
-		return errors.New("portable memory changed, review it before cleanup")
-	}
-	m.Entries = slices.DeleteFunc(m.Entries, func(e models.Entry) bool { return e.ID == marker.ID })
 	if idx >= 0 {
 		prior := m.Retired[idx]
 		if marker.Revision < prior.Revision ||
@@ -90,6 +85,11 @@ func PublishRetirement(root, backup string, marker models.Retirement, path, hash
 		}
 		m.Retired[idx] = marker
 	} else {
+		current, digest, readErr := RetiredCopy(plan, m, marker)
+		if readErr != nil || current != path || digest != hash {
+			return errors.New("portable memory changed, review it before cleanup")
+		}
+		m.Entries = slices.DeleteFunc(m.Entries, func(e models.Entry) bool { return e.ID == marker.ID })
 		m.Retired = append(m.Retired, marker)
 	}
 	if err = m.Validate(); err != nil {

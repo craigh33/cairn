@@ -2,7 +2,11 @@ package repository_test
 
 import (
 	"encoding/json"
+	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
@@ -103,6 +107,44 @@ func TestClearRetiredHistory(t *testing.T) {
 		Scan(&stream, &count); err != nil || count != 1 ||
 		stream != "team/library" {
 		t.Fatal("cleared the wrong history", err)
+	}
+}
+
+func TestRestoreMemories(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			db := open(t, driver)
+			ctx := t.Context()
+			m := models.Retirement{
+				ID: uuid.NewString(), ScopeID: models.StableID("retired", models.Scope{}, ""),
+				Revision: 1, Fingerprints: []string{strings.Repeat("a", 64)},
+			}
+			r := repository.Retirement{Marker: m, Pending: "active", ManagedPath: "choice.md", ManagedHash: "digest"}
+			if err := db.Retire(ctx, r, models.Memory{}, false); err != nil {
+				t.Fatal(err)
+			}
+			later := m
+			later.Revision = 2
+			later.Fingerprints = []string{strings.Repeat("b", 64)}
+			if err := db.RestoreMemories(ctx, nil, []models.Retirement{later}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.FinishRetirement(ctx, r); err == nil {
+				t.Fatal("a stale publication cleared pending cleanup")
+			}
+			later.ScopeID = models.StableID("retired", models.Scope{Project: "other"}, "")
+			if err := db.RestoreMemories(ctx, nil, []models.Retirement{later}); err == nil {
+				t.Fatal("merged a different scope")
+			}
+			records, err := db.Retirements(ctx)
+			r.Marker.Revision = 2
+			r.Marker.Fingerprints = append(r.Marker.Fingerprints, later.Fingerprints...)
+			if err != nil || !reflect.DeepEqual(records[m.ID], r) {
+				t.Fatal(records[m.ID], err)
+			}
+		})
 	}
 }
 

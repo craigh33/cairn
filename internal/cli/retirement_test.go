@@ -133,6 +133,110 @@ func TestRetirementRestore(t *testing.T) {
 	}
 }
 
+func TestRetirementMerge(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		root := filepath.Join(home, ".cairn")
+		id := strings.Fields(execute(t, testStore, 0, "memory", "add", "First choice"))[0]
+		execute(t, testStore, 0, "memory", "push", id)
+		before := filepath.Join(home, "before")
+		execute(t, testStore, 0, "memory", "backup", before)
+		approvedSource(t, "memory", "retire", id)
+		manifest := filepath.Join(root, "cairn.json")
+		first, err := os.ReadFile(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := filepath.Join(home, "old")
+		t.Run("edited", func(t *testing.T) {
+			privateHome(t)
+			execute(t, testStore, 0, "memory", "restore", before)
+			execute(t, testStore, 0, "memory", "update", "--revision", "1", id, "Independent choice")
+			execute(t, testStore, 0, "memory", "add", "Unaffected")
+			execute(t, testStore, 0, "memory", "backup", old)
+			t.Setenv("CAIRN_ROOT", root)
+			if r := runRefresh(t); len(r.Conflicts) != 1 {
+				t.Fatal(r)
+			}
+			approvedSource(t, "memory", "retire", id)
+		})
+		execute(t, testStore, 0, "sync")
+		merged, err := os.ReadFile(manifest)
+		if err != nil || strings.Contains(string(merged), "choice") {
+			t.Fatal("invalid retirement", err)
+		}
+		t.Run("before sync", func(t *testing.T) {
+			next := privateHome(t)
+			write(t, next, ".cairn/cairn.json", string(first))
+			execute(t, testStore, 0, "sync")
+			write(t, next, ".cairn/cairn.json", string(merged))
+			execute(t, testStore, 0, "memory", "restore", old)
+			execute(t, testStore, 1, "memory", "show", id)
+		})
+		write(t, root, "cairn.json", string(first))
+		execute(t, testStore, 0, "sync")
+		checkFile(t, manifest, string(merged))
+		execute(t, testStore, 0, "memory", "restore", old)
+		execute(t, testStore, 1, "memory", "show", id)
+		if got := execute(t, testStore, 0, "memory", "list"); !strings.Contains(got, "Unaffected") {
+			t.Fatal(got)
+		}
+	})
+}
+
+func TestRetirementReplay(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		root := filepath.Join(home, ".cairn")
+		id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Original"))[0]
+		execute(t, testStore, 0, "memory", "add", "Unaffected")
+		execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+		backup := filepath.Join(home, "backup")
+		t.Run("retire", func(t *testing.T) {
+			privateHome(t)
+			execute(t, testStore, 0, "memory", "pull", "--root", root, id)
+			approvedSource(t, "memory", "retire", id)
+			execute(t, testStore, 0, "memory", "backup", backup)
+		})
+		original, err := os.ReadFile(filepath.Join(backup, "cairn.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		execute(t, testStore, 0, "memory", "restore", backup)
+		path := filepath.Join("personal", "notes", id+".md")
+		checkFile(t, filepath.Join(root, path), "Original")
+		write(t, root, path, "Independent edit")
+		if got := execute(t, testStore, 0, "sync"); !strings.Contains(got, "1 conflicts") {
+			t.Fatal(got)
+		}
+		checkFile(t, filepath.Join(root, path), "Independent edit")
+		write(t, root, path, "Original")
+		execute(t, testStore, 0, "sync")
+		if _, err = os.Stat(filepath.Join(root, path)); !os.IsNotExist(err) {
+			t.Fatal("stale managed copy remains", err)
+		}
+		manifest := filepath.Join(root, "cairn.json")
+		before, err := os.Stat(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		execute(t, testStore, 0, "sync")
+		if after, statErr := os.Stat(manifest); statErr != nil || !os.SameFile(before, after) {
+			t.Fatal("rewrote an unchanged marker", statErr)
+		}
+		checkFile(t, filepath.Join(backup, "cairn.json"), string(original))
+		t.Run("restore", func(t *testing.T) {
+			next := privateHome(t)
+			if err := os.CopyFS(filepath.Join(next, ".cairn"), os.DirFS(root)); err != nil {
+				t.Fatal(err)
+			}
+			execute(t, testStore, 0, "sync")
+			execute(t, testStore, 1, "memory", "show", id)
+			if got := execute(t, testStore, 0, "memory", "list"); !strings.Contains(got, "Unaffected") {
+				t.Fatal(got)
+			}
+		})
+	})
+}
+
 func TestRetirementRetry(t *testing.T) {
 	home := privateHome(t)
 	t.Chdir(home)

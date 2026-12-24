@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 )
@@ -87,6 +88,39 @@ func (r Retirement) Validate() error {
 		seen[hash] = true
 	}
 	return nil
+}
+
+// Merge combines the reviewed revisions of the same retired memory.
+func (r Retirement) Merge(other Retirement) (Retirement, error) {
+	if r.ID != other.ID || r.ScopeID != other.ScopeID {
+		return Retirement{}, errors.New("retirement identity or scope changed, review again")
+	}
+	if err := r.Validate(); err != nil {
+		return Retirement{}, err
+	}
+	if err := other.Validate(); err != nil {
+		return Retirement{}, err
+	}
+	r.Revision = max(r.Revision, other.Revision)
+	r.Fingerprints = slices.Concat(r.Fingerprints, other.Fingerprints)
+	slices.Sort(r.Fingerprints)
+	r.Fingerprints = slices.Compact(r.Fingerprints)
+	return r, nil
+}
+
+// MergeRetirements returns known revisions only for markers declared in this manifest.
+func (m Manifest) MergeRetirements(known map[string]Retirement) ([]Retirement, error) {
+	records := slices.Clone(m.Retired)
+	for i, marker := range m.Retired {
+		if prior, ok := known[marker.ID]; ok {
+			merged, err := marker.Merge(prior)
+			if err != nil {
+				return nil, err
+			}
+			records[i] = merged
+		}
+	}
+	return records, nil
 }
 
 // Memory is a reviewed, inactive note.
