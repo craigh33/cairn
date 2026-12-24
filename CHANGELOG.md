@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/craigh33/cairn/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Features
+
+* improve agent sync and memory recovery ([#143](https://github.com/craigh33/cairn/issues/143)) ([1dcfe3e](https://github.com/craigh33/cairn/commit/1dcfe3e20bd48dac9c232a461863d58ccbb3230e))
+
 ## [0.3.0](https://github.com/craigh33/cairn/compare/v0.2.0...v0.3.0) (2026-12-22)
 
 
