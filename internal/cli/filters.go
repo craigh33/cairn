@@ -295,27 +295,43 @@ func (a *providerAccess) previewSkills(
 	if _, err := s.plan(ctx, prefs, db); err != nil {
 		return "", err
 	}
+	root, err := os.OpenRoot(s.home)
+	if err != nil {
+		return "", errors.New("cannot open provider home")
+	}
+	defer root.Close()
 	var add, remove int
 	var readers []string
-	for dir, prior := range s.receipts {
-		next := s.wanted[dir].receipt
-		if prior.Module != next.Module || prior.Entry != next.Entry {
+	blocked := map[string]int{}
+	for dir, wanted := range s.wanted {
+		c := s.inspect(ctx, root, dir)
+		prior := s.receipts[dir]
+		if c.remove && len(c.previous) > 0 {
 			remove++
 			readers = append(readers, skillReaders(prior.Tool)...)
 		}
-	}
-	for dir, next := range s.wanted {
-		if len(next.files) > 0 && next.receipt != s.receipts[dir] {
+		if c.blocked != "" {
+			blocked[c.blocked]++
+			owner := prior.Tool
+			if len(wanted) > 0 {
+				owner = wanted[0].receipt.Tool
+			}
+			readers = append(readers, skillReaders(owner)...)
+		} else if c.install != nil {
 			add++
-			readers = append(readers, skillReaders(next.receipt.Tool)...)
+			readers = append(readers, skillReaders(wanted[0].receipt.Tool)...)
 		}
 	}
-	summary := fmt.Sprintf("\nModule skills · Install or update %d · Remove %d", add, remove)
+	var summary strings.Builder
+	fmt.Fprintf(&summary, "\nModule skills · Install or update %d · Remove %d", add, remove)
+	for _, reason := range slices.Sorted(maps.Keys(blocked)) {
+		fmt.Fprintf(&summary, " · Blocked %d (%s)", blocked[reason], reason)
+	}
 	if len(readers) > 0 {
 		slices.Sort(readers)
-		summary += " · Readers " + strings.Join(slices.Compact(readers), ", ")
+		summary.WriteString(" · Readers " + strings.Join(slices.Compact(readers), ", "))
 	}
-	return summary, nil
+	return summary.String(), ctx.Err()
 }
 
 type filterOptions struct {

@@ -319,6 +319,9 @@ func (m *Model) memoryRow(r row) (row, string) {
 		storage = "Module " + note.ID[:strings.LastIndex(note.ID, "/")]
 	}
 	meta := "Source " + note.Source.Tool + " · " + storage
+	if d.Pending {
+		meta = "Module change pending review · " + meta
+	}
 	if agents := deliveryLabel(d); agents != "" {
 		if m.width < narrow {
 			meta = agents + " · " + meta
@@ -454,6 +457,9 @@ func describeSources(
 		fmt.Fprintf(b, "Source %s · revision %d\n", n.Source.Tool, n.Revision)
 		if i := strings.LastIndexByte(n.ID, '/'); i >= 0 {
 			fmt.Fprintf(b, "Module %s · Local snapshot\n", n.ID[:i])
+			if d.Pending {
+				fmt.Fprintln(b, "Change pending review · Source & updates")
+			}
 		} else {
 			fmt.Fprintf(b, "Stored locally · %s\n", copyLabel(d.Copy))
 		}
@@ -477,7 +483,7 @@ func memoryAction(blocked cli.MemoryExclusion) string {
 	case cli.ActionAccess:
 		return "Review access in Agents → " + agentName(blocked.Tool)
 	case cli.ActionModule:
-		return "Review module sharing"
+		return "Open the module to review sharing or updates"
 	default:
 		if strings.HasPrefix(blocked.Reason, "Private") {
 			return "Check the original restrictions"

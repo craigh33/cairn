@@ -63,6 +63,8 @@ Open **Agents → Compare**. With Claude Code as **From** and Codex as **To**, C
 
 Run `cairn agent compare claude codex` for the same check. Add `--json` for counts, qualified IDs, source, project, revision and delivery details. Both formats omit memory text and private paths. Project and module names can still identify private work.
 
+Open a module’s **Skills** to check which agents have the approved files. **Older copy** means an earlier installation is still in place. Check that Cairn can write its backup directory and run `cairn sync` again. **Blocked** means you should check the provider directory for local edits, permission changes or a conflicting skill name. Save any personal changes before moving the conflicting copy. A skill issue leaves startup memories available.
+
 ## Sync to your providers
 
 On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents**, select an agent and choose **Connect** or **Change access**. This works from any directory.
@@ -142,6 +144,22 @@ cairn module disable team/style
 Replace the example repository and identifiers with your own. Repeat a reviewed module change with its `--approve CODE`. A branch follows upstream. A tag or commit pins the selected revision. Repeating `source add` with one module and a different `--to`, `--project` or `--entry` selection changes that module only. Cairn keeps the saved project and entry filters when you omit them. Use `--project ''` or `--entry ''` to clear the corresponding filter. Omit `--to` for private search. Use a separate alias for another ref.
 
 Downloaded content stays private. Only the [module references](architecture/manifest.md#subscriptions-in-v2) travel in the portable manifest. A restored machine waits for approval before fetching or delivering them. The next startup can use the last verified revision even if the Git host is offline.
+
+If an update stops between saving a revision and approving its local copy, the affected module stays out of startup. Run `cairn sync` to retry. Cairn verifies the saved revision and existing permissions again. Unchanged modules remain available.
+
+To remove a recipient, open the module’s **Sharing** page, deselect the agent and choose **Review**. Use **Skills → Stop including skills** to withdraw managed skills while keeping memory delivery. Both changes work during a database outage without contacting the source. Existing sessions may keep earlier context. Check edited skill files manually. A shared skill directory requires approval from every reader.
+
+```sh
+cairn module share team/style --to codex
+cairn module share team/style --to none
+cairn module disable-skills team/style
+```
+
+Each command previews a separate change. Repeat it with the displayed `--approve CODE` to save. Adding recipients requires the database. To include skills again, reconnect to the source and choose **Skills → Review skills from source**.
+
+By default, Cairn accepts compatible memory updates automatically. Choose **Review each memory revision** before **Review selection**, or add `--review-revisions` to both preview and approval with `source add` or `source review --fetch`. This choice stays on this machine. Changed memories remain searchable at the last accepted revision and are withheld from new sessions until you review them in **Source & updates**. Other approved memories continue to sync.
+
+Change the policy for one module in **Source & updates** or preview `cairn module review-revisions team/style` or `cairn module auto-update team/style` and repeat with `--approve CODE`. Returning to automatic updates leaves existing changes pending. Skill approvals are separate.
 
 On a new machine, open a module marked **review source** and choose **Source & updates → Review source**. Check the host and saved selection before fetching. For a local source, choose its folder on this machine. Review the revision and recipients before connecting. **Esc** cancels the review. Disabled modules stay off.
 

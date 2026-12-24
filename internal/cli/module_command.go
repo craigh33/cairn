@@ -2,12 +2,15 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
@@ -18,29 +21,33 @@ import (
 )
 
 const (
-	resumeModule   = "resume"
-	keepEntry      = "keep"
-	pauseModule    = "pause"
-	acceptEntry    = "accept"
-	excludeEntry   = "exclude"
-	rollbackModule = "rollback"
-	disableModule  = "disable"
-	enableModule   = "enable"
-	removeModule   = "remove"
-	copyModule     = "copy"
-	correctModule  = "correct"
-	shareModule    = "share"
+	resumeModule    = "resume"
+	keepEntry       = "keep"
+	pauseModule     = "pause"
+	acceptEntry     = "accept"
+	excludeEntry    = "exclude"
+	rollbackModule  = "rollback"
+	disableModule   = "disable"
+	enableModule    = "enable"
+	removeModule    = "remove"
+	copyModule      = "copy"
+	correctModule   = "correct"
+	shareModule     = "share"
+	reviewRevisions = "review-revisions"
+	autoUpdate      = "auto-update"
+	disableSkills   = "disable-skills"
 )
 
 // ModuleChange describes one reviewed operation on a qualified module or entry.
 type ModuleChange struct {
-	Action    string     `json:"action"`
-	Key       string     `json:"key"`
-	Text      string     `json:"-"`
-	Code      string     `json:"approval"`
-	Info      ModuleInfo `json:"module"`
-	Providers []string   `json:"providers,omitempty"`
-	detail    string
+	Action       string     `json:"action"`
+	Key          string     `json:"key"`
+	Text         string     `json:"-"`
+	Code         string     `json:"approval"`
+	Info         ModuleInfo `json:"module"`
+	Providers    []string   `json:"providers,omitempty"`
+	detail       string
+	accessDigest string
 }
 
 // Summary returns the private, human-readable review.
@@ -62,7 +69,7 @@ func (c ModuleChange) Review(ctx context.Context, prefs config.Settings, open Op
 	db, err := open(ctx, cfg)
 	if err == nil {
 		defer db.DB.Close()
-	} else if (c.Action != disableModule && c.Action != removeModule) || !errors.Is(err, repository.ErrDatabaseUnavailable) {
+	} else if !c.localReview(err) {
 		return c, err
 	}
 	l, err := loadModules(ctx, prefs, db)
@@ -70,6 +77,15 @@ func (c ModuleChange) Review(ctx context.Context, prefs config.Settings, open Op
 		return c, err
 	}
 	return c.preview(ctx, prefs, l)
+}
+
+func (c ModuleChange) localReview(err error) bool {
+	switch c.Action {
+	case disableModule, removeModule, shareModule, disableSkills:
+		return errors.Is(err, repository.ErrDatabaseUnavailable)
+	default:
+		return false
+	}
 }
 
 func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l moduleLibrary) (ModuleChange, error) {
@@ -85,13 +101,16 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 		return c, errors.New("review this source with cairn source add first")
 	}
 	c.Info = sub.info()
+	c.accessDigest = ""
 	c.Code = digestJSON([]any{c.Action, c.Key, c.Text, l.baseline, l.storage, sub.Grant, sub.Version})[:16]
 	if len(parts) == 3 {
 		return c.entryReview(*sub, parts[2])
 	}
 	switch c.Action {
+	case disableSkills:
+		return c.withdrawalReview(prefs, *sub, l)
 	case shareModule:
-		return c.sharingReview(ctx, prefs, *sub)
+		return c.sharingReview(ctx, prefs, *sub, l)
 	case removeModule:
 		if l.store == "" {
 			c.detail = "Forget the connection while offline. Any private corrections will become inaccessible. Disable instead to preserve your work."
@@ -123,9 +142,48 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 		c.detail = "Stop refresh, search, skills and startup delivery. Keep private corrections."
 	case pauseModule, resumeModule:
 		c.detail = "Change refresh only. Existing choices and permissions still apply."
+	case reviewRevisions:
+		c.detail = "Review each new memory revision on this machine. Keep the accepted text for private search and withhold changed memories from new sessions until reviewed."
+	case autoUpdate:
+		c.detail = "Accept future compatible memory updates automatically on this machine. Pending changes and conflicts still need review."
 	default:
 		return c, errors.New("select an entry with alias/module/entry")
 	}
+	return c, nil
+}
+
+func (c ModuleChange) withdrawalReview(prefs config.Settings, sub subscription, l moduleLibrary) (ModuleChange, error) {
+	if !sub.Choice.Enabled || c.Action == disableSkills && !sub.Choice.Skills {
+		return c, errors.New("this selection is already disabled")
+	}
+	a, raw, err := readAccess(prefs)
+	if err != nil {
+		return c, err
+	}
+	hash, err := hex.DecodeString(sub.Grant.Digest)
+	verified := a.Store == sub.Grant.Store && uuid.Validate(a.Epoch) == nil || len(a.Providers) == 0 && a.Store == ""
+	if err != nil || len(hash) != sha256.Size || sub.Grant.Binding != sub.binding() ||
+		uuid.Validate(sub.Grant.Store) != nil ||
+		(len(raw) > 0 && (a.Storage != l.storage || !verified)) {
+		return c, errors.New("cannot verify module approval for this library")
+	}
+	if l.store == "" {
+		c.Info.Memories = len(sub.Grant.Notes)
+	}
+	c.detail = "Stop including skills. Keep approved memories and recipients."
+	if c.Action == shareModule {
+		c.detail = "Stop sharing this module with all agents. Keep private memories."
+		if len(c.Providers) > 0 {
+			c.detail = "Keep sharing only with " + strings.Join(c.Providers, ", ") + "."
+			c.detail += " Existing memory approvals and filters still apply."
+		}
+	}
+	if sub.Choice.Skills {
+		c.detail += "\nRemove managed skills that lose access, including shared installations. Edited files need manual cleanup."
+	}
+	c.detail += "\nChanges apply to new sessions."
+	c.accessDigest = digestJSON(raw)
+	c.Code = digestJSON([]any{c.Code, c.Providers, c.accessDigest})[:16]
 	return c, nil
 }
 
@@ -133,18 +191,27 @@ func (c ModuleChange) sharingReview(
 	ctx context.Context,
 	prefs config.Settings,
 	sub subscription,
+	l moduleLibrary,
 ) (ModuleChange, error) {
 	if !sub.Choice.Enabled {
 		return c, errors.New("enable this module before changing sharing")
 	}
-	sub.Choice.Providers = c.Providers
-	sub.Plugin.Modules = []models.ModuleSelection{sub.Choice}
+	proposed := sub.Choice
+	proposed.Providers = c.Providers
+	sub.Plugin.Modules = []models.ModuleSelection{proposed}
 	manifest := models.Manifest{Version: 2, Entries: []models.Entry{}, Plugins: []models.Plugin{sub.Plugin}}
 	if err := manifest.Validate(); err != nil {
 		return c, err
 	}
+	if len(c.Providers) < len(sub.Choice.Providers) && reduction(sub.Choice.Providers, c.Providers) {
+		return c.withdrawalReview(prefs, sub, l)
+	}
+	if l.store == "" {
+		return c, errors.New("reconnect to add or replace module recipients")
+	}
+	sub.Choice = proposed
 	plan := SourcePlan{subs: []subscription{sub}, Selected: []ModuleInfo{sub.info()}}
-	plan.reviewRecipients(ctx, prefs)
+	plan.reviewRecipients(ctx, prefs, l)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Proposed · %s", sub.info().Summary())
 	sub.describe(&b, plan.Recipients)
@@ -219,11 +286,12 @@ func (c ModuleChange) Apply(ctx context.Context, open OpenStore) error {
 	}
 	defer lock.Close()
 	cfg := prefs.Config
-	cfg.ReadOnly = c.Action == disableModule || c.Action == removeModule
+	cfg.ReadOnly = c.Action == disableModule || c.Action == removeModule || c.Action == disableSkills ||
+		c.accessDigest != ""
 	db, err := open(ctx, cfg)
 	if err == nil {
 		defer db.DB.Close()
-	} else if (c.Action != disableModule && c.Action != removeModule) || !errors.Is(err, repository.ErrDatabaseUnavailable) {
+	} else if !c.localReview(err) {
 		return err
 	}
 	l, err := loadModules(ctx, prefs, db)
@@ -236,11 +304,8 @@ func (c ModuleChange) Apply(ctx context.Context, open OpenStore) error {
 	}
 	sub := l.find(next.Info.Key)
 	switch c.Action {
-	case disableModule, enableModule, removeModule, shareModule:
-		if c.Action == shareModule {
-			sub.Choice.Providers = c.Providers
-		}
-		err = l.configure(ctx, prefs, sub, c.Action)
+	case disableModule, enableModule, removeModule, shareModule, disableSkills:
+		err = l.configure(ctx, prefs, sub, next)
 	case copyModule:
 		note, _ := sub.State.Memory(strings.TrimPrefix(c.Key, sub.key()+"/"))
 		note = detachedMemory(c.Key, note)
@@ -254,7 +319,7 @@ func (c ModuleChange) Apply(ctx context.Context, open OpenStore) error {
 	if err != nil {
 		return err
 	}
-	if cfg.ReadOnly {
+	if cfg.ReadOnly || next.accessDigest != "" {
 		db = nil
 	}
 	return afterModuleChange(ctx, prefs, db)
@@ -265,6 +330,8 @@ func (c ModuleChange) update(s *subscription) error {
 	switch c.Action {
 	case pauseModule, resumeModule:
 		s.State.Paused = c.Action == pauseModule
+	case reviewRevisions, autoUpdate:
+		s.State.ReviewRevisions = c.Action == reviewRevisions
 	case rollbackModule:
 		s.State.Current = *s.State.Previous
 		s.State.Previous = nil
@@ -284,8 +351,14 @@ func (c ModuleChange) update(s *subscription) error {
 	return nil
 }
 
-func (l *moduleLibrary) configure(ctx context.Context, prefs config.Settings, s *subscription, action string) error {
-	release, err := BeginModuleChange(ctx, prefs, s.key())
+func (l *moduleLibrary) configure(ctx context.Context, prefs config.Settings, s *subscription, c ModuleChange) error {
+	var release func()
+	var err error
+	if c.accessDigest != "" {
+		release, err = c.withdraw(ctx, prefs, s)
+	} else {
+		release, err = BeginModuleChange(ctx, prefs, s.key())
+	}
 	if err != nil {
 		return err
 	}
@@ -293,15 +366,20 @@ func (l *moduleLibrary) configure(ctx context.Context, prefs config.Settings, s 
 	idx := slices.IndexFunc(l.manifest.Plugins, func(p models.Plugin) bool { return p.ID == s.Plugin.ID })
 	p := &l.manifest.Plugins[idx]
 	j := slices.IndexFunc(p.Modules, func(m models.ModuleSelection) bool { return m.ID == s.Choice.ID })
-	if action == removeModule {
+	if c.Action == removeModule {
 		p.Modules = slices.Delete(p.Modules, j, j+1)
 		if len(p.Modules) == 0 {
 			l.manifest.Plugins = slices.Delete(l.manifest.Plugins, idx, idx+1)
 		}
 		s.Grant = moduleGrant{}
 	} else {
-		if action != shareModule {
-			s.Choice.Enabled = action == enableModule
+		switch c.Action {
+		case shareModule:
+			s.Choice.Providers = c.Providers
+		case disableSkills:
+			s.Choice.Skills = false
+		default:
+			s.Choice.Enabled = c.Action == enableModule
 		}
 		p.Modules[j] = s.Choice
 		if s.trusted {
@@ -351,13 +429,13 @@ func moduleCommand(open OpenStore) *cobra.Command {
 		return nil
 	}
 	group.AddCommand(list)
-	for _, action := range []string{enableModule, disableModule, removeModule, pauseModule, resumeModule, rollbackModule, acceptEntry, keepEntry, excludeEntry, correctModule, copyModule} {
+	for _, action := range []string{enableModule, disableModule, removeModule, shareModule, disableSkills, pauseModule, resumeModule, rollbackModule, acceptEntry, keepEntry, excludeEntry, correctModule, copyModule, reviewRevisions, autoUpdate} {
 		group.AddCommand(moduleAction(open, action, &jsonOut))
 	}
 	return group
 }
 func moduleAction(open OpenStore, action string, jsonOut *bool) *cobra.Command {
-	var approval string
+	var approval, to string
 	change := ModuleChange{Action: action}
 	cmd := &cobra.Command{
 		Use:   action + " KEY",
@@ -368,12 +446,22 @@ func moduleAction(open OpenStore, action string, jsonOut *bool) *cobra.Command {
 	if action == correctModule {
 		cmd.Flags().StringVar(&change.Text, "text", "", "private correction")
 	}
+	if action == shareModule {
+		cmd.Flags().StringVar(&to, "to", "", "comma-separated module recipients, or none for private search")
+		cmd.Short = "Review or replace the recipients of an approved module"
+	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		prefs, err := config.ReadSettings("")
 		if err != nil {
 			return exitError(report(cmd.ErrOrStderr(), err))
 		}
 		change.Key = args[0]
+		if action == shareModule && to == "" {
+			return exitError(report(cmd.ErrOrStderr(), errors.New("choose --to PROVIDERS or --to none")))
+		}
+		if to != "" && to != "none" {
+			change.Providers = strings.Split(to, ",")
+		}
 		plan, err := change.Review(cmd.Context(), prefs, open)
 		if err == nil && approval != "" {
 			plan.Code = approval

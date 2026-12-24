@@ -44,6 +44,7 @@ type providerAccess struct {
 	Filters        map[string]service.DeliveryFilter `json:"filters,omitempty"`
 	SeparateSkills bool                              `json:"separate_skills,omitempty"`
 	Skills         map[string]bool                   `json:"command_skills,omitempty"`
+	CommandBundles map[string]string                 `json:"command_bundles,omitempty"`
 }
 
 func syncStorage(prefs config.Settings) (string, error) {
@@ -609,8 +610,8 @@ func reconcileAfterApproval(ctx context.Context, prefs config.Settings, open Ope
 		defer db.DB.Close()
 	}
 	if _, err := reconcileModuleSkills(ctx, prefs, db); err != nil {
-		if errors.Is(err, errSkillCleanup) {
-			return fmt.Errorf("memory selection saved, %w", errSkillCleanup)
+		if errors.Is(err, ErrSkillCleanup) {
+			return fmt.Errorf("memory selection saved, %w", ErrSkillCleanup)
 		}
 		return errors.New("memory selection saved, refresh to check module skills")
 	}
@@ -702,6 +703,7 @@ func (p *ProviderPlan) install(ctx context.Context, prefs config.Settings, open 
 	}
 	if a.Store != "" && a.Store == p.access.Store {
 		a.Skills = p.access.Skills
+		a.CommandBundles = p.access.CommandBundles
 		a.restrict()
 	}
 	if err = a.bind(ctx, prefs, db); err != nil {

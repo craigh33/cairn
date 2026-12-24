@@ -60,6 +60,249 @@ func TestModuleSharing(t *testing.T) {
 	}
 }
 
+func TestModuleSharingOffline(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(home)
+	const key = "team/go-standards"
+	const recipients = "claude,codex,cursor"
+	execute(t, testStore, 0, "memory", "add", "Local note")
+	execute(t, testStore, 0, "sync", "--to", recipients, "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "go-standards,onboarding", "--to", recipients, "--skills")
+	approvedSource(t, "module", "correct", key+"/decision", "--text", "Approved correction")
+	if err := os.Rename(dir, dir+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	skill := filepath.Join(home, ".claude/skills/check-migrations/SKILL.md")
+	if _, err := os.Stat(skill); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, unavailable, 1, "module", "share", key)
+	execute(t, unavailable, 1, "module", "share", key, "--to", "codex,codex")
+	execute(t, unavailable, 1, "module", "share", key, "--to", "codex,kiro")
+	review := execute(t, unavailable, 0, "module", "share", key, "--to", "codex")
+	_, code, ok := strings.Cut(review, "--approve ")
+	if !ok || !strings.Contains(review, "Keep sharing only with codex") {
+		t.Fatal(review)
+	}
+	if !strings.Contains(startWithStore(t, "claude", unavailable), "Approved correction") {
+		t.Fatal("preview revoked an existing approval")
+	}
+	apply := []string{"module", "share", key, "--to", "codex", "--approve", strings.TrimSpace(code)}
+	execute(t, unavailable, 0, apply...)
+	execute(t, unavailable, 1, apply...)
+	execute(t, unavailable, 1, "module", "share", key, "--to", recipients)
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatal("shared skill still installed", err)
+	}
+	for _, open := range []cli.OpenStore{unavailable, testStore} {
+		claude := startWithStore(t, "claude", open)
+		if strings.Contains(claude, key) || !strings.Contains(claude, "team/onboarding/decision") ||
+			!strings.Contains(claude, "Local note") {
+			t.Fatal(claude)
+		}
+		if got := startWithStore(t, "codex", open); !strings.Contains(got, "Approved correction") {
+			t.Fatal(got)
+		}
+	}
+	if report := runRefresh(t); report.ModuleErrors == 0 {
+		t.Fatal("expected an unavailable source")
+	}
+	if strings.Contains(startWithStore(t, "claude", unavailable), key) {
+		t.Fatal("revoked access returned on retry")
+	}
+	review = execute(t, unavailable, 0, "module", "share", key, "--to", "none")
+	_, code, _ = strings.Cut(review, "--approve ")
+	execute(t, unavailable, 0, "module", "share", key, "--to", "none", "--approve", strings.TrimSpace(code))
+	if got := startWithStore(
+		t,
+		"codex",
+		unavailable,
+	); strings.Contains(got, key) ||
+		!strings.Contains(got, "team/onboarding") {
+		t.Fatal(got)
+	}
+}
+
+func TestModuleDisableSkills(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(home)
+	const key = "team/go-standards"
+	const recipients = "claude,cursor,kiro"
+	execute(t, testStore, 0, "sync", "--to", recipients, "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "go-standards", "--to", recipients, "--skills")
+	if err := os.Rename(dir, dir+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	owned := filepath.Join(home, ".claude/skills/check-migrations")
+	edited := filepath.Join(home, ".kiro/skills/check-migrations")
+	for _, path := range []string{owned, edited} {
+		if _, err := os.Stat(filepath.Join(path, "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := cli.PrepareModuleSkills(t.Context(), prefs, unavailable, key, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, edited, "local.md", "My edit")
+	execute(t, unavailable, 1, "module", "disable-skills", key, "--approve", plan.Code)
+	checkFile(t, filepath.Join(edited, "local.md"), "My edit")
+	if _, err = os.Stat(owned); !os.IsNotExist(err) {
+		t.Fatal("withdrawn skill still installed", err)
+	}
+	if !strings.Contains(startWithStore(t, "claude", unavailable), key+"/decision") {
+		t.Fatal("withdrew an approved memory")
+	}
+	if _, err = cli.PrepareModuleSkills(t.Context(), prefs, unavailable, key, true); err == nil {
+		t.Fatal("enabled skills without verifying the source")
+	}
+	if err = os.Rename(dir+"-offline", dir); err != nil {
+		t.Fatal(err)
+	}
+	if report := runRefresh(t); report.ModuleReview != 1 || !report.SkillCleanup {
+		t.Fatal("expected only the manual cleanup warning", report)
+	}
+	checkFile(t, filepath.Join(edited, "local.md"), "My edit")
+	items, err := cli.Modules(t.Context(), prefs, testStore)
+	if err != nil || len(items) != 2 || items[1].Skills || items[1].SkillCount != 0 || items[1].Memories != 1 {
+		t.Fatal(items, err)
+	}
+}
+
+func TestModuleSharingReview(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(home)
+	const key = "team/go-standards"
+	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "go-standards", "--to", "claude,codex")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := cli.ModuleChange{Action: "share", Key: key, Providers: []string{"codex"}}
+	plan, err := change.Review(t.Context(), prefs, unavailable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 0, "filters", "codex", "--project", "garden", "--apply")
+	if err = plan.Apply(t.Context(), unavailable); err == nil {
+		t.Fatal("reused a review after changing a recipient filter")
+	}
+	plan, err = change.Review(t.Context(), prefs, unavailable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "modules", "*", key+".json"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	grant, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"binding", "store", "digest", "policy"} {
+		invalid := strings.Replace(string(grant), `"`+field+`":"`, `"`+field+`":"invalid`, 1)
+		if err = os.WriteFile(files[0], []byte(invalid), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = change.Review(t.Context(), prefs, unavailable); err == nil {
+			t.Fatalf("accepted invalid %s", field)
+		}
+		if err = plan.Apply(t.Context(), unavailable); err == nil {
+			t.Fatalf("reused review despite changed %s", field)
+		}
+	}
+	if err = os.WriteFile(files[0], grant, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(startWithStore(t, "claude", unavailable), key+"/decision") {
+		t.Fatal("failed review revoked a prior approval")
+	}
+	stale, err := cli.PrepareProviderSync(t.Context(), prefs, testStore, []string{"claude", "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = plan.Apply(t.Context(), unavailable); err != nil {
+		t.Fatal(err)
+	}
+	if err = stale.Apply(t.Context(), testStore); err == nil {
+		t.Fatal("stale publication restored withdrawn access")
+	}
+}
+
+func TestModuleReviewRevisions(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	first := noteFile(t, home, "build.md", "Build version one")
+	second := noteFile(t, home, "run.md", "Run version one")
+	build := []string{"source", "init", dir, "--module", "build", "--file", "shared=" + first}
+	run := []string{"source", "init", dir, "--module", "run", "--file", "shared=" + second}
+	approvedSource(t, build...)
+	approvedSource(t, run...)
+	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	connect := []string{"source", "add", dir, "--module", "build", "--to", "claude,codex"}
+	approvedSource(t, append(connect, "--review-revisions")...)
+	approvedSource(t, "source", "add", dir, "--module", "run", "--to", "claude,codex")
+	manifest := filepath.Join(home, ".cairn/cairn.json")
+	raw, err := os.ReadFile(manifest)
+	if err != nil || strings.Contains(string(raw), "review") {
+		t.Fatal("expected a private review policy", err)
+	}
+	if got := startWithStore(t, "claude", unavailable); !strings.Contains(got, "Build version one") {
+		t.Fatal(got)
+	}
+	const key = "team/build"
+	stale := reviewedSource(t, "module", "auto-update", key)
+	write(t, home, "build.md", "Build version two")
+	write(t, home, "run.md", "Run version two")
+	approvedSource(t, build...)
+	approvedSource(t, run...)
+	approvedSource(t, connect...)
+	if report := runRefresh(t); report.ModuleReview != 1 {
+		t.Fatal(report)
+	}
+	execute(t, testStore, 1, stale...)
+	if got := execute(t, testStore, 0, "module", "list", "--json"); !strings.Contains(got, `"review_revisions":true`) ||
+		strings.Contains(got, home) || strings.Contains(got, "version two") {
+		t.Fatal(got)
+	}
+	if got := execute(t, testStore, 0, "memory", "show", key+"/shared"); !strings.Contains(got, "Build version one") {
+		t.Fatal(got)
+	}
+	for _, tool := range []string{"codex", "claude"} {
+		for _, open := range []cli.OpenStore{unavailable, testStore} {
+			got := startWithStore(t, tool, open)
+			if strings.Contains(got, key) || !strings.Contains(got, "Run version two") {
+				t.Fatal(tool, got)
+			}
+		}
+	}
+	approvedSource(t, "module", "auto-update", key)
+	runRefresh(t)
+	approvedSource(t, "module", "accept", key+"/shared")
+	if got := startWithStore(t, "codex", unavailable); !strings.Contains(got, "Build version two") {
+		t.Fatal(got)
+	}
+	approvedSource(t, "module", "review-revisions", key)
+	checkFile(t, manifest, string(raw))
+}
+
 func TestModuleRollbackScope(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "team")

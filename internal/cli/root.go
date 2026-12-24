@@ -24,12 +24,15 @@ Usage: cairn [--help | --version]
        cairn sync [--json] | sync --to PROVIDERS|local|none [--apply]
        cairn filters PROVIDER [--project NAME | --source NAME | --entry ID] [--apply]
        cairn filters PROVIDER [--pause | --resume | --skill MODULE/ID | --only-skill MODULE/ID | --clear-skills] [--apply]
-       cairn source add REPOSITORY [--module IDS] [--to PROVIDERS] [--skills] [--approve CODE]
-       cairn source review ALIAS/MODULE [--fetch CODE] [--folder PATH] [--approve CODE]
+       cairn source add REPOSITORY [--module IDS] [--to PROVIDERS] [--skills] [--review-revisions] [--approve CODE]
+       cairn source review ALIAS/MODULE [--fetch CODE] [--folder PATH] [--review-revisions] [--approve CODE]
        cairn source init|check DIRECTORY
        cairn module list | enable|disable|pause|resume|rollback|remove KEY [--approve CODE]
+       cairn module share KEY --to PROVIDERS|none [--approve CODE]
+       cairn module disable-skills KEY [--approve CODE]
+       cairn module review-revisions|auto-update KEY [--approve CODE]
        cairn module correct|copy|keep|accept|exclude KEY [--text TEXT] [--approve CODE]
-       cairn skill status|enable|disable PROVIDER [--write] [--apply]
+       cairn skill status|enable|disable|remove PROVIDER [--write] [--apply]
        cairn schedule status|enable|pause|resume|run|disable
        cairn config export DESTINATION
        cairn repo set|push|restore

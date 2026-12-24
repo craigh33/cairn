@@ -107,6 +107,8 @@ go test ./internal/cli -run 'TestProviderHook|TestWriteProviderContext'
 python3 -B docs/providers/check_recall.py --portable-only --claude /path/to/claude --codex /path/to/codex
 ```
 
+The same client versions passed this check in isolated Linux arm64 profiles. With `--modules-only`, Codex received no notes before hook approval and two after filtering. Claude received four notes and advertised one module skill. The next session picked up a revised decision. After disabling the module with its source offline, three notes remained and the skill disappeared from the request.
+
 ### Repeat the client test
 
 On an isolated Linux machine with Git, Bash and native Claude Code and Codex binaries, run the following from the repository root.

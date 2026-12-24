@@ -3,7 +3,6 @@ package cli
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -30,6 +29,7 @@ type SourceOptions struct {
 	Repo, Alias, Ref, Path, Project string
 	Modules, Providers, Entries     []string
 	Skills                          bool
+	ReviewRevisions                 bool
 	projectSet                      bool
 	review                          string
 }
@@ -56,6 +56,7 @@ type SourcePlan struct {
 	plugin       models.Plugin
 	folder       string
 	subs         []subscription
+	withdrawal   *ModuleChange
 }
 
 func sourceAlias(repo string) string {
@@ -70,6 +71,15 @@ func PrepareModuleSkills(
 	key string,
 	enabled bool,
 ) (SourcePlan, error) {
+	if !enabled {
+		change, err := (ModuleChange{Action: disableSkills, Key: key}).Review(ctx, prefs, open)
+		if err != nil {
+			return SourcePlan{}, err
+		}
+		selected := change.Info
+		selected.Skills, selected.SkillCount = false, 0
+		return SourcePlan{Code: change.Code, Selected: []ModuleInfo{selected}, withdrawal: &change}, nil
+	}
 	cfg := prefs.Config
 	cfg.ReadOnly = true
 	db, err := open(ctx, cfg)
@@ -93,9 +103,9 @@ func PrepareModuleSkills(
 		Path:      sub.Plugin.Path,
 		Modules:   []string{sub.Choice.ID},
 		Providers: sub.Choice.Providers,
-		Skills:    enabled,
+		Skills:    true,
 	})
-	if err == nil && enabled && len(plan.SkillReview) == 0 {
+	if err == nil && len(plan.SkillReview) == 0 {
 		return SourcePlan{}, errors.New("no eligible skills in this module")
 	}
 	return plan, err
@@ -146,7 +156,7 @@ func PrepareSource(ctx context.Context, prefs config.Settings, open OpenStore, o
 	if err = plan.reconcile(&l, snapshot); err != nil {
 		return plan, err
 	}
-	plan.reviewRecipients(ctx, prefs)
+	plan.reviewRecipients(ctx, prefs, l)
 	plan.Upgrade = l.manifest.Version == 1
 	l.manifest.Version = 2
 	if err = addPlugin(&l.manifest, plan.plugin); err != nil {
@@ -232,7 +242,7 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 			Choice:  c,
 			Plugin:  plugin,
 			trusted: true,
-			State:   service.ModuleState{Current: version},
+			State:   service.ModuleState{Current: version, ReviewRevisions: opts.ReviewRevisions},
 			Grant:   moduleGrant{Folder: p.folder},
 		}
 		p.subs = append(p.subs, sub)
@@ -269,6 +279,9 @@ func addPlugin(m *models.Manifest, p models.Plugin) error {
 
 // Summary describes the proposed connection without printing memory text or local paths.
 func (p *SourcePlan) Summary() string {
+	if p.withdrawal != nil {
+		return p.withdrawal.Summary()
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s · %s %s\nAvailable  %s", p.Alias, p.Ref, p.Commit, strings.Join(p.Available, ", "))
 	if len(p.Selected) == 0 {
@@ -308,6 +321,11 @@ func (p *SourcePlan) Summary() string {
 
 // Apply verifies the catalogue and local config again before installing a subscription.
 func (p *SourcePlan) Apply(ctx context.Context, open OpenStore) error {
+	if p.withdrawal != nil {
+		change := *p.withdrawal
+		change.Code = p.Code
+		return change.Apply(ctx, open)
+	}
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return err
@@ -398,6 +416,7 @@ func sourceCommand(open OpenStore) *cobra.Command {
 	)
 	f.StringSliceVar(&opt.Providers, "to", nil, "intended providers")
 	f.BoolVar(&opt.Skills, "skills", false, "include reviewed compatible skills")
+	f.BoolVar(&opt.ReviewRevisions, reviewRevisions, false, "review each future memory revision on this machine")
 	f.StringVar(&approval, "approve", "", "code from this exact preview")
 	f.BoolVar(&jsonOut, "json", false, "print a redacted review")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -454,6 +473,7 @@ func (p *SourcePlan) reconcile(l *moduleLibrary, snapshot modules.Snapshot) erro
 			rewind := snapshot.Ref != "" && !snapshot.IsAncestor(old.State.Current.Commit)
 			next := sub.State.Current
 			sub.State = old.State
+			sub.State.ReviewRevisions = old.State.ReviewRevisions || p.options.ReviewRevisions
 			if old.Grant.Policy == sub.policy() {
 				sub.State.Refresh(next, rewind)
 			} else if err := sub.State.Reselect(next, sub.Choice, rewind); err != nil {
@@ -500,7 +520,7 @@ func (s *subscription) describe(b *strings.Builder, recipients map[string][]stri
 }
 
 // Use the same renderer and reader checks as installation, without writing files.
-func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings) {
+func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings, lib moduleLibrary) {
 	access, _, _ := readAccess(prefs)
 	p.Recipients = make(map[string][]string)
 	for _, sub := range p.subs {
@@ -519,29 +539,38 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 	if !slices.ContainsFunc(p.Selected, func(m ModuleInfo) bool { return m.Skills }) {
 		return
 	}
-	home, err := os.UserHomeDir()
+	s := moduleSkills{access: access}
+	if _, err := s.load(prefs); err != nil {
+		p.SkillReview = append(p.SkillReview, "Skills unavailable · Check local skill ownership")
+		return
+	}
+	root, err := os.OpenRoot(s.home)
 	if err != nil {
 		p.SkillReview = append(p.SkillReview, "Skills unavailable · Cannot check the user directory")
 		return
 	}
-	s := moduleSkills{home: home, access: access, wanted: map[string]skillInstall{}}
-	data, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(moduleReceipts)
-	if err != nil || found && json.Unmarshal(data, &s.receipts) != nil {
-		p.SkillReview = append(p.SkillReview, "Skills unavailable · Check local skill ownership")
-		return
-	}
+	defer root.Close()
+	lib.items = slices.DeleteFunc(slices.Clone(lib.items), func(old subscription) bool {
+		return slices.ContainsFunc(p.subs, func(next subscription) bool { return next.key() == old.key() })
+	})
+	s.desired(ctx, lib, false)
 	for _, sub := range p.subs {
 		s.collect(ctx, sub)
 	}
 	for _, sub := range p.subs {
 		for _, id := range slices.Sorted(maps.Keys(sub.State.Current.Entries)) {
 			entry := sub.State.Current.Entries[id]
-			p.SkillReview = append(p.SkillReview, s.previewSkill(sub, entry)...)
+			p.SkillReview = append(p.SkillReview, s.previewSkill(ctx, root, sub, entry)...)
 		}
 	}
 }
 
-func (s *moduleSkills) previewSkill(sub subscription, entry service.ModuleEntry) []string {
+func (s *moduleSkills) previewSkill(
+	ctx context.Context,
+	root *os.Root,
+	sub subscription,
+	entry service.ModuleEntry,
+) []string {
 	if entry.Kind != models.Bundle {
 		return nil
 	}
@@ -564,18 +593,19 @@ func (s *moduleSkills) previewSkill(sub subscription, entry service.ModuleEntry)
 	}
 	var served []string
 	for _, dir := range slices.Sorted(maps.Keys(s.wanted)) {
-		next := s.wanted[dir].receipt
-		if next.Module != sub.key() || next.Entry != entry.ID {
+		wanted := s.wanted[dir]
+		if !slices.ContainsFunc(wanted, func(next skillInstall) bool {
+			return next.receipt.Module == sub.key() && next.receipt.Entry == entry.ID
+		}) {
 			continue
 		}
-		prior := s.receipts[dir]
-		if filesystem.NewPlan(s.home).Exists(dir) && (prior.Module != next.Module || prior.Entry != next.Entry) {
-			lines = append(lines, "Skip ~/"+dir+" · Name already in use")
-			continue
-		}
-		readers := skillReaders(next.Tool)
-		lines = append(lines, "~/"+dir+" · "+strings.Join(readers, ", "))
+		readers := skillReaders(wanted[0].receipt.Tool)
 		served = append(served, readers...)
+		if c := s.inspect(ctx, root, dir); c.blocked != "" {
+			lines = append(lines, "Skip ~/"+dir+" · "+c.blocked+" · "+strings.Join(readers, ", "))
+			continue
+		}
+		lines = append(lines, "~/"+dir+" · "+strings.Join(readers, ", "))
 	}
 	for _, tool := range sub.Choice.Providers {
 		if !slices.Contains(served, tool) {

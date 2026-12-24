@@ -70,7 +70,10 @@ func TestSourceReview(t *testing.T) {
 	if !strings.Contains(execute(t, testStore, 0, "module", "list"), "review source") {
 		t.Fatal("stale revision created a grant")
 	}
-	approvedSource(t, args...)
+	approvedSource(t, append(args, "--review-revisions")...)
+	if got := execute(t, testStore, 0, "module", "list"); !strings.Contains(got, "Review each memory revision") {
+		t.Fatal("missing private policy", got)
+	}
 	checkFile(t, filepath.Join(home, ".cairn/cairn.json"), manifest)
 	if !strings.Contains(execute(t, testStore, 0, "memory", "show", "work/rules/one"), "Current rule") {
 		t.Fatal("missing reviewed source")

@@ -25,6 +25,7 @@ type ModuleMemory struct {
 	Note      models.Memory `json:"note"`
 	Module    string        `json:"module,omitempty"`
 	Providers []string      `json:"providers,omitempty"`
+	Pending   bool          `json:"-"`
 }
 
 func (n ModuleMemory) key() string {
@@ -97,6 +98,53 @@ func InvalidateDelivery(ctx context.Context, prefs config.Settings, module strin
 // after committing both the module and its local grant.
 func BeginModuleChange(ctx context.Context, prefs config.Settings, modules ...string) (func(), error) {
 	return blockDelivery(ctx, prefs, modules, nil)
+}
+
+// Reserve the old publication before writing a narrower module policy. The
+// new epoch invalidates in-flight refreshes without approving a new revision.
+func (c ModuleChange) withdraw(ctx context.Context, prefs config.Settings, sub *subscription) (func(), error) {
+	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, deliveryLock)
+	if err != nil {
+		return nil, err
+	}
+	release := func() { _ = lock.Close() }
+	a, raw, err := readAccess(prefs)
+	if err != nil || digestJSON(raw) != c.accessDigest {
+		release()
+		return nil, errors.New("module access changed, review again")
+	}
+	if len(a.Providers) == 0 {
+		return release, nil
+	}
+	targets := sub.Choice.Providers
+	if c.Action == shareModule {
+		targets = c.Providers
+	}
+	approved := make(map[string]ModuleMemory, len(sub.Grant.Notes))
+	for _, n := range sub.Grant.Notes {
+		m := ModuleMemory{Note: n, Module: sub.key(), Providers: targets}
+		approved[m.key()] = m
+	}
+	for key, cached := range a.Records {
+		if cached.Module != sub.key() {
+			continue
+		}
+		current, ok := approved[key]
+		cached.Providers = slices.DeleteFunc(slices.Clone(cached.Providers), func(tool string) bool {
+			return !ok || !a.approved(tool, current)
+		})
+		if len(cached.Providers) == 0 {
+			delete(a.Records, key)
+			delete(a.Notes, key)
+		} else {
+			a.Records[key] = cached
+		}
+	}
+	if err = a.save(prefs, raw); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
 func blockDelivery(ctx context.Context, prefs config.Settings, modules, ids []string) (func(), error) {

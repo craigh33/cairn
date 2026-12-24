@@ -264,7 +264,7 @@ func (m *Model) agentContents() []row {
 					open: func() tea.Cmd {
 						m.show(
 							agentSkills,
-							"Check the database connection and saved installation receipts, then reopen Agents.",
+							"Open the module’s Skills to check for older copies or blocked installs. Check the database connection and retry sync.",
 						)
 						return nil
 					},

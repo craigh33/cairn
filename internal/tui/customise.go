@@ -29,6 +29,7 @@ const (
 	resumeDelivery  = "Resume memory delivery"
 	allMemories     = "All synced notes"
 	commandWrite    = "Command can remember"
+	removeCommand   = "Remove command files"
 )
 
 type syncOptions struct {
@@ -124,9 +125,13 @@ func (s *syncOptions) rows() []row {
 	if s.write {
 		skill += " + remember"
 	}
-	return append(rows,
+	rows = append(rows,
 		row{label: agentCommand, hint: skill},
 		row{label: commandWrite, hint: fmt.Sprintf("Personal saves · %t", s.write)})
+	if s.provider == claudeName || s.provider == codexName {
+		rows = append(rows, row{label: removeCommand, hint: "Review and revoke command access"})
+	}
+	return rows
 }
 
 func (m *Model) filterRows() []row {
@@ -312,7 +317,7 @@ func (m *Model) editSelection() tea.Cmd {
 	case pauseDelivery, resumeDelivery:
 		s.filter.Paused = !s.filter.Paused
 	default:
-		return m.reviewCommand(s, action == commandWrite)
+		return m.reviewCommand(s, action)
 	}
 	return m.reviewFilters(s)
 }
@@ -353,9 +358,30 @@ func (m *Model) reviewFilters(s syncOptions) tea.Cmd {
 	})
 }
 
-func (m *Model) reviewCommand(s syncOptions, toggleWrites bool) tea.Cmd {
+func (m *Model) reviewCommand(s syncOptions, action string) tea.Cmd {
 	prefs, open := m.prefs, m.open
-	if s.enabled && !toggleWrites {
+	if action == removeCommand {
+		return m.run("Checking command files", false, func(_ context.Context) result {
+			plan, err := cli.PrepareCommandRemoval(prefs, s.provider)
+			return result{err: err, apply: func(ui *Model) {
+				ui.ask("Remove the Cairn command?", plan.Summary(), func() tea.Cmd {
+					return ui.run("Removing command", true, func(ctx context.Context) result {
+						err := plan.Apply(ctx)
+						enabled, write := cli.CommandSkillStatus(prefs, s.provider)
+						return result{apply: func(next *Model) {
+							next.selection.enabled, next.selection.write = enabled, write
+							next.goTo(customise)
+							next.status = "Command removed"
+							if err != nil {
+								next.status = err.Error()
+							}
+						}}
+					})
+				})
+			}}
+		})
+	}
+	if s.enabled && action == agentCommand {
 		return m.ask(
 			"Disable the Cairn command?",
 			"Startup delivery stays unchanged. Installed files will be inactive.",
@@ -370,7 +396,7 @@ func (m *Model) reviewCommand(s syncOptions, toggleWrites bool) tea.Cmd {
 			},
 		)
 	}
-	write := toggleWrites && !s.write
+	write := action == commandWrite && !s.write
 	return m.run("Reviewing the optional command", false, func(ctx context.Context) result {
 		plan, err := cli.PrepareCommandSkill(ctx, prefs, open, s.provider, write)
 		return result{err: err, apply: func(ui *Model) {

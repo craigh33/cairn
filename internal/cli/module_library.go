@@ -200,11 +200,11 @@ func LibraryModules(ctx context.Context, prefs config.Settings, db *repository.N
 			if !ok {
 				continue
 			}
-			targets := s.Choice.Providers
-			if _, pending := s.State.Pending[id]; pending {
-				targets = nil
-			}
-			items = append(items, ModuleMemory{Note: n, Module: s.key(), Providers: targets})
+			_, pending := s.State.Pending[id]
+			items = append(
+				items,
+				ModuleMemory{Note: n, Module: s.key(), Providers: s.Choice.Providers, Pending: pending},
+			)
 		}
 	}
 	slices.SortFunc(items, func(a, b ModuleMemory) int { return strings.Compare(a.key(), b.key()) })
@@ -264,6 +264,23 @@ func (s *subscription) verify(store string, r repository.ModuleRecord) {
 	s.bound = loaded && digestJSON(s.State) == s.Grant.Digest
 	s.mismatch = loaded && s.trusted && !s.bound
 	s.trusted = s.trusted && s.bound
+	// Skills can be withdrawn without touching the database. Drop the old
+	// selection before comparing the next refresh with the accepted notes.
+	if !s.trusted || s.Choice.Skills {
+		return
+	}
+	for id, entry := range s.State.Pending {
+		base := s.State.Current.Entries[id].Kind
+		switch {
+		case base == models.Note && entry.Kind == models.Bundle:
+			s.State.Pending[id] = service.ModuleEntry{Entry: models.Entry{ID: id}}
+		case entry.Kind == models.Bundle || entry.Kind == "" && base == models.Bundle:
+			delete(s.State.Pending, id)
+		}
+	}
+	maps.DeleteFunc(s.State.Current.Entries, func(_ string, item service.ModuleEntry) bool {
+		return item.Kind == models.Bundle
+	})
 }
 
 func (s *subscription) loadGrant(local *filesystem.Plan, path string) {

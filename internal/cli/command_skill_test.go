@@ -147,3 +147,164 @@ func TestCommandSkillProject(t *testing.T) {
 	t.Chdir(home)
 	runProject(t, 1, "skill", "remember", "claude", "--project", project, "Unbound")
 }
+
+func TestCommandRemoval(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "memory", "add", "Garden")
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	prefs := checkSyncProviders(t, "claude", "codex")
+	for _, tool := range []string{"codex", "claude"} {
+		dir := "." + tool + "/skills/cairn"
+		install := runProject(t, 0, "skill", "enable", tool)
+		runProject(t, 0, "skill", "enable", tool, "--apply")
+		runProject(t, 0, "skill", "enable", tool, "--write", "--apply")
+		preview := execute(t, unavailable, 0, "skill", "remove", tool)
+		for _, text := range []string{install, preview} {
+			if !strings.Contains(text, "~/"+dir+"/SKILL.md") ||
+				strings.Contains(text, "~/"+dir+"/agents/openai.yaml") != (tool == "codex") ||
+				strings.Contains(text, home) {
+				t.Fatal(text)
+			}
+		}
+		runProject(t, 0, "skill", "recall", tool, "Garden")
+		execute(t, unavailable, 0, "skill", "disable", tool, "--apply")
+		if _, err := os.Stat(filepath.Join(home, dir, "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+		execute(t, unavailable, 0, "skill", "remove", tool, "--apply")
+		if _, err := os.Stat(filepath.Join(home, dir)); !os.IsNotExist(err) {
+			t.Fatal("command files remain", err)
+		}
+		runProject(t, 1, "skill", "recall", tool, "Garden")
+		if !strings.Contains(startWithStore(t, tool, unavailable), "Garden") {
+			t.Fatal("removal affected startup")
+		}
+		runProject(t, 0, "skill", "enable", tool, "--apply")
+		if enabled, write := cli.CommandSkillStatus(prefs, tool); !enabled || write {
+			t.Fatal("reinstall inherited write permission")
+		}
+		execute(t, unavailable, 0, "skill", "remove", tool, "--apply")
+		if !strings.Contains(startWithStore(t, tool, switchStore), "Garden") {
+			t.Fatal("online startup lost the approved note")
+		}
+	}
+}
+
+func TestCommandRemovalDrift(t *testing.T) {
+	for _, change := range []string{"edit", "hidden", "directory", "mode", "link", "replacement"} {
+		home, _ := switchHome(t)
+		runProject(t, 0, "sync", "--to", "codex", "--apply")
+		runProject(t, 0, "skill", "enable", "codex", "--write", "--apply")
+		prefs := checkSyncProviders(t, "codex")
+		p, err := cli.PrepareCommandRemoval(prefs, "codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(home, ".codex/skills/cairn")
+		name := filepath.Join(dir, "SKILL.md")
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch change {
+		case "edit":
+			data = []byte("User changes")
+			write(t, dir, "SKILL.md", string(data))
+		case "hidden":
+			write(t, dir, ".keep", "User file")
+			t.Cleanup(func() { checkFile(t, filepath.Join(dir, ".keep"), "User file") })
+		case "directory":
+			err = os.Mkdir(filepath.Join(dir, "agents/extra"), 0o700)
+		case "mode":
+			err = os.Chmod(name, 0o700)
+		case "link", "replacement":
+			if err = os.Rename(name, filepath.Join(home, "original")); err != nil {
+				t.Fatal(err)
+			}
+			if change == "link" {
+				err = os.Symlink(filepath.Join(home, "original"), name)
+			} else {
+				write(t, dir, "SKILL.md", string(data))
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = p.Apply(t.Context()); err == nil || !strings.Contains(err.Error(), "manually") {
+			t.Fatal(change, "expected manual cleanup", err)
+		}
+		checkFile(t, name, string(data))
+		checkFile(t, filepath.Join(dir, "agents/openai.yaml"), "policy:\n  allow_implicit_invocation: false\n")
+		runProject(t, 1, "skill", "disable", "codex", "--apply")
+	}
+}
+
+func TestCommandRemovalOwnership(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	runProject(t, 0, "skill", "enable", "claude", "--apply")
+	state := filepath.Join(home, ".local/state/cairn/memory-sync.json")
+	raw, err := os.ReadFile(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	delete(legacy, "command_bundles")
+	raw, err = json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(state, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, ".claude/skills/cairn/SKILL.md")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bundle := range []string{"legacy", "identical"} {
+		if bundle == "identical" {
+			runProject(t, 0, "skill", "enable", "claude", "--apply")
+		}
+		if text := runProject(t, 0, "skill", "remove", "claude"); !strings.Contains(text, "Keep these files") {
+			t.Fatal(bundle, text)
+		}
+		execute(t, unavailable, 1, "skill", "remove", "claude", "--apply")
+		checkFile(t, path, string(data))
+		runProject(t, 1, "skill", "recall", "claude", "garden")
+	}
+}
+
+func TestCommandRemovalReview(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	runProject(t, 0, "skill", "enable", "codex", "--apply")
+	prefs := checkSyncProviders(t, "codex")
+	plan, err := cli.PrepareCommandRemoval(prefs, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEX_HOME", t.TempDir())
+	if err = plan.Apply(t.Context()); err == nil {
+		t.Fatal("stale review removed files for another profile")
+	}
+	t.Setenv("CODEX_HOME", "")
+	runProject(t, 0, "skill", "enable", "codex", "--write", "--apply")
+	if err = plan.Apply(t.Context()); err == nil {
+		t.Fatal("stale review removed a changed grant")
+	}
+	if enabled, write := cli.CommandSkillStatus(prefs, "codex"); !enabled || !write {
+		t.Fatal("lost updated permission")
+	}
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	runProject(t, 0, "skill", "enable", "claude", "--apply")
+	runProject(t, 0, "sync", "--to", "claude", "--apply")
+	execute(t, unavailable, 0, "skill", "remove", "codex", "--apply")
+	if _, err = os.Stat(filepath.Join(home, ".codex/skills/cairn")); !os.IsNotExist(err) {
+		t.Fatal("disconnected command files remain", err)
+	}
+	runProject(t, 0, "skill", "recall", "claude", "Garden")
+}

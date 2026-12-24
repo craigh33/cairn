@@ -66,9 +66,35 @@ func skillCommand(open OpenStore) *cobra.Command {
 		}
 		return nil
 	}
-	group.AddCommand(enable, off)
+	group.AddCommand(enable, off, removeSkillCommand())
 	addSkillActions(group, open)
 	return group
+}
+
+func removeSkillCommand() *cobra.Command {
+	var remove bool
+	uninstall := &cobra.Command{Use: "remove PROVIDER", Args: cobra.ExactArgs(1)}
+	uninstall.Flags().BoolVar(&remove, "apply", false, "revoke access and remove verified command files")
+	uninstall.RunE = func(cmd *cobra.Command, args []string) error {
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
+		}
+		p, err := PrepareCommandRemoval(prefs, args[0])
+		if err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
+		}
+		if !remove {
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), p.Summary()+"\nPreview only. Add --apply to revoke and remove.")
+			return err
+		}
+		if err = p.Apply(cmd.Context()); err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), "Command removed. Startup delivery stays unchanged.")
+		return err
+	}
+	return uninstall
 }
 
 func addSkillActions(group *cobra.Command, open OpenStore) {

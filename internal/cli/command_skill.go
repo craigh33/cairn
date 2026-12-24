@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
@@ -33,12 +36,12 @@ Ask when scope is unclear. Keep secrets, transcripts and temporary instructions 
 
 // CommandSkillPlan previews one optional user command independently of startup delivery.
 type CommandSkillPlan struct {
-	prefs             config.Settings
-	tool, dir, invoke string
-	write             bool
-	files             []models.File
-	prior             []byte
-	plan              *filesystem.Plan
+	prefs                   config.Settings
+	home, tool, dir, invoke string
+	write                   bool
+	files                   []models.File
+	prior                   []byte
+	plan                    *filesystem.Plan
 }
 
 func commandFiles(tool string) (CommandSkillPlan, error) {
@@ -62,7 +65,7 @@ func commandFiles(tool string) (CommandSkillPlan, error) {
 	if err != nil {
 		return p, err
 	}
-	p.plan, p.tool = filesystem.NewPlan(home), tool
+	p.plan, p.home, p.tool = filesystem.NewPlan(home), home, tool
 	p.files = append(
 		p.files,
 		models.File{Path: skillDocument, Data: fmt.Appendf(nil, commandSkillBody, p.invoke, tool)},
@@ -142,6 +145,45 @@ func verifySkillStore(ctx context.Context, prefs config.Settings, open OpenStore
 	return nil
 }
 
+func (p CommandSkillPlan) fileList() string {
+	var names []string
+	for _, f := range p.files {
+		names = append(names, "~/"+path.Join(p.dir, f.Path))
+	}
+	return strings.Join(names, "\n")
+}
+
+// A matching bundle may belong to the user. Bind ownership to the actual
+// installation as well as the expected contents and executable bits.
+func (p CommandSkillPlan) bundleID() string {
+	if p.plan.CheckBundle(p.dir, p.files, true) != nil {
+		return ""
+	}
+	parts := []string{skillDigest(p.files)}
+	for _, f := range p.files {
+		name := filepath.Join(p.home, p.dir, f.Path)
+		info, err := os.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			return ""
+		}
+		fileID, err := filesystem.FileID(name)
+		if err != nil {
+			return ""
+		}
+		dir := filepath.Dir(name)
+		id, err := filesystem.DirectoryID(dir)
+		if err != nil {
+			return ""
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return ""
+		}
+		parts = append(parts, f.Path, fileID, info.Mode().String(), id, strconv.Itoa(len(entries)))
+	}
+	return digestJSON(parts)
+}
+
 // Summary describes the exact command destination and personal write permission.
 func (p CommandSkillPlan) Summary() string {
 	text := "Personal saves off"
@@ -152,10 +194,10 @@ func (p CommandSkillPlan) Summary() string {
 		text += ". Cursor may also discover this skill in Claude's directory"
 	}
 	return fmt.Sprintf(
-		"%s in %s · ~/%s\nRecall approved notes and refresh on explicit request. %s. Project saves require checkout access. No prompt monitoring.",
+		"%s in %s\n%s\nRecall approved notes and refresh on explicit request. %s. Project saves require checkout access. No prompt monitoring.",
 		p.invoke,
 		p.tool,
-		p.dir,
+		p.fileList(),
 		text,
 	)
 }
@@ -173,7 +215,7 @@ func (p CommandSkillPlan) Apply(ctx context.Context, open OpenStore) error {
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(p.prior, next.prior) || !slices.Equal(p.plan.Paths(), next.plan.Paths()) ||
+	if p.home != next.home || !bytes.Equal(p.prior, next.prior) || !slices.Equal(p.plan.Paths(), next.plan.Paths()) ||
 		fresh.PrivateDir != p.prefs.PrivateDir {
 		return errors.New("command settings changed, review again")
 	}
@@ -189,8 +231,15 @@ func (p CommandSkillPlan) Apply(ctx context.Context, open OpenStore) error {
 	if err = applyPlan(next.plan); err != nil {
 		return err
 	}
-	if err = next.plan.CheckBundle(next.dir, next.files, true); err != nil {
-		return err
+	id := next.bundleID()
+	if id == "" {
+		return errors.New("cannot verify installed command files")
+	}
+	if len(next.plan.Paths()) == len(next.files) {
+		if a.CommandBundles == nil {
+			a.CommandBundles = map[string]string{}
+		}
+		a.CommandBundles[p.tool] = id
 	}
 	if a.Skills == nil {
 		a.Skills = map[string]bool{}
@@ -215,4 +264,94 @@ func DisableCommandSkill(ctx context.Context, prefs config.Settings, provider st
 	}
 	delete(a.Skills, provider)
 	return a.save(prefs, prior)
+}
+
+// CommandRemoval reviews command revocation and ownership without opening the store.
+type CommandRemoval struct {
+	command CommandSkillPlan
+	owned   bool
+}
+
+// PrepareCommandRemoval allows revocation even if a bundle needs manual cleanup.
+func PrepareCommandRemoval(prefs config.Settings, provider string) (CommandRemoval, error) {
+	p, err := commandFiles(provider)
+	if err != nil {
+		return CommandRemoval{}, err
+	}
+	a, prior, err := readAccess(prefs)
+	if err != nil {
+		return CommandRemoval{}, err
+	}
+	id := a.CommandBundles[provider]
+	if _, ok := a.Skills[provider]; !ok && id == "" {
+		return CommandRemoval{}, errors.New("no managed command to remove, check ~/" + p.dir + " manually")
+	}
+	p.prefs, p.prior = prefs, prior
+	return CommandRemoval{command: p, owned: id != "" && id == p.bundleID()}, nil
+}
+
+// Summary lists the exact files and explains when they must be kept.
+func (r CommandRemoval) Summary() string {
+	p := r.command
+	action := "Remove these verified files"
+	if !r.owned {
+		action = "Keep these files and review manually. Ownership or contents could not be verified"
+	}
+	return fmt.Sprintf(
+		"Revoke %s command access. Startup delivery stays unchanged.\n%s\n%s",
+		p.tool,
+		action,
+		p.fileList(),
+	)
+}
+
+// Apply revokes access first and removes only the verified command files.
+func (r CommandRemoval) Apply(ctx context.Context) error {
+	p := r.command
+	next, err := commandFiles(p.tool)
+	if err != nil || next.home != p.home {
+		return errors.New("command profile changed, review removal again")
+	}
+	fresh, err := config.ReadSettings("")
+	if err != nil || fresh.PrivateDir != p.prefs.PrivateDir ||
+		fresh.StorageID() != p.prefs.StorageID() {
+		return errors.New("command settings changed, review removal again")
+	}
+	lock, err := filesystem.Lock(ctx, fresh.PrivateDir, deliveryLock)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	a, prior, err := readAccess(fresh)
+	if err != nil || a.Generation == "" || !bytes.Equal(prior, p.prior) {
+		return errors.New("command access changed, review removal again")
+	}
+	id := a.CommandBundles[p.tool]
+	delete(a.Skills, p.tool)
+	delete(a.CommandBundles, p.tool)
+	if err = a.save(fresh, prior); err != nil {
+		return err
+	}
+	manual := errors.New("command access revoked, review ~/" + p.dir + " manually")
+	if !r.owned || id == "" || id != p.bundleID() {
+		return manual
+	}
+	root, err := os.OpenRoot(p.home)
+	if err != nil {
+		return manual
+	}
+	defer root.Close()
+	// Remove SKILL.md before its manual invocation policy.
+	for _, f := range slices.Backward(p.files) {
+		if root.Remove(path.Join(p.dir, f.Path)) != nil {
+			return manual
+		}
+	}
+	if p.tool == codexTool && root.Remove(path.Join(p.dir, "agents")) != nil {
+		return manual
+	}
+	if root.Remove(p.dir) != nil {
+		return manual
+	}
+	return nil
 }

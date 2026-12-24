@@ -76,6 +76,8 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 			if slices.Contains(skill.Installed, tool) {
 				a.Skills = append(a.Skills, skill)
 			}
+			a.SkillsUnavailable = a.SkillsUnavailable || slices.Contains(skill.Stale, tool) ||
+				slices.Contains(skill.Blocked, tool)
 		}
 		for _, item := range records {
 			a.include(item, status[item.key()])

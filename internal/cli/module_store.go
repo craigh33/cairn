@@ -266,20 +266,21 @@ func stageModuleGrant(plan *filesystem.Plan, path string, grant moduleGrant) err
 
 // ModuleInfo describes the writable library or a subscription without exposing paths or note content.
 type ModuleInfo struct {
-	Ref         string                 `json:"-"`
-	CanRollback bool                   `json:"-"`
-	PendingBase map[string]models.Kind `json:"-"`
-	Writable    bool                   `json:"writable,omitempty"`
-	Portable    int                    `json:"portable,omitempty"`
-	Automatic   bool                   `json:"automatic,omitempty"`
-	Key         string                 `json:"key"`
-	Commit      string                 `json:"commit,omitempty"`
-	Status      string                 `json:"status"`
-	Memories    int                    `json:"memories"`
-	Pending     []string               `json:"pending,omitempty"`
-	Providers   []string               `json:"providers,omitempty"`
-	Skills      bool                   `json:"skills,omitempty"`
-	SkillCount  int                    `json:"skill_count,omitempty"`
+	Ref             string                 `json:"-"`
+	CanRollback     bool                   `json:"-"`
+	PendingBase     map[string]models.Kind `json:"-"`
+	Writable        bool                   `json:"writable,omitempty"`
+	Portable        int                    `json:"portable,omitempty"`
+	Automatic       bool                   `json:"automatic,omitempty"`
+	Key             string                 `json:"key"`
+	Commit          string                 `json:"commit,omitempty"`
+	Status          string                 `json:"status"`
+	Memories        int                    `json:"memories"`
+	Pending         []string               `json:"pending,omitempty"`
+	ReviewRevisions bool                   `json:"review_revisions,omitempty"`
+	Providers       []string               `json:"providers,omitempty"`
+	Skills          bool                   `json:"skills,omitempty"`
+	SkillCount      int                    `json:"skill_count,omitempty"`
 }
 
 func (s *subscription) info() ModuleInfo {
@@ -297,6 +298,7 @@ func (s *subscription) info() ModuleInfo {
 		i.Status = "pinned"
 	}
 	if s.trusted {
+		i.ReviewRevisions = s.State.ReviewRevisions
 		i.Ref = s.Plugin.Ref
 		i.CanRollback = s.State.Previous != nil
 		i.Commit = s.State.Current.Commit
@@ -345,7 +347,14 @@ func (i ModuleInfo) Summary() string {
 	if to == "" {
 		to = "private"
 	}
-	return fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
+	text := fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
+	if i.Commit != "" && i.Memories > 0 {
+		if i.ReviewRevisions {
+			return text + " · Review each memory revision"
+		}
+		return text + " · Automatic compatible memory updates"
+	}
+	return text
 }
 
 // Modules lists the built-in local library first, followed by declared subscriptions.

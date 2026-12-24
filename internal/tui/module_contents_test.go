@@ -1,6 +1,7 @@
 package tui_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,7 +9,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/internal/tui"
 )
 
 func TestModuleMenu(t *testing.T) {
@@ -29,6 +34,7 @@ func TestModuleMenu(t *testing.T) {
 	s.press(' ')
 	s.press(tea.KeyDown)
 	s.press(' ')
+	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.complete(s.press(tea.KeyEnter))
@@ -86,6 +92,11 @@ func TestModuleMenu(t *testing.T) {
 	s.show("Current revision")
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
+	s.show("› Review each memory revision")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Review each new memory revision")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyDown)
 	s.show("› Disable module")
 	if cmd := s.press(' '); cmd != nil {
 		t.Fatal("Space disabled module")
@@ -94,6 +105,89 @@ func TestModuleMenu(t *testing.T) {
 	s.show("disable team/go-standards")
 	s.complete(s.press('y'))
 	s.show("disabled")
+}
+
+func TestModuleSharingOffline(t *testing.T) {
+	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, home := fresh(t)
+	dir := filepath.Join(home, "team")
+	if err = os.CopyFS(dir, os.DirFS(catalogue)); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.model.Init())
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		if cfg.ReadOnly {
+			return sqlite.Preview(ctx, cfg.Database)
+		}
+		return sqlite.Open(ctx, cfg.Database)
+	}
+	recipients := []string{"claude", "codex", "cursor"}
+	sync, err := cli.PrepareProviderSync(t.Context(), prefs, open, recipients)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = sync.Apply(t.Context(), open); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := cli.PrepareSource(t.Context(), prefs, open, cli.SourceOptions{
+		Repo: dir, Modules: []string{"go-standards"}, Providers: recipients, Skills: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = plan.Apply(t.Context(), open); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(dir, dir+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, home, ".claude/skills/check-migrations/local.md", "My edit")
+	s.model = tui.New(t.Context(), "test", func(context.Context, config.Config) (*repository.Notes, error) {
+		return nil, repository.ErrDatabaseUnavailable
+	})
+	s.complete(s.model.Init())
+	s.show("Database offline")
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.show("[✓] claude")
+	s.press(' ')
+	for range config.Providers() {
+		s.press(tea.KeyDown)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Keep sharing only with codex")
+	s.complete(s.press('y'))
+	s.show("Modules updated")
+	s.show("Manual cleanup needed")
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyDown)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Stop including skills")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Keep approved memories")
+	s.complete(s.press('y'))
+	s.show("Modules updated")
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyDown)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Review skills from source")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.show("[ ] claude")
+	s.show("[✓] codex")
 }
 
 func TestLocalContents(t *testing.T) {
@@ -122,4 +216,48 @@ func TestLocalContents(t *testing.T) {
 	s.show("claude")
 	s.press(tea.KeyEsc)
 	s.show("› Import files")
+}
+
+func TestModuleSkills(t *testing.T) {
+	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, home := firstSession(t)
+	fixture(t, home, ".cursor/skills/check-migrations/notes.md", "Local copy")
+	dir := filepath.Join(home, "team")
+	if err = os.CopyFS(dir, os.DirFS(catalogue)); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.model.Update(tea.PasteMsg{Content: dir})
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyDown)
+	s.press(' ')
+	s.press('s')
+	s.press('t')
+	for _, tool := range config.Providers() {
+		if tool == "cursor" {
+			s.press(' ')
+		}
+		s.press(tea.KeyDown)
+	}
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Name already in use")
+	s.complete(s.press('y'))
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyDown)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Blocked cursor")
+	s.press(tea.KeyEnter)
+	s.show("Check for a name collision")
 }

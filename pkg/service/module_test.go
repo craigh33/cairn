@@ -50,6 +50,36 @@ func TestModuleStateRefresh(t *testing.T) {
 	}
 }
 
+func TestModuleStateReviewRevisions(t *testing.T) {
+	t.Parallel()
+	original := service.ModuleEntry{Entry: models.Entry{ID: "build", Kind: models.Note, Revision: 1}, Content: "old"}
+	state := service.ModuleState{
+		ReviewRevisions: true,
+		Current:         service.ModuleVersion{Entries: map[string]service.ModuleEntry{"build": original}},
+	}
+	incoming := original
+	incoming.Revision, incoming.Content = 2, "new"
+	next := service.ModuleVersion{Entries: map[string]service.ModuleEntry{"build": incoming}}
+	state.Refresh(next, false)
+	if n, ok := state.Memory(
+		"build",
+	); !ok || n.Revision != 1 || n.Content != "old" ||
+		state.Pending["build"].Revision != 2 {
+		t.Fatal(state)
+	}
+	state.ReviewRevisions = false
+	state.Refresh(next, false)
+	if err := state.Resolve("build", true); err != nil {
+		t.Fatal("existing review lost", err)
+	}
+	incoming.Revision, incoming.Content = 3, "later"
+	next.Entries["build"] = incoming
+	state.Refresh(next, false)
+	if n, ok := state.Memory("build"); !ok || n.Revision != 3 || n.Content != "later" || len(state.Pending) > 0 {
+		t.Fatal(state)
+	}
+}
+
 func TestModuleStateResolve(t *testing.T) {
 	t.Parallel()
 	first := service.ModuleEntry{Entry: models.Entry{ID: "note", Kind: models.Note, Revision: 1}, Content: "text"}
@@ -124,7 +154,8 @@ func TestModuleStateSkillUpdates(t *testing.T) {
 		next.Revision++
 		next.Files = []service.ModuleFile{{Path: tc.file, Data: []byte(tc.after)}}
 		state := service.ModuleState{
-			Current: service.ModuleVersion{Entries: map[string]service.ModuleEntry{"check": old}},
+			ReviewRevisions: true,
+			Current:         service.ModuleVersion{Entries: map[string]service.ModuleEntry{"check": old}},
 		}
 		state.Refresh(service.ModuleVersion{Entries: map[string]service.ModuleEntry{"check": next}}, false)
 		if _, pending := state.Pending["check"]; pending != tc.review ||

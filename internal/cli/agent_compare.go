@@ -129,7 +129,7 @@ func CompareAgents(
 	source, target := agents[from], agents[to]
 	result := AgentComparison{
 		From: from, To: to, FromStatus: source.connection(), ToStatus: target.connection(),
-		Offline: source.Offline, SkillsUnavailable: source.SkillsUnavailable,
+		Offline: source.Offline, SkillsUnavailable: source.SkillsUnavailable || target.SkillsUnavailable,
 		Memories: ComparisonGroup{Items: make([]ComparisonItem, 0, len(source.Available))},
 		Skills:   ComparisonGroup{Items: make([]ComparisonItem, 0, len(source.Skills))},
 	}
@@ -203,6 +203,10 @@ func (s *ModuleSkill) compare(
 		item.Action, item.Reason = ActionAccess, "Agent disconnected"
 	case !agents[to].filter.Skills.Allows(s.Key, item.ID):
 		item.Status, item.Action, item.Reason = compareExcluded, ActionFilters, "Agent filter excludes this skill"
+	case slices.Contains(s.Stale, to):
+		item.ToStatus, item.Action, item.Reason = "Older copy", ActionModule, "Retry sync to install the approved revision"
+	case slices.Contains(s.Blocked, to):
+		item.ToStatus, item.Action, item.Reason = "Blocked", ActionModule, "Check for a name collision or local edits"
 	default:
 		item.Action, item.Reason = ActionModule, "Review the module skill and check for local edits"
 		for _, reader := range skillReaders(to) {

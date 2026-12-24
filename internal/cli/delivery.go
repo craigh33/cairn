@@ -22,6 +22,7 @@ type MemoryDelivery struct {
 	Copy          CopyStatus
 	Ready, Active []string
 	Withheld      []MemoryExclusion
+	Pending       bool
 }
 
 // MemoryExclusion describes why a connected recipient cannot receive this revision.
@@ -39,6 +40,8 @@ func (a *providerAccess) exclusion(tool string, n ModuleMemory, hook bool, copyS
 		e.Reason, e.Action = "Startup hook missing or changed", ActionAccess
 	case n.Module != "" && !slices.Contains(n.Providers, tool):
 		e.Reason, e.Action = "Module has no approval for this memory", ActionModule
+	case n.Pending:
+		e.Reason, e.Action = "Module change pending review", ActionModule
 	case !portableCandidate(n.Note):
 		e.Reason = "Private · ineligible for sync"
 	case n.Module == "" && copyState != CopyCurrent:
@@ -55,7 +58,7 @@ func (a *providerAccess) exclusion(tool string, n ModuleMemory, hook bool, copyS
 func (a *providerAccess) allows(tool string, n ModuleMemory) bool {
 	source := n.Note.Source.Tool
 	if n.Module != "" {
-		if !slices.Contains(n.Providers, tool) {
+		if n.Pending || !slices.Contains(n.Providers, tool) {
 			return false
 		}
 		source = n.Module
@@ -117,7 +120,7 @@ func (a *providerAccess) deliveries(
 	result := make(map[string]MemoryDelivery, len(notes))
 	for _, n := range notes {
 		key := n.key()
-		d := MemoryDelivery{Copy: copies[key]}
+		d := MemoryDelivery{Copy: copies[key], Pending: n.Pending}
 		for _, tool := range a.Providers {
 			saved, ok := receipts[tool]
 			switch {

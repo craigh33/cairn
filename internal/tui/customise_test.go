@@ -59,6 +59,20 @@ func TestCustomiseSync(t *testing.T) {
 	if enabled, write := cli.CommandSkillStatus(prefs, "codex"); !enabled || write {
 		t.Fatal("expected read-only command")
 	}
+	s.press(tea.KeyPgDown)
+	s.show("› Remove command files")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("~/.codex/skills/cairn/agents/openai.yaml")
+	s.press(tea.KeyEsc)
+	if enabled, _ := cli.CommandSkillStatus(prefs, "codex"); !enabled {
+		t.Fatal("cancelling removal revoked access")
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.show("Command removed")
+	if _, err = os.Stat(filepath.Join(home, ".codex/skills/cairn")); !os.IsNotExist(err) {
+		t.Fatal("managed command remains", err)
+	}
 }
 
 func TestCustomiseStaleFilters(t *testing.T) {

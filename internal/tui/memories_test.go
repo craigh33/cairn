@@ -178,7 +178,7 @@ func TestModuleDelivery(t *testing.T) {
 		s.press(tea.KeyDown)
 	}
 	s.press(tea.KeyEnter)
-	for range 3 {
+	for range 4 {
 		s.press(tea.KeyDown)
 	}
 	s.complete(s.press(tea.KeyEnter))
@@ -228,6 +228,14 @@ func TestModuleDelivery(t *testing.T) {
 	if strings.Contains(s.model.View().Content, "Sent to codex") {
 		t.Fatal("stale delivery after excluding the module")
 	}
+	fixture(t, home, "team/modules/onboarding/memories/decision.md", "Changed upstream")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Module change pending review")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Change pending review · Source & updates")
+	s.show("Use a local database for onboarding.")
 }
 
 func TestMemorySources(t *testing.T) {
@@ -247,7 +255,7 @@ func TestMemorySources(t *testing.T) {
 	s.model.Update(tea.PasteMsg{Content: dir})
 	s.complete(s.press(tea.KeyEnter))
 	s.press(' ')
-	for range 3 {
+	for range 4 {
 		s.press(tea.KeyDown)
 	}
 	s.complete(s.press(tea.KeyEnter))

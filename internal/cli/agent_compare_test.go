@@ -119,8 +119,12 @@ func TestCompareAgentsModules(t *testing.T) {
 		t.Fatal(shared, err)
 	}
 	write(t, home, ".claude/skills/check-migrations/notes.md", "User edit")
+	if r := runRefresh(t); r.SkillSkipped != 1 ||
+		!strings.Contains(startWithStore(t, "claude", switchStore), "team/go-standards/decision") {
+		t.Fatal("skill conflict disrupted startup memories", r)
+	}
 	edited, err := cli.CompareAgents(t.Context(), prefs, testStore, "claude", "cursor")
-	if err != nil || len(edited.Skills.Items) != 0 {
+	if err != nil || len(edited.Skills.Items) != 0 || !edited.SkillsUnavailable || edited.Memories.Shared != 2 {
 		t.Fatal(edited, err)
 	}
 }

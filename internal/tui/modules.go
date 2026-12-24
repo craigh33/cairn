@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,7 @@ const (
 	moduleRules       = "Rules & instructions"
 	moduleSkills      = "Skills"
 	moduleUpdates     = "Source & updates"
+	reviewRevisions   = "Review each memory revision"
 	importFiles       = "Import files"
 )
 
@@ -71,14 +73,22 @@ func (m *Model) moduleTitle() string {
 }
 
 func (m *Model) moduleFooter() string {
+	const toggle = "Space Toggle  Enter Toggle  Esc"
 	switch m.page {
 	case cataloguePage:
 		if m.pos < len(m.modules.available) {
 			return "Space Pick  Enter Options  Esc"
 		}
+		if m.pos == len(m.modules.available) {
+			return toggle
+		}
 	case moduleOptions:
 		if m.pos < 2 {
-			return "Space Toggle  Enter Toggle  Esc"
+			return toggle
+		}
+	case moduleUpdates:
+		if m.modules.current.Status == moduleNeedsReview && m.pos == 1 {
+			return toggle
 		}
 	case moduleRecipients, moduleSharing:
 		if (m.page == moduleRecipients || !m.modules.current.Writable) && m.pos < len(config.Providers()) {
@@ -116,6 +126,10 @@ func (m *Model) moduleKey(key string) tea.Cmd {
 		if space && m.pos < 2 {
 			return m.openPage()
 		}
+	case moduleUpdates:
+		if space && m.modules.current.Status == moduleNeedsReview && m.pos == 1 {
+			return m.openPage()
+		}
 	case modulesPage:
 		if key == "g" {
 			return m.openSync()
@@ -132,6 +146,9 @@ func (m *Model) moduleKey(key string) tea.Cmd {
 
 func (m *Model) catalogueKey(key string) tea.Cmd {
 	s := &m.modules
+	if m.pos == len(s.available) && (key == keySpace || key == " ") {
+		return m.openPage()
+	}
 	if key == "f" {
 		return m.selectRef()
 	}
@@ -183,7 +200,9 @@ func (m *Model) sourceInput(saved *cli.SourceReview) tea.Cmd {
 				return nil
 			}
 			m.cancelInput()
-			return m.readSource(saved.Options(repo))
+			options := saved.Options(repo)
+			options.ReviewRevisions = m.modules.current.ReviewRevisions
+			return m.readSource(options)
 		}
 		return m.readSource(cli.SourceOptions{Repo: repo})
 	})
@@ -233,7 +252,15 @@ func (m *Model) catalogueRows() []row {
 		}})
 	}
 	return append(rows,
-		row{section: nextSection, label: "Review selection", open: m.reviewSelection},
+		row{
+			section: nextSection, label: mark(s.source.ReviewRevisions) + reviewRevisions,
+			hint: "Require review on this machine for all selected modules",
+			open: func() tea.Cmd {
+				s.source.ReviewRevisions = !s.source.ReviewRevisions
+				return nil
+			},
+		},
+		row{label: "Review selection", open: m.reviewSelection},
 		row{label: "Branch, tag or commit", hint: cmp.Or(s.source.Ref, "Source default"), open: m.selectRef},
 	)
 }
@@ -275,7 +302,9 @@ func (m *Model) reviewSource() tea.Cmd {
 			ui.ask(title, saved.Summary(), func() tea.Cmd {
 				ui.cancelPrompt()
 				if !saved.Local {
-					return ui.readSource(saved.Options(""))
+					options := saved.Options("")
+					options.ReviewRevisions = ui.modules.current.ReviewRevisions
+					return ui.readSource(options)
 				}
 				return ui.sourceInput(&saved)
 			})
@@ -327,6 +356,13 @@ func (m *Model) applyModule(apply func(context.Context, cli.OpenStore) error) te
 	open := m.open
 	return m.run("Updating modules", true, func(ctx context.Context) result {
 		if err := apply(ctx, open); err != nil {
+			if errors.Is(err, cli.ErrSkillCleanup) {
+				return refreshed(
+					ctx,
+					"Modules updated · Some skills may still be active · Manual cleanup needed",
+					cli.SyncReport{SkillCleanup: true},
+				)
+			}
 			return result{err: err}
 		}
 		return refreshed(ctx, "Modules updated", cli.SyncReport{})

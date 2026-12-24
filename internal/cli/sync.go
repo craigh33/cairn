@@ -26,6 +26,7 @@ import (
 type SyncReport struct {
 	Coalesced        bool     `json:"coalesced,omitempty"`
 	SkillCleanup     bool     `json:"skill_cleanup,omitempty"`
+	SkillSkipped     int      `json:"skills_skipped,omitempty"`
 	HookReview       int      `json:"hooks_to_review,omitempty"`
 	ModuleErrors     int      `json:"module_errors,omitempty"`
 	Modules          int      `json:"modules,omitempty"`
@@ -59,7 +60,10 @@ func (r SyncReport) Summary() string {
 		hint += fmt.Sprintf(" · Review startup hooks in Agents · %d missing or changed", r.HookReview)
 	}
 	if r.SkillCleanup {
-		hint += " · " + errSkillCleanup.Error()
+		hint += " · " + ErrSkillCleanup.Error()
+	}
+	if r.SkillSkipped > 0 {
+		hint += fmt.Sprintf(" · Module skills skipped %d · Review skills and retry sync", r.SkillSkipped)
 	}
 	if len(r.Conflicts) > r.VaultConflicts {
 		hint += " · cairn conflicts"
@@ -150,8 +154,9 @@ func syncMemories(
 	if err == nil && publish {
 		err = publishMemories(ctx, prefs, db, &report)
 		skipped, issue := reconcileModuleSkills(ctx, prefs, db)
+		report.SkillSkipped = skipped
 		report.Skipped += skipped
-		if errors.Is(issue, errSkillCleanup) {
+		if errors.Is(issue, ErrSkillCleanup) {
 			report.SkillCleanup = true
 			report.ModuleReview++
 		} else if issue != nil {

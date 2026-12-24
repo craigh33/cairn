@@ -113,7 +113,7 @@ func (p *SourcePlan) reviewedRepository(l *moduleLibrary) (models.Plugin, error)
 
 func sourceReviewCommand(open OpenStore) *cobra.Command {
 	var fetch, folder, approval string
-	var jsonOut bool
+	var jsonOut, reviewUpdates bool
 	cmd := &cobra.Command{
 		Use: "review ALIAS/MODULE", Short: "Inspect a saved source before fetching and approving it here",
 		Args: cobra.ExactArgs(1),
@@ -128,7 +128,9 @@ func sourceReviewCommand(open OpenStore) *cobra.Command {
 						report(cmd.ErrOrStderr(), errors.New("saved source changed, review it again before fetching")),
 					)
 				}
-				return r.Options(folder).run(cmd, open, approval, jsonOut)
+				opts := r.Options(folder)
+				opts.ReviewRevisions = reviewUpdates
+				return opts.run(cmd, open, approval, jsonOut)
 			}
 			if approval != "" || folder != "" {
 				return exitError(
@@ -140,6 +142,9 @@ func sourceReviewCommand(open OpenStore) *cobra.Command {
 			}
 			cmd.Println(r.Summary())
 			next := "cairn source review " + r.Key + " --fetch " + r.Code
+			if reviewUpdates {
+				next += " --review-revisions"
+			}
 			if r.Local {
 				next += " --folder PATH"
 			}
@@ -150,6 +155,7 @@ func sourceReviewCommand(open OpenStore) *cobra.Command {
 	cmd.Flags().StringVar(&fetch, "fetch", "", "permit fetching this exact saved declaration")
 	cmd.Flags().StringVar(&folder, "folder", "", "absolute path for a saved local source")
 	cmd.Flags().StringVar(&approval, "approve", "", "approve the reviewed revision and selection")
+	cmd.Flags().BoolVar(&reviewUpdates, reviewRevisions, false, "review each future memory revision on this machine")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "print a redacted review")
 	return cmd
 }
