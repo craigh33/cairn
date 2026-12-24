@@ -55,6 +55,7 @@ func TestInitialSync(t *testing.T) {
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
 	s.press(' ')
+	s.show("Import off · Space on last row to keep importing Claude topics")
 	for range 4 {
 		s.press('j')
 	}
@@ -95,7 +96,10 @@ func TestInitialSync(t *testing.T) {
 	s.show("[ ] claude")
 	s.press('x')
 	s.complete(s.press(tea.KeyEnter))
+	s.show("Stop delivery and new copies?")
+	s.show("Import Claude Code project topics.")
 	s.complete(s.press('y'))
+	s.show("Startup delivery off · Claude topics import privately on refresh")
 	prefs, err := config.ReadSettings("")
 	if err != nil || slices.Contains(prefs.Enabled(), "claude") || !prefs.Portable.ImportsClaudeTopics() ||
 		len(cli.SyncProviders(prefs)) != 0 {
@@ -117,6 +121,7 @@ func TestInitialSyncReceiveOnly(t *testing.T) {
 	s.press(' ')
 	s.show("[ ] Import Claude topics")
 	s.complete(s.press(tea.KeyEnter))
+	s.show("Claude topic import off")
 	s.complete(s.press('y'))
 	s.show("Sync configured")
 	prefs, err := config.ReadSettings("")
@@ -169,11 +174,15 @@ func TestAutoChooseBeforeSync(t *testing.T) {
 	s.show("[✓] claude")
 	s.show("[✓] codex")
 	s.show("[ ] cursor")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
 	s.press(' ')
+	s.show("Import off · Space on last row")
 	s.press(tea.KeyRight)
 	s.show("[ ] claude")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Enable automatic")
+	s.show("Claude topic import off")
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	s.press(tea.KeyEsc)
 	s.show("Choose providers")
 	if s.press(tea.KeyEsc) == nil {

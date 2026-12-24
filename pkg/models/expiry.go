@@ -52,3 +52,20 @@ func (e Expiry) Due(now time.Time) bool {
 	end, err := time.Parse(time.RFC3339Nano, e.At)
 	return err == nil && !now.Before(end)
 }
+
+// Allows reports whether an incoming condition keeps this restriction or
+// shortens its absolute deadline. A nil condition would remove the restriction.
+func (e Expiry) Allows(incoming *Expiry) bool {
+	if incoming == nil {
+		return false
+	}
+	if e == *incoming {
+		return true
+	}
+	next, err := time.Parse(time.RFC3339Nano, incoming.At)
+	if err != nil {
+		return false
+	}
+	prior, err := time.Parse(time.RFC3339Nano, e.At)
+	return err == nil && next.Before(prior)
+}

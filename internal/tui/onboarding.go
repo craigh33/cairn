@@ -83,10 +83,14 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 		if err = plan.Customise(filters); err != nil {
 			return result{err: err}
 		}
+		summary := plan.Summary()
+		if !prefs.Portable.ImportsClaudeTopics() {
+			summary = "Claude topic import off\n" + summary
+		}
 		return result{apply: func(ui *Model) {
 			ui.ask(
 				autoSync,
-				"y Connect  ·  p Import privately  ·  Esc Back\n"+plan.Summary(),
+				"y Connect  ·  p Import privately  ·  Esc Back\n"+summary,
 				func() tea.Cmd { return ui.startSync(prefs, &plan) },
 			)
 			ui.privateSetup = func() tea.Cmd { return ui.startSync(prefs, nil) }

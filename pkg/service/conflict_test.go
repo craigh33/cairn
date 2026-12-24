@@ -69,6 +69,32 @@ func TestLegacyMemoryAgreement(t *testing.T) {
 	}
 }
 
+func TestCompareMemoryExpiry(t *testing.T) {
+	t.Parallel()
+	local := syncNote()
+	local.Revision, local.Updated = 2, time.Now().UTC()
+	local.Expiry = &models.Expiry{At: "2035-04-04T03:15:00Z", Generation: "local"}
+	prior := service.Agreement{Base: local, Accepted: fingerprint(t, local)}
+	incoming := local
+	incoming.Revision++
+	incoming.Expiry = &models.Expiry{At: "2035-03-01T00:00:00Z", Generation: "shorter"}
+	c, err := service.CompareMemory(incoming, local, prior, "")
+	if err != nil || c.Change == nil || c.Change.Memory.Expiry == nil || *c.Change.Memory.Expiry != *incoming.Expiry {
+		t.Fatal("clean copy rejected earlier deadline", err)
+	}
+	for name, expiry := range map[string]*models.Expiry{
+		"removed":     nil,
+		"extended":    {At: "2036-04-04T03:15:00Z"},
+		"regenerated": {At: local.Expiry.At, Generation: "different"},
+	} {
+		incoming.Expiry = expiry
+		blocked, e := service.CompareMemory(incoming, local, prior, "")
+		if e != nil || !blocked.Blocked || blocked.Change != nil {
+			t.Errorf("%s changed local deadline: %v", name, e)
+		}
+	}
+}
+
 func TestEquivalentPortableAgreement(t *testing.T) {
 	t.Parallel()
 	source := syncNote()

@@ -13,25 +13,28 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/provider/obsidian"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
-// ExpiryPlan reviews the next revision of one owned memory.
+// ExpiryPlan reviews a change to an owned memory's expiry or its local Git checkout.
 type ExpiryPlan struct {
-	ID         string        `json:"id"`
-	Revision   int64         `json:"revision"`
-	Project    string        `json:"project,omitempty"`
-	Condition  models.Expiry `json:"condition,omitzero"`
-	Status     ExpiryStatus  `json:"status"`
-	Recipients []string      `json:"eligible,omitempty"`
-	Elsewhere  string        `json:"other_machines,omitempty"`
-	Code       string        `json:"approval,omitempty"`
+	ID           string        `json:"id"`
+	Revision     int64         `json:"revision"`
+	Project      string        `json:"project,omitempty"`
+	Condition    models.Expiry `json:"condition,omitzero"`
+	Status       ExpiryStatus  `json:"status"`
+	Recipients   []string      `json:"eligible,omitempty"`
+	Elsewhere    string        `json:"other_machines,omitempty"`
+	CheckoutOnly bool          `json:"checkout_only,omitempty"`
+	Code         string        `json:"approval,omitempty"`
 
-	note    models.Memory
-	binding expiryBinding
+	note     models.Memory
+	binding  expiryBinding
+	previous []byte
 }
 
 // PrepareExpiry checks a proposed date, Git event, or reactivation without changing the memory.
@@ -90,7 +93,7 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 			p.Recipients = append(p.Recipients, agent.Tool)
 		}
 	}
-	p.Code = digestJSON([]any{cmdExpiry, store, prefs.StorageID(), n, p, p.binding, raw, access})[:16]
+	p.Code = digestJSON([]any{cmdExpiry, store, prefs.StorageID(), n, p, p.binding, p.previous, raw, access})[:16]
 	return ctx.Err()
 }
 
@@ -124,8 +127,24 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 			return errors.New("check the associated Git checkout and both branch names")
 		}
 		p.Elsewhere = "The Git names travel with this note. Delivery on another machine waits for a reviewed checkout."
+		if p.note.Expiry == nil {
+			return nil
+		}
+		e.Generation = p.note.Expiry.Generation
+		p.CheckoutOnly = e == *p.note.Expiry
 	}
-	return nil
+	if !p.CheckoutOnly {
+		return nil
+	}
+	plan := filesystem.NewPlan(prefs.PrivateDir)
+	base := expiryPath(p.note)
+	if _, ended, readErr := plan.ReadLimit(base+".ended", setupFileLimit); readErr != nil || ended {
+		return errors.New("cannot rebind this expiry, choose a new condition or make the memory permanent")
+	}
+	p.Elsewhere = "Review this checkout only. The portable expiry and other machines stay unchanged."
+	var err error
+	p.previous, _, err = plan.ReadLimit(base+".json", setupFileLimit)
+	return err
 }
 
 // Summary describes the event, current recipients and how a restored copy behaves.
@@ -155,7 +174,7 @@ func (p *ExpiryPlan) Summary() string {
 	)
 }
 
-// Apply rechecks access and evidence before committing a new guarded revision.
+// Apply rechecks access and evidence before saving the checkout or a new revision.
 func (p *ExpiryPlan) Apply(ctx context.Context, open OpenStore) error {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
@@ -172,23 +191,26 @@ func (p *ExpiryPlan) Apply(ctx context.Context, open OpenStore) error {
 		return errors.New("memory, access or local Git evidence changed, review again")
 	}
 	n := fresh.note
-	n.Expiry = nil
-	if fresh.Condition != (models.Expiry{}) {
+	if fresh.Condition == (models.Expiry{}) {
+		n.Expiry = nil
+	} else if !fresh.CheckoutOnly {
 		fresh.Condition.Generation = uuid.NewString()
 		n.Expiry = &fresh.Condition
-		if n.Expiry.At == "" {
-			if err = fresh.binding.save(prefs, n); err != nil {
-				return err
-			}
-		}
-		if fresh.Status.Expired && !MemoryExpiries(ctx, prefs, []models.Memory{n})[n.ID].Expired {
-			return errors.New("cannot confirm expiry, review again")
+	}
+	if n.Expiry != nil && n.Expiry.At == "" {
+		if err = fresh.binding.save(prefs, n, fresh.previous); err != nil {
+			return err
 		}
 	}
-	n.Revision++
-	n.Updated = time.Now().UTC()
-	if err = db.Save(ctx, []service.Change{{Memory: n, Expected: fresh.Revision}}); err != nil {
-		return err
+	if fresh.Status.Expired && !MemoryExpiries(ctx, prefs, []models.Memory{n})[n.ID].Expired {
+		return errors.New("cannot confirm expiry, review again")
+	}
+	if !fresh.CheckoutOnly {
+		n.Revision++
+		n.Updated = time.Now().UTC()
+		if err = db.Save(ctx, []service.Change{{Memory: n, Expected: fresh.Revision}}); err != nil {
+			return err
+		}
 	}
 	if err = SyncAfterSave(ctx, prefs.Config, db); err != nil {
 		return errors.New("expiry saved privately, retry cairn sync")

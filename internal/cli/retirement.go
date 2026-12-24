@@ -253,6 +253,20 @@ func publishRetirement(
 		return errors.New("retired locally, reconnect the original library and retry cairn sync")
 	}
 	if r.Pending == "" {
+		// A finished retirement suppresses imports everywhere. Replaying cleanup needs this library's approval.
+		lock, lockErr := filesystem.Lock(ctx, prefs.PrivateDir, deliveryLock)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer lock.Close()
+		access, _, readErr := readAccess(prefs)
+		if readErr != nil || !access.Local && len(access.Providers) == 0 {
+			return readErr
+		}
+		store, storeErr := db.StoreID(ctx)
+		if storeErr != nil || store == "" || access.Store != store || access.Storage != storage {
+			return storeErr
+		}
 		r.Pending = storage
 		if err = db.QueueRetirement(ctx, r); err != nil {
 			return err

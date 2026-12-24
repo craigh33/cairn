@@ -96,7 +96,7 @@ Clients may shorten a response. [Codex](https://learn.chatgpt.com/docs/hooks#lar
 
 On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents**, select an agent and choose **Connect** or **Change access**. This works from any directory.
 
-To share Claude Code topics with just Codex and Antigravity, select those two agents, leave Claude unchecked and tick **Import Claude topics**. Check the incoming count before connecting. Press **p** on first launch to keep the import private instead.
+On first launch, clearing Claude also turns off topic import unless you already chose an import setting. To send Claude Code topics only to Codex and Antigravity, select those two agents, leave Claude unchecked and tick **Import Claude topics** on the last row. Check the incoming count before connecting. Press **p** to keep the import private instead.
 
 1. Choose who receives memories on **this machine**. Press **Space** to toggle. Each agent starts with all eligible notes across projects. To limit one, press **c**, open **Only projects**, select with **Space** and press **Enter**. Press **Esc** to return.
 2. Press **Enter** to review the selection and count for each agent. **y** connects them and includes future matches. **Esc** goes back. Cairn saves all eligible local notes to your dotfiles, even those filtered out for an agent. Anyone with access to your dotfiles can read the copies. Hosted models may receive the notes sent to their clients.
@@ -172,7 +172,7 @@ Replace the example repository and identifiers with your own. Repeat a reviewed 
 
 Downloaded content stays private. Only the [module references](architecture/manifest.md#subscriptions-in-v2) travel in the portable manifest. A restored machine waits for approval before fetching or delivering them. The next startup can use the last verified revision even if the Git host is offline.
 
-If an update stops between saving a revision and approving its local copy, the affected module stays out of startup. Run `cairn sync` to retry. Cairn verifies the saved revision and existing permissions again. Unchanged modules remain available.
+If an update stops between saving a revision and approving its local copy, the affected module stays out of startup. Run `cairn sync` to retry. Cairn verifies the saved revision and keeps any restrictions you added while offline. Unchanged modules remain available.
 
 To remove a recipient, open the module’s **Sharing** page, deselect the agent and choose **Review**. Use **Skills → Stop including skills** to withdraw managed skills while keeping memory delivery. Both changes work during a database outage without contacting the source. Existing sessions may keep earlier context. Check edited skill files manually. A shared skill directory requires approval from every reader.
 
@@ -217,7 +217,9 @@ cairn memory expiry ID --reactivate
 
 Repeat the selected change with `--approve CODE` from the preview. Dates use the specified instant on every machine. Git events require a project and a reviewed local checkout. The tag must point to a commit. A merge requires the source branch to be an ancestor of the target, including fast-forward. A squash merge alone cannot establish that. Missing tags, deleted branches or rewritten history leave the event unresolved. A missing or replaced checkout withholds the memory until you review the binding. Startup never fetches Git objects.
 
-Once Cairn observes expiry, the memory leaves normal search, recall and startup on that machine. Restoring a backup retains the condition. Git evidence is checked separately on each machine. Existing conversations, source files and previously exported copies stay in place.
+Reviewing the same Git condition in a new checkout saves evidence on this machine only. The portable revision stays unchanged. If a newer synced revision shortens a deadline and there are no local edits, Cairn accepts the earlier date. Extending or removing the deadline requires review.
+
+Once Cairn observes expiry, the memory leaves normal search, recall and startup on that machine. Restoring a backup retains the condition. Existing conversations, source files and previously exported copies stay in place.
 
 ## Automatic memory sync
 
@@ -523,7 +525,9 @@ Other clients may read project `AGENTS.md`. Cursor requests always-on attachment
 
 Run `cairn memory retire ID` to check the revision, startup recipients, project recall and portable copy. Repeat with `--approve CODE` after review. Include `--clear-history` in both commands to clear this machine’s private revision history. You can also use that option after retirement.
 
-Run `cairn sync` to retry an interrupted cleanup. Share the updated library as usual. Cairn never pushes this change automatically. Offline machines keep their copies until they receive and sync the updated library. Existing conversations, original agent files, Git history and old backups remain. If another machine has an independent edit, review it in `cairn conflicts`. Save it as a separate memory to keep it before retiring that revision.
+Run `cairn sync` with the original library to retry an interrupted cleanup. If you switch to another copy of the library, Cairn keeps the retired memory hidden. It only removes a matching file on refresh if you have approved automatic copies to that library on this machine.
+
+Share the updated library as usual. Cairn never pushes this change automatically. Offline machines keep their copies until they receive and sync the updated library. Existing conversations, original agent files, Git history and old backups remain. If another machine has an independent edit, review it in `cairn conflicts`. Save it as a separate memory to keep it before retiring that revision.
 
 ### Restore on another machine
 

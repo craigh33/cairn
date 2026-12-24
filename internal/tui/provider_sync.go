@@ -16,9 +16,10 @@ import (
 const kiroName = "kiro"
 const autoSync = "Enable automatic memory sync?"
 const changeSync = "Change memory sync?"
-const stopSync = "Stop automatic memory sync?"
+const stopSync = "Stop delivery and new copies?"
 const localSync = "Sync to .cairn only?"
 const filterReview = "Change delivery to "
+const topicsOffHint = "Import off · Space on last row to keep importing Claude topics"
 
 func (m *Model) openSync() tea.Cmd {
 	m.goTo(providerSync)
@@ -87,13 +88,15 @@ func (m *Model) syncKey(key string) tea.Cmd {
 		}
 	case "a":
 		m.choices = config.Providers()
+		m.status = ""
 		if !m.topicsSet {
 			m.importTopics = true
 		}
 	case "x":
 		m.choices = nil
-		if !m.topicsSet {
+		if !m.topicsSet && m.importTopics {
 			m.importTopics = false
+			m.status = topicsOffHint
 		}
 	case keyEnter, "l":
 		prefs, tools, open, filters := m.prefs, slices.Clone(m.choices), m.open, maps.Clone(m.filters)
@@ -122,9 +125,9 @@ func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
 	switch {
 	case len(tools) == 0:
 		title = stopSync
-		message = "Automatic sync off"
+		message = "Startup delivery off · Automatic copies off"
 		if m.importTopics {
-			message += " · Claude topics import privately on refresh"
+			message = "Startup delivery off · Claude topics import privately on refresh"
 		}
 	case slices.Contains(tools, cli.LocalModule):
 		title = localSync

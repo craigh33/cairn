@@ -45,7 +45,7 @@ func CompareMemory(source, local models.Memory, prior Agreement, legacy string) 
 		c.Blocked = true
 		return c, nil
 	}
-	if key != prior.Accepted && local.Expiry != nil && !reflect.DeepEqual(local.Expiry, source.Expiry) {
+	if key != prior.Accepted && local.Expiry != nil && !local.Expiry.Allows(source.Expiry) {
 		c.Reason = "review the local expiry before changing this condition"
 		c.Blocked = true
 		return c, nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -157,14 +158,14 @@ func (b *expiryBinding) observe(
 	return ExpiryStatus{Reason: "Active · branch not yet merged"}
 }
 
-func (b *expiryBinding) save(prefs config.Settings, n models.Memory) error {
+func (b *expiryBinding) save(prefs config.Settings, n models.Memory, previous []byte) error {
 	data, err := json.Marshal(b)
 	if err != nil || checkPrivateState(prefs.PrivateDir) != nil {
 		return errors.New("cannot verify private expiry state")
 	}
 	plan := filesystem.NewPlan(prefs.PrivateDir)
-	if err = plan.Add(models.File{Path: expiryPath(n) + ".json", Data: data}, nil); err != nil {
+	if err = plan.Add(models.File{Path: expiryPath(n) + ".json", Data: data}, previous); err != nil {
 		return err
 	}
-	return plan.Apply("")
+	return plan.Apply(filepath.Join(prefs.PrivateDir, "backups"))
 }

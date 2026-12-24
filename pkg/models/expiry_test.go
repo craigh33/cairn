@@ -33,3 +33,18 @@ func TestExpiry(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiryAllows(t *testing.T) {
+	t.Parallel()
+	deadline := &models.Expiry{At: "2035-04-04T03:15:00Z", Generation: "initial"}
+	earlier := &models.Expiry{At: "2035-04-04T04:14:59.999999999+01:00", Generation: "shortened"}
+	event := &models.Expiry{Release: "v1", Generation: "release"}
+	if !deadline.Allows(earlier) || !event.Allows(event) {
+		t.Fatal("rejected an unchanged or stricter condition")
+	}
+	sameInstant := &models.Expiry{At: "2035-04-04T04:15:00+01:00", Generation: "replacement"}
+	if earlier.Allows(deadline) || deadline.Allows(sameInstant) || deadline.Allows(nil) ||
+		event.Allows(earlier) || deadline.Allows(event) {
+		t.Fatal("accepted a changed generation without a strictly earlier deadline")
+	}
+}

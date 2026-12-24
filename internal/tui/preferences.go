@@ -54,6 +54,9 @@ func (m *Model) toggleProvider() {
 	m.toggleChoice(tool)
 	if picker && tool == claudeName && !m.topicsSet {
 		m.importTopics = slices.Contains(m.choices, tool)
+		if !m.importTopics {
+			m.status = topicsOffHint
+		}
 	}
 }
 

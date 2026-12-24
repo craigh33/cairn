@@ -285,11 +285,42 @@ func TestRetirementMerge(t *testing.T) {
 		})
 		write(t, root, "cairn.json", string(first))
 		execute(t, testStore, 0, "sync")
+		checkFile(t, manifest, string(first))
+		execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+		execute(t, testStore, 0, "sync")
 		checkFile(t, manifest, string(merged))
 		execute(t, testStore, 0, "memory", "restore", old)
 		execute(t, testStore, 1, "memory", "show", id)
 		if got := execute(t, testStore, 0, "memory", "list"); !strings.Contains(got, "Unaffected") {
 			t.Fatal(got)
+		}
+	})
+}
+
+func TestRetirementLibrary(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Previous decision"))[0]
+		execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+		other := filepath.Join(home, "other")
+		if err := os.CopyFS(other, os.DirFS(filepath.Join(home, ".cairn"))); err != nil {
+			t.Fatal(err)
+		}
+		manifest := filepath.Join(other, "cairn.json")
+		before, err := os.ReadFile(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		approvedSource(t, "memory", "retire", id)
+		t.Setenv("CAIRN_ROOT", other)
+		execute(t, testStore, 0, "sync")
+		execute(t, testStore, 1, "memory", "show", id)
+		file := filepath.Join(other, "personal", "notes", id+".md")
+		checkFile(t, file, "Previous decision")
+		checkFile(t, manifest, string(before))
+		execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+		execute(t, testStore, 0, "sync")
+		if _, err = os.Stat(file); !os.IsNotExist(err) {
+			t.Fatal("approved library kept the retired copy", err)
 		}
 	})
 }

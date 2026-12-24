@@ -87,7 +87,11 @@ func interruptedRefresh(t *testing.T, postgres bool) config.Settings {
 	}
 	dir := filepath.Join(home, "team")
 	file := noteFile(t, home, "build.md", "Build first")
-	publish := []string{"source", "init", dir, "--module", "tools", "--file", "build=" + file}
+	projectSkill(t, home, "examples", "check", "")
+	publish := []string{
+		"source", "init", dir, "--module", "tools",
+		"--file", "build=" + file, "--bundle", filepath.Join(home, "examples/check"),
+	}
 	approvedSource(t, publish...)
 	approvedSource(
 		t,
@@ -100,7 +104,7 @@ func interruptedRefresh(t *testing.T, postgres bool) config.Settings {
 		"guide="+noteFile(t, home, "other.md", "Keep this"),
 	)
 	execute(t, testStore, 0, "sync", "--to", "codex,claude", "--apply")
-	approvedSource(t, "source", "add", dir, "--module", "tools,other", "--to", "codex,claude")
+	approvedSource(t, "source", "add", dir, "--module", "tools,other", "--to", "codex,claude", "--skills")
 	write(t, home, "build.md", "Build second")
 	approvedSource(t, publish...)
 	prefs, err := config.ReadSettings("")
@@ -153,12 +157,24 @@ func TestRetryRefresh(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRetryRefreshAccess(t *testing.T) {
 	t.Run("disabled", func(t *testing.T) {
 		interruptedRefresh(t, false)
 		approvedSource(t, "module", "disable", "team/tools")
 		execute(t, testStore, 0, "sync", "--json")
 		if got := startWithStore(t, "codex", unavailable); strings.Contains(got, "Build") {
 			t.Fatal("disabled module", got)
+		}
+		enable := reviewedSource(t, "module", "enable", "team/tools")
+		execute(t, unavailable, 1, enable...)
+		if got := startWithStore(t, "codex", unavailable); strings.Contains(got, "Build") {
+			t.Fatal("offline enable restored delivery", got)
+		}
+		execute(t, testStore, 0, enable...)
+		if got := startWithStore(t, "codex", unavailable); !strings.Contains(got, "Build second") {
+			t.Fatal("could not re-enable interrupted module", got)
 		}
 	})
 	t.Run("revoked", func(t *testing.T) {
@@ -170,6 +186,44 @@ func TestRetryRefresh(t *testing.T) {
 			t.Fatal("wrong recipients after retry")
 		}
 	})
+}
+
+func TestRetryRefreshOfflineSharing(t *testing.T) {
+	prefs := interruptedRefresh(t, false)
+	change := cli.ModuleChange{Action: "share", Key: "team/tools", Providers: []string{"claude"}}
+	plan, err := change.Review(t.Context(), prefs, unavailable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = plan.Apply(t.Context(), unavailable); err != nil {
+		t.Fatal(err)
+	}
+	if report := runRefresh(t); report.ModuleErrors != 0 {
+		t.Fatal("could not recover narrowed module", report)
+	}
+	for _, open := range []cli.OpenStore{testStore, unavailable} {
+		if strings.Contains(startWithStore(t, "codex", open), "Build") ||
+			!strings.Contains(startWithStore(t, "claude", open), "Build second") {
+			t.Fatal("wrong module recipients after retry")
+		}
+	}
+}
+
+func TestRetryRefreshOfflineSkills(t *testing.T) {
+	prefs := interruptedRefresh(t, false)
+	plan, err := cli.PrepareModuleSkills(t.Context(), prefs, unavailable, "team/tools", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = plan.Apply(t.Context(), unavailable); err != nil {
+		t.Fatal(err)
+	}
+	if report := runRefresh(t); report.ModuleErrors != 0 || report.ModuleReview != 0 {
+		t.Fatal("could not recover notes without skills", report)
+	}
+	if !strings.Contains(startWithStore(t, "codex", unavailable), "Build second") {
+		t.Fatal("missing recovered module")
+	}
 }
 
 func TestStageRefresh(t *testing.T) {
@@ -196,6 +250,11 @@ func TestStageRefresh(t *testing.T) {
 		execute(t, testStore, 0, "sync", "--json")
 		if got := startWithStore(t, "codex", unavailable); strings.Contains(got, "Build") {
 			t.Fatal("invalid receipt", got)
+		}
+		approvedSource(t, "module", "disable", "team/tools")
+		execute(t, testStore, 1, "module", "enable", "team/tools")
+		if got := startWithStore(t, "codex", unavailable); strings.Contains(got, "Build") {
+			t.Fatal("re-enabled unverified module", got)
 		}
 	})
 }

@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -174,8 +173,13 @@ func publishGrants(prefs config.Settings, local *filesystem.Plan, receipts ...st
 	return nil
 }
 
-// A receipt binds the already approved grant to exactly one SQL transition.
-// It cannot supply the grant, recipients or any of the note contents.
+// The original recipients and skills bound the permissions allowed on retry.
+type refreshReceipt struct {
+	Digest    string   `json:"digest"`
+	Providers []string `json:"providers"`
+	Skills    bool     `json:"skills"`
+}
+
 func (l *moduleLibrary) stageRefresh(
 	prefs config.Settings, local *filesystem.Plan, sub subscription, grant moduleGrant,
 ) (string, error) {
@@ -193,22 +197,33 @@ func (l *moduleLibrary) stageRefresh(
 		return "", err
 	}
 	name := "refresh-" + digestJSON(path)
-	old, _, err := local.ReadLimit(name, 2*sha256.Size)
+	old, _, err := local.ReadLimit(name, setupFileLimit)
 	if err != nil {
 		return "", err
 	}
-	version := sub.Version
-	if !sub.mismatch {
-		version++
-	}
-	receipt := digestJSON([]any{path, prior, version, grant.Digest})
 	if sub.mismatch {
-		if string(old) != receipt {
+		var receipt refreshReceipt
+		if json.Unmarshal(old, &receipt) != nil || sub.Choice.Skills && !receipt.Skills ||
+			!slices.Equal(sub.Choice.Providers, receipt.Providers) &&
+				!reduction(receipt.Providers, sub.Choice.Providers) {
+			return "", errors.New("module permissions changed, review again")
+		}
+		sub.Choice.Providers, sub.Choice.Skills = receipt.Providers, receipt.Skills
+		prior.Policy = sub.policy()
+		if receipt.Digest != digestJSON([]any{path, prior, sub.Version, grant.Digest}) {
 			return "", errors.New("module changed, review again")
 		}
 		return name, nil
 	}
-	return name, filesystem.ReplacePrivate(prefs.PrivateDir, name, []byte(receipt), old)
+	receipt, err := json.Marshal(refreshReceipt{
+		Digest:    digestJSON([]any{path, prior, sub.Version + 1, grant.Digest}),
+		Providers: sub.Choice.Providers,
+		Skills:    sub.Choice.Skills,
+	})
+	if err != nil {
+		return "", err
+	}
+	return name, filesystem.ReplacePrivate(prefs.PrivateDir, name, receipt, old)
 }
 
 func (l *moduleLibrary) retryRefresh(
@@ -246,7 +261,8 @@ func (l *moduleLibrary) retryRefresh(
 	if err = publishGrants(prefs, local, name); err != nil {
 		return err
 	}
-	sub.Grant, sub.bound, sub.trusted, sub.mismatch = grant, true, true, false
+	sub.Grant, sub.trusted = grant, true
+	sub.verify(current.store, repository.ModuleRecord{Version: sub.Version, Snapshot: sub.snapshot})
 	*item = *sub
 	return nil
 }

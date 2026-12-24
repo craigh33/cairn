@@ -194,4 +194,90 @@ func TestPrepareExpiry(t *testing.T) {
 	if !s.Unresolved || !s.Withheld || s.Expired || startWithStore(t, "codex", unavailable) != "{}" {
 		t.Fatal("restored note inherited Git authority or became permanent", s)
 	}
+	project := filepath.Join(fresh, "garden")
+	write(t, project, ".git/HEAD", "ref: refs/heads/main\n")
+	sourceGit(t, project, "init", "--template=")
+	sourceGit(t, project, "commit", "-q", "--allow-empty", "-m", "second machine")
+	t.Chdir(project)
+	runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")
+	args := []string{"memory", "expiry", id, "--release", "v1"}
+	stale := reviewedSource(t, args...)
+	sourceGit(t, project, "tag", "v1")
+	runProject(t, 1, stale...)
+	sourceGit(t, project, "tag", "-d", "v1")
+	runProject(t, 0, reviewedSource(t, args...)...)
+	after := privateVersion(t, id)
+	if after.Revision != n.Revision || after.Expiry == nil || *after.Expiry != *n.Expiry {
+		t.Fatal("reviewing a checkout changed the portable expiry")
+	}
+	checkFile(t, filepath.Join(fresh, ".cairn", "cairn.json"), string(raw))
+	if !strings.Contains(startWithStore(t, "codex", unavailable), n.Content) {
+		t.Fatal("reviewed checkout did not restore delivery")
+	}
+	sourceGit(t, project, "tag", "v1")
+	if startWithStore(t, "codex", unavailable) != "{}" {
+		t.Fatal("reviewed checkout did not expire the memory")
+	}
+	sourceGit(t, project, "tag", "-d", "v1")
+	runProject(t, 1, args...)
+	if startWithStore(t, "codex", unavailable) != "{}" {
+		t.Fatal("review revived an expired generation")
+	}
+}
+
+func TestExpiryPlanReplacement(t *testing.T) {
+	path := os.Getenv("PATH")
+	home, repo := switchHome(t)
+	t.Setenv("PATH", path)
+	write(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
+	sourceGit(t, repo, "init", "--template=")
+	sourceGit(t, repo, "commit", "-q", "--allow-empty", "-m", "start")
+	runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Temporary paths"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	args := []string{"memory", "expiry", id, "--release", "v1"}
+	runProject(t, 0, reviewedSource(t, args...)...)
+	before := privateVersion(t, id)
+	stale := reviewedSource(t, args...)
+	t.Chdir(home)
+	if err := os.Rename(repo, repo+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	sourceGit(t, home, "clone", "--local", repo+"-old", repo)
+	t.Chdir(repo)
+	runProject(t, 1, stale...)
+	if startWithStore(t, "codex", unavailable) != "{}" {
+		t.Fatal("replacement checkout inherited approval")
+	}
+	runProject(t, 0, reviewedSource(t, args...)...)
+	if privateVersion(t, id).Revision != before.Revision ||
+		!strings.Contains(startWithStore(t, "codex", unavailable), before.Content) {
+		t.Fatal("could not rebind the replacement checkout")
+	}
+}
+
+func TestExpiryPlanEarlierDeadline(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Temporary path"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--at", "2099-01-01T00:00:00Z")...)
+	if !strings.Contains(runProject(t, 0, "agent", "search", "Temporary"), "Temporary path") {
+		t.Fatal("missing active project memory")
+	}
+	t.Run("second machine", func(t *testing.T) {
+		next := privateHome(t)
+		t.Chdir(next)
+		t.Setenv("CAIRN_ROOT", filepath.Join(home, ".cairn"))
+		runProject(t, 0, "sync")
+		runProject(t, 0, "sync", "--to", "local", "--apply")
+		runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--at", "2020-01-01T00:00:00Z")...)
+	})
+	if r := runRefresh(t); r.Updated != 1 || len(r.Conflicts) > 0 {
+		t.Fatal(r)
+	}
+	if strings.Contains(runProject(t, 0, "agent", "search", "Temporary"), "Temporary path") ||
+		!strings.Contains(runProject(t, 0, "memory", "archive"), "Temporary path") {
+		t.Fatal("earlier portable expiry did not stop project recall")
+	}
 }

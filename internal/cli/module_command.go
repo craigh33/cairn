@@ -48,6 +48,8 @@ type ModuleChange struct {
 	Providers    []string   `json:"providers,omitempty"`
 	detail       string
 	accessDigest string
+	recovery     *filesystem.Plan
+	receipt      string
 }
 
 // Summary returns the private, human-readable review.
@@ -97,18 +99,21 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 	if sub == nil {
 		return c, errors.New("unknown module")
 	}
+	c.recovery, c.receipt, c.accessDigest = nil, "", ""
+	c.Code = digestJSON([]any{c.Action, c.Key, c.Text, l.baseline, l.storage, sub.Grant, sub.Version})[:16]
+	if sub.mismatch && !sub.Choice.Enabled && c.Action == enableModule && len(parts) == 2 {
+		return c.permissionReview(prefs, *sub, l)
+	}
 	if !sub.trusted && c.Action != disableModule && c.Action != removeModule {
 		return c, errors.New("review this source with cairn source add first")
 	}
 	c.Info = sub.info()
-	c.accessDigest = ""
-	c.Code = digestJSON([]any{c.Action, c.Key, c.Text, l.baseline, l.storage, sub.Grant, sub.Version})[:16]
 	if len(parts) == 3 {
 		return c.entryReview(*sub, parts[2])
 	}
 	switch c.Action {
 	case disableSkills:
-		return c.withdrawalReview(prefs, *sub, l)
+		return c.permissionReview(prefs, *sub, l)
 	case shareModule:
 		return c.sharingReview(ctx, prefs, *sub, l)
 	case removeModule:
@@ -152,7 +157,22 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 	return c, nil
 }
 
-func (c ModuleChange) withdrawalReview(prefs config.Settings, sub subscription, l moduleLibrary) (ModuleChange, error) {
+func (c ModuleChange) permissionReview(prefs config.Settings, sub subscription, l moduleLibrary) (ModuleChange, error) {
+	if c.Action == enableModule {
+		sub.Choice.Enabled = true
+		grant := sub.Grant
+		grant.Policy, grant.Digest, grant.Notes = sub.policy(), digestJSON(sub.State), sub.approvedNotes()
+		c.recovery = filesystem.NewPlan(prefs.PrivateDir)
+		name, err := l.stageRefresh(prefs, c.recovery, sub, grant)
+		if err != nil {
+			return c, err
+		}
+		sub.Grant, sub.trusted = grant, true
+		c.Info, c.receipt = sub.info(), name
+		c.Code = digestJSON([]any{c.Code, grant})[:16]
+		c.detail = "Recover the saved revision and resume delivery to approved agents using the saved selection."
+		return c, nil
+	}
 	if !sub.Choice.Enabled || c.Action == disableSkills && !sub.Choice.Skills {
 		return c, errors.New("this selection is already disabled")
 	}
@@ -204,7 +224,7 @@ func (c ModuleChange) sharingReview(
 		return c, err
 	}
 	if len(c.Providers) < len(sub.Choice.Providers) && reduction(sub.Choice.Providers, c.Providers) {
-		return c.withdrawalReview(prefs, sub, l)
+		return c.permissionReview(prefs, sub, l)
 	}
 	if l.store == "" {
 		return c, errors.New("reconnect to add or replace module recipients")
@@ -382,16 +402,22 @@ func (l *moduleLibrary) configure(ctx context.Context, prefs config.Settings, s 
 			s.Choice.Enabled = c.Action == enableModule
 		}
 		p.Modules[j] = s.Choice
-		if s.trusted {
+		if s.trusted || s.mismatch && c.Action == disableModule {
 			s.Grant.Policy = s.policy()
 		}
 	}
-	local := filesystem.NewPlan(prefs.PrivateDir)
-	if err = stageModuleGrant(local, l.grantFile(s.key()), s.Grant); err != nil {
-		return err
+	local := c.recovery
+	if local == nil {
+		local = filesystem.NewPlan(prefs.PrivateDir)
+		if err = stageModuleGrant(local, l.grantFile(s.key()), s.Grant); err != nil {
+			return err
+		}
 	}
 	if err = l.writeManifest(prefs); err != nil {
 		return err
+	}
+	if c.recovery != nil {
+		return publishGrants(prefs, local, c.receipt)
 	}
 	return applyPlan(local)
 }

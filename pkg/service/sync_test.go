@@ -123,6 +123,27 @@ func TestReconcileRejectsChangedRestrictions(t *testing.T) {
 	}
 }
 
+func TestReconcileEarlierExpiry(t *testing.T) {
+	t.Parallel()
+	current := syncNote()
+	current.Revision, current.Updated = 2, time.Now().UTC()
+	current.Expiry = &models.Expiry{At: "2035-01-01T00:00:00Z"}
+	base := fingerprint(t, current)
+	incoming := current
+	incoming.Expiry = &models.Expiry{At: "2034-01-01T00:00:00Z"}
+	if _, err := service.Reconcile(incoming, current, base); !errors.Is(err, service.ErrSyncConflict) {
+		t.Fatal("stale revision changed expiry", err)
+	}
+	incoming.Revision++
+	if _, err := service.Reconcile(incoming, current, ""); !errors.Is(err, service.ErrSyncConflict) {
+		t.Fatal("unknown source changed expiry", err)
+	}
+	c, err := service.Reconcile(incoming, current, base)
+	if err != nil || c == nil || c.Memory.Expiry == nil || *c.Memory.Expiry != *incoming.Expiry {
+		t.Fatal("earlier deadline not applied", err)
+	}
+}
+
 func TestReconcileSkipsInvalidCandidates(t *testing.T) {
 	t.Parallel()
 	for name, edit := range map[string]func(*models.Memory){
