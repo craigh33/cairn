@@ -115,10 +115,19 @@ func Publish(ctx context.Context, b Binding, files Inventory, approval string, r
 	if err != nil {
 		return "", err
 	}
-	if tips, lookupErr := g.lookup(ctx); lookupErr != nil || tips != p.Tips {
+	return g.send(ctx, commit, nil)
+}
+
+func (g *checkout) send(ctx context.Context, commit string, verify func() error) (string, error) {
+	if tips, lookupErr := g.lookup(ctx); lookupErr != nil || tips != g.tips {
 		return "", errors.New("backup repository changed, preview again")
 	}
-	if _, err = g.git(
+	if verify != nil {
+		if err := verify(); err != nil {
+			return "", err
+		}
+	}
+	if _, err := g.git(
 		ctx,
 		"push",
 		"--no-verify",
@@ -126,7 +135,7 @@ func Publish(ctx context.Context, b Binding, files Inventory, approval string, r
 		"--recurse-submodules=no",
 		"--",
 		g.address,
-		commit+":"+heads+b.Branch,
+		commit+":"+heads+g.binding.Branch,
 	); err != nil {
 		return "", errors.New("push rejected, inspect branch and authentication, then preview again")
 	}
@@ -190,6 +199,14 @@ func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
 	if g.tips.Head == "" || !g.owned[manifestName] {
 		return Inventory{}, "", errors.New("backup branch has no portable configuration")
 	}
+	inv, _, err := g.inventory(ctx)
+	if err != nil {
+		return Inventory{}, "", err
+	}
+	return inv, g.tips.Head, nil
+}
+
+func (g *checkout) inventory(ctx context.Context) (Inventory, config.Preferences, error) {
 	var inv Inventory
 	var size int
 	for name, fingerprint := range g.files {
@@ -199,24 +216,24 @@ func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
 		data, readErr := g.blob(ctx, name)
 		size += len(data)
 		if readErr != nil || size > gittransport.MaxTransfer {
-			return Inventory{}, "", errors.New("cannot restore backup within file limits")
+			return Inventory{}, config.Preferences{}, errors.New("cannot restore backup within file limits")
 		}
 		inv.Files = append(
 			inv.Files,
 			models.File{Path: name, Data: data, Executable: strings.HasPrefix(fingerprint, executableFile+",")},
 		)
 	}
-	if err = inv.validate(); err != nil {
-		return Inventory{}, "", err
+	if err := inv.validate(); err != nil {
+		return Inventory{}, config.Preferences{}, err
 	}
 	dir := filepath.Join(g.dir, "restore")
-	if err = writeFiles(ctx, dir, inv); err != nil {
-		return Inventory{}, "", err
+	if err := writeFiles(ctx, dir, inv); err != nil {
+		return Inventory{}, config.Preferences{}, err
 	}
 	prefs, err := config.ReadSettings(dir)
 	if err != nil {
-		return Inventory{}, "", err
+		return Inventory{}, config.Preferences{}, err
 	}
 	clean, err := Build(ctx, prefs, Selection{All: true}, nil)
-	return clean, g.tips.Head, err
+	return clean, prefs.Portable, err
 }

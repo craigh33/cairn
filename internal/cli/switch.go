@@ -223,8 +223,7 @@ func (s *switchSnapshot) enableRecall(ctx context.Context, open OpenStore, old [
 func (s *switchSnapshot) queueRecall(ctx context.Context) (bool, error) {
 	w := s.workspace
 	before := len(s.Matches)
-	// A replacement checkout has no trusted file baseline for the built-in skill.
-	err := s.queueWithReceipt(ctx, w.recallSkill(), w.Tool, "builtin-cairn-"+s.grant.checkout)
+	err := s.queueWithReceipt(ctx, w.recallSkill(), w.Tool, recallReceipt)
 	return len(s.Matches) > before, err
 }
 
@@ -275,6 +274,17 @@ func (s *switchSnapshot) stageGrant(old []byte, startup ...string) error {
 	}
 	if err = s.receipts.Add(models.File{Path: name, Data: data}, prior); err != nil {
 		return err
+	}
+	choice, found, err := s.receipts.ReadLimit(w.projectFile(), setupFileLimit)
+	if err != nil {
+		return err
+	}
+	var local projectChoice
+	if found && json.Unmarshal(choice, &local) == nil && !local.Skipped && local.Project != w.Project &&
+		local.Checkout == s.grant.checkout && local.Storage == s.grant.storage {
+		if err = s.receipts.Add(models.File{Path: w.projectFile(), Data: data}, choice); err != nil {
+			return err
+		}
 	}
 	if bytes.Equal(old, s.grant.access) {
 		s.retainedHooks(startup)

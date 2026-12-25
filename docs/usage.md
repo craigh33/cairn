@@ -32,7 +32,7 @@ Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. *
 
 Overview lists **Local** and each external module with its source. Opening a module shows its memories, skills and sharing settings. **All memories** searches across modules. **Agents** shows what each connected agent can receive.
 
-**Private Memories** uses a local, unencrypted SQLite database by default. If you choose PostgreSQL, that server receives the notes. **Portable Library** is the `.cairn` folder containing settings, imported configuration and the notes you choose to put there. Enabling sync installs user-level startup hooks. [Git backup](backup.md) needs separate approval.
+**Private Memories** uses a local, unencrypted SQLite database by default. If you choose PostgreSQL, that server receives the notes. **Portable Library** is the `.cairn` folder containing settings, imported configuration and the notes you choose to put there. Enabling sync installs user-level startup hooks. [Git backup and two-way sync](backup.md) each need separate approval.
 
 ## Everyday tasks
 
@@ -44,10 +44,12 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | Compare or restore a version | Open a memory in **Memories → Enter → History**. Choose an earlier version to compare or restore. |
 | Check what Codex can receive | **Agents → Codex → Memories for Codex**. Check **Excluded memories** for missing entries and **Installed skills** for verified installations. |
 | Compare two agents | Open **Agents → Compare**. Choose **From** and **To**, then open a count to inspect the differences. |
+| Recognise a clone or worktree | Open **Project recognition** in the checkout. [Choose its project](#recognise-a-project) before granting access. |
 | Fix a broken project connection | In the affected checkout, open **Project connections** under **Needs attention**. Review the proposed repair or press **Esc** to leave it for later. |
 | Check what originated in Codex | **Agents → Codex → Memories from Codex**. Generated stores stay private. Use a reviewed Markdown excerpt or the [optional command](providers/command.md). |
 | Import skills or rules | **Local → Import files**. Select a provider, review the scan and choose the files to bring into Local. |
 | Follow a shared collection | **Add source**. A single repository or folder can supply multiple modules. |
+| Publish a shared memory | [Copy the one-note starter](../examples/source/README.md) and [share a pinned version](community.md#publish-your-own). |
 | Refresh approved content | **Sync now**. Use **Settings → Memory conflicts** to resolve conflicting edits. |
 | Set access or filters | **Agents →** choose an agent, then **Change access** or **Memory filters**. |
 | Switch project agents | **Settings → Switch agent**. [Review project access and handoffs](#switch-agents). |
@@ -148,7 +150,7 @@ For a regular refresh while Cairn is closed, see [background sync](backup.md).
 
 Open **Local → Memories**. The module shows how many memories are in your database and how many copies are in `~/.cairn`. Each note shows its own copy status. The local module uses the existing `entries` in `cairn.json` and keeps their paths and IDs.
 
-Connecting agents keeps eligible notes in your dotfiles. With sync off, choose **Local → Sharing → Sync to .cairn only** for a portable copy without agent access. **Agent access** applies across modules. Review changes to connected agents carefully. The command below stops delivery to existing recipients. Git backup needs separate approval.
+Connecting agents keeps eligible notes in your dotfiles. With sync off, choose **Local → Sharing → Sync to .cairn only** for a portable copy without agent access. **Agent access** applies across modules. Review changes to connected agents carefully. The command below stops delivery to existing recipients. Git backup and two-way Git sync each need separate approval.
 
 ```sh
 cairn module list --json
@@ -168,7 +170,7 @@ cairn module list --json
 cairn module disable team/style
 ```
 
-Replace the example repository and identifiers with your own. Repeat a reviewed module change with its `--approve CODE`. A branch follows upstream. A tag or commit pins the selected revision. Repeating `source add` with one module and a different `--to`, `--project` or `--entry` selection changes that module only. Cairn keeps the saved project and entry filters when you omit them. Use `--project ''` or `--entry ''` to clear the corresponding filter. Omit `--to` for private search. Use a separate alias for another ref.
+Replace the example repository and identifiers with your own. Repeat a reviewed module change with its `--approve CODE`. A branch follows upstream. A tag or commit pins the selected revision. Repeating `source add` with one module and a different `--to`, `--project` or `--entry` selection changes that module only. Cairn keeps the saved project and entry filters when you omit them. Use `--project ''` or `--entry ''` to clear the corresponding filter. Omit `--to` for private search. Use a separate alias to keep two refs, or [update a pin](backup.md#review-a-checkouts-sources) to advance all its subscribed modules together.
 
 Downloaded content stays private. Only the [module references](architecture/manifest.md#subscriptions-in-v2) travel in the portable manifest. A restored machine waits for approval before fetching or delivering them. The next startup can use the last verified revision even if the Git host is offline.
 
@@ -190,6 +192,8 @@ Change the policy for one module in **Source & updates** or preview `cairn modul
 
 On a new machine, open a module marked **review source** and choose **Source & updates → Review source**. Check the host and saved selection before fetching. For a local source, choose its folder on this machine. Review the revision and recipients before connecting. **Esc** cancels the review. Disabled modules stay off.
 
+For a team's checkout, use **Local → Review sources** or `cairn source review --from .`. [Share and review pinned sources](backup.md#share-pins-in-a-team-pull-request) without replacing your own library.
+
 ```sh
 cairn source review team/style
 cairn source review team/style --fetch HOST_CODE
@@ -201,7 +205,7 @@ Replace `team/style` with the key from `cairn module list`. Use the codes printe
 - Open a module’s **Sharing** to review its recipients. Check the effect on approved skills before applying. **Skills** shows installations and lets you review changes from the source.
 - Open **Source & updates** to inspect the revision, review pending changes, pause refresh, roll back, disable or remove a module. Pausing refresh keeps approved content available. Check for edited copies if Cairn reports manual cleanup.
 - Open a module memory and press **Enter** for actions. Corrections stay on this machine and can reach approved agents. **Exclude** hides the entry. **Copy to Local** creates an independent copy that survives removing the module.
-- To publish your own collection, see [module catalogues](architecture/catalogue.md). To move local notes and selected references to another machine, see [backup and export](backup.md).
+- [Try a pinned example](community.md) or [publish your own catalogue](architecture/catalogue.md). To move local notes and selected references to another machine, see [backup and export](backup.md).
 
 ## Temporary memories
 
@@ -278,6 +282,22 @@ For a partial Claude Code scan, open **Scan details** to review skipped items. Y
 
 If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves all new items and possible duplicates in that group pending. You can still approve other groups. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to **Import files**. Scan again. Removing a completed row preserves its results and totals. Leaving **Import files** clears pending selections. Importing never installs a skill or pushes to Git.
 
+## Recognise a project
+
+Run Cairn inside the Git checkout and open **Project recognition** on Overview. Open **Project details** to see how Cairn matched the checkout. This check works offline.
+
+1. Choose **Use garden** for an existing project, or **Enter project name** to type a label. With a single unambiguous remote, the review shows when Cairn will save the project name and a remote fingerprint in `.cairn`. The next clone or worktree can suggest the same project after you restore your library.
+2. Check the owner and repository before accepting a suggestion. SSH and HTTPS addresses can match. Missing remotes, multiple remotes and conflicting matches need a manual choice. Choose **Keep separate** for a distinct local project or **Skip suggestions** for this checkout.
+3. Press **Enter** to review. Choose **Apply** to confirm or press **Esc** to cancel. Open [Switch agent](#switch-agents) separately to grant access. A match carries no permissions, hooks or handoffs from another checkout. All-project provider sync remains independent.
+
+Once confirmed, the terminal uses this project for new memories and manual scans in this checkout. **Settings → Default project** still applies elsewhere. Press **p** on Overview to see the current choice.
+
+Check the preview before changing projects. It lists any access, startup or capture permissions that will pause or resume on this checkout. Use **Project recognition → Undo project choice** to remove the saved choice. The portable fingerprint stays available to other checkouts.
+
+Upgrade every machine sharing a library to 0.5 before adding a portable project identity. Cairn 0.4 cannot read a manifest with the `projects` field. To downgrade, pause Git sync on all machines and back up the current library. Remove only the top-level `projects` field from `.cairn/cairn.json` in each copy, including the sync branch. Keep the entries, retirements and plugins. Use 0.4 to preview `cairn config export ./library-check --all` outside the library before resuming work.
+
+From a shell, run `cairn project status` and then `cairn project bind` to review a suggestion, or `cairn project bind garden` to choose a name. The other actions are `cairn project separate`, `cairn project skip` and `cairn project undo`. Repeat the reviewed command with `--approve CODE` from its preview.
+
 ## Switch agents
 
 To connect several agents at once, [set up project memory](#set-up-several-agents). To bring over compatible skills as well, choose a single agent. Its default preview covers skills only.
@@ -339,6 +359,8 @@ Reopen **Switch agent** to review a previous project, a replacement checkout or 
 
 **Reconnecting after an upgrade?** Run `cairn agent status` in the checkout. Older approvals, a replacement checkout at the same path or a change of database can leave access off. Review the project in **Switch agent** and choose memory access again. Enable startup or capture separately for each agent that needs it. Your notes stay in their original database.
 
+After reapproving the same project at the same path, open **Project recognition → Review earlier handoff** to read a summary saved before 0.5. Earlier versions identified the checkout by path alone. Check that the summary still applies before saving a new handoff. Agents and startup hooks never receive the old summary automatically.
+
 The `agent` commands exclude personal notes, subdirectory notes, restricted targets and detected secrets. Secret detection is best effort. These limits do not restrict other shell commands. Keep a trusted `cairn` on the agent’s PATH and grant permission to run it.
 
 To revoke Switch agent access for all agents in this checkout, run `cairn agent disconnect` there. This revokes project startup and capture approvals too. Stop machine-wide sync separately with `cairn sync --to none --apply`. Notes, handoffs, preferences and installed files remain. Remove the Cairn hook entry to stop client launches. Check for edits and shared users before deleting the skill under `.agents/skills/cairn/` or `.claude/skills/cairn/`. Deleting the skill alone leaves CLI access enabled.
@@ -382,6 +404,36 @@ To edit directly, press **e** and approve recipients again. **d** removes a rule
 | Stop capture | Apply **s** in **Switch agent** to keep startup only. Re-enabling startup resumes delivery. |
 
 Cairn checks short English requests locally. You can put a rule like “Always run tests” on the line after “Remember for this repo”. Use one rule per prompt, up to 320 bytes total. Detection is best effort. Keep sensitive details out. Your configured database (SQLite or PostgreSQL) stores up to 64 rules per checkout. Memory backups omit preferences. [Export a portable copy](#take-a-preference-to-another-machine) to reuse one elsewhere.
+
+### Team suggestions
+
+Open the project checkout and enable project access in **Switch agent**. The author and recipient use the same project label. Open **Settings → Team suggestions**.
+
+1. **Offer project items** lists supported [portable preferences](#take-a-preference-to-another-machine) and [imported project files](#update-providers-from-cairn). Press **Space** or **Enter** to toggle each item, then choose **Review selected items**. Choose a new or empty folder outside your library and provider directories. Check the wording before sharing the folder.
+2. **Review a folder** reads a local copy. Use **Compare another folder** to see differences between sources with distinct folder names. Rules with the same scope and selectors appear together even when their filenames differ. Choose a suggestion and preview the recipient. **Esc** leaves it pending. **Keep local** records your choice on this machine for that revision.
+3. Approve one document for one enabled provider or save a preference for separate recipient review. A source change requires another review. Opening Cairn and running sync leave these suggestions alone.
+
+| Offered item | Where it can go |
+| --- | --- |
+| Portable project preference | A private, inactive copy. Choose recipients in [Project preferences](#project-preferences). |
+| Plain project `CLAUDE.md` or `AGENTS.md` | Claude Code or Codex when native checks preserve scope and fallback. Other tools can also read `AGENTS.md`. |
+| Claude `.claude/rules/NAME.md` with project-relative `paths` selectors | Claude Code only, with exactly the same selectors. Codex cannot preserve them. |
+
+The folder contains selected v1 entries in `cairn.json`, their Markdown and any selected `projects/PROJECT/preferences.toml` copies. Use plain Markdown outside hidden subdirectories, without imports, executable bits or extra frontmatter. Cairn skips personal defaults and reads no source settings, hooks, permissions, credentials or agent approvals. Check the text for private information yourself.
+
+For scripts, preview each change and repeat it with `--approve CODE` after review. Substitute the keys from the matching list.
+
+```sh
+cairn team list
+cairn team offer KEY OTHER_KEY --output ./design
+cairn team list --from ./design --from ./writers
+cairn team accept design/KEY --from ./design --from ./writers --to claude
+cairn team keep writers/KEY --from ./writers
+cairn team accept design/PREFERENCE_KEY --from ./design
+cairn team remove .claude/rules/docs.md --to claude
+```
+
+**Remove from** works without the source folder. Enter the project-relative file path. Cairn only replaces or removes a file that still matches its local approval. Move an unmanaged file aside before accepting a suggestion. To withdraw an edited file, preserve your edits and restore the approved copy first. Remove a saved preference in **Project preferences**.
 
 ### Personal defaults
 
@@ -497,6 +549,8 @@ For a manual excerpt append `--from codex --file decision.md` to each command, s
 
 ## Share a memory
 
+To let others subscribe, [start with one note](../examples/source/README.md) in a separate Git repository and [publish a reviewed version](community.md#publish-your-own).
+
 For automatic delivery, use **g** on Overview to [sync to your providers](#sync-to-your-providers). For one manual copy, highlight a note in **Memories** and press **s**.
 
 | Destination | Result |
@@ -527,7 +581,9 @@ Run `cairn memory retire ID` to check the revision, startup recipients, project 
 
 Run `cairn sync` with the original library to retry an interrupted cleanup. If you switch to another copy of the library, Cairn keeps the retired memory hidden. It only removes a matching file on refresh if you have approved automatic copies to that library on this machine.
 
-Share the updated library as usual. Cairn never pushes this change automatically. Offline machines keep their copies until they receive and sync the updated library. Existing conversations, original agent files, Git history and old backups remain. If another machine has an independent edit, review it in `cairn conflicts`. Save it as a separate memory to keep it before retiring that revision.
+If you enabled [two-way Git sync](backup.md#sync-two-machines), the next sync can publish the retirement. Otherwise share the updated library as usual. Offline machines keep their copies until they receive and sync the updated library. Existing conversations, original agent files, Git history and old backups remain.
+
+If an independent edit holds up a retirement in Git sync, use `cairn repo sync review --diff entry/ID`. Save the edit as a separate memory if you want to keep it, then [choose which version to keep](backup.md#sync-two-machines). Use `cairn conflicts` for edits already in your local library.
 
 ### Restore on another machine
 
@@ -537,7 +593,7 @@ If you use 0.1.0, follow its [restore steps](https://github.com/craigh33/cairn/b
 2. Restore the trusted `~/.cairn` directory on the new machine. Run `cairn` and use **/** to verify a decision. The original agent can be absent.
 3. Press **g** to review the receiving providers on this machine. For separate checkout access, press **w** and select the project with **p** before granting access. Use **m** on Overview to review [managed files](#update-providers-from-cairn) and establish local approvals.
 
-Portable settings, notes, rules, skills and selected preferences travel in `.cairn`. Handoffs, machine paths and approvals stay behind. Use a [separate backup](architecture/storage.md#transfer-and-recovery) for private notes. [Git backup](backup.md) needs separate approval.
+Portable settings, notes, rules, skills and selected preferences travel in `.cairn`. Handoffs, machine paths and approvals stay behind. Use a [separate backup](architecture/storage.md#transfer-and-recovery) for private notes. [Git backup and two-way sync](backup.md) each need separate approval.
 
 ### Take a preference to another machine
 
@@ -559,6 +615,8 @@ The database receives complete Markdown, including properties. **x** on Overview
 2. Press **m** on Overview for **Managed files**. Edit plain guidance with **e**, **Ctrl+S** and **y**. For rules and skills, **Enter** shows the portable source. Preserve [activation conditions](providers/README.md#editing-conditional-rules) and bundle layout.
 3. Press **d** to choose destinations. Toggle with **Space**, review with **Ctrl+S** and confirm with **y**. Clearing all destinations detaches the file and leaves existing copies in place. Disabling a provider pauses updates.
 4. Press **r** on a file to review changes for its **entire scope**. Check shared paths, executable assets and skipped items before confirming with **y**. The first approval on a new machine records matching files locally.
+
+When upgrading from 0.4, check the project directory before approving files marked **0.4 copy**. Cairn records their fingerprints for this checkout and leaves those files unchanged. Press **r** again to review changes from the portable library. Cairn skips files you edited locally.
 
 Cairn can create new files after review. It skips incompatible rules, unsupported clients, external edits, removed managed files and existing files without a matching approval. Resolve differences and review again. See [provider compatibility](providers/README.md#moving-between-agents).
 

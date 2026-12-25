@@ -79,7 +79,14 @@ func (g ImportGroup) current(ctx context.Context) (config.Settings, error) {
 	prefs, err := config.ReadSettings("")
 	w := g.workspace
 	if err != nil || prefs.StorageID() != g.storage || w.Root != prefs.Config.Root ||
-		w.Project != prefs.Machine.Project || w.Repo != prefs.Machine.Repository || !slices.Contains(prefs.Enabled(), w.Tool) {
+		!slices.Contains(prefs.Enabled(), w.Tool) {
+		return config.Settings{}, errors.New("settings changed, reopen Providers")
+	}
+	project, repo := prefs.Machine.Project, prefs.Machine.Repository
+	if current, issue := currentProject(prefs, ""); issue == nil && current.bound {
+		project, repo = current.Project, current.Repo
+	}
+	if w.Project != project || w.Repo != repo {
 		return config.Settings{}, errors.New("settings changed, reopen Providers")
 	}
 	var items []models.Artifact

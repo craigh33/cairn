@@ -52,6 +52,17 @@ func recordRevision(ctx context.Context, tx *sql.Tx, stream, id string, version 
 }
 
 func (r *ModuleRecord) recordRevisions(ctx context.Context, tx *sql.Tx) error {
+	if r.Rollback {
+		for id, version := range r.appended {
+			res, err := tx.ExecContext(ctx, `DELETE FROM cairn_revisions WHERE stream=$1 AND id=$2 AND version=$3`,
+				r.Stream, id, version)
+			if err != nil || checkWrite(res) != nil {
+				return errors.New("module history changed during rollback")
+			}
+		}
+		return nil
+	}
+	r.appended = make(map[string]int64)
 	if r.Restore != nil {
 		if err := r.Restore.verify(ctx, tx, r.Stream); err != nil {
 			return err
@@ -106,6 +117,7 @@ func (r *ModuleRecord) recordMemory(ctx context.Context, tx *sql.Tx, old, note m
 	} else if previous == string(raw) {
 		return nil
 	}
+	r.appended[note.ID] = version + 1
 	return recordRevision(ctx, tx, r.Stream, note.ID, version+1, reason, string(raw))
 }
 

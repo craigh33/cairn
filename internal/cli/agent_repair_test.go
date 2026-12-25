@@ -50,6 +50,7 @@ func TestPrepareRepair(t *testing.T) {
 		t.Run(level, func(t *testing.T) {
 			_, repo := switchHome(t)
 			runRefresh(t)
+			approvedSource(t, "project", "bind", "garden")
 			runProject(t, 0, "setup", "claude:"+level, "--apply")
 			hook := filepath.Join(repo, ".claude/settings.local.json")
 			before, err := os.ReadFile(hook)

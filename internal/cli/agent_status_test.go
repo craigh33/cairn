@@ -1,13 +1,18 @@
 package cli_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func projectStatus(t *testing.T) cli.ProjectSetup {
@@ -126,6 +131,53 @@ func TestPreferenceListsKeepStartupApprovalsSeparateFromHooks(t *testing.T) {
 			string(fields["available"]) != `["codex"]` {
 			t.Fatalf("unexpected review in %v: %s", args, raw)
 		}
+	}
+}
+
+func TestDisconnect(t *testing.T) {
+	_, repo := switchHome(t)
+	approvedSource(t, "project", "bind", "orchard")
+	runProject(t, 0, "setup", "codex:startup", "--apply")
+	setup, err := cli.InspectProject(t.Context())
+	if err != nil || setup.BoundRepository != repo || !setup.Access {
+		t.Fatal("bound checkout", err)
+	}
+	if err = setup.Disconnect(); err != nil || projectStatus(t).Granted {
+		t.Fatal("disconnect", err)
+	}
+}
+
+func TestConnectionState(t *testing.T) {
+	home, repo := switchHome(t)
+	runProject(t, 0, "setup", "codex:startup", "--project", "orchard", "--apply")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filesystem.DirectoryID(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage, err := prefs.GrantStorageID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hint := "checkouts/" + models.StableID("cairn", models.Scope{}, repo) + ".json"
+	data := fmt.Sprintf(`{"project":"orchard","checkout":%q,"storage":%q}`, dir, storage)
+	write(t, prefs.PrivateDir, hint, data)
+	key := models.StableID("cairn", models.Scope{Project: "orchard"}, repo+"\x00"+prefs.Config.Root)
+	file := "recall/" + key + ".txt"
+	receipt := fmt.Sprintf("%x", sha256.Sum256([]byte(file+"\x00"+dir+"\x00"+storage)))
+	write(t, prefs.PrivateDir, file, receipt)
+	write(t, prefs.PrivateDir, file+".codex", receipt+"\x00codex\x00startup")
+
+	if got := projectStatus(t); got.State != "legacy-approval" || !strings.Contains(got.Attention(), "Switch agent") {
+		t.Fatal(got)
+	}
+	requireGrantOff(t, repo)
+	replaceCheckout(t, home, repo)
+	if got := projectStatus(t); got.State != "changed-checkout" || got.Access {
+		t.Fatal(got)
 	}
 }
 

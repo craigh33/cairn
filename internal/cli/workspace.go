@@ -22,6 +22,7 @@ import (
 type Workspace struct {
 	Root, Project, Repo, Tool, Client string
 	KeepDuplicates                    bool
+	bound                             bool
 }
 
 // Init creates an empty manifest or reindexes a reviewed checkout.

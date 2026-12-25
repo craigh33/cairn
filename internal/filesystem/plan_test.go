@@ -49,6 +49,52 @@ func TestReplaceAsset(t *testing.T) {
 	}
 }
 
+func TestApplyWithReceipts(t *testing.T) {
+	t.Parallel()
+	dir, private, backup := t.TempDir(), t.TempDir(), t.TempDir()
+	plan, receipts := filesystem.NewPlan(dir), filesystem.NewPlan(private)
+	if err := plan.BindRoot(); err != nil {
+		t.Fatal(err)
+	}
+	defer plan.Release()
+	name := filepath.Join(dir, "guide")
+	if err := os.WriteFile(name, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Add(models.File{Path: "guide", Data: []byte("after")}, []byte("before")); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Add(models.File{Path: "new", Data: []byte("rule")}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"receipt", "decision"} {
+		if err := receipts.Add(models.File{Path: key, Data: []byte("saved")}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decision := filepath.Join(private, "decision")
+	if err := os.WriteFile(decision, []byte("changed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.ApplyWithReceipts(backup, receipts); err == nil {
+		t.Fatal("ignored a changed decision")
+	}
+	if data, err := os.ReadFile(name); err != nil || string(data) != "before" {
+		t.Fatal("lost prior guidance", err)
+	}
+	for _, file := range []string{filepath.Join(dir, "new"), filepath.Join(private, "receipt")} {
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Fatal("left a partial write", file, err)
+		}
+	}
+	if err := os.Remove(decision); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.ApplyWithReceipts(backup, receipts); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDriftPreventsAllWrites(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

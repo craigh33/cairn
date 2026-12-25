@@ -29,6 +29,9 @@ type ProjectSetup struct {
 	Access  bool         `json:"access"`
 	Agents  []AgentSetup `json:"agents"`
 
+	// BoundRepository is the local checkout selected through project recognition.
+	BoundRepository string `json:"-"`
+
 	grant projectGrant
 }
 
@@ -53,6 +56,7 @@ const (
 	fileChanged     = "changed"
 	fileUnavailable = "unavailable"
 	projectPrevious = "previous"
+	projectLegacy   = "legacy-approval"
 	projectReplaced = "changed-checkout"
 	projectStorage  = "changed-storage"
 )
@@ -96,11 +100,21 @@ func (w Workspace) connectionState(prefs config.Settings, grant projectGrant) st
 		return projectPrevious
 	}
 	hint := w.checkoutHint(prefs)
+	different := hint.Project != "" && hint.Checkout != grant.checkout
+	if different {
+		dir, issue := filesystem.DirectoryID(w.Repo)
+		if issue != nil {
+			return fileUnavailable
+		}
+		if hint.Checkout != dir {
+			return projectReplaced
+		}
+	}
 	switch {
-	case hint.Project != "" && hint.Checkout != grant.checkout:
-		return projectReplaced
 	case hint.Project != "" && hint.Storage != grant.storage:
 		return projectStorage
+	case different:
+		return projectLegacy
 	case found:
 		return fileChanged
 	default:
@@ -110,12 +124,11 @@ func (w Workspace) connectionState(prefs config.Settings, grant projectGrant) st
 
 func projectSetup(prefs config.Settings, w Workspace) ProjectSetup {
 	setup := ProjectSetup{Project: w.Project, Agents: []AgentSetup{}}
+	if w.bound {
+		setup.BoundRepository = w.Repo
+	}
 	setup.grant, _ = w.grant(prefs)
 	setup.Granted = w.checkGrant(prefs) == nil
-	setup.State = fileCurrent
-	if !setup.Granted {
-		setup.State = w.connectionState(prefs, setup.grant)
-	}
 	plan := filesystem.NewPlan(w.Repo)
 	receipts := filesystem.NewPlan(prefs.PrivateDir)
 	for _, tool := range service.ProjectAgents() {
@@ -132,8 +145,7 @@ func projectSetup(prefs config.Settings, w Workspace) ProjectSetup {
 			mode, _, _ := receipts.ReadLimit(w.startupFile(tool), setupFileLimit)
 			a.Capture = bytes.Equal(mode, setup.grant.hook(tool, true))
 			a.Startup = a.Capture || bytes.Equal(mode, setup.grant.hook(tool, false))
-			id := "builtin-cairn-" + setup.grant.checkout
-			name := w.managedReceipt(w.Repo, id, tool, file)
+			name := w.managedReceipt(w.Repo, recallReceipt, tool, file, setup.grant.checkout)
 			a.baseline, a.Managed, _ = receipts.ReadLimit(name, setupFileLimit)
 		}
 		if a.Managed && a.Skill == fileCurrent && plan.CheckBundle(path.Dir(file), skill.Files, true) != nil {
@@ -155,8 +167,13 @@ func projectSetup(prefs config.Settings, w Workspace) ProjectSetup {
 		a.Attention = strings.Join(changes, ", ")
 		setup.Agents = append(setup.Agents, a)
 	}
-	if setup.Granted && !setup.Access {
+	switch {
+	case !setup.Granted:
+		setup.State = w.connectionState(prefs, setup.grant)
+	case !setup.Access:
 		setup.State = "paused"
+	default:
+		setup.State = fileCurrent
 	}
 	return setup
 }
@@ -169,6 +186,8 @@ func (p ProjectSetup) Attention() string {
 	switch p.State {
 	case projectPrevious:
 		return "Review access before returning to " + p.Project + "."
+	case projectLegacy:
+		return "After upgrading, approve project access again in Switch agent."
 	case projectReplaced:
 		return "Checkout replaced. Review access in Switch agent."
 	case projectStorage:

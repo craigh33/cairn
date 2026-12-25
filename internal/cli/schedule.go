@@ -62,13 +62,16 @@ func (p SchedulePlan) Apply(ctx context.Context, open OpenStore) (scheduler.Stat
 		if r.VaultUnavailable {
 			unavailable++
 		}
+		if r.GitUnavailable {
+			unavailable++
+		}
 		pending := len(r.Conflicts) - r.VaultConflicts + r.VaultPending + r.VaultMissing
 		return scheduler.Result{
 			Coalesced:   r.Coalesced,
-			Changes:     r.New + r.Updated + r.Retired,
+			Changes:     r.New + r.Updated + r.Retired + r.GitIncoming,
 			Skipped:     r.Skipped + r.Withheld,
-			Published:   r.Published,
-			Pending:     pending + r.ModuleReview + r.HookReview,
+			Published:   r.Published + r.GitOutgoing,
+			Pending:     pending + r.ModuleReview + r.HookReview + r.GitPending,
 			HookReview:  r.HookReview,
 			Unavailable: unavailable,
 		}, e

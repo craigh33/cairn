@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "checks",
+      "kind": "note",
+      "scope": {},
+      "source": {
+        "tool": "manual",
+        "format": "markdown"
+      },
+      "path": "memories/checks.md",
+      "revision": 1,
+      "updated": "2026-12-24T14:17:05.430145Z",
+      "extensions": {
+        "cairn.content": "2cf60792bcd72043e0f5c0614986d01f9e2cbd9072f5dd817fd12e5972d97656"
+      }
+    }
+  ]
+}

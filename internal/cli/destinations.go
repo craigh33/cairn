@@ -14,6 +14,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/gittransport"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -39,10 +40,12 @@ type Updates struct {
 type pendingFiles struct {
 	Updates
 
-	workspace Workspace
-	prefs     config.Settings
-	items     []models.Artifact
-	owners    map[string]fileOwner
+	checkout     string
+	reviewLegacy bool
+	workspace    Workspace
+	prefs        config.Settings
+	items        []models.Artifact
+	owners       map[string]fileOwner
 }
 
 // Pending compares the portable records to the last approved local output.
@@ -104,6 +107,7 @@ func (w Workspace) pending(ctx context.Context) (pendingFiles, error) {
 	if w.Project != "" && (w.Project != p.prefs.Machine.Project || w.Repo != p.prefs.Machine.Repository) {
 		return p, errors.New("confirm this project directory on this machine first")
 	}
+	p.reviewLegacy = w.Project != ""
 	p.items, err = w.Inventory(ctx)
 	if err != nil {
 		return p, err
@@ -152,19 +156,29 @@ func (p *pendingFiles) queueWithReceipt(ctx context.Context, item models.Artifac
 		p.Notices = append(p.Notices, label+err.Error())
 		return ctx.Err()
 	}
-	group, err := p.compare(id, tool, files)
+	group, err := p.compare(ctx, id, tool, files)
 	if err != nil {
 		p.Notices = append(p.Notices, label+err.Error())
 		return ctx.Err()
 	}
+	rebind := slices.ContainsFunc(group, func(c comparison) bool { return c.legacy })
 	for _, entry := range group {
+		match := tool + " · " + entry.file.Path
+		if rebind {
+			if !entry.legacy {
+				continue
+			}
+			entry.file.Data = entry.old
+			entry.stamp.Data = digest(entry.old)
+			match += " · Confirm 0.4 copy for this checkout. Press r again to review changes."
+		}
 		if err = p.stageManagedFile(id, item.Path, entry); err != nil {
 			return err
 		}
 		if err = p.receipts.Add(entry.stamp, entry.prior); err != nil {
 			return err
 		}
-		p.Matches = append(p.Matches, tool+" · "+entry.file.Path)
+		p.Matches = append(p.Matches, match)
 	}
 	return nil
 }
@@ -191,14 +205,27 @@ func (p *pendingFiles) stageManagedFile(id, source string, entry comparison) err
 type comparison struct {
 	file, stamp models.File
 	old, prior  []byte
+	legacy      bool
 }
 
-func (w Workspace) managedReceipt(destination, id, tool, file string) string {
+const recallReceipt = "builtin-cairn"
+
+func (w Workspace) managedReceipt(destination, id, tool, file, checkout string) string {
 	key := strings.Join([]string{w.Root, destination, w.Project, id, tool, file}, "\x00")
+	if checkout != "" {
+		key += "\x00" + checkout
+	}
 	return fmt.Sprintf("managed/%x.sha256", sha256.Sum256([]byte(key)))
 }
 
-func (p *pendingFiles) compare(id, tool string, files []models.File) ([]comparison, error) {
+func (p *pendingFiles) compare(ctx context.Context, id, tool string, files []models.File) ([]comparison, error) {
+	if p.workspace.Project != "" && p.checkout == "" {
+		var err error
+		p.checkout, err = p.workspace.managedCheckout(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var group []comparison
 	var originals []models.File
 	for _, file := range files {
@@ -206,25 +233,54 @@ func (p *pendingFiles) compare(id, tool string, files []models.File) ([]comparis
 		if err != nil {
 			return nil, err
 		}
-		name := p.workspace.managedReceipt(p.Destination, id, tool, file.Path)
+		name := p.workspace.managedReceipt(p.Destination, id, tool, file.Path, p.checkout)
 		prior, known, err := p.receipts.Read(name)
-		if err != nil {
-			return nil, err
-		}
-		if !found && known || found && !bytes.Equal(old, file.Data) && !bytes.Equal(prior, digest(old)) {
-			return nil, fmt.Errorf("%s differs from the last approved copy or has no local baseline", file.Path)
+		changed := found && !bytes.Equal(old, file.Data)
+		legacy := err == nil && p.reviewLegacy && changed && !known
+		baseline := prior
+		if legacy {
+			path := p.workspace.managedReceipt(p.Destination, id, tool, file.Path, "")
+			baseline, _, err = p.receipts.Read(path)
 		}
 		original := file
-		if found {
+		switch {
+		case err != nil:
+			return nil, err
+		case !found && known, changed && !bytes.Equal(baseline, digest(old)):
+			return nil, fmt.Errorf("%s differs from the last approved copy or has no local baseline", file.Path)
+		case found && !file.Executable && executableAt(p.Destination, file.Path):
+			return nil, errors.New("review executable mode before updating")
+		case found:
 			original.Data = old
-			if !file.Executable && executableAt(p.Destination, file.Path) {
-				return nil, errors.New("review executable mode before updating")
-			}
 		}
 		originals = append(originals, original)
-		group = append(group, comparison{file, models.File{Path: name, Data: digest(file.Data)}, old, prior})
+		group = append(group, comparison{file, models.File{Path: name, Data: digest(file.Data)}, old, prior, legacy})
 	}
 	return group, p.plan.CheckSkills(originals)
+}
+
+func (w Workspace) managedCheckout(ctx context.Context) (string, error) {
+	if identity, err := gittransport.Checkout(ctx, w.Repo); err == nil {
+		return digestJSON(identity), nil
+	}
+	// Manually managed folders may have no Git metadata or an unresolved worktree pointer.
+	dir, err := filesystem.DirectoryID(w.Repo)
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Join(w.Repo, ".git")
+	info, err := os.Lstat(name)
+	if os.IsNotExist(err) {
+		return digestJSON(dir), ctx.Err()
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errors.New("cannot verify the project directory")
+	}
+	marker, err := filesystem.FileID(name)
+	if err != nil {
+		return "", err
+	}
+	return digestJSON([]string{dir, marker}), ctx.Err()
 }
 
 func executableAt(dir, name string) bool {
@@ -260,7 +316,7 @@ func (w Workspace) recordAdoption(ctx context.Context, items []models.Artifact) 
 			return rootErr
 		}
 		p.Review = Review{Destination: root, plan: filesystem.NewPlan(root)}
-		group, checkErr := p.compare(item.ID, w.Tool, files)
+		group, checkErr := p.compare(ctx, item.ID, w.Tool, files)
 		if checkErr != nil {
 			continue
 		}

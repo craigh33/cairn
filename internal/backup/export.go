@@ -45,7 +45,7 @@ func NewDestination(prefs config.Settings, dir string) (Destination, error) {
 	}
 	target = filepath.Join(actual, relative)
 	top = filepath.Join(actual, filepath.Base(top))
-	if err = checkExportPath(prefs, target); err != nil {
+	if err = CheckExportPath(prefs, target); err != nil {
 		return Destination{}, err
 	}
 	key, err := filesystem.DirectoryID(actual)
@@ -64,7 +64,8 @@ func NewDestination(prefs config.Settings, dir string) (Destination, error) {
 	return d, d.check()
 }
 
-func checkExportPath(prefs config.Settings, target string) error {
+// CheckExportPath keeps a resolved export destination away from active and private profiles.
+func CheckExportPath(prefs config.Settings, target string) error {
 	for part := range strings.SplitSeq(filepath.ToSlash(target), "/") {
 		if strings.EqualFold(part, ".git") {
 			return errors.New("choose a folder outside Git metadata")

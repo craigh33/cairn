@@ -14,6 +14,7 @@ import (
 
 type automationState struct {
 	choices []cli.ExportChoice
+	git     *gitMenu
 }
 
 const runSchedule = "run"
@@ -23,16 +24,21 @@ func automationActions() []struct{ key, title string } {
 		{"e", "Export → New config"},
 		{"g", "Set Git destination"},
 		{"u", "Preview Git backup"},
+		{"d", "Two-way Git sync"},
 		{"s", "Background sync status"},
 		{"t", "Set refresh interval"},
-		{"p", "Pause"},
-		{"r", "Resume"},
-		{"n", "Run now"},
+		{"p", "Pause background sync"},
+		{"r", "Resume background sync"},
+		{"n", "Run background sync now"},
 		{"x", "Disable background sync"},
+		{"f", "Refresh shared pins"},
 	}
 }
 
 func (m *Model) automationView() string {
+	if g := m.automationState.git; g != nil {
+		return g.view(m.pos, m.bodyHeight())
+	}
 	var b strings.Builder
 	choices := m.automationState.choices
 	actions := automationActions()
@@ -65,6 +71,9 @@ func (m *Model) automationView() string {
 }
 
 func (m *Model) automation(key string) (tea.Model, tea.Cmd) {
+	if g := m.automationState.git; g != nil {
+		return m, m.gitKey(key, g)
+	}
 	choices := m.automationState.choices
 	actions := automationActions()
 	count := len(actions)
@@ -106,8 +115,29 @@ func (m *Model) automationAction(key string) tea.Cmd {
 				ui.automationState.choices = choices
 			}}
 		})
+	case "f":
+		return m.input("Shared configuration directory", "", func(path string) tea.Cmd {
+			m.cancelInput()
+			return m.run("Checking accepted commits", false, func(ctx context.Context) result {
+				p, err := cli.PreparePinRefresh(ctx, open, path)
+				return result{err: err, apply: func(ui *Model) {
+					if p.Code == "" {
+						ui.show("Refresh shared pins", p.Summary)
+						return
+					}
+					ui.ask("Refresh shared pins?", p.Summary, func() tea.Cmd {
+						return ui.applyAutomation(
+							"Pins refreshed · Review the Git diff",
+							func(ctx context.Context) error { return p.Apply(ctx, open) },
+						)
+					})
+				}}
+			})
+		})
 	case "g":
 		return m.input("Git repository · no credentials", "", m.backupAddress)
+	case "d":
+		m.openGitSync()
 	case "u":
 		return m.run("Checking backup branch", false, func(ctx context.Context) result {
 			p, err := cli.PrepareRepoPush(ctx)

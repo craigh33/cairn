@@ -36,7 +36,7 @@ func compete(t *testing.T, dir, backup string, before []byte) []byte {
 		go func() {
 			defer plan.Release()
 			<-start
-			if plan.ApplyExclusive(backup) != nil {
+			if plan.ApplyExclusive(backup, nil) != nil {
 				success <- ""
 				return
 			}
@@ -75,7 +75,7 @@ func TestExclusiveLockAlreadyHeld(t *testing.T) {
 	if err := plan.Add(models.File{Path: "preferences.toml", Data: []byte("test")}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if plan.ApplyExclusive("") == nil {
+	if plan.ApplyExclusive("", nil) == nil {
 		t.Fatal("accepted competing write")
 	}
 	if _, err := os.Stat(lock); err != nil {

@@ -4,6 +4,8 @@ A team can publish a decision such as [add columns before removing old ones](../
 A subscriber can search it locally and share it with selected providers.
 Skills are optional.
 
+[Try a pinned source or copy a one-note starter](../community.md).
+
 ## Publish a decision
 
 Start a clean repository for the audience you intend. Anyone with Git access can read all files and history, including modules they never select. Keep personal dotfiles in another repository.

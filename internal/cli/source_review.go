@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -25,6 +26,8 @@ type SourceReview struct {
 	Selection  models.ModuleSelection `json:"selection"`
 	Local      bool                   `json:"local"`
 	Code       string                 `json:"fetch_code"`
+	Blocked    string                 `json:"blocked,omitempty"`
+	from       string
 }
 
 // InspectSource reads a saved declaration without opening a database or fetching a catalogue.
@@ -45,9 +48,13 @@ func (l *moduleLibrary) sourceReview(key string) (SourceReview, error) {
 	if s == nil || !s.Choice.Enabled {
 		return SourceReview{}, errors.New("choose an enabled subscription from cairn module list")
 	}
+	return reviewSelection(s, digestJSON([]any{l.storage, l.baseline, key})[:16])
+}
+
+func reviewSelection(s *subscription, code string) (SourceReview, error) {
 	r := SourceReview{
-		Key: key, Repository: s.Plugin.Repo, Ref: s.Plugin.Ref, Path: s.Plugin.Path, Selection: s.Choice,
-		Code: digestJSON([]any{l.storage, l.baseline, key})[:16],
+		Key: s.key(), Repository: s.Plugin.Repo, Ref: s.Plugin.Ref, Path: s.Plugin.Path, Selection: s.Choice,
+		Code: code,
 	}
 	switch {
 	case strings.HasPrefix(r.Repository, "local:"):
@@ -68,8 +75,12 @@ func (l *moduleLibrary) sourceReview(key string) (SourceReview, error) {
 
 // Summary shows the saved restrictions and intended recipients before a fetch.
 func (r SourceReview) Summary() string {
+	status := "Agent access requires local approval."
+	if r.Blocked != "" {
+		status = r.Blocked
+	}
 	return fmt.Sprintf(
-		"%s\nHost  %s\nRepository  %s\nRef  %s\nPath  %s\nProject  %s\nEntries  %s\nIntended agents  %s\nSkills  %s\nAgent access requires local approval.",
+		"%s\nHost  %s\nRepository  %s\nRef  %s\nPath  %s\nProject  %s\nEntries  %s\nIntended agents  %s\nSkills  %s\nDestination  Current library · %s\n%s",
 		r.Key,
 		r.Host,
 		r.Repository,
@@ -79,22 +90,28 @@ func (r SourceReview) Summary() string {
 		cmp.Or(strings.Join(r.Selection.Entries, ", "), "all"),
 		cmp.Or(strings.Join(r.Selection.Providers, ", "), "private"),
 		map[bool]string{true: "on", false: "off"}[r.Selection.Skills],
+		r.Key,
+		status,
 	)
 }
 
 // Options authorises reading the reviewed source. Connecting it still requires a revision review.
 func (r SourceReview) Options(folder string) SourceOptions {
 	alias, id, _ := strings.Cut(r.Key, "/")
-	return SourceOptions{Alias: alias, Modules: []string{id}, Repo: folder, review: r.Code}
+	return SourceOptions{Alias: alias, Modules: []string{id}, Repo: folder, review: r.Code, from: r.from}
 }
 
-func (p *SourcePlan) reviewedRepository(l *moduleLibrary) (models.Plugin, error) {
+func (p *SourcePlan) reviewedRepository(prefs config.Settings, l *moduleLibrary) (models.Plugin, error) {
 	o := &p.options
 	if len(o.Modules) != 1 {
 		return models.Plugin{}, errors.New("review one saved module at a time")
 	}
-	r, err := l.sourceReview(p.Alias + "/" + o.Modules[0])
-	if err != nil || o.review != r.Code {
+	key := p.Alias + "/" + o.Modules[0]
+	r, err := l.sourceReview(key)
+	if o.from != "" {
+		r, err = l.fromCheckout(prefs, o.from, key)
+	}
+	if err != nil || o.review == "" || o.review != r.Code || r.Blocked != "" {
 		return models.Plugin{}, errors.New("saved source changed, review it again before fetching")
 	}
 	if r.Local {
@@ -107,55 +124,94 @@ func (p *SourcePlan) reviewedRepository(l *moduleLibrary) (models.Plugin, error)
 	}
 	o.Providers, o.Skills = r.Selection.Providers, r.Selection.Skills
 	o.Entries, o.Project, o.Selections = nil, "", nil
+	o.projectSet = false
 	p.Saved = map[string]models.ModuleSelection{r.Selection.ID: r.Selection}
 	return models.Plugin{ID: p.Alias, Repo: r.Repository, Ref: r.Ref, Path: r.Path}, nil
 }
 
 func sourceReviewCommand(open OpenStore) *cobra.Command {
-	var fetch, folder, approval string
+	var fetch, folder, approval, from string
 	var jsonOut, reviewUpdates bool
 	cmd := &cobra.Command{
-		Use: "review ALIAS/MODULE", Short: "Inspect a saved source before fetching and approving it here",
-		Args: cobra.ExactArgs(1),
+		Use: "review [ALIAS/MODULE]", Short: "Inspect saved sources or a checkout before contacting a host",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			r, err := InspectSource(cmd.Context(), args[0])
+			if len(args) == 0 && (from == "" || fetch != "" || folder != "" || approval != "") {
+				return exitError(
+					report(
+						cmd.ErrOrStderr(),
+						errors.New("choose one alias/module or list sources with --from DIRECTORY"),
+					),
+				)
+			}
+			var r SourceReview
+			var err error
+			if from != "" {
+				reviews, readErr := InspectSources(cmd.Context(), from)
+				if readErr != nil {
+					return exitError(report(cmd.ErrOrStderr(), readErr))
+				}
+				if len(args) == 0 {
+					return showSourceReviews(cmd, reviews, jsonOut)
+				}
+				index := slices.IndexFunc(reviews, func(item SourceReview) bool { return item.Key == args[0] })
+				if index < 0 || reviews[index].Blocked != "" {
+					return exitError(report(cmd.ErrOrStderr(), errors.New("choose an available pinned source")))
+				}
+				r = reviews[index]
+			} else {
+				r, err = InspectSource(cmd.Context(), args[0])
+			}
 			if err != nil {
 				return exitError(report(cmd.ErrOrStderr(), err))
 			}
-			if fetch != "" {
-				if fetch != r.Code {
-					return exitError(
-						report(cmd.ErrOrStderr(), errors.New("saved source changed, review it again before fetching")),
-					)
-				}
-				opts := r.Options(folder)
-				opts.ReviewRevisions = reviewUpdates
-				return opts.run(cmd, open, approval, jsonOut)
-			}
-			if approval != "" || folder != "" {
-				return exitError(
-					report(cmd.ErrOrStderr(), errors.New("review the saved source first, then supply --fetch CODE")),
-				)
-			}
-			if jsonOut {
-				return writeJSON(cmd.OutOrStdout(), r)
-			}
-			cmd.Println(r.Summary())
-			next := "cairn source review " + r.Key + " --fetch " + r.Code
-			if reviewUpdates {
-				next += " --review-revisions"
-			}
-			if r.Local {
-				next += " --folder PATH"
-			}
-			cmd.Println("To review the revision, run", next)
-			return nil
+			return r.runReview(cmd, open, fetch, folder, approval, reviewUpdates, jsonOut)
 		},
 	}
 	cmd.Flags().StringVar(&fetch, "fetch", "", "permit fetching this exact saved declaration")
+	cmd.Flags().StringVar(&from, "from", "", "review pinned declarations from a checkout or configuration directory")
 	cmd.Flags().StringVar(&folder, "folder", "", "absolute path for a saved local source")
 	cmd.Flags().StringVar(&approval, "approve", "", "approve the reviewed revision and selection")
 	cmd.Flags().BoolVar(&reviewUpdates, reviewRevisions, false, "review each future memory revision on this machine")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "print a redacted review")
 	return cmd
+}
+
+func (r SourceReview) runReview(
+	cmd *cobra.Command,
+	open OpenStore,
+	fetch, folder, approval string,
+	reviewUpdates, jsonOut bool,
+) error {
+	if fetch != "" {
+		if fetch != r.Code {
+			return exitError(
+				report(cmd.ErrOrStderr(), errors.New("saved source changed, review it again before fetching")),
+			)
+		}
+		opts := r.Options(folder)
+		opts.ReviewRevisions = reviewUpdates
+		return opts.run(cmd, open, approval, jsonOut)
+	}
+	if approval != "" || folder != "" {
+		return exitError(
+			report(cmd.ErrOrStderr(), errors.New("review the saved source first, then supply --fetch CODE")),
+		)
+	}
+	if jsonOut {
+		return writeJSON(cmd.OutOrStdout(), r)
+	}
+	cmd.Println(r.Summary())
+	next := "cairn source review " + r.Key + " --fetch " + r.Code
+	if r.from != "" {
+		next += " --from DIRECTORY"
+	}
+	if reviewUpdates {
+		next += " --review-revisions"
+	}
+	if r.Local {
+		next += " --folder PATH"
+	}
+	cmd.Println("To review the revision, run", next)
+	return nil
 }

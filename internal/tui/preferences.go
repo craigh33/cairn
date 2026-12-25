@@ -175,7 +175,7 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 				return result{err: err}
 			}
 			if key == config.ProvidersKey {
-				return openLibrary(ctx, open)
+				return synced(ctx, prefs, open, true)
 			}
 			if fromProviders {
 				s, err := config.ReadSettings("")
@@ -196,7 +196,14 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 }
 
 func (m *Model) scope() tea.Cmd {
-	return m.input("Project name   ·   leave blank for personal", m.project, func(v string) tea.Cmd {
+	label := "Project name   ·   leave blank for personal"
+	if m.repair.BoundRepository != "" {
+		if m.page != settings {
+			return m.openProjectBinding()
+		}
+		label = "Default project outside confirmed checkouts"
+	}
+	return m.input(label, m.prefs.Machine.Project, func(v string) tea.Cmd {
 		v = strings.TrimSpace(v)
 		if err := (models.Scope{Project: v}).Validate(); err != nil {
 			m.status = err.Error()
@@ -206,8 +213,8 @@ func (m *Model) scope() tea.Cmd {
 			return m.changeSetting(config.ProjectKey, "")
 		}
 		wd, _ := os.Getwd()
-		if v == m.project && m.repo != "" {
-			wd = m.repo
+		if v == m.prefs.Machine.Project && m.prefs.Machine.Repository != "" {
+			wd = m.prefs.Machine.Repository
 		}
 		m.page = m.back
 		return m.input("Repository directory for "+v, wd, func(path string) tea.Cmd {

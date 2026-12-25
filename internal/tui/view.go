@@ -82,7 +82,7 @@ func (m *Model) rows() []row {
 	case agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems:
 		return m.agentRows()
 	case modulesPage,
-		cataloguePage,
+		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
 		pendingPage,
 		moduleUpdates,
@@ -91,7 +91,16 @@ func (m *Model) rows() []row {
 		moduleRules,
 		moduleOptions:
 		return m.moduleRows()
-	case home, advanced, projectConnections, healthPage, healthItems, healthReview:
+	case home,
+		advanced,
+		projectConnections,
+		projectRecognition,
+		healthPage,
+		healthItems,
+		healthReview,
+		teamPage,
+		teamItems,
+		teamReview:
 		return m.overviewRows()
 	case vaultPage:
 		return m.vaultRows()
@@ -195,12 +204,19 @@ func colours(theme string) palette {
 }
 
 func (m *Model) scopeName() string {
-	if m.page == inspect && (m.back == compareItems || m.back == healthReview) ||
-		m.page == confirm && m.askFrom == healthReview {
-		return allProjects
+	page := m.page
+	switch m.page {
+	case confirm:
+		page = m.askFrom
+	case inspect, entry:
+		page = m.back
 	}
-	if m.page == projectConnections || m.page == confirm && m.askFrom == projectConnections ||
-		m.page == inspect && m.back == projectConnections {
+	switch page {
+	case projectRecognition:
+		return currentCheckout
+	case compareItems, healthReview:
+		return allProjects
+	case projectConnections:
 		return m.repair.Project
 	}
 	if m.page == inspect && m.prompt == currentCheckout {
@@ -212,10 +228,7 @@ func (m *Model) scopeName() string {
 	if len(m.switcher.projects) > 0 {
 		return m.switcher.projects[m.switcher.index]
 	}
-	if m.project == "" {
-		return "Personal"
-	}
-	return m.project
+	return cmp.Or(m.project, "Personal")
 }
 
 func (m *Model) contentWidth() int { return max(1, m.width-horizontalPadding) }
@@ -305,22 +318,23 @@ func (m *Model) listView(p palette) string {
 }
 
 func (m *Model) listLines(rows []row, count, width int, p palette) []string {
-	extra := 0
+	headers, gaps := 0, 0
 	for i, r := range rows {
 		if r.section != "" {
-			extra++
+			headers++
 			if i > 0 {
-				extra++
+				gaps++
 			}
 		}
 	}
-	grouped := count >= len(rows)+extra
+	grouped := count >= len(rows)+headers
+	spaced := count >= len(rows)+headers+gaps
 	start := max(0, m.pos-count+1)
 	lines := make([]string, 0, count)
 	for i := start; i < min(len(rows), start+count); i++ {
 		r := rows[i]
 		if grouped && r.section != "" {
-			if i > 0 {
+			if spaced && i > 0 {
 				lines = append(lines, "")
 			}
 			lines = append(lines, p.accent.Render(strings.ToUpper(r.section)))
@@ -356,8 +370,9 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 			comparePick,
 			compareItems,
 			healthPage, healthItems, healthReview,
+			teamPage, teamItems, teamReview,
 			modulesPage,
-			cataloguePage,
+			cataloguePage, pinnedSourcesPage,
 			moduleRecipients,
 			pendingPage,
 			moduleUpdates,
@@ -365,6 +380,7 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 			moduleSkills,
 			moduleRules,
 			moduleOptions,
+			projectRecognition,
 			customise,
 			providerSync,
 			choose:
@@ -411,6 +427,8 @@ func (m *Model) contextFooter() string {
 		return "↑↓ Move  Enter Choose  Esc Back"
 	case projectConnections:
 		return "↑↓ Move  Enter Open  Esc Later"
+	case projectRecognition:
+		return "↑↓ Move  Enter Review  Esc Back"
 	case switchAgent:
 		return m.switchFooter()
 	case personalDefaults:
@@ -462,12 +480,13 @@ func (m *Model) pageFooter() string {
 				return "Enter " + action + "  ↑↓ Scroll  Esc"
 			}
 		}
-	case comparePage, comparePick, compareItems, healthPage, healthItems, healthReview, expiryPage:
+	case comparePage, comparePick, compareItems, healthPage, healthItems, healthReview, expiryPage,
+		teamPage, teamItems, teamReview:
 		return "↑↓ Move  Enter Open  Esc Back"
 	case agentsPage, agentPage, agentItems:
 		return m.agentFooter()
 	case modulesPage,
-		cataloguePage,
+		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
 		pendingPage,
 		moduleUpdates,
@@ -519,6 +538,9 @@ func (m *Model) confirmFooter() string {
 }
 
 func (m *Model) footer() string {
+	if m.page == teamItems && len(m.team.folders) == 0 && m.pos < len(m.team.items) {
+		return "Space Pick  Enter Toggle  Esc"
+	}
 	if footer := m.pageFooter(); footer != "" {
 		return footer
 	}
@@ -601,7 +623,7 @@ func (m *Model) title() string {
 		}
 		return "Choose second agent"
 	case modulesPage,
-		cataloguePage,
+		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
 		pendingPage,
 		moduleUpdates,
@@ -671,14 +693,8 @@ func (m *Model) pageStatus() string {
 			}
 			return "Found in project memories · Unsaved"
 		}
-	case projectConnections:
-		if m.repair.Access && m.width < narrow {
-			return m.repairRows()[m.pos].hint
-		}
-		if m.repair.Access {
-			return "Repairs keep the existing access level"
-		}
-		return m.repair.Attention()
+	case projectRecognition, projectConnections:
+		return m.projectStatus()
 	case switchAgent:
 		if m.switcher.levels != nil {
 			return m.setupStatus()
@@ -709,6 +725,8 @@ const allProjects = "All projects"
 func (m *Model) header(p palette) string {
 	scope := m.scopeName()
 	switch m.page {
+	case projectRecognition:
+		scope = m.binding.Project
 	case home, agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems,
 		healthPage, healthItems, healthReview,
 		modulesPage, moduleSkills, moduleRules, providerSync:
@@ -765,12 +783,14 @@ func (m *Model) View() tea.View {
 			comparePick,
 			compareItems,
 			healthPage, healthItems, healthReview,
+			teamPage, teamItems, teamReview,
 			moduleOptions,
 			modulesPage,
 			moduleUpdates,
 			moduleSharing,
 			projectConnections,
-			cataloguePage,
+			projectRecognition,
+			cataloguePage, pinnedSourcesPage,
 			choose:
 			if n := len(m.rows()); n > m.bodyHeight() {
 				progress = fmt.Sprintf("%d of %d · ↑↓ Scroll", m.pos+1, n)
@@ -950,6 +970,13 @@ func (m *Model) settingsRows() []row {
 	var rows []row
 	for i, f := range m.prefs.Fields() {
 		value := cmp.Or(f.Value, "Default")
+		if f.Key == config.ProjectKey && m.repair.BoundRepository != "" {
+			rows = append(
+				rows,
+				row{label: "Default project   " + value, hint: "This checkout uses " + m.project, index: i},
+			)
+			continue
+		}
 		rows = append(rows, row{label: f.Key + "   " + value, hint: f.Scope + " · " + f.Source, index: i})
 	}
 	return rows

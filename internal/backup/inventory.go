@@ -31,12 +31,22 @@ const manifestName = "cairn.json"
 type Selection struct {
 	All, Local, Settings, References       bool
 	Entries, Modules, Private, Corrections []string
-	Pin                                    bool
+	Pin, Share                             bool
 	Accepted                               map[string]string
+}
+
+// CheckSharing keeps implicit selections and private material out of shared pins.
+func (s Selection) CheckSharing(extra int) error {
+	if s.Share &&
+		(s.All || s.Local || s.Settings || s.References || len(s.Modules) == 0 || len(s.Entries)+len(s.Private)+len(s.Corrections)+extra > 0) {
+		return errors.New("pin for sharing requires explicit alias/module references only")
+	}
+	return nil
 }
 
 // Inventory holds only reviewed file bytes and references, never source snapshots.
 type Inventory struct {
+	Disclosure   string          `json:"disclosure,omitempty"`
 	Files        []models.File   `json:"files"`
 	Repositories []string        `json:"repositories,omitempty"`
 	Skipped      int             `json:"skipped"`
@@ -44,11 +54,15 @@ type Inventory struct {
 	References   []models.Plugin `json:"references,omitempty"`
 	Private      []string        `json:"private,omitempty"`
 	Corrections  []string        `json:"corrections,omitempty"`
+	settingsHash string
 }
 
 // Build takes explicit private copies separately from the portable files on disk.
 func Build(ctx context.Context, prefs config.Settings, choice Selection, extra []models.Memory) (Inventory, error) {
 	out := Inventory{Private: slices.Clone(choice.Private), Corrections: slices.Clone(choice.Corrections)}
+	if err := choice.CheckSharing(len(extra)); err != nil {
+		return Inventory{}, err
+	}
 	root := prefs.Config.Root
 	plan := filesystem.NewPlan(root)
 	m, raw, err := dotfiles.Load(plan)
@@ -65,10 +79,15 @@ func Build(ctx context.Context, prefs config.Settings, choice Selection, extra [
 	m.Entries = selected
 	if !choice.All {
 		m.Retired = nil
+		m.Projects = nil
 	}
 	m.Plugins, err = out.selectModules(m.Plugins, choice)
 	if err != nil {
 		return Inventory{}, err
+	}
+	if choice.Share {
+		m = models.Manifest{Version: 2, Entries: []models.Entry{}, Plugins: m.Plugins}
+		out.prepareSharing(m.Plugins)
 	}
 	out.References = m.Plugins
 	for _, note := range extra {
@@ -195,7 +214,7 @@ func (out *Inventory) selectModules(plugins []models.Plugin, s Selection) ([]mod
 		if len(keep) == 0 {
 			continue
 		}
-		if s.Pin {
+		if s.Pin || s.Share {
 			ref, err := acceptedRef(plugin.ID, keep, s.Accepted)
 			if err != nil {
 				return nil, err
@@ -216,11 +235,29 @@ func (out *Inventory) selectModules(plugins []models.Plugin, s Selection) ([]mod
 	return selected, nil
 }
 
+func (out *Inventory) prepareSharing(plugins []models.Plugin) {
+	out.Disclosure = "Even repository, project and module names can disclose confidential work. Share only references you have checked."
+	out.SkippedItems = nil
+	slices.Sort(out.Repositories)
+	slices.SortFunc(plugins, func(a, b models.Plugin) int { return cmp.Compare(a.ID, b.ID) })
+	for _, plugin := range plugins {
+		slices.SortFunc(plugin.Modules, func(a, b models.ModuleSelection) int { return cmp.Compare(a.ID, b.ID) })
+		for _, m := range plugin.Modules {
+			slices.Sort(m.Entries)
+			slices.Sort(m.Providers)
+		}
+	}
+}
+
 func acceptedRef(alias string, modules []models.ModuleSelection, accepted map[string]string) (string, error) {
+	const sha1Digits, sha256Digits = 40, 64
 	var ref string
 	for _, m := range modules {
 		commit := accepted[alias+"/"+m.ID]
-		if commit == "" || ref != "" && ref != commit {
+		if _, err := hex.DecodeString(
+			commit,
+		); err != nil || len(commit) != sha1Digits && len(commit) != sha256Digits ||
+			ref != "" && ref != commit {
 			return "", errors.New("pin only modules with the same accepted repository revision and no pending changes")
 		}
 		ref = commit
@@ -237,6 +274,7 @@ func (out *Inventory) settings(plan *filesystem.Plan, prefs config.Settings) err
 		return errors.New("review potentially sensitive settings")
 	}
 	// Re-encode the validated allowlist. Comments and machine settings cannot travel.
+	out.settingsHash = fmt.Sprintf("%x", sha256.Sum256(raw))
 	data, err := toml.Marshal(prefs.Portable)
 	if err != nil {
 		return errors.New("invalid portable preferences")
@@ -314,6 +352,9 @@ func (out *Inventory) Summary() string {
 	}
 	if len(out.References) > 0 {
 		b.WriteString("References need approval on the new machine. Repository names travel with this copy.\n")
+	}
+	if out.Disclosure != "" {
+		b.WriteString(out.Disclosure + "\n")
 	}
 	states := map[bool]string{true: "enabled", false: "disabled"}
 	for _, repo := range out.References {

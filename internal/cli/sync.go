@@ -23,6 +23,10 @@ import (
 
 // SyncReport summarises a private refresh without disclosing note text or local paths.
 type SyncReport struct {
+	GitUnavailable   bool     `json:"git_unavailable,omitempty"`
+	GitPending       int      `json:"git_pending,omitempty"`
+	GitIncoming      int      `json:"git_incoming,omitempty"`
+	GitOutgoing      int      `json:"git_outgoing,omitempty"`
 	Coalesced        bool     `json:"coalesced,omitempty"`
 	SkillCleanup     bool     `json:"skill_cleanup,omitempty"`
 	SkillSkipped     int      `json:"skills_skipped,omitempty"`
@@ -74,6 +78,14 @@ func (r SyncReport) Summary() string {
 	if r.Retired > 0 {
 		hint += fmt.Sprintf(" · %d retired", r.Retired)
 	}
+	if r.GitUnavailable {
+		hint += " · Git sync interrupted · cairn repo sync run"
+	} else if r.GitIncoming+r.GitOutgoing > 0 {
+		hint += fmt.Sprintf(" · Git received %d · published %d", r.GitIncoming, r.GitOutgoing)
+	}
+	if r.GitPending > 0 {
+		hint += fmt.Sprintf(" · Git pending %d · cairn repo sync review", r.GitPending)
+	}
 	return r.VaultStatus() + fmt.Sprintf(
 		"%d new · %d updated · %d unchanged · %d skipped · %d conflicts",
 		r.New,
@@ -97,9 +109,9 @@ type refresh struct {
 }
 
 // SyncMemories prepares a fresh library and refreshes all supported sources.
-// Only absent defaults and private state can be written here.
+// Only explicitly enabled Git connections exchange portable changes.
 func SyncMemories(ctx context.Context, prefs config.Settings, open OpenStore) (SyncReport, error) {
-	return syncMemories(ctx, prefs, open, nil, true)
+	return syncMemories(ctx, prefs, open, nil, true, true)
 }
 
 // Overview holds local menu data read during the same refresh as the memories.
@@ -117,7 +129,19 @@ func SyncOverview(
 	publish bool,
 ) (SyncReport, Overview, error) {
 	var menu Overview
-	report, err := syncMemories(ctx, prefs, open, &menu, publish)
+	report, err := syncMemories(ctx, prefs, open, &menu, publish, publish)
+	return report, menu, err
+}
+
+// LocalOverview refreshes menu state after a local action without contacting the Git sync repository.
+func LocalOverview(
+	ctx context.Context,
+	prefs config.Settings,
+	open OpenStore,
+	publish bool,
+) (SyncReport, Overview, error) {
+	var menu Overview
+	report, err := syncMemories(ctx, prefs, open, &menu, publish, false)
 	return report, menu, err
 }
 
@@ -126,7 +150,7 @@ func syncMemories(
 	prefs config.Settings,
 	open OpenStore,
 	menu *Overview,
-	publish bool,
+	publish, git bool,
 ) (SyncReport, error) {
 	if err := ctx.Err(); err != nil {
 		return SyncReport{}, err
@@ -166,7 +190,18 @@ func syncMemories(
 			report.ModuleErrors++
 		}
 	}
-	if err == nil && menu != nil {
+	if err != nil {
+		return report, err
+	}
+	if git {
+		var p GitPlan
+		report.GitUnavailable = p.exchange(ctx, prefs, db, &report) != nil
+		if !report.GitUnavailable {
+			report.GitIncoming, report.GitOutgoing = len(p.Incoming), len(p.Outgoing)
+		}
+		report.GitPending = len(p.Pending)
+	}
+	if menu != nil {
 		menu.Pending = pendingPreferences(ctx, prefs, db)
 		menu.Modules, menu.ModuleError = moduleInventory(ctx, prefs, db)
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -28,6 +29,7 @@ type subscription struct {
 	bound    bool
 	trusted  bool
 	mismatch bool
+	resuming bool
 	snapshot string
 	restore  *repository.Revision
 }
@@ -62,8 +64,16 @@ func (s *subscription) binding() string {
 	return digestJSON([]string{s.key(), s.Plugin.Repo, s.Plugin.Path, s.Plugin.Ref, s.Grant.Folder})
 }
 
+// Reviewed pin advances keep the original history binding. Grants always use the current pin.
+func (s *subscription) historyStream(storage string) string {
+	first := *s
+	first.Plugin.Ref = cmp.Or(s.State.HistoryRef, s.Plugin.Ref)
+	return digestJSON([]string{storage, first.binding()})
+}
+
 type moduleLibrary struct {
 	manifest       models.Manifest
+	pin            *pinReceipt
 	baseline       []byte
 	storage, store string
 	items          []subscription
@@ -264,13 +274,11 @@ func projectModules(
 
 func (s *subscription) verify(store string, r repository.ModuleRecord) {
 	s.Version = r.Version
+	s.snapshot = r.Snapshot
 	loaded := store != "" && store == s.Grant.Store && r.Version > 0 &&
 		(s.trusted || s.Grant.Binding == s.binding()) &&
 		json.Unmarshal([]byte(r.Snapshot), &s.State) == nil
 	s.bound = loaded && digestJSON(s.State) == s.Grant.Digest
-	if loaded {
-		s.snapshot = r.Snapshot
-	}
 	s.mismatch = loaded && s.trusted && !s.bound
 	s.trusted = s.trusted && s.bound
 	// Skills can be withdrawn without touching the database. Drop the old

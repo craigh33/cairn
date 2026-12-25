@@ -4,6 +4,12 @@ Use UTF-8 JSON in `cairn.json` and keep content in separate editable files. JSON
 
 The [schema](manifest.schema.json) describes the wire format. See the [valid checkout](testdata/valid/cairn.json) and [invalid rule](testdata/invalid.json). Validate the complete manifest before reading its paths. Reject unknown versions, duplicate IDs or paths, unrecognised fields outside extensions, absolute paths, traversal and links escaping the root. IDs are stable across edits. Paths use slash separators. An empty scope object means personal. An optional project is a logical identifier bound to a checkout on each machine. A directory narrows that project. Never promote an unbound project to personal.
 
+## Project recognition
+
+The optional `projects` array in v1 and v2 contains unique pairs of a `project` label and a `remote` fingerprint. Each fingerprint is a 64-character lowercase hexadecimal digest of the normalised Git host, non-default port when present and case-sensitive repository path. The manifest omits checkout paths, credentials and remote URLs. Complete library backups include the pairs. Selected configuration exports omit them. Older readers reject this field.
+
+[Project recognition](../usage.md#recognise-a-project) checks local Git configuration without fetching. A match suggests a label. Confirmation, skipped suggestions, checkout access and hook approvals stay on the local machine.
+
 ## Subscriptions in v2
 
 A v1 library keeps working in place. Adding a [module](catalogue.md) backs up the existing manifest and changes the subscriber format to v2. The local entries and IDs stay in place. Each `plugins` declaration stores a repository alias, address, optional subdirectory, Git ref and selected modules. A local folder uses `local:ALIAS` with a separate machine binding. An empty provider list keeps the module private. Changing declarations cannot grant a machine access.

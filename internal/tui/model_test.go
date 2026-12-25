@@ -191,6 +191,18 @@ func TestSetupAndCancellation(t *testing.T) {
 	s.show("› [ ] codex")
 }
 
+func TestSynced(t *testing.T) {
+	s, home := fresh(t)
+	s.setup(home)
+	const saved = `{
+		"binding":{"remote":"https://example.invalid/demo.git","base":"main","branch":"cairn","folder":".cairn"},
+		"storage":"local","store":"test","pending":["settings","module"]
+	}`
+	fixture(t, home, ".local/state/cairn/git-sync.json", saved)
+	s.complete(s.press('y'))
+	s.show("Git · 2 need review")
+}
+
 func TestPrivateNotes(t *testing.T) {
 	s, home := fresh(t)
 	s.setup(home)

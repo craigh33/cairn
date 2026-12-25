@@ -68,7 +68,7 @@ func memoryHistory(ctx context.Context, prefs config.Settings, db *repository.No
 		}
 		h.live = ModuleMemory{Module: sub.key(), Note: n, Providers: sub.Choice.Providers}
 		_, h.live.Pending = sub.State.Pending[n.ID]
-		h.stream = digestJSON([]string{h.library.storage, sub.binding()})
+		h.stream = sub.historyStream(h.library.storage)
 		version = sub.Version
 	default:
 		return h, errors.New("choose a local ID or alias/module/entry")

@@ -77,7 +77,7 @@ func (p ProjectSetup) PrepareRepair(ctx context.Context, tool string) (RepairPla
 		return RepairPlan{}, err
 	}
 	if agent.Managed && agent.Skill != fileCurrent {
-		if err = pending.repairSkill(ctx, p.grant, agent); err != nil {
+		if err = pending.repairSkill(ctx, agent); err != nil {
 			return RepairPlan{}, err
 		}
 	}
@@ -98,18 +98,17 @@ func (p ProjectSetup) PrepareRepair(ctx context.Context, tool string) (RepairPla
 	return repair, nil
 }
 
-func (p *pendingFiles) repairSkill(ctx context.Context, grant projectGrant, agent AgentSetup) error {
+func (p *pendingFiles) repairSkill(ctx context.Context, agent AgentSetup) error {
 	w := p.workspace
 	skill := w.recallSkill()
 	dir := skill.Extensions["native.path"]
 	name := path.Join(dir, "SKILL.md")
-	id := "builtin-cairn-" + grant.checkout
 	if agent.Skill == fileUnavailable {
 		return fmt.Errorf("review unavailable skill %s manually", name)
 	}
 	if agent.Skill != fileMissing {
 		// Only the previous approved bytes are safe to update.
-		if err := p.queueWithReceipt(ctx, skill, w.Tool, id); err != nil {
+		if err := p.queueWithReceipt(ctx, skill, w.Tool, recallReceipt); err != nil {
 			return err
 		}
 		if len(p.Files()) == 0 {

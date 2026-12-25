@@ -186,7 +186,11 @@ func (w Workspace) refreshSession(
 	scan, cancel := context.WithTimeout(ctx, scanBudget)
 	report, notes, refreshErr := w.sessionNotes(scan, prefs, db)
 	cancel()
-	h, err := db.Handoff(ctx, w.accessFile())
+	grant, err := w.grant(prefs)
+	if err != nil {
+		return report, startupText{}, err
+	}
+	h, err := db.Handoff(ctx, string(grant.access))
 	if err != nil {
 		return report, startupText{}, err
 	}

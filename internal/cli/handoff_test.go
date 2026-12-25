@@ -1,9 +1,54 @@
 package cli_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/service"
 )
+
+func TestReadLegacyHandoff(t *testing.T) {
+	home, _ := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "setup", "codex:startup", "--project", "garden", "--apply")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "recall", "*.txt"))
+	if err != nil || len(files) != 1 {
+		t.Fatal("missing approval", err)
+	}
+	ctx := t.Context()
+	db, err := switchStore(ctx, prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	key := "recall/" + filepath.Base(files[0])
+	older := service.Handoff{Revision: 1, Text: "Earlier progress"}
+	if err = db.SaveHandoff(ctx, key, older); err != nil {
+		t.Fatal(err)
+	}
+	setup, err := cli.InspectProject(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, issue := setup.ReadLegacyHandoff(ctx, switchStore); issue != nil || text != older.Text {
+		t.Fatal("missing earlier handoff", issue)
+	}
+	if strings.Contains(runProject(t, 0, "agent", "session-start", "codex"), "handoff") ||
+		strings.Contains(runProject(t, 0, "agent", "handoff"), older.Text) {
+		t.Fatal("exposed the earlier handoff to an agent")
+	}
+	runProject(t, 0, "agent", "disconnect")
+	if text, issue := setup.ReadLegacyHandoff(ctx, switchStore); issue == nil || text != "" {
+		t.Fatal("opened the earlier handoff after disconnect")
+	}
+}
 
 func TestProjectHandoff(t *testing.T) {
 	switchHome(t)

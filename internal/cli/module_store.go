@@ -35,15 +35,18 @@ func (l *moduleLibrary) writeManifest(prefs config.Settings) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	file := models.File{Path: moduleManifest, Data: append(data, '\n')}
+	if l.pin != nil {
+		return l.pin.manifest.Add(file, l.baseline)
+	}
 	plan := filesystem.NewPlan(prefs.Config.Root)
-	if err = plan.Add(models.File{Path: moduleManifest, Data: data}, l.baseline); err != nil {
+	if err = plan.Add(file, l.baseline); err != nil {
 		return err
 	}
 	if err = applyPlan(plan); err != nil {
 		return err
 	}
-	l.baseline = data
+	l.baseline = file.Data
 	return nil
 }
 
@@ -52,6 +55,7 @@ func (l *moduleLibrary) verifyBindings(
 	prefs config.Settings,
 	db *repository.Notes,
 	subs []subscription,
+	previousPin string,
 ) error {
 	id, err := db.StoreID(ctx)
 	if err != nil || id == "" {
@@ -73,7 +77,7 @@ func (l *moduleLibrary) verifyBindings(
 	for i, sub := range subs {
 		key := sub.key()
 		old := l.find(key)
-		if old != nil && old.Version > 0 && (!old.bound || old.binding() != sub.binding()) {
+		if old != nil && old.Version > 0 && !old.acceptsBinding(sub, previousPin) {
 			return errors.New("module binding changed, review again")
 		}
 		if versions[key] == sub.Version {
@@ -143,12 +147,15 @@ func (l *moduleLibrary) save(
 		}
 		record := repository.ModuleRecord{
 			Binding: sub.Plugin.ID, Module: sub.Choice.ID, Version: sub.Version, Snapshot: string(data),
-			Stream: digestJSON([]string{l.storage, sub.binding()}), Restore: sub.restore,
+			Stream: sub.historyStream(l.storage), Restore: sub.restore,
 		}
 		if prior := l.find(sub.key()); prior != nil && prior.bound {
 			record.Previous = prior.snapshot
 		}
 		records = append(records, record)
+	}
+	if l.pin != nil {
+		return l.publishPin(ctx, prefs, db, records, local)
 	}
 	if err = db.SaveModules(ctx, l.storage, records); err != nil {
 		return err

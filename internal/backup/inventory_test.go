@@ -35,6 +35,36 @@ func TestPinnedExport(t *testing.T) {
 	}
 }
 
+func TestSharedExport(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	data := `{"version":2,"entries":[],"plugins":[{"id":"team","repo":"acme/docs","modules":[{"id":"rules","enabled":true}]},{"id":"private","repo":"git@internal.example:company/hidden","modules":[{"id":"rules","enabled":true}]}]}`
+	if err := os.WriteFile(filepath.Join(root, "cairn.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prefs := config.Settings{Config: config.Config{Root: root}}
+	for _, selection := range []backup.Selection{
+		{Share: true, References: true}, {Share: true, All: true}, {Share: true, Modules: []string{"team/rules"}, Private: []string{"note"}},
+	} {
+		if _, err := backup.Build(t.Context(), prefs, selection, nil); err == nil {
+			t.Fatal("included unreviewed content")
+		}
+	}
+	ref := strings.Repeat("a", 40)
+	choice := backup.Selection{
+		Share:    true,
+		Modules:  []string{"team/rules"},
+		Accepted: map[string]string{"team/rules": ref},
+	}
+	output, err := backup.Build(t.Context(), prefs, choice, nil)
+	if err != nil || len(output.Files) != 1 || len(output.References) != 1 ||
+		strings.Contains(output.Summary(), "internal.example") ||
+		strings.Contains(string(output.Files[0].Data), "private") ||
+		!strings.Contains(output.Summary(), "confidential") {
+		t.Fatal(output, err)
+	}
+}
+
 func TestExportRetirements(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -46,6 +76,22 @@ func TestExportRetirements(t *testing.T) {
 	for _, s := range []backup.Selection{{All: true}, {Local: true}, {}} {
 		got, err := backup.Build(t.Context(), prefs, s, nil)
 		if err != nil || len(got.Files) != 1 || bytes.Contains(got.Files[0].Data, []byte("retired")) != s.All {
+			t.Fatal(got, err)
+		}
+	}
+}
+
+func TestExportProjects(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const data = `{"version":1,"entries":[],"projects":[{"project":"garden","remote":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]}`
+	if err := os.WriteFile(filepath.Join(root, "cairn.json"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prefs := config.Settings{Config: config.Config{Root: root}}
+	for _, s := range []backup.Selection{{All: true}, {Local: true}, {}} {
+		got, err := backup.Build(t.Context(), prefs, s, nil)
+		if err != nil || len(got.Files) != 1 || bytes.Contains(got.Files[0].Data, []byte("garden")) != s.All {
 			t.Fatal(got, err)
 		}
 	}

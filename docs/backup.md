@@ -1,10 +1,10 @@
 # Back up and refresh Cairn
 
-Open **Settings → Backup & automation** on Overview. Export creates a separate local library. Git backup publishes your current portable library to a working branch. Background sync refreshes local copies and approved subscriptions. Only an explicitly approved Git backup publishes to your repository.
+Open **Settings → Backup & automation** on Overview. Choose **Export** for a separate local library, **Preview Git backup** for a one-way snapshot or **Two-way Git sync** to keep machines in step. Publishing to Git is off by default.
 
 ## Export a new configuration
 
-Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings and references. **x** clears the selection. Private notes and detached corrections each need a separate selection. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
+Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings. **x** clears the selection. Select references, private notes and detached corrections individually. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
 
 ```sh
 cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
@@ -19,6 +19,7 @@ cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
 | `--settings` | The validated version, theme and provider list |
 | `--references` or `--module ALIAS/MODULE` | All references or just the selected modules, preserving enabled flags and intended recipients |
 | `--pin` | Pin the selected references to accepted commits. Each repository needs a consistent reviewed revision with no pending changes. |
+| `--pin-for-sharing` | Only the explicitly named module references at their accepted Git commits |
 | `--all` | All portable entries, preferences and references |
 | `--private ID` | Make a private note portable in the new library. With `--all` or `--module local`, its private revision replaces the older portable copy there. |
 | `--correction ALIAS/MODULE/ENTRY` | Detach a correction as an attributed local copy. The original stays private. |
@@ -26,6 +27,50 @@ cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
 A reference can expose a private repository name. Anyone with the exported directory can read the selected files. Review them before sharing. Cairn checks for suspected secrets and unsafe paths, validates the staged library and leaves the current profile, Git index and agents alone. To distribute an original collection as a module, use `cairn source --help`.
 
 A skill includes its whole directory. Move separate manifest entries outside that directory and update their paths before exporting the skill.
+
+## Share pins in a team pull request
+
+Choose **Export → New config**, select each reference with **Space**, then select **Pin for sharing**. Choose a new `.cairn` directory in the team's checkout. A Git address cannot establish visibility. Check that everyone who can read the pull request may see the repository names, paths, project labels, module and entry IDs, and intended agents. Even names can disclose confidential work.
+
+```sh
+cairn config export ./team/.cairn --pin-for-sharing --module handbook/style --module ops/deploys
+cairn config export ./team/.cairn --pin-for-sharing --module handbook/style --module ops/deploys --apply
+```
+
+Review `.cairn/cairn.json` in the pull request. Its v2 `plugins` list holds one full commit per alias and the requested selections. No private text, credentials, local folders or grants travel with it. Prefer a Git remote accessible to each teammate. A local Git alias requires each reader to supply their own folder. Plain folders have no commit to pin.
+
+After accepting updates locally, use **Backup & automation → Refresh shared pins** or run the following commands. The refresh keeps the same sources and access. Changes to either require a fresh export.
+
+```sh
+cairn config refresh-pins ./team/.cairn
+cairn config refresh-pins ./team/.cairn --approve CODE
+git -C ./team diff -- .cairn/cairn.json
+```
+
+Review the old and new commits in Git. Routine sync leaves shared pins alone. Revert the declaration in Git to withdraw an advertised change. Each reader controls their own connection.
+
+## Review a checkout's sources
+
+Choose **Local → Review sources** and enter the checkout directory. Review the proposed host, repository path, full commit, selection and intended agents before contacting the host. **Esc** cancels. Choose an available source to fetch, review the contents and recipients, then confirm. Repeat for each source. Disabled declarations, unpinned refs and conflicting local choices stay inactive.
+
+```sh
+cairn source review --from ./team
+cairn source review handbook/style --from ./team --fetch HOST_CODE
+cairn source review handbook/style --from ./team --fetch HOST_CODE --approve REVISION_CODE
+```
+
+Use the current codes from each preview. Add `--folder /absolute/path` to both fetch commands for a local Git alias. Cloning alone grants no access. Cairn reads only the direct declaration and stops if the pin is unavailable or the selection changes. Existing connections keep their own settings. To withdraw access, open the module and choose **Source & updates → Disable**.
+
+To adopt a new commit for an existing pin, verify the pull request, then give the same repository, alias and all its subscribed modules. Previously approved modules that you disabled stay off. Leave access flags off. Review the old and new commits before approval. Private corrections and exclusions stay local. Resolve pending changes before updating. A change of repository, folder or scope requires a separate review.
+
+```sh
+cairn source add acme/handbook --as handbook --module style --ref FULL_COMMIT
+cairn source add acme/handbook --as handbook --module style --ref FULL_COMMIT --approve CODE
+```
+
+## Recover a personal configuration
+
+Use `config export` with `--pin` and your chosen local entries, settings and references. Keep it private. On another machine, select the restored library and [review saved sources](usage.md#follow-a-shared-module) one at a time. Configure each provider locally. Back up private notes and corrections separately.
 
 ## Back up to a Git branch
 
@@ -81,6 +126,38 @@ cairn module list
 ```
 
 Local memories are available offline. Disabled modules stay off. Run `cairn source review ALIAS/MODULE` to check the saved host and selection before fetching. Follow the printed command to review the revision. For a local source, supply its folder on the new machine. Approve the source, then review `cairn sync --to PROVIDERS` before using `--apply` on this machine. Start a new provider session to check delivery.
+
+## Sync two machines
+
+On each machine, open **Backup & automation → Two-way Git sync → Connect a repository**. Choose the same repository, base, sync branch and folder on both. Use a dedicated branch you control. Anyone with repository access can read your portable files and Git history.
+
+Review **Receive**, **Publish**, the local agents and any pending conflicts before enabling. A new machine needs its own agent and source approvals. On a machine you’ve used before, incoming provider settings can resume approved project access, startup and capture. The preview also shows when Claude topic import will start or stop. Local overrides, credentials, databases, downloaded modules and access grants stay on each machine.
+
+```sh
+cairn repo sync enable git@github.com:you/dotfiles.git --branch cairn --path .cairn
+cairn repo sync enable git@github.com:you/dotfiles.git --branch cairn --path .cairn --approve CODE
+cairn repo sync status
+cairn repo sync run
+```
+
+Opening Cairn, running `cairn sync` or a scheduled refresh can now publish future portable notes and retirements. Agent startup stays local. Independent edits travel both ways. Changes to settings, skills, module references or restrictions need review. Each item keeps its last agreed version so unrelated edits can still sync.
+
+If another machine updates a module you pinned locally, review the new commit with `cairn source add --ref` as shown above. If the same change disables a module, run the suggested `cairn module disable` command locally first. Include every subscribed module when updating the pin, approve the change, then rerun sync. Unrelated notes can sync while the pin is pending.
+
+If two machines edit the same note, choose **Compare conflicting edits**. Inspect the differences, choose a version, then confirm the new preview. Leaving a conflict pending keeps each copy in place. To keep an independent edit of a retired memory, save it under a new ID first.
+
+```sh
+cairn repo sync review
+cairn repo sync review --diff entry/ID
+cairn repo sync review --remote entry/ID
+cairn repo sync review --remote entry/ID --approve CODE
+```
+
+Use `--local` to keep this machine’s version. The selected diff can contain private text. A changed remote or local library requires a new review. After an interrupted transfer, restore access and run sync again.
+
+**Pause Git sync** (`cairn repo sync pause`) stops automatic transfers and keeps pending retries. Review and approve `cairn repo sync review` to resume. **Disconnect Git sync** (`cairn repo sync disconnect`) forgets the local connection and pending retries. Both work offline.
+
+If Cairn has started applying changes, Pause and Disconnect wait until that attempt succeeds or stops on an error. A failed install can stop before the push or local refresh. Check the last sync result and run `cairn repo sync status` before disconnecting. Resolve any pending retry first. Neither action deletes remote history, disables a local timer or revokes an agent’s existing access.
 
 ## Opt into background sync
 

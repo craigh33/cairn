@@ -32,6 +32,7 @@ type SourceOptions struct {
 	ReviewRevisions                 bool
 	projectSet                      bool
 	review                          string
+	from                            string
 }
 
 // SourcePlan binds an approval to a specific revision, destination and selection.
@@ -41,6 +42,7 @@ type SourcePlan struct {
 	Disconnected []string                          `json:"disconnected,omitempty"`
 	Alias        string                            `json:"alias"`
 	Commit       string                            `json:"commit"`
+	PreviousPin  string                            `json:"previous_pin,omitempty"`
 	Ref          string                            `json:"ref,omitempty"`
 	Available    []string                          `json:"available"`
 	Saved        map[string]models.ModuleSelection `json:"-"`
@@ -55,6 +57,7 @@ type SourcePlan struct {
 	options      SourceOptions
 	plugin       models.Plugin
 	folder       string
+	folderID     string
 	subs         []subscription
 	withdrawal   *ModuleChange
 }
@@ -133,22 +136,14 @@ func PrepareSource(ctx context.Context, prefs config.Settings, open OpenStore, o
 		return plan, err
 	}
 	plan.baseline, plan.store, plan.storage = digestJSON(l.baseline), l.store, l.storage
-	p, err := plan.repository(&l)
+	l.resumePin(prefs, o)
+	p, err := plan.repository(prefs, &l)
 	if err != nil {
 		return plan, err
 	}
-	snapshot, err := modules.Fetch(ctx, cmp.Or(plan.folder, p.Repo), p.Ref, p.Path, o.Modules)
+	snapshot, err := plan.fetch(ctx, &p)
 	if err != nil {
 		return plan, err
-	}
-	plan.Commit, plan.Ref = snapshot.Commit, snapshot.Ref
-	if o.review == "" {
-		if plan.Ref != "" {
-			p.Ref = plan.Ref
-		}
-		if strings.HasPrefix(p.Ref, "refs/tags/") {
-			p.Ref = plan.Commit
-		}
 	}
 	if err = plan.selectModules(p, snapshot); err != nil || len(plan.subs) == 0 {
 		return plan, err
@@ -159,20 +154,45 @@ func PrepareSource(ctx context.Context, prefs config.Settings, open OpenStore, o
 	plan.reviewRecipients(ctx, prefs, l)
 	plan.Upgrade = l.manifest.Version == 1
 	l.manifest.Version = 2
-	if err = addPlugin(&l.manifest, plan.plugin); err != nil {
+	if err = plan.addPlugin(&l.manifest); err != nil {
 		return plan, err
 	}
 	plan.Code = digestJSON([]any{
-		plan.plugin, plan.Commit, plan.folder, prefs.Config.Root, prefs.StorageID(), plan.baseline,
+		plan.plugin, plan.Commit, plan.folder, plan.folderID, prefs.Config.Root, prefs.StorageID(), plan.baseline, o.review,
 		plan.storage, plan.store, plan.subs, plan.Warnings, plan.Disconnected, plan.Recipients, plan.SkillReview,
 	})[:16]
 	return plan, ctx.Err()
 }
 
-func (p *SourcePlan) repository(l *moduleLibrary) (models.Plugin, error) {
+func (p *SourcePlan) fetch(ctx context.Context, plugin *models.Plugin) (modules.Snapshot, error) {
+	if isPin(plugin.Ref) && p.folder != "" {
+		id, err := filesystem.DirectoryID(p.folder)
+		if err != nil {
+			return modules.Snapshot{}, err
+		}
+		p.folderID = id
+	}
+	snapshot, err := modules.Fetch(ctx, cmp.Or(p.folder, plugin.Repo), plugin.Ref, plugin.Path, p.options.Modules)
+	if err != nil {
+		return modules.Snapshot{}, err
+	}
+	p.Commit, p.Ref = snapshot.Commit, snapshot.Ref
+	if isPin(plugin.Ref) && !strings.EqualFold(plugin.Ref, p.Commit) {
+		return modules.Snapshot{}, errors.New("fetched commit differs from the requested pin")
+	}
+	if p.options.review == "" {
+		plugin.Ref = cmp.Or(p.Ref, plugin.Ref)
+		if strings.HasPrefix(plugin.Ref, "refs/tags/") {
+			plugin.Ref = p.Commit
+		}
+	}
+	return snapshot, nil
+}
+
+func (p *SourcePlan) repository(prefs config.Settings, l *moduleLibrary) (models.Plugin, error) {
 	o := p.options
-	if o.review != "" {
-		return p.reviewedRepository(l)
+	if o.review != "" || o.from != "" {
+		return p.reviewedRepository(prefs, l)
 	}
 	plugin := models.Plugin{ID: p.Alias, Repo: o.Repo, Path: o.Path, Ref: o.Ref}
 	if filepath.IsAbs(o.Repo) || strings.HasPrefix(o.Repo, ".") || !strings.ContainsAny(o.Repo, "/:") {
@@ -185,12 +205,20 @@ func (p *SourcePlan) repository(l *moduleLibrary) (models.Plugin, error) {
 	}
 	p.Saved = make(map[string]models.ModuleSelection)
 	for _, prior := range l.manifest.Plugins {
-		if prior.ID != plugin.ID || prior.Repo != plugin.Repo {
+		if prior.ID != plugin.ID {
 			continue
+		}
+		if prior.Repo != plugin.Repo {
+			return plugin, errors.New("alias refers to another source, review its removal first")
 		}
 		plugin.Ref, plugin.Path = cmp.Or(o.Ref, prior.Ref), cmp.Or(o.Path, prior.Path)
 		for _, choice := range prior.Modules {
 			p.Saved[choice.ID] = choice
+		}
+		if isPin(prior.Ref) && isPin(o.Ref) && prior.Ref != o.Ref && len(o.Modules) > 0 {
+			if err := p.updatePin(l, prior, plugin); err != nil {
+				return plugin, err
+			}
 		}
 		break
 	}
@@ -221,18 +249,12 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 		if !slices.Contains(opts.Modules, m.ID) {
 			continue
 		}
-		c := p.Saved[m.ID]
-		c.ID, c.Enabled, c.Providers, c.Skills = m.ID, true, opts.Providers, opts.Skills
-		if opts.Entries != nil {
-			c.Entries = opts.Entries
-		}
-		if opts.projectSet || opts.Project != "" {
-			c.Project = opts.Project
-		}
-		if choice, ok := opts.Selections[m.ID]; ok {
-			c.Providers, c.Skills = choice.Providers, choice.Skills
-		}
+		c := p.selection(m.ID)
 		version := service.SelectModule(p.Commit, m.Entries, c)
+		if isPin(plugin.Ref) &&
+			(len(m.Warnings) > 0 || len(c.Entries) > 0 && len(version.Entries) != len(c.Entries)) {
+			return errors.New("pinned source is incomplete or restricted, review its declaration")
+		}
 		if len(version.Entries) == 0 {
 			return fmt.Errorf("no eligible selected entries in %s (skill bundles require approval)", m.ID)
 		}
@@ -254,15 +276,37 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 	return nil
 }
 
-func addPlugin(m *models.Manifest, p models.Plugin) error {
+func (p *SourcePlan) selection(id string) models.ModuleSelection {
+	c := p.Saved[id]
+	if p.PreviousPin != "" {
+		return c
+	}
+	opts := p.options
+	c.ID, c.Enabled, c.Providers, c.Skills = id, true, opts.Providers, opts.Skills
+	if opts.Entries != nil {
+		c.Entries = opts.Entries
+	}
+	if opts.projectSet || opts.Project != "" {
+		c.Project = opts.Project
+	}
+	if choice, ok := opts.Selections[id]; ok {
+		c.Providers, c.Skills = choice.Providers, choice.Skills
+	}
+	return c
+}
+
+func (p *SourcePlan) addPlugin(m *models.Manifest) error {
+	plugin := p.plugin
 	for i, old := range m.Plugins {
-		if old.ID != p.ID {
+		if old.ID != plugin.ID {
 			continue
 		}
-		if old.Repo != p.Repo || old.Path != p.Path || old.Ref != p.Ref {
+		if old.Repo != plugin.Repo || old.Path != plugin.Path ||
+			old.Ref != plugin.Ref && (p.PreviousPin == "" || old.Ref != p.PreviousPin) {
 			return errors.New("alias refers to another source, review its removal first")
 		}
-		for _, selection := range p.Modules {
+		old.Ref = plugin.Ref
+		for _, selection := range plugin.Modules {
 			idx := slices.IndexFunc(old.Modules, func(c models.ModuleSelection) bool { return c.ID == selection.ID })
 			if idx < 0 {
 				old.Modules = append(old.Modules, selection)
@@ -273,7 +317,7 @@ func addPlugin(m *models.Manifest, p models.Plugin) error {
 		m.Plugins[i] = old
 		return m.Validate()
 	}
-	m.Plugins = append(m.Plugins, p)
+	m.Plugins = append(m.Plugins, plugin)
 	return m.Validate()
 }
 
@@ -283,6 +327,14 @@ func (p *SourcePlan) Summary() string {
 		return p.withdrawal.Summary()
 	}
 	var b strings.Builder
+	if p.PreviousPin != "" {
+		fmt.Fprintf(
+			&b,
+			"Update pin · %s → %s\nKeep local selections, exclusions and corrections.\n",
+			p.PreviousPin,
+			p.Commit,
+		)
+	}
 	fmt.Fprintf(&b, "%s · %s %s\nAvailable  %s", p.Alias, p.Ref, p.Commit, strings.Join(p.Available, ", "))
 	if len(p.Selected) == 0 {
 		for _, id := range p.Available {
@@ -357,9 +409,28 @@ func (p *SourcePlan) Apply(ctx context.Context, open OpenStore) error {
 	return afterModuleChange(ctx, prefs, db)
 }
 
-func (p *SourcePlan) connect(ctx context.Context, prefs config.Settings, db *repository.Notes, l *moduleLibrary) error {
+func (p *SourcePlan) verifySource(prefs config.Settings, l *moduleLibrary) error {
 	if digestJSON(l.baseline) != p.baseline || l.storage != p.storage || p.store != "" && l.store != p.store {
 		return errors.New("library changed, preview again")
+	}
+	if p.options.from != "" {
+		r, err := l.fromCheckout(prefs, p.options.from, p.subs[0].key())
+		if err != nil || r.Code == "" || r.Code != p.options.review {
+			return errors.New("source declaration changed, review again")
+		}
+	}
+	if p.folderID != "" {
+		id, err := filesystem.DirectoryID(p.folder)
+		if err != nil || id != p.folderID {
+			return errors.New("local source folder changed, review again")
+		}
+	}
+	return nil
+}
+
+func (p *SourcePlan) connect(ctx context.Context, prefs config.Settings, db *repository.Notes, l *moduleLibrary) error {
+	if err := p.verifySource(prefs, l); err != nil {
+		return err
 	}
 	if len(l.baseline) == 0 {
 		if err := initialise(ctx, prefs.Config.Root, db); err != nil {
@@ -371,15 +442,26 @@ func (p *SourcePlan) connect(ctx context.Context, prefs config.Settings, db *rep
 			return err
 		}
 	}
-	if err := l.verifyBindings(ctx, prefs, db, p.subs); err != nil {
+	l.resumePin(prefs, p.options)
+	if err := l.verifyBindings(ctx, prefs, db, p.subs, p.PreviousPin); err != nil {
 		return err
 	}
-	if p.options.review != "" {
+	if p.options.review != "" && p.options.from == "" {
 		return l.save(ctx, prefs, db, p.subs)
 	}
 	l.manifest.Version = 2
-	if err := addPlugin(&l.manifest, p.plugin); err != nil {
+	if err := p.addPlugin(&l.manifest); err != nil {
 		return err
+	}
+	if p.PreviousPin != "" {
+		l.pin = &pinReceipt{
+			From: p.PreviousPin, To: p.plugin.Ref,
+			manifest: filesystem.NewPlan(prefs.Config.Root), Proofs: make(map[string][2]string),
+		}
+		if err := l.pin.manifest.BindRoot(); err != nil {
+			return err
+		}
+		defer l.pin.manifest.Release()
 	}
 	if err := l.writeManifest(prefs); err != nil {
 		return err
@@ -466,21 +548,38 @@ func (p *SourcePlan) reconcile(l *moduleLibrary, snapshot modules.Snapshot) erro
 		sub := &p.subs[i]
 		old := l.find(sub.key())
 		if old != nil && old.Version != 0 {
-			if !old.bound || old.binding() != sub.binding() {
-				return errors.New("cannot verify prior module, restore its binding or choose a new alias")
-			}
-			sub.Version = old.Version
-			rewind := snapshot.Ref != "" && !snapshot.IsAncestor(old.State.Current.Commit)
-			next := sub.State.Current
-			sub.State = old.State
-			sub.State.ReviewRevisions = old.State.ReviewRevisions || p.options.ReviewRevisions
-			if old.Grant.Policy == sub.policy() {
-				sub.State.Refresh(next, rewind)
-			} else if err := sub.State.Reselect(next, sub.Choice, rewind); err != nil {
+			if err := p.reconcileSelection(old, sub, snapshot); err != nil {
 				return err
 			}
 		}
 		p.Selected = append(p.Selected, sub.info())
+	}
+	return nil
+}
+
+func (p *SourcePlan) reconcileSelection(old, sub *subscription, snapshot modules.Snapshot) error {
+	if !old.acceptsBinding(*sub, p.PreviousPin) {
+		return errors.New("cannot verify prior module, restore its binding or choose a new alias")
+	}
+	sub.Version = old.Version
+	if old.resuming {
+		sub.State = old.State
+		return nil
+	}
+	rewind := snapshot.Ref != "" && !snapshot.IsAncestor(old.State.Current.Commit)
+	next := sub.State.Current
+	sub.State = old.State
+	sub.State.ReviewRevisions = old.State.ReviewRevisions || p.options.ReviewRevisions
+	if p.PreviousPin != "" {
+		if err := validatePinUpdate(snapshot, old, next); err != nil {
+			return err
+		}
+		sub.State.HistoryRef = cmp.Or(old.State.HistoryRef, p.PreviousPin)
+	}
+	if old.Grant.Policy == sub.policy() || p.PreviousPin != "" {
+		sub.State.Refresh(next, rewind)
+	} else if err := sub.State.Reselect(next, sub.Choice, rewind); err != nil {
+		return err
 	}
 	return nil
 }
@@ -506,7 +605,9 @@ func (s *subscription) describe(b *strings.Builder, recipients map[string][]stri
 			cmp.Or(entry.Scope.Project, "personal"),
 			entry.Revision,
 		)
-		if s.State.Excluded[id] {
+		if !s.Choice.Enabled {
+			b.WriteString(" · disabled")
+		} else if s.State.Excluded[id] {
 			b.WriteString(" · excluded")
 		} else if _, pending := s.State.Pending[id]; pending {
 			b.WriteString(" · needs review")
@@ -523,7 +624,8 @@ func (s *subscription) describe(b *strings.Builder, recipients map[string][]stri
 func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings, lib moduleLibrary) {
 	access, _, _ := readAccess(prefs)
 	p.Recipients = make(map[string][]string)
-	for _, sub := range p.subs {
+	active := slices.DeleteFunc(slices.Clone(p.subs), func(s subscription) bool { return !s.Choice.Enabled })
+	for _, sub := range active {
 		for _, name := range sub.Choice.Providers {
 			if !slices.Contains(access.Providers, name) && !slices.Contains(p.Disconnected, name) {
 				p.Disconnected = append(p.Disconnected, name)
@@ -536,7 +638,7 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 			})
 		}
 	}
-	if !slices.ContainsFunc(p.Selected, func(m ModuleInfo) bool { return m.Skills }) {
+	if !slices.ContainsFunc(active, func(s subscription) bool { return s.Choice.Skills }) {
 		return
 	}
 	s := moduleSkills{access: access}
@@ -554,10 +656,10 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 		return slices.ContainsFunc(p.subs, func(next subscription) bool { return next.key() == old.key() })
 	})
 	s.desired(ctx, lib, false)
-	for _, sub := range p.subs {
+	for _, sub := range active {
 		s.collect(ctx, sub)
 	}
-	for _, sub := range p.subs {
+	for _, sub := range active {
 		for _, id := range slices.Sorted(maps.Keys(sub.State.Current.Entries)) {
 			entry := sub.State.Current.Entries[id]
 			p.SkillReview = append(p.SkillReview, s.previewSkill(ctx, root, sub, entry)...)

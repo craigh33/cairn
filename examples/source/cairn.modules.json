@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "modules": [
+    {
+      "id": "review-notes",
+      "name": "Review notes",
+      "path": "modules/review-notes"
+    }
+  ]
+}
