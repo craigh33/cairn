@@ -87,6 +87,19 @@ func TestReviewHandoff(t *testing.T) {
 	s.show("working tree changed")
 	s.press(tea.KeyDown)
 	s.show("› Refresh branch")
+	fixture(t, repo, "large", "")
+	large := filepath.Join(repo, "large")
+	if err = os.Truncate(large, (16<<20)+1); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Draft kept")
+	s.show("worktree comparison unavailable")
+	s.show("› Refresh branch")
+	s.show("Review the examples")
+	if err = os.Remove(large); err != nil {
+		t.Fatal(err)
+	}
 	for _, branch := range []string{"other", "feature/docs"} {
 		args := []string{"checkout", "--quiet", branch}
 		if branch == "other" {

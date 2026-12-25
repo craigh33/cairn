@@ -34,6 +34,10 @@ func (m *Model) openHandoff() tea.Cmd {
 		return result{apply: func(ui *Model) {
 			ui.handoff, ui.handoffReminder = view, reminder
 			if draft {
+				if !view.CanSave {
+					ui.status = "Draft kept · " + view.Warning
+					return
+				}
 				ui.pos = max(0, ui.pos-1)
 				ui.status = "Draft kept · Review and save to confirm"
 				return
