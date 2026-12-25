@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -51,6 +53,52 @@ func CurrentHead(ctx context.Context, dir string) (Head, error) {
 		return Head{}, ErrNoBranch
 	}
 	return Head{Ref: ref, Commit: fields[1]}, nil
+}
+
+// BranchBirth identifies the original branch reflog across ordinary appends.
+// Missing creation evidence leaves continuity unknown. Read only the two
+// object IDs so that no author details or log messages enter the digest.
+func (h Head) BranchBirth(ctx context.Context, dir string) string {
+	if !strings.HasPrefix(h.Ref, "refs/heads/") || !objectID(h.Commit) || ctx.Err() != nil {
+		return ""
+	}
+	common, err := localRepo(dir).git(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil || !filepath.IsAbs(common) {
+		return ""
+	}
+	root, err := os.OpenRoot(common)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	name := "logs/" + h.Ref
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	current, err := file.Stat()
+	if err != nil || !os.SameFile(info, current) {
+		return ""
+	}
+	birth := reflogBirth(file)
+	if birth == "" {
+		return ""
+	}
+	n := len(h.Commit)
+	ids := make([]byte, 2*(n+1))
+	if _, err = io.ReadFull(file, ids); err != nil || ctx.Err() != nil {
+		return ""
+	}
+	first := string(ids[n+1 : 2*n+1])
+	if string(ids[:n+1]) != strings.Repeat("0", n)+" " || ids[len(ids)-1] != ' ' || !objectID(first) {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(birth+" "+first)))
 }
 
 // Worktree compares the index, file contents and untracked files without invoking

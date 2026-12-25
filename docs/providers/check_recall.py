@@ -606,7 +606,7 @@ def branch_reminder(options, tool, base):
         raise RuntimeError("Setup created a reminder")
     calls = requests(getattr(options, tool), tool, env, repo, "Explain the migration.", reviewed_hooks=True)
     flags = list(state.glob("handoff-*.pending"))
-    if len(flags) != 1 or len(flags[0].read_bytes()) != 36:
+    if len(flags) != 1 or len(flags[0].read_bytes()) != 73:
         raise RuntimeError(f"{tool} did not leave one session-end reminder")
     if "A Cairn branch handoff is available" not in json.dumps(calls[0]) or secret in json.dumps(calls):
         raise RuntimeError(f"{tool} branch notice missing or private text exposed")

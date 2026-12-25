@@ -38,7 +38,7 @@ func (w Workspace) projectFile() string {
 	return "projects/" + models.StableID("binding", models.Scope{}, w.Repo+"\x00"+w.Root) + ".json"
 }
 
-func (w Workspace) localProject(prefs config.Settings) (string, error) {
+func (w Workspace) localProject(ctx context.Context, prefs config.Settings) (string, error) {
 	if err := checkPrivateState(prefs.PrivateDir); err != nil {
 		return "", err
 	}
@@ -56,7 +56,7 @@ func (w Workspace) localProject(prefs config.Settings) (string, error) {
 	if !models.ValidName(choice.Project) {
 		return "", errors.New("invalid saved project name")
 	}
-	grant, err := w.grant(prefs)
+	grant, err := w.grantContext(ctx, prefs)
 	if err != nil || choice.Checkout != grant.checkout || choice.Storage != grant.storage {
 		return "", err
 	}

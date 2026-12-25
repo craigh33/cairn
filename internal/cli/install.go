@@ -51,8 +51,9 @@ func installCommand(out, diagnostics io.Writer) *cobra.Command {
 }
 
 func installLocation(directory string) (string, string, error) {
+	const windows = runtime.GOOS == "windows"
 	name := binaryName
-	if runtime.GOOS == "windows" {
+	if windows {
 		name += ".exe"
 	}
 	if directory == "" {
@@ -61,7 +62,7 @@ func installLocation(directory string) (string, string, error) {
 			return "", "", errors.New("choose an installation directory with --dir")
 		}
 		directory = filepath.Join(home, ".local", "bin")
-		if runtime.GOOS == "windows" {
+		if windows {
 			base := os.Getenv("LOCALAPPDATA")
 			if !filepath.IsAbs(base) {
 				base = filepath.Join(home, "AppData", "Local")

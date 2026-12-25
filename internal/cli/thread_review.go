@@ -319,14 +319,11 @@ func (p *ThreadPlan) prepareExport(w Workspace, prefs config.Settings) error {
 	if _, err = os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("choose an unused export filename")
 	}
-	p.directory, err = os.Stat(dir)
+	directory, identity, err := filesystem.DirectoryInfo(dir)
 	if err != nil {
 		return errors.New("choose an existing export folder")
 	}
-	identity, err := filesystem.DirectoryID(dir)
-	if err != nil {
-		return err
-	}
+	p.directory = directory
 	p.details += fmt.Sprintf("Save a private copy to %s\nThis file survives discussion deletion.\n", target)
 	data, err := p.exportData()
 	if err != nil {

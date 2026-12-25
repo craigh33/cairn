@@ -25,10 +25,19 @@ const capture = "capture"
 const replacePreference = "replace"
 
 func (w Workspace) hasStartup(prefs config.Settings, tool string, requireCapture bool) bool {
+	return w.hasStartupContext(context.Background(), prefs, tool, requireCapture)
+}
+
+func (w Workspace) hasStartupContext(
+	ctx context.Context,
+	prefs config.Settings,
+	tool string,
+	requireCapture bool,
+) bool {
 	if !slices.Contains(service.ProjectAgents(), tool) || !slices.Contains(prefs.Portable.Providers, tool) {
 		return false
 	}
-	grant, err := w.grant(prefs)
+	grant, err := w.grantContext(ctx, prefs)
 	if err != nil {
 		return false
 	}
@@ -164,26 +173,34 @@ func pendingPreferences(ctx context.Context, prefs config.Settings, db *reposito
 }
 
 func reviewProject() (config.Settings, Workspace, error) {
+	return reviewProjectContext(context.Background())
+}
+
+func reviewProjectContext(ctx context.Context) (config.Settings, Workspace, error) {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return prefs, Workspace{}, err
 	}
-	w, err := currentProject(prefs, "")
+	w, err := currentProjectContext(ctx, prefs, "")
 	if err != nil {
 		return prefs, w, err
 	}
-	return prefs, w, w.checkGrant(prefs)
+	return prefs, w, w.checkGrantContext(ctx, prefs)
 }
 
 func (w Workspace) checkGrant(prefs config.Settings) error {
-	choice, err := w.localProject(prefs)
+	return w.checkGrantContext(context.Background(), prefs)
+}
+
+func (w Workspace) checkGrantContext(ctx context.Context, prefs config.Settings) error {
+	choice, err := w.localProject(ctx, prefs)
 	if err != nil {
 		return err
 	}
 	if choice != "" && choice != w.Project {
 		return errors.New("the checkout is bound to another project")
 	}
-	grant, err := w.grant(prefs)
+	grant, err := w.grantContext(ctx, prefs)
 	if err != nil {
 		return err
 	}

@@ -97,6 +97,13 @@ func (g projectGrant) hook(tool string, capture bool) []byte {
 }
 
 func currentProject(prefs config.Settings, project string) (Workspace, error) {
+	return currentProjectContext(context.Background(), prefs, project)
+}
+
+func currentProjectContext(ctx context.Context, prefs config.Settings, project string) (Workspace, error) {
+	if err := ctx.Err(); err != nil {
+		return Workspace{}, err
+	}
 	w, err := (Workspace{Root: prefs.Config.Root}).AdoptionScope()
 	if err != nil || w.Repo == "" {
 		return Workspace{}, errors.New("open Cairn inside a Git repository")
@@ -108,7 +115,7 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 		w.Project = project
 		return w, nil
 	}
-	choice, err := w.localProject(prefs)
+	choice, err := w.localProject(ctx, prefs)
 	if err != nil {
 		return Workspace{}, err
 	}
@@ -121,7 +128,7 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 		// the matching grant can authorise access.
 		prior := w
 		prior.Project = hint.Project
-		grant, grantErr := prior.grant(prefs)
+		grant, grantErr := prior.grantContext(ctx, prefs)
 		raw, _, readErr := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(prior.accessFile(), setupFileLimit)
 		if grantErr == nil && readErr == nil && bytes.Equal(raw, grant.access) {
 			w.Project = prior.Project
@@ -175,7 +182,7 @@ func runAgent(
 	if (action == sessionStart || action == capture) && args[0] == antigravityTool {
 		return antigravityHook(ctx, action, input, out, diagnostics, open)
 	}
-	prefs, w, err := reviewProject()
+	prefs, w, err := reviewProjectContext(ctx)
 	if err != nil {
 		if action == sessionStart || action == capture {
 			return nil
@@ -192,7 +199,7 @@ func runAgent(
 		return errors.New("private storage unavailable")
 	}
 	if action == sessionStart {
-		if !w.hasStartup(prefs, args[0], false) {
+		if !w.hasStartupContext(ctx, prefs, args[0], false) {
 			return nil
 		}
 		return w.startSession(ctx, prefs, args[0], open, out, diagnostics)

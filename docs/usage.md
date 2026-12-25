@@ -510,7 +510,7 @@ Keep private text out of shell history, process listings and logs. Use the lates
 | --- | --- |
 | Save a project decision | `cairn agent remember -- 'Use additive migrations'` |
 | Correct a search result | `cairn agent correct ID REVISION 'replacement'` |
-| Check the current handoff | `cairn agent handoff` returns a `review` value for the current checkout, branch, commit, revision and working tree when available. |
+| Check the current handoff | `cairn agent handoff` returns a `review` value for the current checkout, branch, commit, revision, pending reminders and working tree when available. |
 | Save or replace a handoff | `cairn agent wrap-up -- REVIEW 'Migration drafted. Next run integration tests.'` with that value. |
 | Clear it | `cairn agent clear-handoff REVIEW`. On a branch, both commands require the complete review value. Update older scripts that pass a revision number. |
 | Review preferences | `cairn preferences list` shows recipients and a revision for the whole list. |

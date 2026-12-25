@@ -101,7 +101,7 @@ func TestReadHandoff(t *testing.T) {
 		}
 		execute(t, testStore, 0, "agent", "wrap-up", v.Review, next)
 		v, err = cli.ReadHandoff(ctx, testStore)
-		if err != nil || v.Text != next || v.Branch != "feature/active" || v.Base != base || v.Warning != "" ||
+		if err != nil || v.Text != next || v.Branch != "feature/active" || v.Base != base || v.Stale ||
 			v.Revision != 1 {
 			t.Fatal(v, err)
 		}
@@ -219,7 +219,7 @@ func TestHandoffSave(t *testing.T) {
 	if err != nil || !cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("missing reminder", err)
 	}
-	key, err := cli.HandoffKey(ctx)
+	view, err := cli.ReadHandoff(ctx, switchStore)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestHandoffSave(t *testing.T) {
 	if err = lock.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if !cli.HandoffReminder(ctx, prefs) || cli.DismissHandoffReminder(ctx, prefs, key) != nil ||
+	if !cli.HandoffReminder(ctx, prefs) || cli.DismissHandoffReminder(ctx, prefs, view) != nil ||
 		cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("could not dismiss reminder independently")
 	}
@@ -427,6 +427,58 @@ func TestEarlierHandoffClear(t *testing.T) {
 	if err != nil || len(v.Earlier) != 0 || v.Text != "Current branch" || v.Revision != 1 {
 		t.Fatal(v, err)
 	}
+}
+
+func TestBranchHandoff(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	sourceGit(t, repo, "checkout", "-b", "feature")
+	ctx := t.Context()
+	v, err := cli.ReadHandoff(ctx, switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "wrap-up", v.Review, "Private progress")
+	prior, err := cli.ReadHandoff(ctx, switchStore)
+	if err != nil || prior.Stale {
+		t.Fatal(prior, err)
+	}
+	sourceGit(t, repo, "branch", "-m", "renamed")
+	sourceGit(t, repo, "checkout", "-b", "feature")
+	v, err = cli.ReadHandoff(ctx, switchStore)
+	if err != nil || v.Text != prior.Text || v.Commit != prior.Commit || v.Warning == "" {
+		t.Fatal(v, err)
+	}
+	if !prior.Uncertain && !v.Uncertain {
+		if !v.Stale || v.Review == prior.Review || !strings.Contains(v.Warning, "reused") {
+			t.Fatal(v)
+		}
+		runProject(t, 1, "agent", "clear-handoff", prior.Review)
+	}
+	raw := runProject(t, 0, "agent", "session-start", "codex")
+	if strings.Contains(raw, v.Text) || !strings.Contains(raw, "stale") && !strings.Contains(raw, "unavailable") {
+		t.Fatal(raw)
+	}
+	runProject(t, 0, "agent", "clear-handoff", v.Review)
+}
+
+func TestBranchHandoffWithoutReflog(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "switch", "codex", "--with-memory", "--apply")
+	sourceGit(t, repo, "config", "core.logAllRefUpdates", "false")
+	sourceGit(t, repo, "checkout", "-b", "no-log")
+	v, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "wrap-up", v.Review, "Check first")
+	v, err = cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || !v.Uncertain || !strings.Contains(v.Warning, "recreated") || v.Text != "Check first" {
+		t.Fatal(v, err)
+	}
+	runProject(t, 0, "agent", "clear-handoff", v.Review)
 }
 
 func TestHandoffKey(t *testing.T) {

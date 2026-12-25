@@ -249,7 +249,7 @@ func (w Workspace) handoffNotice(ctx context.Context, prefs config.Settings, db 
 	if err != nil || target.key() == "" {
 		return ""
 	}
-	v, err := w.loadHandoff(ctx, target, db, sessionStart)
+	v, err := w.loadHandoff(ctx, prefs, target, db, sessionStart)
 	if err != nil || v.Text == "" {
 		return ""
 	}
@@ -262,7 +262,7 @@ func (w Workspace) handoffNotice(ctx context.Context, prefs config.Settings, db 
 		notice += " The handoff is stale."
 	}
 	if v.Uncertain {
-		notice += " Worktree comparison unavailable."
+		notice += " Branch history or worktree comparison unavailable."
 	}
 	return notice
 }

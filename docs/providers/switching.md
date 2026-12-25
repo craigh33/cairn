@@ -35,7 +35,9 @@ The installed `cairn` skill contains usage instructions only. A copied file gran
 
 [Wrap up and resume](../usage.md#wrap-up-and-resume) keeps a private summary for each local branch in the approved checkout. Choose **s** for the skill and an optional SessionStart hook in [Antigravity](antigravity.md#project-memory-and-hooks), [Claude Code](https://code.claude.com/docs/en/hooks#sessionstart) or [Codex](https://developers.openai.com/codex/hooks/). Approve startup separately for each provider. Antigravity clients can share a workspace hook. Verify that the client trusts the command before relying on it.
 
-Run `cairn agent handoff` before saving or clearing a handoff. A named branch requires the full `review` value. Older scripts that pass a number can only change an unassigned summary when Git is unavailable. The review covers the checkout, branch, commit, revision and working tree when comparison is available. If a file changes, review the current state again. When comparison is unavailable, check your files manually.
+Run `cairn agent handoff` before saving or clearing a handoff. A named branch requires the full `review` value. Older scripts that pass a number can only change an unassigned summary when Git is unavailable. The review covers the checkout, branch, commit, revision, pending reminders and working tree when comparison is available. If a file changes or another session ends, review the current state again.
+
+Cairn checks the branch’s local Git reflog when available. If the branch name was reused or Git no longer has the original log, check the summary against your current files before continuing. A rewritten log can also trigger this warning.
 
 In a draft, **Refresh branch** keeps your edits on the same branch and checkout. Check the new preview before saving. Use **Clear earlier handoff** to review and remove a pre-upgrade or unassigned summary separately. If a save or clear succeeds with a reminder warning, choose **Dismiss reminder** in **Branch handoff**. The change is already saved.
 

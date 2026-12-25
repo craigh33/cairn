@@ -24,10 +24,11 @@ type Handoff struct {
 	Text     string `json:"text,omitempty"`
 }
 
-// HandoffState records the reviewed commit and optional worktree digest.
+// HandoffState records the reviewed commit and optional branch and worktree digests.
 type HandoffState struct {
-	Base string `json:"base,omitempty"`
-	Tree string `json:"tree,omitempty"`
+	Base   string `json:"base,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Tree   string `json:"tree,omitempty"`
 }
 
 // HandoffStore replaces one summary only if its previous revision still matches.
@@ -47,10 +48,13 @@ func (h Handoff) Check() error {
 	if h.HandoffState != (HandoffState{}) {
 		const sha1Size, sha256Size = 20, 32
 		base, baseErr := hex.DecodeString(h.Base)
-		tree, treeErr := hex.DecodeString(h.Tree)
-		if h.Text == "" || baseErr != nil || treeErr != nil ||
-			len(base) != sha1Size && len(base) != sha256Size || len(tree) != 0 && len(tree) != sha256Size {
+		if h.Text == "" || baseErr != nil || len(base) != sha1Size && len(base) != sha256Size {
 			return errors.New("invalid handoff evidence")
+		}
+		for _, digest := range []string{h.Branch, h.Tree} {
+			if decoded, err := hex.DecodeString(digest); err != nil || digest != "" && len(decoded) != sha256Size {
+				return errors.New("invalid handoff evidence")
+			}
 		}
 	}
 	return nil

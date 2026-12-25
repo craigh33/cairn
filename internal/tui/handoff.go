@@ -234,7 +234,7 @@ func (m *Model) dismissReminder() tea.Cmd {
 	return m.ask("Dismiss wrap-up reminder?", "Branch · "+v.Branch+"\nKeep the saved handoff.", func() tea.Cmd {
 		m.cancelPrompt()
 		return m.run("Dismissing reminder", true, func(ctx context.Context) result {
-			if err := cli.DismissHandoffReminder(ctx, prefs, v.Key()); err != nil {
+			if err := cli.DismissHandoffReminder(ctx, prefs, v); err != nil {
 				return result{err: err}
 			}
 			return refreshed(ctx, "Wrap-up reminder dismissed", cli.SyncReport{})

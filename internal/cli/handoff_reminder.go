@@ -6,12 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/muesli/cancelreader"
 	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
@@ -26,7 +30,11 @@ const (
 )
 
 func (w Workspace) reminderToken(prefs config.Settings, tool string) string {
-	if tool != claudeTool && tool != codexTool {
+	return w.reminderTokenContext(context.Background(), prefs, tool)
+}
+
+func (w Workspace) reminderTokenContext(ctx context.Context, prefs config.Settings, tool string) string {
+	if ctx.Err() != nil || tool != claudeTool && tool != codexTool {
 		return ""
 	}
 	raw, ok, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(w.startupFile(tool)+endSuffix, setupFileLimit)
@@ -34,10 +42,10 @@ func (w Workspace) reminderToken(prefs config.Settings, tool string) string {
 		return ""
 	}
 	owner, token, found := strings.Cut(string(raw), " ")
-	if !found || uuid.Validate(token) != nil || !w.hasStartup(prefs, tool, false) {
+	if !found || uuid.Validate(token) != nil || !w.hasStartupContext(ctx, prefs, tool, false) {
 		return ""
 	}
-	grant, err := w.grant(prefs)
+	grant, err := w.grantContext(ctx, prefs)
 	if err != nil || owner != digestJSON([]any{grant.access, tool}) {
 		return ""
 	}
@@ -50,13 +58,13 @@ func reminderName(key, tool string) string {
 
 // HandoffReminder reports a consented session end in the active checkout and branch.
 func HandoffReminder(ctx context.Context, prefs config.Settings) bool {
-	w, err := currentProject(prefs, "")
+	w, err := currentProjectContext(ctx, prefs, "")
 	if err != nil {
 		return false
 	}
 	for _, tool := range []string{claudeTool, codexTool} {
-		token := w.reminderToken(prefs, tool)
-		if token == "" || w.checkGrant(prefs) != nil {
+		token := w.reminderTokenContext(ctx, prefs, tool)
+		if token == "" || w.checkGrantContext(ctx, prefs) != nil {
 			continue
 		}
 		key, err := HandoffKey(ctx)
@@ -64,38 +72,48 @@ func HandoffReminder(ctx context.Context, prefs config.Settings) bool {
 			return false
 		}
 		raw, _, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(reminderName(key, tool), setupFileLimit)
-		if err == nil && string(raw) == token {
+		owner, event, _ := strings.Cut(string(raw), " ")
+		if err == nil && owner == token && uuid.Validate(event) == nil {
 			return true
 		}
 	}
 	return false
 }
 
-// DismissHandoffReminder ignores the reminder for the branch the user reviewed.
-func DismissHandoffReminder(ctx context.Context, prefs config.Settings, key string) error {
+// DismissHandoffReminder clears only the session ends in the reviewed branch snapshot.
+func DismissHandoffReminder(ctx context.Context, prefs config.Settings, view BranchHandoff) error {
+	key := view.Key()
 	current, err := HandoffKey(ctx)
 	if err != nil || key == "" || key != current {
 		return errors.New("checkout changed, reopen the handoff")
 	}
-	return consumeHandoffReminder(prefs, key)
+	pending, err := pendingHandoffReminders(prefs, key)
+	if err != nil || digestJSON(pending) != view.reminders {
+		return errors.New("reminders changed, reopen the handoff")
+	}
+	return consumeHandoffReminder(prefs, key, pending)
 }
 
-func consumeHandoffReminder(prefs config.Settings, key string) error {
+func pendingHandoffReminders(prefs config.Settings, key string) (map[string][]byte, error) {
+	pending := map[string][]byte{}
 	if key == "" {
-		return nil
+		return pending, nil
 	}
 	files := filesystem.NewPlan(prefs.PrivateDir)
-	pending := map[string][]byte{}
 	for _, tool := range []string{claudeTool, codexTool} {
 		name := reminderName(key, tool)
 		raw, found, err := files.ReadLimit(name, setupFileLimit)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if found && string(raw) != offDefault {
 			pending[name] = raw
 		}
 	}
+	return pending, nil
+}
+
+func consumeHandoffReminder(prefs config.Settings, key string, pending map[string][]byte) error {
 	if len(pending) == 0 {
 		return nil
 	}
@@ -104,6 +122,10 @@ func consumeHandoffReminder(prefs config.Settings, key string) error {
 		return err
 	}
 	defer lock.Close()
+	current, err := pendingHandoffReminders(prefs, key)
+	if err != nil || !maps.EqualFunc(current, pending, bytes.Equal) {
+		return errors.New("reminders changed, reopen the handoff")
+	}
 	for name, raw := range pending {
 		if err = filesystem.ReplacePrivate(prefs.PrivateDir, name, []byte(offDefault), raw); err != nil {
 			return err
@@ -121,7 +143,33 @@ func sessionEndCommand() *cobra.Command {
 	cmd.Run = func(cmd *cobra.Command, args []string) {
 		ctx, cancel := context.WithTimeout(cmd.Context(), endTimeout)
 		defer cancel()
-		recordSessionEnd(ctx, args[0], cmd.InOrStdin())
+		input := cmd.InOrStdin()
+		// Inherited Unix pipes can reject SetReadDeadline. Interrupt the wait
+		// without leaving a goroutine reading from the next session.
+		file, isFile := input.(*os.File)
+		closer, canClose := input.(io.Closer)
+		switch {
+		case isFile && runtime.GOOS != "windows":
+			info, err := file.Stat()
+			if err != nil {
+				return
+			}
+			if info.Mode().IsRegular() {
+				break
+			}
+			reader, err := cancelreader.NewReader(file)
+			if err != nil {
+				return
+			}
+			defer reader.Close()
+			stop := context.AfterFunc(ctx, func() { reader.Cancel() })
+			defer stop()
+			input = reader
+		case canClose:
+			stop := context.AfterFunc(ctx, func() { _ = closer.Close() })
+			defer stop()
+		}
+		recordSessionEnd(ctx, args[0], input)
 	}
 	return cmd
 }
@@ -134,11 +182,11 @@ func recordSessionEnd(ctx context.Context, tool string, input io.Reader) {
 	if !readHook(input, &event) || event.Name != "SessionEnd" || !sameDirectory(".", event.CWD) {
 		return
 	}
-	prefs, w, err := reviewProject()
+	prefs, w, err := reviewProjectContext(ctx)
 	if err != nil {
 		return
 	}
-	token := w.reminderToken(prefs, tool)
+	token := w.reminderTokenContext(ctx, prefs, tool)
 	if token == "" {
 		return
 	}
@@ -153,10 +201,11 @@ func recordSessionEnd(ctx context.Context, tool string, input io.Reader) {
 	defer lock.Close()
 	name := reminderName(key, tool)
 	prior, _, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(name, setupFileLimit)
-	if err != nil || string(prior) == token || ctx.Err() != nil || w.reminderToken(prefs, tool) != token {
+	if err != nil || w.reminderTokenContext(ctx, prefs, tool) != token || ctx.Err() != nil {
 		return
 	}
-	if err = filesystem.ReplacePrivate(prefs.PrivateDir, name, []byte(token), prior); err != nil {
+	marker := []byte(token + " " + uuid.NewString())
+	if err = filesystem.ReplacePrivate(prefs.PrivateDir, name, marker, prior); err != nil {
 		return
 	}
 }
@@ -184,13 +233,13 @@ func configureReminder(cmd *cobra.Command, tool, action, approval string) error 
 	if !slices.Contains([]string{claudeTool, codexTool}, tool) || !slices.Contains([]string{"on", offDefault}, action) {
 		return errors.New("choose claude or codex and on or off")
 	}
-	prefs, w, err := reviewProject()
+	prefs, w, err := reviewProjectContext(cmd.Context())
 	if err != nil {
 		return err
 	}
 	w.Tool = tool
 	enabled := action == "on"
-	if enabled && !w.hasStartup(prefs, tool, false) {
+	if enabled && !w.hasStartupContext(cmd.Context(), prefs, tool, false) {
 		return errors.New("approve project startup for this agent first")
 	}
 	grant, err := w.grantContext(cmd.Context(), prefs)
@@ -205,7 +254,7 @@ func configureReminder(cmd *cobra.Command, tool, action, approval string) error 
 		return err
 	}
 	defer p.plan.Release()
-	captureOn := w.hasStartup(prefs, tool, true)
+	captureOn := w.hasStartupContext(cmd.Context(), prefs, tool, true)
 	hook := hookFile(tool, captureOn, enabled)
 	old, _, err := p.plan.ReadLimit(hook.Path, setupFileLimit)
 	managed := err == nil && (bytes.Equal(old, hook.Data) || bytes.Equal(old, hookFile(tool, captureOn, !enabled).Data))
@@ -227,7 +276,7 @@ func configureReminder(cmd *cobra.Command, tool, action, approval string) error 
 	switch {
 	case !enabled:
 		data, detail = []byte(offDefault), "Revoke reminders. Leave edited project files untouched."
-	case w.reminderToken(prefs, tool) == "":
+	case w.reminderTokenContext(cmd.Context(), prefs, tool) == "":
 		data = []byte(digestJSON([]any{grant.access, tool}) + " " + uuid.NewString())
 	}
 	if approval == "" {

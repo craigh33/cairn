@@ -2,13 +2,17 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -106,6 +110,72 @@ func TestConfigureReminderRetry(t *testing.T) {
 	}
 }
 
+func TestSessionEndCommand(t *testing.T) {
+	t.Parallel()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	var messages bytes.Buffer
+	cmd := cli.Command("test", &messages, &messages, nil, nil)
+	cmd.SetIn(reader)
+	cmd.SetArgs([]string{"agent", "session-end", "codex"})
+	done := make(chan error, 1)
+	go func() { done <- cmd.ExecuteContext(t.Context()) }()
+	if _, err = writer.WriteString(`{"hook_event_name":"SessionEnd","cwd":"/"}`); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err = <-done:
+		if err != nil || messages.Len() != 0 {
+			t.Fatal(err, messages.String())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("session-end waited for EOF")
+	}
+	if runtime.GOOS != "windows" {
+		if _, err = writer.WriteString("x"); err != nil {
+			t.Fatal(err)
+		}
+		if err = writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var rest bytes.Buffer
+		if _, err = rest.ReadFrom(reader); err != nil || rest.String() != "x" {
+			t.Fatal("session-end retained the read", err)
+		}
+	}
+}
+
+func TestSessionEndCancel(t *testing.T) {
+	t.Parallel()
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var messages bytes.Buffer
+	cmd := cli.Command("test", &messages, &messages, nil, nil)
+	cmd.SetIn(reader)
+	cmd.SetArgs([]string{"agent", "session-end", "codex"})
+	done := make(chan error, 1)
+	go func() { done <- cmd.ExecuteContext(ctx) }()
+	if _, err := writer.Write([]byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil || messages.Len() != 0 {
+			t.Fatal(err, messages.String())
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("session-end ignored cancellation")
+	}
+}
+
 func TestRecordSessionEnd(t *testing.T) {
 	home, repo := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
@@ -165,7 +235,8 @@ func TestRecordSessionEnd(t *testing.T) {
 		t.Fatal(files, err)
 	}
 	content, err := os.ReadFile(files[0])
-	if err != nil || uuid.Validate(string(content)) != nil {
+	token, id, _ := strings.Cut(string(content), " ")
+	if err != nil || uuid.Validate(token) != nil || uuid.Validate(id) != nil {
 		t.Fatal("unexpected reminder content", err)
 	}
 	view, err := cli.ReadHandoff(ctx, switchStore)
@@ -173,7 +244,7 @@ func TestRecordSessionEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	sourceGit(t, repo, "checkout", "-b", "hotfix")
-	if cli.HandoffReminder(ctx, prefs) || cli.DismissHandoffReminder(ctx, prefs, view.Key()) == nil {
+	if cli.HandoffReminder(ctx, prefs) || cli.DismissHandoffReminder(ctx, prefs, view) == nil {
 		t.Fatal("reminder crossed branches")
 	}
 	sourceGit(t, repo, "checkout", "main")
@@ -243,12 +314,59 @@ func TestDismissHandoffReminder(t *testing.T) {
 		}
 		if action == "save" {
 			runProject(t, 0, "agent", "wrap-up", view.Review, "Finish the migration")
-		} else if err = cli.DismissHandoffReminder(ctx, prefs, view.Key()); err != nil {
+		} else if err = cli.DismissHandoffReminder(ctx, prefs, view); err != nil {
 			t.Fatal(err)
 		}
 		if cli.HandoffReminder(ctx, prefs) {
 			t.Fatal(action, "left a pending reminder")
 		}
+	}
+}
+
+func TestHandoffReminderReview(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "setup", "codex:startup", "--apply")
+	args := []string{"handoff", "reminders", "codex", "on"}
+	_, code, _ := strings.Cut(runProject(t, 0, args...), "--approve ")
+	runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	event, err := json.Marshal(map[string]string{"cwd": repo, "hook_event_name": "SessionEnd"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view cli.BranchHandoff
+	for range 2 {
+		var messages bytes.Buffer
+		cmd := cli.Command("test", &messages, &messages, nil, nil)
+		cmd.SetIn(bytes.NewReader(event))
+		cmd.SetArgs([]string{"agent", "session-end", "codex"})
+		if err = cmd.ExecuteContext(ctx); err != nil || !cli.HandoffReminder(ctx, prefs) {
+			t.Fatal("missing reminder", err)
+		}
+		if view.Review == "" {
+			view, err = cli.ReadHandoff(ctx, switchStore)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	runProject(t, 1, "agent", "wrap-up", view.Review, "Finish the migration")
+	runProject(t, 1, "agent", "clear-handoff", view.Review)
+	if cli.DismissHandoffReminder(ctx, prefs, view) == nil || !cli.HandoffReminder(ctx, prefs) {
+		t.Fatal("dismissed a newer session end")
+	}
+	current, err := cli.ReadHandoff(ctx, switchStore)
+	if err != nil || current.Review == view.Review || current.Revision != view.Revision {
+		t.Fatal("wrong handoff revision or review", err)
+	}
+	runProject(t, 0, "agent", "wrap-up", current.Review, "Finish the migration")
+	if cli.HandoffReminder(ctx, prefs) {
+		t.Fatal("retained the reviewed reminder")
 	}
 }
 

@@ -137,6 +137,39 @@ func TestPrepareExport(t *testing.T) {
 	})
 }
 
+func TestPrepareExportReplacement(t *testing.T) {
+	home := privateHome(t)
+	thread, _ := resumeDiscussion(t, home)
+	dir := filepath.Join(home, "exports")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	request := cli.ThreadAction{
+		Project: thread.Project, ID: thread.ID, Revision: thread.Revision,
+		Action: "export", Value: filepath.Join(dir, "discussion.json"),
+	}
+	plan, err := request.Review(t.Context(), testStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(dir, filepath.Join(home, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := request.Review(t.Context(), testStore)
+	if err != nil || fresh.Approval == plan.Approval {
+		t.Fatal("replacement retained the original approval", err)
+	}
+	if plan.Apply(t.Context(), testStore) == nil {
+		t.Fatal("accepted a replaced export folder")
+	}
+	if _, err = os.Lstat(request.Value); !os.IsNotExist(err) {
+		t.Fatal("unexpected export", err)
+	}
+}
+
 func TestPrepareExportProfile(t *testing.T) {
 	home := privateHome(t)
 	thread, _ := resumeDiscussion(t, home)

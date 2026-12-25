@@ -35,7 +35,11 @@ func checkSaveHandoff(t *testing.T, driver string) {
 	ctx := t.Context()
 	db := open(t, driver)
 	key := service.BranchHandoffPrefix + uuid.NewString()
-	state := service.HandoffState{Base: strings.Repeat("a", 40), Tree: strings.Repeat("b", 64)}
+	state := service.HandoffState{
+		Base:   strings.Repeat("a", 40),
+		Branch: strings.Repeat("d", 64),
+		Tree:   strings.Repeat("b", 64),
+	}
 	text := "Initial"
 	first, err := state.Replace(ctx, db, key, 0, &text)
 	if err != nil || first.Revision != 1 {
@@ -59,7 +63,8 @@ func checkSaveHandoff(t *testing.T, driver string) {
 		t.Fatal("expected exactly one successful writer", left, right)
 	}
 	winner, err := db.Handoff(ctx, key)
-	if err != nil || winner.Revision != 2 || winner.Tree == "" || winner.Text != winner.Tree[:3] {
+	if err != nil || winner.Revision != 2 || winner.Branch != state.Branch ||
+		winner.Tree == "" || winner.Text != winner.Tree[:3] {
 		t.Fatal("torn update", winner, err)
 	}
 	next, err := state.Replace(ctx, db, key, 2, nil)
