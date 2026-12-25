@@ -110,7 +110,7 @@ func (m *Model) gitKey(key string, g *gitMenu) tea.Cmd {
 			g.conflicts = nil
 		default:
 			m.automationState.git = nil
-			for i, a := range automationActions() {
+			for i, a := range m.automationState.actions() {
 				if a.key == "d" {
 					m.pos = i
 				}

@@ -73,6 +73,7 @@ type checkoutMode uint8
 const (
 	forPush checkoutMode = iota
 	forRestore
+	forBaseRestore
 )
 
 type checkout struct {
@@ -116,7 +117,7 @@ func openCheckout(ctx context.Context, b Binding, mode checkoutMode) (*checkout,
 		return nil, errors.New("cannot prepare private Git workspace")
 	}
 	g.dir = dir
-	if err = g.load(ctx); err != nil {
+	if err = g.load(ctx, mode); err != nil {
 		g.close()
 		return nil, err
 	}
@@ -189,7 +190,7 @@ func (g *checkout) lookup(ctx context.Context) (Tips, error) {
 	return tips, nil
 }
 
-func (g *checkout) load(ctx context.Context) error {
+func (g *checkout) load(ctx context.Context, mode checkoutMode) error {
 	if _, err := g.git(ctx, "init", "--bare", "--template=", "."); err != nil {
 		return errors.New("cannot initialise a private backup workspace, check Git installation")
 	}
@@ -211,15 +212,16 @@ func (g *checkout) load(ctx context.Context) error {
 		g.checked = make(map[string]bool)
 		g.remaining = gittransport.MaxTransfer
 	}
-	if tips == (Tips{}) {
-		return nil
-	}
 	branch, tip := g.binding.Branch, tips.Head
-	if tip == "" {
+	if mode == forBaseRestore || mode == forPush && tip == "" {
 		branch, tip = g.binding.Base, tips.Base
 	}
+	if tip == "" {
+		return nil
+	}
 	depth := 1
-	if g.reviewPush && tip != tips.Base {
+	reviewHistory := g.reviewPush && tip != tips.Base
+	if reviewHistory {
 		depth += maxReviewCommits
 	}
 	if err = g.reviewAddress(ctx); err != nil {
@@ -243,7 +245,7 @@ func (g *checkout) load(ctx context.Context) error {
 	if err != nil || strings.TrimSpace(string(rev)) != tip {
 		return errors.New("remote moved, preview again")
 	}
-	if g.reviewPush && tip != tips.Base {
+	if reviewHistory {
 		return g.reviewHistory(ctx)
 	}
 	return g.readTree(ctx, tip)

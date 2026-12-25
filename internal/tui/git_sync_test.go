@@ -34,7 +34,7 @@ func TestOpenGitSync(t *testing.T) {
 	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
 	s.complete(s.model.Init())
 	s.press('b')
-	for range 4 {
+	for range 5 {
 		s.press(tea.KeyDown)
 	}
 	s.press(tea.KeyEnter)

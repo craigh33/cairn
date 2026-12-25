@@ -188,6 +188,97 @@ func TestRestoreRepo(t *testing.T) {
 	checkFile(t, filepath.Join(target, privateVersion(t, id).Path), "Remember cedar")
 }
 
+func TestPrepareRepoRestore(t *testing.T) {
+	_, repo := projectHome(t)
+	dir := t.TempDir()
+	remote := filepath.Join(dir, "bare")
+	write(t, repo, ".tmux.conf", "unrelated")
+	sourceGit(t, repo, "add", ".tmux.conf")
+	sourceGit(t, repo, "commit", "-m", "unrelated files")
+	sourceGit(t, repo, "clone", "--bare", "--no-local", ".", remote)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Remember cedar"))[0]
+	runProject(t, 0, "memory", "push", id)
+	entry := privateVersion(t, id)
+	runProject(t, 0, "repo", "set", remote, "--branch", "review", "--path", "home/.cairn")
+	approvedSource(t, "repo", "push")
+	head := sourceGit(t, remote, "rev-parse", "review")
+	sourceGit(t, remote, "update-ref", "refs/heads/main", head)
+	sourceGit(t, remote, "branch", "-D", "review")
+
+	home := privateHome(t)
+	t.Chdir(home)
+	runProject(t, 0, "repo", "set", remote, "--branch", "review", "--path", "home/.cairn")
+	target := filepath.Join(home, "recovered")
+	runProject(t, 1, "repo", "restore", target)
+	runProject(t, 1, "repo", "restore", target, "--apply")
+	runProject(t, 1, "repo", "restore", target, "--from", "main")
+	runProject(t, 1, "repo", "restore", target, "--from", "base", "--apply", "--commit", head)
+	raw := runProject(t, 0, "repo", "restore", target, "--from", "base", "--json")
+	var plan cli.RepoRestore
+	if err := json.Unmarshal([]byte(raw), &plan); err != nil || plan.Approval == "" || plan.Commit != head ||
+		plan.From != "base" || plan.Branch != "main" || plan.Folder != "home/.cairn" ||
+		strings.Contains(raw, entry.Content) || strings.Contains(raw, home) || strings.Contains(raw, remote) {
+		t.Fatal(raw, err)
+	}
+	summary := runProject(t, 0, "repo", "restore", target, "--from", "base")
+	for _, want := range []string{"Branch main", head, entry.Path, "recovered", "--from base --apply --approve " + plan.Approval} {
+		if !strings.Contains(summary, want) {
+			t.Fatal(summary)
+		}
+	}
+	runProject(t, 1, "repo", "restore", target+"-other", "--from", "base", "--apply", "--approve", plan.Approval)
+	apply := []string{"repo", "restore", target, "--from", "base", "--apply", "--approve", plan.Approval}
+	runProject(t, 1, append(apply, "--commit", "wrong")...)
+	review, err := cli.PrepareRepoRestore(t.Context(), target, "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := sourceGit(t, remote, "commit-tree", "main^{tree}", "-p", head, "-m", "advanced")
+	sourceGit(t, remote, "update-ref", "refs/heads/main", next)
+	runProject(t, 1, apply...)
+	if review.Apply(t.Context()) == nil {
+		t.Fatal("accepted a changed base with identical files")
+	}
+	requireNoSetupFiles(t, home, "recovered", "recovered-other")
+	fresh, err := cli.PrepareRepoRestore(t.Context(), target, "base")
+	if err != nil || fresh.Commit != next {
+		t.Fatal("fresh review", err)
+	}
+	runProject(t, 0, "repo", "restore", target, "--from", "base", "--apply", "--approve", fresh.Approval)
+	checkFile(t, filepath.Join(target, entry.Path), entry.Content)
+	requireNoSetupFiles(t, target, ".tmux.conf", "repo.json", "memory-sync.json", "cairn.sqlite")
+	requireNoSetupFiles(t, home, ".codex", ".claude", ".local/state/cairn/memory-sync.json")
+	working, base, err := cli.RepoBranches()
+	if err != nil || working != "review" || base != "main" {
+		t.Fatal("restore changed the backup binding", err)
+	}
+}
+
+func TestRepoRestore(t *testing.T) {
+	home, repo := projectHome(t)
+	remote := filepath.Join(home, "bare")
+	sourceGit(t, repo, "clone", "--bare", "--no-local", ".", remote)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Remember cedar"))[0]
+	runProject(t, 0, "memory", "push", id)
+	runProject(t, 0, "repo", "set", remote)
+	approvedSource(t, "repo", "push")
+	sourceGit(t, remote, "update-ref", "refs/heads/main", "cairn")
+	target := filepath.Join(home, "restore")
+	review, err := cli.PrepareRepoRestore(t.Context(), target, "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 1, "repo", "restore", target, "--from", "working", "--apply", "--approve", review.Approval)
+	other := filepath.Join(home, "other")
+	sourceGit(t, repo, "clone", "--bare", "--no-local", remote, other)
+	runProject(t, 0, "repo", "set", other)
+	runProject(t, 1, "repo", "restore", target, "--from", "base", "--apply", "--approve", review.Approval)
+	if review.Apply(t.Context()) == nil {
+		t.Fatal("accepted another repository at the same commit")
+	}
+	requireNoSetupFiles(t, home, "restore")
+}
+
 func TestPrepareRepoPush(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX fake ssh and gh")

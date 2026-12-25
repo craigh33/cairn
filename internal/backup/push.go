@@ -247,24 +247,39 @@ func (g *checkout) commit(ctx context.Context, d service.BackupChanges, files ma
 	return strings.TrimSpace(string(result)), nil
 }
 
-// Restore inspects one working branch without checking it out. Only files
+// ErrWorkingBranchMissing indicates that the base can be reviewed separately.
+var ErrWorkingBranchMissing = errors.New("working branch missing, choose the base branch to review merged files")
+
+// Restore inspects one configured branch without checking it out. Only files
 // belonging to the manifest are materialised in private temporary storage.
-func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
+func Restore(ctx context.Context, b Binding, branch string) (Inventory, string, error) {
+	mode := forRestore
+	if branch == b.Base {
+		mode = forBaseRestore
+	} else if branch != b.Branch {
+		return Inventory{}, "", errors.New("choose the configured working or base branch")
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	g, err := openCheckout(ctx, b, forRestore)
+	g, err := openCheckout(ctx, b, mode)
 	if err != nil {
 		return Inventory{}, "", err
 	}
 	defer g.close()
-	if g.tips.Head == "" || !g.owned[manifestName] {
-		return Inventory{}, "", errors.New("backup branch has no portable configuration")
+	tip := g.tips.Head
+	if mode == forBaseRestore {
+		tip = g.tips.Base
+	} else if tip == "" && g.tips.Base != "" {
+		return Inventory{}, "", ErrWorkingBranchMissing
+	}
+	if !g.owned[manifestName] {
+		return Inventory{}, "", errors.New("selected branch has no portable configuration")
 	}
 	inv, _, err := g.inventory(ctx)
 	if err != nil {
 		return Inventory{}, "", err
 	}
-	return inv, g.tips.Head, nil
+	return inv, tip, nil
 }
 
 func (g *checkout) inventory(ctx context.Context) (Inventory, config.Preferences, error) {

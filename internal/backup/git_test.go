@@ -80,6 +80,7 @@ func TestReviewAddress(t *testing.T) {
 		t.Skip("uses a POSIX stand-in SSH client")
 	}
 	b := remote(t, true)
+	git(t, b.Remote, "branch", b.Branch, b.Base)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
@@ -109,23 +110,25 @@ esac
 	const fetchRewrite = prefix + "insteadOf = git@example.invalid:fixture/\n"
 	for _, tc := range []struct {
 		name, rule, afterLookup string
-		restore                 bool
+		restore                 string
 	}{
-		{"insteadOf", fetchRewrite, "", false},
-		{"pushInsteadOf", rewrite, "", false},
-		{"literal push URL", "[remote \"" + b.Remote + "\"]\npushurl = git@example.invalid:private/repo.git\n", "", false},
-		{"before fetch", "", rewrite, false},
-		{"restore", fetchRewrite, "", true},
-		{"literal fetch URL", "[remote \"" + b.Remote + "\"]\nurl = git@example.invalid:private/repo.git\n", "", true},
-		{"restore before fetch", "", fetchRewrite, true},
+		{"insteadOf", fetchRewrite, "", ""},
+		{"pushInsteadOf", rewrite, "", ""},
+		{"literal push URL", "[remote \"" + b.Remote + "\"]\npushurl = git@example.invalid:private/repo.git\n", "", ""},
+		{"before fetch", "", rewrite, ""},
+		{"restore", fetchRewrite, "", b.Branch},
+		{"literal fetch URL", "[remote \"" + b.Remote + "\"]\nurl = git@example.invalid:private/repo.git\n", "", b.Branch},
+		{"restore before fetch", "", fetchRewrite, b.Branch},
+		{"base before lookup", fetchRewrite, "", b.Base},
+		{"base before fetch", "", fetchRewrite, b.Base},
 	} {
 		t.Setenv("FIXTURE_REWRITE", tc.afterLookup)
 		if err := os.WriteFile(config, []byte(tc.rule), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		var err error
-		if tc.restore {
-			_, _, err = backup.Restore(t.Context(), b)
+		if tc.restore != "" {
+			_, _, err = backup.Restore(t.Context(), b, tc.restore)
 		} else {
 			_, err = backup.Preview(t.Context(), b, files)
 		}
@@ -134,7 +137,7 @@ esac
 		}
 	}
 	calls, err := os.ReadFile(filepath.Join(home, "calls"))
-	if err != nil || string(calls) != "read\nread\n" {
+	if err != nil || string(calls) != "read\nread\nread\n" {
 		t.Fatal("expected only the lookups before the rewrites", err)
 	}
 	t.Setenv("FIXTURE_REWRITE", "")
@@ -200,7 +203,7 @@ func TestReviewHistory(t *testing.T) {
 		if _, err = backup.Preview(ctx, b, files); err == nil {
 			t.Fatal("accepted divergent branch")
 		}
-		restored, tip, err := backup.Restore(ctx, b)
+		restored, tip, err := backup.Restore(ctx, b, b.Branch)
 		if err != nil || tip != b.Published || len(restored.Files) != len(files.Files) {
 			t.Fatal("could not restore the working branch after a base update", tip, err)
 		}

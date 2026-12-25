@@ -636,6 +636,10 @@ Portable settings, notes, rules, skills and selected preferences travel in `.cai
 
 From Overview, press **b** for **Backup & automation**. Choose **g** for a direct Git branch or **h** for a [GitHub pull request](backup.md#review-a-backup-on-github). Saving the destination stays local. Press **u** to preview the branches and files. Confirm with **y** to publish or press **Esc** to cancel.
 
+To recover from Git, set the same repository and branches on the new machine. If the backup uses a custom folder, repeat your original `cairn repo set` command with the same `--path` first.
+
+Choose **Restore Git backup** and select **Working branch** or **Base branch**. Choose the base after a merge if the working branch was deleted. Enter a new or empty directory and check the repository, branch, commit and files. Press **y** to restore or **Esc** to cancel. If the branch moves, review it again. Your current library and agent approvals stay unchanged.
+
 ### Take a preference to another machine
 
 1. Press **v** on Overview. Select a saved project preference and press **b**. Check the wording and source for private details before confirming with **y**. Anyone with the file can read it.
