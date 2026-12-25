@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/craigh33/cairn/pkg/models"
@@ -21,33 +22,25 @@ func (s *Notes) SaveThreadDecision(ctx context.Context, thread models.Thread, po
 		note.Revision != 1 {
 		return errors.New("review a single resolved decision for this project")
 	}
-	if s.BeforeWrite != nil {
-		release, lockErr := s.BeforeWrite(ctx, note.ID)
-		if lockErr != nil {
-			return lockErr
+	return s.write(ctx, []string{note.ID}, func(tx *sql.Tx) error {
+		// Acquire the same row as a redaction on both drivers. Keep the revision
+		// unchanged because the discussion itself does not change.
+		const lock = "UPDATE cairn_threads SET revision=revision WHERE project=$1 AND id=$2 AND revision=$3 AND payload=$4 AND ($5='' OR checkout=$5)"
+		result, err := tx.ExecContext(
+			ctx,
+			lock,
+			thread.Project,
+			thread.ID,
+			thread.Revision,
+			string(raw),
+			s.ThreadCheckout,
+		)
+		if err != nil {
+			return failure(ctx)
 		}
-		defer release()
-	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return failure(ctx)
-	}
-	defer func() { _ = tx.Rollback() }()
-	// Acquire the same row as a redaction on both drivers. Keep the revision
-	// unchanged because the discussion itself does not change.
-	const lock = "UPDATE cairn_threads SET revision=revision WHERE project=$1 AND id=$2 AND revision=$3 AND payload=$4 AND ($5='' OR checkout=$5)"
-	result, err := tx.ExecContext(ctx, lock, thread.Project, thread.ID, thread.Revision, string(raw), s.ThreadCheckout)
-	if err != nil {
-		return failure(ctx)
-	}
-	if checkWrite(result) != nil {
-		return errThreadConflict
-	}
-	if err = saveOne(ctx, tx, service.Change{Memory: note}, ""); err != nil {
-		return err
-	}
-	if tx.Commit() != nil {
-		return failure(ctx)
-	}
-	return nil
+		if checkWrite(result) != nil {
+			return errThreadConflict
+		}
+		return saveOne(ctx, tx, service.Change{Memory: note}, "")
+	})
 }

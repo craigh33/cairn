@@ -144,6 +144,50 @@ printf '{"data":{"repository":{"id":"R_1","nameWithOwner":"fixture/dotfiles","de
   "base":{"target":{"oid":"%s"}},"head":%s,"open":%s,"history":%s}}}\n' "$tip" "$head" "$open" "$history"
 `
 
+func TestRestoreRepo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX fake ssh")
+	}
+	home, repo := projectHome(t)
+	remote := filepath.Join(home, "bare")
+	sourceGit(t, repo, "clone", "--bare", "--no-local", ".", remote)
+	if err := os.WriteFile(filepath.Join(home, "ssh"), []byte(repoSSH), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
+	t.Setenv("XDG_CONFIG_HOME", home)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Remember cedar"))[0]
+	runProject(t, 0, "memory", "push", id)
+	runProject(t, 0, "repo", "set", remote)
+	approvedSource(t, "repo", "push")
+	head := sourceGit(t, remote, "rev-parse", "cairn")
+
+	const address = "git@github.com:fixture/dotfiles.git"
+	target := filepath.Join(t.TempDir(), "restore")
+	runProject(t, 0, "repo", "set", "--github", address)
+	if preview := runProject(t, 0, "repo", "restore", target); !strings.Contains(preview, "--apply --commit "+head) {
+		t.Fatal(preview)
+	}
+	write(t, home, ".gitconfig", "[url \"git@example.invalid:mirror/\"]\ninsteadOf = git@github.com:fixture/\n")
+	runProject(t, 1, "repo", "restore", target)
+	runProject(t, 1, "repo", "restore", target, "--apply", "--commit", head)
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("restored from a rewritten address")
+	}
+	runProject(t, 0, "repo", "set", address)
+	runProject(t, 0, "repo", "restore", target)
+	runProject(t, 0, "repo", "set", "--github", address)
+	write(t, home, ".gitconfig", "[url \"git@example.invalid:mirror/\"]\npushInsteadOf = git@github.com:fixture/\n")
+	next := sourceGit(t, remote, "commit-tree", "cairn^{tree}", "-p", head, "-m", "updated")
+	sourceGit(t, remote, "update-ref", "refs/heads/cairn", next, head)
+	runProject(t, 1, "repo", "restore", target, "--apply", "--commit", head)
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("restored a changed branch")
+	}
+	runProject(t, 0, "repo", "restore", target, "--apply", "--commit", next)
+	checkFile(t, filepath.Join(target, privateVersion(t, id).Path), "Remember cedar")
+}
+
 func TestPrepareRepoPush(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX fake ssh and gh")

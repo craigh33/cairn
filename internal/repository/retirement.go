@@ -105,25 +105,9 @@ func (s *Notes) Retire(ctx context.Context, r Retirement, current models.Memory,
 	if m.Validate() != nil || current.ID != "" && !service.MatchesRetirement(m, current) {
 		return errors.New("retirement does not match this revision, review again")
 	}
-	if s.BeforeWrite != nil {
-		release, err := s.BeforeWrite(ctx, m.ID)
-		if err != nil {
-			return err
-		}
-		defer release()
-	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return failure(ctx)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err = retire(ctx, tx, r, current, clearHistory); err != nil {
-		return err
-	}
-	if tx.Commit() != nil {
-		return failure(ctx)
-	}
-	return nil
+	return s.write(ctx, []string{m.ID}, func(tx *sql.Tx) error {
+		return retire(ctx, tx, r, current, clearHistory)
+	})
 }
 
 func retire(ctx context.Context, tx *sql.Tx, r Retirement, current models.Memory, clearHistory bool) error {
