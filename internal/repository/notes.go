@@ -17,6 +17,9 @@ type Notes struct {
 	DB    *sql.DB
 	empty bool
 
+	// ThreadCheckout restricts inferred project names to the originating checkout.
+	ThreadCheckout string
+
 	// BeforeWrite blocks old local deliveries until the transaction finishes.
 	BeforeWrite func(context.Context, ...string) (release func(), err error)
 }

@@ -304,14 +304,19 @@ func (p *ProjectBinding) stageChoice(
 			return nil, readErr
 		}
 		receipts = append(receipts, mode)
-		if !slices.Contains(prefs.Portable.Providers, tool) {
-			continue
-		}
 		switch {
+		case !slices.Contains(prefs.Portable.Providers, tool):
+			continue
 		case bytes.Equal(mode, grant.hook(tool, true)):
 			p.Access += "\n" + tool + " · capture and startup"
 		case bytes.Equal(mode, grant.hook(tool, false)):
 			p.Access += "\n" + tool + " · startup"
+		default:
+			continue
+		}
+		if token := w.reminderToken(prefs, tool); token != "" {
+			receipts = append(receipts, []byte(token))
+			p.Access += " and session-end reminders"
 		}
 	}
 	return receipts, nil

@@ -1,0 +1,229 @@
+package cli_test
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+func TestThreadProject(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, _ := resumeDiscussion(t, home)
+		ctx := t.Context()
+		action := cli.ThreadAction{Project: thread.Project, ID: thread.ID, Action: "delete", Revision: thread.Revision}
+		plan, err := action.Review(ctx, testStore)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo := filepath.Join(home, "garden")
+		if err = os.Rename(filepath.Join(repo, ".git"), filepath.Join(home, "old-git")); err != nil {
+			t.Fatal(err)
+		}
+		sourceGit(t, repo, "init", "--template=", "-b", "main", ".")
+		transferCommand(t, 1, "", "list")
+		transferCommand(t, 1, "", "show", thread.ID)
+		const paste = "Title: Example\n1 user: SYNTHETIC_PRIVATE"
+		transferCommand(t, 1, paste, "import", "--source", "codex", "--stream", "other")
+		if _, err = action.Review(ctx, testStore); err == nil || !strings.Contains(err.Error(), "project bind") {
+			t.Fatal("missing checkout warning", err)
+		}
+		approvedSource(t, "project", "bind", "separate")
+		if _, items, e := cli.ProjectThreads(ctx, testStore, ""); e != nil || len(items) != 0 {
+			t.Fatal("replacement inherited discussions", e)
+		}
+		transferCommand(t, 1, "", "show", thread.ID)
+		approvedSource(t, "project", "bind", thread.Project)
+		if plan.Apply(ctx, testStore) == nil {
+			t.Fatal("reused approval from the previous checkout")
+		}
+		got, err := cli.ReadThread(ctx, testStore, thread.ID)
+		if err != nil || got.ID != thread.ID || projectStatus(t).Access {
+			t.Fatal("owner access after rebinding", err)
+		}
+	})
+}
+
+func TestThreadAction(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, _ := resumeDiscussion(t, home)
+		ctx := t.Context()
+		project, items, err := cli.ProjectThreads(ctx, testStore, "")
+		if err != nil || len(items) != 1 || project != thread.Project {
+			t.Fatal("wrong discussion list", err)
+		}
+		stale := cli.ThreadAction{Project: "other", ID: thread.ID, Revision: thread.Revision, Action: "delete"}
+		if _, err = stale.Review(ctx, testStore); err == nil {
+			t.Fatal("accepted a selection from another project")
+		}
+		request := cli.ThreadAction{
+			Project:  thread.Project,
+			ID:       thread.ID,
+			Revision: thread.Revision,
+			Action:   "export",
+			Turns:    []int{1, 3},
+		}
+		t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "other-profile"))
+		write(t, home, "other-project/.git/HEAD", "fixture")
+		dirs := []string{
+			".cairn", "garden", ".local/state/cairn", "other-project",
+			"other-profile", ".codex", ".claude", ".agents/skills",
+		}
+		if _, err = os.Stat(filepath.Join(home, ".CAIRN")); err == nil {
+			dirs = append(dirs, ".CAIRN/nested", ".LOCAL/STATE/CAIRN", "OTHER-PROFILE/sessions")
+		}
+		for _, dir := range dirs {
+			if err := os.MkdirAll(filepath.Join(home, dir), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			request.Value = filepath.Join(home, dir, "discussion.json")
+			if _, err := request.Review(ctx, testStore); err == nil {
+				t.Error("private export allowed", dir)
+			}
+		}
+	})
+}
+
+func TestPrepareExport(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, _ := resumeDiscussion(t, home)
+		ctx := t.Context()
+		request := cli.ThreadAction{
+			Project:  thread.Project,
+			ID:       thread.ID,
+			Revision: thread.Revision,
+			Action:   "export",
+			Turns:    []int{1, 3},
+		}
+		path := filepath.Join(home, "discussion.json")
+		request.Value = path
+		plan, err := request.Review(ctx, testStore)
+		if err != nil || !strings.Contains(plan.Summary(), "add_column") ||
+			!strings.Contains(plan.Summary(), thread.Turns[2].SourceID) ||
+			strings.Contains(plan.Summary(), "Leave this out") {
+			t.Fatal(plan.Summary(), err)
+		}
+		write(t, home, "discussion.json", "Keep")
+		if plan.Apply(ctx, testStore) == nil {
+			t.Fatal("overwrote an existing file")
+		}
+		checkFile(t, path, "Keep")
+		request.Value = filepath.Join(home, "new.json")
+		plan, err = request.Review(ctx, testStore)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = plan.Apply(ctx, testStore); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(request.Value)
+		if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+			t.Fatal("export permissions", err)
+		}
+		data, err := os.ReadFile(request.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := service.DecodeThread(data)
+		if err != nil || got.ID == thread.ID || len(got.Turns) != 2 || got.Turns[1].ID != thread.Turns[2].ID ||
+			got.Turns[1].SourcePosition != 3 {
+			t.Fatal(got, err)
+		}
+	})
+}
+
+func TestPrepareDecision(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, db := resumeDiscussion(t, home)
+		ctx := t.Context()
+		decision := cli.ThreadAction{
+			Project:  thread.Project,
+			ID:       thread.ID,
+			Action:   "promote",
+			Turns:    []int{3},
+			Revision: 1,
+		}
+		plan, err := decision.Review(ctx, testStore)
+		if err != nil || !strings.Contains(plan.Summary(), "--turns 3") ||
+			!strings.Contains(plan.Summary(), thread.Turns[2].Text) {
+			t.Fatal(plan.Summary(), err)
+		}
+		if notes, e := db.ListAll(ctx); e != nil || len(notes) != 0 {
+			t.Fatal("decision created early", e)
+		}
+		if err = plan.Apply(ctx, testStore); err != nil {
+			t.Fatal(err)
+		}
+		if plan.Apply(ctx, testStore) == nil {
+			t.Fatal("duplicate decision")
+		}
+		scope := models.Scope{Project: thread.Project}
+		notes, err := db.List(ctx, scope)
+		if err != nil || len(notes) != 1 || notes[0].Content != thread.Turns[2].Text ||
+			notes[0].Source.Tool != "cairn" {
+			t.Fatal("wrong project decision", err)
+		}
+		if err = db.DeleteThread(ctx, thread.Project, thread.ID, thread.Revision); err != nil {
+			t.Fatal(err)
+		}
+		if notes, err = db.List(ctx, scope); err != nil || len(notes) != 1 {
+			t.Fatal("removed independent decision", err)
+		}
+	})
+}
+
+func TestMarkTurns(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, _ := resumeDiscussion(t, home)
+		ctx := t.Context()
+		for i, action := range []string{"resolve", "open", "redact"} {
+			a := cli.ThreadAction{
+				Project:  thread.Project,
+				ID:       thread.ID,
+				Action:   action,
+				Turns:    []int{4},
+				Revision: int64(i + 1),
+			}
+			next, e := a.Review(ctx, testStore)
+			if e != nil {
+				t.Fatal(action, e)
+			}
+			if e = next.Apply(ctx, testStore); e != nil {
+				t.Fatal(action, e)
+			}
+			if next.Apply(ctx, testStore) == nil {
+				t.Fatal("stale approval", action)
+			}
+		}
+		_, items, e := cli.ProjectThreads(ctx, testStore, "How to roll back")
+		if e != nil || len(items) != 0 {
+			t.Fatal("redacted result", e)
+		}
+	})
+}
+
+func TestProjectThreads(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, _ := resumeDiscussion(t, home)
+		ctx := t.Context()
+		a := cli.ThreadAction{Project: thread.Project, ID: thread.ID, Action: "delete", Revision: thread.Revision}
+		plan, err := a.Review(ctx, testStore)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = plan.Apply(ctx, testStore); err != nil {
+			t.Fatal(err)
+		}
+		if _, items, e := cli.ProjectThreads(ctx, testStore, ""); e != nil || len(items) != 0 {
+			t.Fatal("deleted discussion", e)
+		}
+		if _, err = cli.ReadThread(ctx, testStore, thread.ID); err == nil {
+			t.Fatal("deleted discussion opened")
+		}
+	})
+}

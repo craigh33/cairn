@@ -126,12 +126,13 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	group := &cobra.Command{Use: "agent", Short: "Access approved project or portable memories"}
 	group.AddCommand(agentStatusCommand(out, diagnostics))
+	group.AddCommand(sessionEndCommand())
 	group.AddCommand(agentRepairCommand(out, diagnostics))
 	group.AddCommand(agentCompareCommand(out, diagnostics, open))
 	group.AddCommand(agentContextCommand(out, diagnostics, open))
 	for _, use := range []string{
 		"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect",
-		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER", "portable PROVIDER",
+		"capture PROVIDER", handoff, "wrap-up REVIEW TEXT", "clear-handoff REVIEW", "session-start PROVIDER", "portable PROVIDER",
 	} {
 		words := strings.Fields(use)
 		sub := &cobra.Command{Use: use, Args: cobra.ExactArgs(len(words) - 1)}
@@ -195,17 +196,18 @@ func runAgent(
 	) {
 		return errors.New("connect Claude, Codex or Antigravity first")
 	}
+	switch action {
+	case handoff, wrapUp, clearHandoff:
+		return w.projectHandoff(ctx, prefs, open, action, args, out)
+	}
 	cfg := prefs.Config
-	cfg.ReadOnly = action == cmdSearch || action == handoff
+	cfg.ReadOnly = action == cmdSearch
 	db, err := open(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer db.DB.Close()
-	switch action {
-	case handoff, wrapUp, clearHandoff:
-		return w.projectHandoff(ctx, prefs, db, action, args, out)
-	case cmdSearch:
+	if action == cmdSearch {
 		return projectMemory(ctx, db, prefs, w, action, args, out)
 	}
 	var saved bytes.Buffer

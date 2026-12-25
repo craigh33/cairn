@@ -42,6 +42,7 @@ type AgentSetup struct {
 	Hook      string `json:"hook"`
 	Startup   bool   `json:"startup_approved"`
 	Capture   bool   `json:"capture_approved"`
+	Reminder  bool   `json:"reminder_approved,omitempty"`
 	Managed   bool   `json:"skill_managed"`
 	Attention string `json:"attention,omitempty"`
 
@@ -145,16 +146,22 @@ func projectSetup(prefs config.Settings, w Workspace) ProjectSetup {
 			mode, _, _ := receipts.ReadLimit(w.startupFile(tool), setupFileLimit)
 			a.Capture = bytes.Equal(mode, setup.grant.hook(tool, true))
 			a.Startup = a.Capture || bytes.Equal(mode, setup.grant.hook(tool, false))
+			a.Reminder = w.reminderToken(prefs, tool) != ""
 			name := w.managedReceipt(w.Repo, recallReceipt, tool, file, setup.grant.checkout)
 			a.baseline, a.Managed, _ = receipts.ReadLimit(name, setupFileLimit)
 		}
 		if a.Managed && a.Skill == fileCurrent && plan.CheckBundle(path.Dir(file), skill.Files, true) != nil {
 			a.Skill = fileChanged
 		}
-		expected := [][]byte{hookFile(tool, a.Capture).Data}
+		expected := [][]byte{hookFile(tool, a.Capture, a.Reminder).Data}
 		if !a.Startup {
 			// Disconnect leaves an unapproved capture template on disk.
-			expected = append(expected, hookFile(tool, true).Data)
+			expected = append(
+				expected,
+				hookFile(tool, true, false).Data,
+				hookFile(tool, false, true).Data,
+				hookFile(tool, true, true).Data,
+			)
 		}
 		a.Hook = setupFile(plan, hookPath(tool), expected...)
 		var changes []string
@@ -262,6 +269,9 @@ func (p ProjectSetup) Summary() string {
 	for _, a := range p.Agents {
 		fmt.Fprintf(&b, "\n%s · %s\n", a.Tool, a.Label())
 		fmt.Fprintf(&b, "  Skill file · %s\n", a.Skill)
+		if a.Reminder {
+			b.WriteString("  Session end reminders on\n")
+		}
 		if a.Startup || a.Hook != fileMissing {
 			fmt.Fprintf(&b, "  %s · %s\n", hookPath(a.Tool), a.Hook)
 		}

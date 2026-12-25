@@ -8,7 +8,7 @@ Cairn keeps a searchable history of decisions you want to reuse. Start with a ph
 
 Check `cairn --version`. This guide follows `main`. If you use 0.1.0, see the [versioned guide](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md). Install via [Homebrew](releases/homebrew.md#install) or [verify a manual download](releases/README.md#choose-a-download).
 
-**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database. Back up the matching library too. Version 0.3.0 cannot open schema 9. Version 0.2.0 rejects schema 8 and v2 module manifests.
+**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database and matching library](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database to schema 11 for private discussions. Earlier versions cannot open the upgraded database.
 
 ### Try a release candidate
 
@@ -52,9 +52,40 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | Publish a shared memory | [Copy the one-note starter](../examples/source/README.md) and [share a pinned version](community.md#publish-your-own). |
 | Refresh approved content | **Sync now**. Use **Settings → Memory conflicts** to resolve conflicting edits. |
 | Set access or filters | **Agents →** choose an agent, then **Change access** or **Memory filters**. |
-| Switch project agents | **Settings → Switch agent**. [Review project access and handoffs](#switch-agents). |
+| Switch project agents | **Settings → Switch agent**. [Review project access](#switch-agents). |
+| Leave work for another session | **Local → Branch handoff** in an approved checkout. [Review the current branch and next step](#wrap-up-and-resume). |
+| Revisit a decision with another agent | **Local → Discussions**. [Read a private exchange and choose what to share](#private-project-discussions). |
 | Export, back up or schedule | **Settings → Backup & automation**. [Choose a destination](backup.md). |
 | Change import sources | **Settings → Import sources & storage**. Review the provider selection before saving. |
+
+## Private project discussions
+
+Open Cairn in a Git checkout. Choose **Local → Discussions → Import a discussion** to [paste a short exchange or review a Cairn export](thread-import.md). Select the turns you want and hide sensitive details before confirming. You can use [branch handoffs](#wrap-up-and-resume) without saving a discussion.
+
+In **Local → Discussions**, press **/** to find a title or phrase in this project. **Enter** opens the discussion at the first match. Each message shows who spoke, the source and any parent or unresolved question. Press **Enter** to read the full message, then **Enter** for actions. **Read parent** follows a reply back to its source. **Esc** returns to the previous view. Use **Space** to select several turns.
+
+- **Mark as open question** keeps a decision visible for follow-up. Choose **Resolve question** once you have an answer.
+- **Review decision as memory** shows the exact turn, a link back to it and the effect of saving. Only confirmation creates a separate project memory. It can then sync like other project memories.
+- **Export selected turns** makes an independent excerpt when you omit messages. It keeps the original turn IDs and removes links to missing parents. **Export whole discussion** preserves the original discussion ID and revision for recovery. Choose a new private JSON file outside repositories, agent profiles, the library and private state.
+- **Redact selected turns** replaces text with a placeholder. **Delete whole discussion** removes it from search and invalidates pending reviews. [Earlier copies and database backups](architecture/storage.md#private-discussions) can retain text. Previously promoted memories have their own lifecycle.
+
+Choose **Continue with an agent** and select the agent, format and follow-up question. **Review and copy** previews exactly which turns will go to the clipboard. Paste them into a fresh session yourself. Use **Paste answer** and **Review and save reply** to add the visible response under the last selected turn. [Terminal commands](thread-resume.md) are available if the clipboard is blocked. See the [client checks and limitations](providers/conversations.md).
+
+### CLI equivalents
+
+Run `cairn thread list` to find the ID. Supply searches and new titles on standard input. For changes, stop after the review to cancel or repeat with `--approve CODE` and the same input. Add `--json` for scripts.
+
+```sh
+cairn thread search
+cairn thread show ID --turns 1-2,4
+cairn thread open ID --turns 4
+cairn thread resolve ID --turns 4
+cairn thread promote ID --turns 2
+cairn thread rename ID
+cairn thread export ID --output "$HOME/discussion.json"
+cairn thread redact ID --turns 3
+cairn thread delete ID
+```
 
 ## Review memory history
 
@@ -292,7 +323,7 @@ Run Cairn inside the Git checkout and open **Project recognition** on Overview. 
 
 Once confirmed, the terminal uses this project for new memories and manual scans in this checkout. **Settings → Default project** still applies elsewhere. Press **p** on Overview to see the current choice.
 
-Check the preview before changing projects. It lists any access, startup or capture permissions that will pause or resume on this checkout. Use **Project recognition → Undo project choice** to remove the saved choice. The portable fingerprint stays available to other checkouts.
+Check the preview before changing projects. It lists any access, startup hooks, capture or session-end reminders that will pause or resume on this checkout. Use **Project recognition → Undo project choice** to remove the saved choice. The portable fingerprint stays available to other checkouts.
 
 Upgrade every machine sharing a library to 0.5 before adding a portable project identity. Cairn 0.4 cannot read a manifest with the `projects` field. To downgrade, pause Git sync on all machines and back up the current library. Remove only the top-level `projects` field from `.cairn/cairn.json` in each copy, including the sync branch. Keep the entries, retirements and plugins. Use 0.4 to preview `cairn config export ./library-check --all` outside the library before resuming work.
 
@@ -359,7 +390,7 @@ Reopen **Switch agent** to review a previous project, a replacement checkout or 
 
 **Reconnecting after an upgrade?** Run `cairn agent status` in the checkout. Older approvals, a replacement checkout at the same path or a change of database can leave access off. Review the project in **Switch agent** and choose memory access again. Enable startup or capture separately for each agent that needs it. Your notes stay in their original database.
 
-After reapproving the same project at the same path, open **Project recognition → Review earlier handoff** to read a summary saved before 0.5. Earlier versions identified the checkout by path alone. Check that the summary still applies before saving a new handoff. Agents and startup hooks never receive the old summary automatically.
+After reapproving the same project at the same path, open **Local → Branch handoff → Review earlier handoff** to read a summary saved before 0.6. Versions before 0.5 identified the checkout by path alone. Check the checkout and branch before saving a new handoff. Agents and startup hooks never receive the old summary automatically.
 
 The `agent` commands exclude personal notes, subdirectory notes, restricted targets and detected secrets. Secret detection is best effort. These limits do not restrict other shell commands. Keep a trusted `cairn` on the agent’s PATH and grant permission to run it.
 
@@ -375,7 +406,15 @@ Enable **m** for both clients in the same checkout. Use **s** instead for automa
 | Claude Code | `/cairn wrap-up` | `/cairn resume` | `.claude/settings.local.json` |
 | Codex | `$cairn wrap-up` | `$cairn resume` | `.codex/hooks.json` |
 
-Review progress, a decision and the next step before approving the wrap-up. Cairn saves one private line of up to 2,048 bytes per checkout and project, shared across branches. Check the branch and files before continuing. Keep lasting decisions as separate memories. Replace or clear the handoff when finished.
+To wrap up directly in Cairn, open **Local → Branch handoff** in the approved checkout. You can also reach it from **Settings → Branch handoff**.
+
+1. Check the branch and choose **Write a handoff**. Press **Enter** to edit each field and again to finish it. Only **Next step** is required. Keep the last decision, remaining work and next step to a combined 2,048 bytes, including labels.
+2. Choose **Review and save**. Check the branch, commit and wording, then select **Apply**. **Esc** cancels the review. Leaving the draft keeps any previous handoff.
+3. Return to that checkout and branch to **View handoff**, **Replace handoff** or **Clear handoff**. Switching to a hotfix leaves your feature’s next step intact. A clone or linked worktree has its own access and handoffs.
+
+Cairn saves a private summary, the base commit and, when possible, a fingerprint of the working tree. If the handoff is stale or the comparison is unavailable, check the current files before resuming. Choose **Refresh branch** after switching branches. A detached HEAD, a renamed branch or missing Git metadata cannot identify an earlier branch’s handoff. Use **Review earlier handoff** to inspect a pre-upgrade summary separately. Keep lasting decisions as memories.
+
+To opt in to a reminder after closing a Claude Code or Codex session, enable startup first. Preview `cairn handoff reminders claude on` or `cairn handoff reminders codex on`, then repeat with `--approve CODE`. Use `off` to stop reminders. Check hook trust in the client. **Needs attention → Branch handoff** lets you draft a summary or **Dismiss reminder**. Closing a session never replaces an approved summary. For clients without a session-end hook, use the explicit wrap-up command or the menu.
 
 Startup refreshes the active project’s portable notes and enabled Claude topics. It can send approved preferences, a handoff notice and a search hint. This project hook leaves notes and handoffs for explicit requests. [Provider sync](#sync-to-your-providers) has its own user hook. Cairn reads no transcript. If you see **Cairn refresh incomplete**, run `cairn sync` for a full refresh and check **x** on Overview. Existing memories remain searchable.
 
@@ -471,9 +510,9 @@ Keep private text out of shell history, process listings and logs. Use the lates
 | --- | --- |
 | Save a project decision | `cairn agent remember -- 'Use additive migrations'` |
 | Correct a search result | `cairn agent correct ID REVISION 'replacement'` |
-| Check the current handoff | `cairn agent handoff` |
-| Save the first handoff | `cairn agent wrap-up -- 0 'Migration drafted. Next run integration tests.'` |
-| Replace or clear it | Use the current revision in place of `0`, or run `cairn agent clear-handoff REVISION`. |
+| Check the current handoff | `cairn agent handoff` returns a `review` value for the current checkout, branch, commit, revision and working tree when available. |
+| Save or replace a handoff | `cairn agent wrap-up -- REVIEW 'Migration drafted. Next run integration tests.'` with that value. |
+| Clear it | `cairn agent clear-handoff REVIEW`. Older scripts can still pass a numeric revision to either command. A number alone checks only the revision on the active branch. |
 | Review preferences | `cairn preferences list` shows recipients and a revision for the whole list. |
 | Choose recipients | `cairn preferences approve ID REVISION codex,antigravity` requires startup access for both. |
 | Replace an approved rule | `cairn preferences replace APPROVED_ID REVISION SUGGESTION_ID` retains the recipients. |

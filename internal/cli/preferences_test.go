@@ -203,7 +203,8 @@ func TestSwitchCaptureRevocation(t *testing.T) {
 }
 
 func TestSwitchPreferencesSurviveIncompleteRefresh(t *testing.T) {
-	_, repo := switchHome(t)
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
 	runRefresh(t)
 	runProject(t, 0, "switch", "codex", "--capture", "--apply")
 	submitPrompt(t, "codex", repo, "For this repo, always run tests.")

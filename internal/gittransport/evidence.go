@@ -52,6 +52,8 @@ func Observe(ctx context.Context, dir string, e models.Expiry, pin Evidence) (Ev
 
 type localRepo string
 
+const commitType = "commit"
+
 func (r localRepo) git(ctx context.Context, args ...string) (string, error) {
 	options := []string{
 		"--git-dir=" + filepath.Join(string(r), ".git"),
@@ -115,9 +117,9 @@ func (r localRepo) refs(ctx context.Context, e models.Expiry, id *Evidence) erro
 			if err != nil || !objectID(id.Source) {
 				return errors.New("missing local tag commit")
 			}
-		case name == source && kind == "commit":
+		case name == source && kind == commitType:
 			id.Source = oid
-		case name == target && kind == "commit":
+		case name == target && kind == commitType:
 			id.Target = oid
 		}
 	}

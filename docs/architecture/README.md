@@ -85,6 +85,29 @@ sequenceDiagram
 * On clients that support hooks, `--on-start` also installs a [startup hook](../../internal/cli/startup.go). `--capture` adds prompt capture to that setup. Cairn rechecks the receiving provider’s approval before returning preferences and any search or handoff hints. Note and handoff text require separate requests. See the [revocation](../../internal/cli/startup_test.go) and [Antigravity hook](../../internal/cli/antigravity_test.go) tests.
 * [Agent search](../../internal/cli/agent.go) checks the [local grant](../../internal/cli/preferences.go) and returns at most five eligible project matches. Personal notes and other projects stay private. [Optional vault excerpts](../../internal/cli/vault_recall.go) require an approved, still-current source. `cairn agent disconnect` revokes access and hook approvals. Installed files and private notes remain.
 
+## Private discussions
+
+```mermaid
+flowchart LR
+    A[Selected paste or v1 export] --> B[Select and redact]
+    B -->|Approve| C[(Private project discussion)]
+    C --> D[Search and read]
+    C -->|Select turns and anchor| E[Review question and payload]
+    E -->|Check checkout, branch and approval| F[Plain text on stdout]
+    F -->|User copies| G[Fresh agent session]
+    G -->|Paste visible reply| H[Review speaker and parent]
+    H -->|Approve| C
+    C -->|Review one decision| M[Separate project memory]
+    C -->|Review export| X[Private JSON file]
+    C -->|Confirm deletion| T[Empty deletion marker]
+```
+
+The terminal app calls `internal/cli` for the current project and the review of a specific revision. [Thread and Turn](../../pkg/models/thread.go) describe the visible messages, attribution and parent links. [AppendTurns](../../pkg/service/thread.go) checks replays and prepares the next revision. The same service validates the [versioned JSON](../../pkg/service/testdata/thread.json) on import and export.
+
+[SaveThread](../../internal/repository/thread.go) writes one complete revision using the same [schema](../../db/migrations/011.sql) on SQLite and PostgreSQL. Discussion search reads the project's current records directly. It never feeds ordinary memory search, provider startup or automatic preference capture. See [retention and backup limits](storage.md#private-discussions).
+
+[Transfer review](../../internal/cli/thread_resume.go) runs in memory. An approved copy goes to standard output and has no delivery queue. [Decision promotion](../../internal/repository/thread_decision.go) checks the approved source and inserts the new note in the same transaction. Neither action copies other turns into the memory store. A [branch handoff](../../internal/cli/handoff.go) is an independent record with separate permissions.
+
 ## How a preference travels
 
 ```mermaid

@@ -23,7 +23,11 @@ func projectHome(t *testing.T) (string, string) {
 	sourceGit(t, repo, "commit", "--allow-empty", "-m", "base")
 	sourceGit(t, repo, "remote", "add", "origin", "https://example.invalid/team/garden.git")
 	t.Chdir(repo)
-	return home, repo
+	resolved, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return home, resolved
 }
 
 func TestProjectBinding(t *testing.T) {
@@ -171,14 +175,23 @@ func TestProjectAccess(t *testing.T) {
 	home, repo := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
 	runProject(t, 0, "setup", "codex:capture", "--project", "garden", "--apply")
-	if got := runProject(t, 0, "project", "separate"); !strings.Contains(got, "Pause existing access for garden") {
+	stalePause := reviewedSource(t, "project", "separate")
+	args := []string{"handoff", "reminders", "codex", "on"}
+	_, code, _ := strings.Cut(runProject(t, 0, args...), "--approve ")
+	runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)
+	execute(t, testStore, 1, stalePause...)
+	if got := runProject(t, 0, "project", "separate"); !strings.Contains(got, "Pause existing access for garden") ||
+		!strings.Contains(got, "session-end reminders") {
 		t.Fatal(got)
 	}
 	approvedSource(t, "project", "separate")
 	requireGrantOff(t, repo)
 	bind, err := cli.PrepareProjectBinding(t.Context(), "bind", "garden")
 	if err != nil || !strings.Contains(bind.Summary(), "Resume existing access for garden") ||
-		!strings.Contains(bind.Summary(), "codex · capture") {
+		!strings.Contains(
+			bind.Summary(),
+			"codex · capture",
+		) || !strings.Contains(bind.Summary(), "session-end reminders") {
 		t.Fatal(bind.Summary(), err)
 	}
 	undo, err := cli.PrepareProjectBinding(t.Context(), "undo", "")

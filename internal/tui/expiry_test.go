@@ -42,6 +42,7 @@ func TestOpenExpiry(t *testing.T) {
 	}
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyPgDown)
+	s.press(tea.KeyUp)
 	s.show("› Archive")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Temporary workaround")

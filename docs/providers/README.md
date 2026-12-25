@@ -6,6 +6,8 @@ Start with the agent you already use. Pick a decision you want to keep, [import 
 
 Cairn can import a Markdown excerpt you review from any of these agents. Automatic discovery of native memories currently covers Claude Code project topics. Cairn also refreshes portable notes from `.cairn`. It never writes to generated stores or reads session histories.
 
+To continue a discussion in another agent, [check which clients can export a conversation](conversations.md) and paste only the reviewed exchange into a fresh chat.
+
 | Provider | Bring in a memory | Find a project decision on demand | User startup file |
 | --- | --- | --- | --- |
 | [Antigravity](antigravity.md) | Reviewed excerpt | `/cairn` | [`~/.gemini/config/hooks.json`](antigravity.md#automatic-memory-sync) |

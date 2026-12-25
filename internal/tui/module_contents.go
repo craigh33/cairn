@@ -66,7 +66,16 @@ func (m *Model) moduleMenu() []row {
 				hint:  "Expired or held memories",
 				open:  func() tea.Cmd { return m.readNotes(cli.LocalModule, "", true) },
 			},
+			row{
+				section: "This checkout",
+				label:   threadsPage,
+				hint:    "Private project conversations",
+				open:    func() tea.Cmd { return m.openThreads("") },
+			},
 		)
+		if m.repair.Access {
+			rows = append(rows, row{label: handoffPage, hint: "Wrap up or resume work", open: m.openHandoff})
+		}
 	} else {
 		hint := item.Status
 		if len(item.Pending) > 0 {

@@ -17,7 +17,8 @@ import (
 )
 
 func TestRefreshOnStart(t *testing.T) {
-	home, repo := switchHome(t)
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
 	runRefresh(t)
 	preview := runProject(t, 0, "switch", "codex", "--on-start")
 	if !strings.Contains(preview, "cairn agent session-start codex") {
@@ -82,6 +83,26 @@ func TestRefreshOnStart(t *testing.T) {
 	}
 }
 
+func TestRetainedHooks(t *testing.T) {
+	home, _ := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
+	runProject(t, 0, "setup", "codex:startup", "--apply")
+	args := []string{"handoff", "reminders", "codex", "on"}
+	_, code, _ := strings.Cut(runProject(t, 0, args...), "--approve ")
+	runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)
+	for _, choice := range []string{"claude:startup", "codex:capture"} {
+		if preview := runProject(t, 0, "setup", choice); !strings.Contains(preview, "cairn agent session-end codex") {
+			t.Fatal(preview)
+		}
+	}
+	args[3] = "off"
+	_, code, _ = strings.Cut(runProject(t, 0, args...), "--approve ")
+	runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)
+	if preview := runProject(t, 0, "setup", "claude:startup"); strings.Contains(preview, "session-end") {
+		t.Fatal(preview)
+	}
+}
+
 func TestExistingProjectHook(t *testing.T) {
 	_, repo := switchHome(t)
 	runRefresh(t)
@@ -93,6 +114,25 @@ func TestExistingProjectHook(t *testing.T) {
 		t.Fatal("overwrote settings", err)
 	}
 	runProject(t, 1, "agent", "handoff")
+}
+
+func TestHandoffNotice(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	if err := os.Symlink(home, filepath.Join(repo, "outside")); err != nil {
+		t.Skip("requires symlinks")
+	}
+	out := runProject(t, 0, "agent", "session-start", "codex")
+	if !strings.Contains(out, "handoff is available") || !strings.Contains(out, "comparison unavailable") ||
+		strings.Contains(out, "Private progress") || strings.Contains(out, "outside") || strings.Contains(out, home) {
+		t.Fatal(out)
+	}
+	sourceGit(t, repo, "checkout", "--detach", "HEAD")
+	if out = runProject(t, 0, "agent", "session-start", "codex"); strings.Contains(out, "handoff") {
+		t.Fatal(out)
+	}
 }
 
 func TestSessionRespectsDeletedTopic(t *testing.T) {
@@ -223,7 +263,8 @@ func stalledSession(t *testing.T, open cli.OpenStore) string {
 }
 
 func TestSessionRefreshInterrupted(t *testing.T) {
-	home, repo := switchHome(t)
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
 	runRefresh(t)
 	runProject(t, 0, "switch", "codex", "--capture", "--apply")
 	submitPrompt(t, "codex", repo, "For this repo, always run tests.")

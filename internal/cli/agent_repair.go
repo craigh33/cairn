@@ -82,7 +82,7 @@ func (p ProjectSetup) PrepareRepair(ctx context.Context, tool string) (RepairPla
 		}
 	}
 	if agent.Startup && !agent.HookCurrent() {
-		file := hookFile(tool, agent.Capture)
+		file := hookFile(tool, agent.Capture, agent.Reminder)
 		if agent.Hook != fileMissing {
 			return RepairPlan{}, fmt.Errorf("review %s manually, existing hooks are left untouched", file.Path)
 		}

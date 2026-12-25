@@ -76,7 +76,9 @@ func TestSwitchAntigravityPreferenceUpdate(t *testing.T) {
 }
 
 func TestSwitchAntigravityMemory(t *testing.T) {
-	_, repo := gravityHome(t, gravity)
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['antigravity']\n")
+	runRefresh(t)
 	preview := runProject(t, 0, "switch", gravity, "--capture")
 	if !strings.Contains(preview, ".agents/hooks.json") || !strings.Contains(preview, "PreInvocation") {
 		t.Fatal(preview)
@@ -124,6 +126,7 @@ func TestSwitchAntigravityMemory(t *testing.T) {
 	}
 	if json.Unmarshal([]byte(got), &response) != nil || len(response.Steps) != 1 ||
 		!strings.Contains(response.Steps[0].Message, "alpine") ||
+		!strings.Contains(response.Steps[0].Message, "handoff is available") ||
 		strings.Contains(got, "systemMessage") {
 		t.Fatal(got)
 	}
@@ -139,7 +142,9 @@ func TestSwitchAntigravityMemory(t *testing.T) {
 }
 
 func TestAntigravityHook(t *testing.T) {
-	_, repo := gravityHome(t, gravity)
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['antigravity']\n")
+	runRefresh(t)
 	runProject(t, 0, "switch", gravity, "--capture", "--apply")
 	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
 	approvedSource(t, "project", "separate")
@@ -156,13 +161,16 @@ func TestAntigravityHook(t *testing.T) {
 	if got := suggestions(t); len(got.Items) != 0 {
 		t.Fatal("captured a preference for the previous project")
 	}
-	if got := gravityHook(t, "session-start", repo, nil); got == "{}" {
+	if got := gravityHook(t, "session-start", repo, nil); !strings.Contains(got, "handoff is available") ||
+		strings.Contains(got, "Private progress") {
 		t.Fatal("undo did not restore reviewed project access")
 	}
 }
 
 func TestSwitchAntigravityScope(t *testing.T) {
-	home, repo := gravityHome(t, gravity)
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['antigravity']\n")
+	runRefresh(t)
 	runProject(t, 0, "switch", gravity, "--capture", "--apply")
 	runProject(t, 0, "agent", "wrap-up", "0", "Synthetic")
 	for _, fields := range []map[string]any{
