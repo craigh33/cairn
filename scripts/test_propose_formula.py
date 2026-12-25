@@ -103,6 +103,28 @@ class ProposalTests(unittest.TestCase):
             self.publish()
             self.assertEqual(subprocess.call(["bash", "-c", script]), 1)
 
+    def test_formula_upgrade(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci-build.yaml"
+        step = workflow.read_text().split("- name: Check fresh installs and upgrades", 1)[1]
+        script = step.split("run: |", 1)[1].split("\n\n", 1)[0]
+        Path("scripts").mkdir()
+        Path("scripts/check_brew.sh").write_text(
+            'echo "$1 $2"\nif [[ -n "${3:-}" ]]; then cat "$3"; fi\n')
+        stable = Path("Formula/cairn.rb")
+        stable.write_bytes(formula(5).replace(b"-rc.5", b""))
+        base = tap.git("rev-parse", "HEAD")
+        with patch.dict(os.environ, BASE=base, RUNNER_TEMP=".."):
+            fresh = f"{PATH} v0.1.0-rc.5\n{stable} v0.1.0\n"
+            self.assertEqual(subprocess.check_output(["bash", "-c", script], text=True), fresh)
+            Path(PATH).write_bytes(formula(6))
+            self.publish()
+            upgrade = f"{PATH} v0.1.0-rc.6\n" * 2 + formula(5).decode() + f"{stable} v0.1.0\n"
+            self.assertEqual(subprocess.check_output(["bash", "-c", script], text=True), upgrade)
+        with patch.dict(os.environ, BASE="missing", RUNNER_TEMP=".."):
+            result = subprocess.run(["bash", "-c", script], capture_output=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b"")
+
     def test_unexpected_branch(self):
         tap.git("switch", "-qc", branch(6))
         Path("unrelated").write_text("human edit")
