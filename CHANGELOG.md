@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/craigh33/cairn/compare/v0.5.0...v0.6.0) (2026-12-25)
+
+
+### Features
+
+* keep branch handoffs and continue discussions across agents ([#149](https://github.com/craigh33/cairn/issues/149)) ([48e16ab](https://github.com/craigh33/cairn/commit/48e16ab55c6257772bd5748ac1d605160f2377fd))
+
 ## [0.5.0](https://github.com/craigh33/cairn/compare/v0.4.0...v0.5.0) (2026-12-25)
 
 
