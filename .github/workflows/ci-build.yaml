@@ -68,20 +68,6 @@ jobs:
   database-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18-alpine
-        env:
-          POSTGRES_USER: cairn
-          POSTGRES_DB: cairn_test
-          POSTGRES_PASSWORD: disposable
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -U cairn -d cairn_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -90,11 +76,16 @@ jobs:
           cache: false
 
       - name: Exercise concurrent migrations and portable backups
-        env:
-          CAIRN_TEST_POSTGRES: >-
-            host=127.0.0.1 port=${{ job.services.postgres.ports['5432'] }}
-            dbname=cairn_test user=cairn password=disposable sslmode=disable
-        run: go test -race -count=1 ./...
+        run: |
+          set -euo pipefail
+          pg=/usr/lib/postgresql/18/bin
+          cluster=$(mktemp -d "$RUNNER_TEMP/cairn-pg.XXXXXX")
+          "$pg/initdb" -D "$cluster" -U cairn --auth-local=trust --auth-host=reject
+          "$pg/pg_ctl" -D "$cluster" -l "$cluster/server.log" -o "-h '' -k '$cluster'" -w start
+          trap '"$pg/pg_ctl" -D "$cluster" -m fast -w stop' EXIT
+          "$pg/createdb" -h "$cluster" -U cairn cairn_test
+          export CAIRN_TEST_POSTGRES="host=$cluster user=cairn dbname=cairn_test sslmode=disable"
+          go test -race -count=1 ./...
 
   tap-changes:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
