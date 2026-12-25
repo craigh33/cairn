@@ -124,7 +124,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: Homebrew/actions/setup-homebrew@9938643fc0d849caeb9950072e7d54294e160eb2
+      - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f
       - name: Match each formula to the verified release
         env:
           GH_TOKEN: ${{ github.token }}
