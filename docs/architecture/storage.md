@@ -62,7 +62,7 @@ Exports and removals briefly reserve the library with an empty `.cairn-preferenc
 
 The schema 5 handoff table stores each branch under a digest of its checkout approval and full local branch ref. Each record includes the revision, short summary, base commit and a worktree digest when comparison succeeds. Clearing a handoff preserves the revision to reject stale writes. Legacy summaries remain separate for explicit local review. If Git metadata is unavailable, explicit commands use a separate unassigned checkout record.
 
-Cairn compares staged entries, tracked files and untracked files outside repository ignore rules. It limits the comparison to 2,048 files, 16 MiB of file data and a 250 ms budget. Incomplete comparisons and unsafe links produce an unavailable warning. No paths or diffs are saved.
+Cairn compares staged entries, tracked files and untracked files outside repository ignore rules. It checks up to 2,048 files and 16 MiB of file data. Startup allows 250 ms. Explicit review, save and clear retry a timed-out comparison once with a two-second budget. An incomplete comparison or unsafe link leaves the handoff readable and prevents a branch update. No paths or diffs are saved.
 
 Handoffs stay out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read them. Startup advertises only the current branch's availability and any comparison warning.
 
