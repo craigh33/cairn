@@ -184,6 +184,7 @@ type ThreadReplyOptions struct {
 type ThreadReplyPlan struct {
 	ThreadReplyOptions
 
+	AnchorID string `json:"-"`
 	Project  string `json:"project"`
 	Revision int64  `json:"revision"`
 	Added    int    `json:"added"`
@@ -208,6 +209,7 @@ func (t threadTransfer) reply(o ThreadReplyOptions) (ThreadReplyPlan, models.Thr
 	}
 	// The proposed revision is also the state after a successful retry.
 	p := ThreadReplyPlan{ThreadReplyOptions: o, Project: next.Project, Revision: next.Revision,
+		AnchorID: t.thread.Turns[o.Anchor-1].ID,
 		Added:    len(next.Turns) - len(t.thread.Turns),
 		Approval: digestJSON([]any{"thread-reply", t.key, next, o})[:16],
 	}

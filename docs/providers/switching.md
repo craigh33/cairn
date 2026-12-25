@@ -35,7 +35,9 @@ The installed `cairn` skill contains usage instructions only. A copied file gran
 
 [Wrap up and resume](../usage.md#wrap-up-and-resume) keeps a private summary for each local branch in the approved checkout. Choose **s** for the skill and an optional SessionStart hook in [Antigravity](antigravity.md#project-memory-and-hooks), [Claude Code](https://code.claude.com/docs/en/hooks#sessionstart) or [Codex](https://developers.openai.com/codex/hooks/). Approve startup separately for each provider. Antigravity clients can share a workspace hook. Verify that the client trusts the command before relying on it.
 
-Run `cairn agent handoff` before saving or clearing a handoff. The returned `review` value covers the checkout, branch, commit, revision and working tree when comparison is available. If a file changes, review the current state again. When comparison is unavailable, check your files manually.
+Run `cairn agent handoff` before saving or clearing a handoff. A named branch requires the full `review` value. Older scripts that pass a number can only change an unassigned summary when Git is unavailable. The review covers the checkout, branch, commit, revision and working tree when comparison is available. If a file changes, review the current state again. When comparison is unavailable, check your files manually.
+
+In a draft, **Refresh branch** keeps your edits on the same branch and checkout. Check the new preview before saving. Use **Clear earlier handoff** to review and remove a pre-upgrade or unassigned summary separately. If a save or clear succeeds with a reminder warning, choose **Dismiss reminder** in **Branch handoff**. The change is already saved.
 
 For an optional wrap-up reminder, first approve project startup. Run `cairn handoff reminders claude on` or `cairn handoff reminders codex on` and review the proposed SessionEnd command. Repeat with the approval code and review the command in the client. Removing a provider pauses its reminders. Adding it back can resume them. Use `off` to revoke consent. Custom hook files stay untouched.
 

@@ -34,7 +34,7 @@ type handoffTarget struct {
 }
 
 func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings) (handoffTarget, error) {
-	grant, err := w.grant(prefs)
+	grant, err := w.grantContext(ctx, prefs)
 	if err != nil {
 		return handoffTarget{}, err
 	}
@@ -112,19 +112,19 @@ func HandoffKey(ctx context.Context) (string, error) {
 
 // BranchHandoff is one private review of the active checkout and local branch.
 type BranchHandoff struct {
-	Project   string `json:"project"`
-	Status    string `json:"status"`
-	Revision  int64  `json:"revision"`
-	Review    string `json:"review,omitempty"`
-	Text      string `json:"text,omitempty"`
-	Branch    string `json:"branch,omitempty"`
-	Base      string `json:"base,omitempty"`
-	Commit    string `json:"commit,omitempty"`
-	Warning   string `json:"warning,omitempty"`
-	Stale     bool   `json:"stale,omitempty"`
-	Uncertain bool   `json:"uncertain,omitempty"`
-	CanSave   bool   `json:"-"`
-	HasLegacy bool   `json:"-"`
+	Project   string           `json:"project"`
+	Status    string           `json:"status"`
+	Revision  int64            `json:"revision"`
+	Review    string           `json:"review,omitempty"`
+	Text      string           `json:"text,omitempty"`
+	Branch    string           `json:"branch,omitempty"`
+	Base      string           `json:"base,omitempty"`
+	Commit    string           `json:"commit,omitempty"`
+	Warning   string           `json:"warning,omitempty"`
+	Stale     bool             `json:"stale,omitempty"`
+	Uncertain bool             `json:"uncertain,omitempty"`
+	CanSave   bool             `json:"-"`
+	Earlier   []EarlierHandoff `json:"-"`
 	target    handoffTarget
 	tree      string
 }
@@ -219,40 +219,21 @@ func (w Workspace) projectHandoff(
 	}
 	revision, _, reviewed := strings.Cut(args[0], ".")
 	expected, err := strconv.ParseInt(revision, 10, 64)
-	if err != nil || expected < 0 {
+	if err != nil || expected < 0 || !reviewed && target.head.Ref != "" {
 		return errors.New("use the review from cairn agent handoff")
 	}
 	change := HandoffChange{target: target, revision: expected}
 	if reviewed {
 		change.review = args[0]
 	}
-	status := "cleared"
 	if action == wrapUp {
 		change.text = &args[1]
-		status = statusSaved
 	}
 	h, err := change.save(ctx, prefs, w, db)
 	if err != nil {
 		return err
 	}
-	if expected == h.Revision {
-		status = "unchanged"
-	}
-	result := BranchHandoff{
-		Project:  w.Project,
-		Status:   status,
-		Revision: h.Revision,
-		Base:     h.Base,
-		Branch:   strings.TrimPrefix(target.head.Ref, "refs/heads/"),
-	}
-	if target.head.Ref == "" {
-		result.Warning = "Git metadata unavailable. This checkout handoff is unassigned to any branch."
-		result.Uncertain = true
-	} else if h.Text != "" && h.Tree == "" {
-		result.Warning = "Worktree comparison unavailable."
-		result.Uncertain = true
-	}
-	return writeJSON(out, result)
+	return writeJSON(out, h)
 }
 
 // ReadHandoff reads the current branch and checks for a separate legacy review.
@@ -278,41 +259,41 @@ func ReadHandoff(ctx context.Context, open OpenStore) (BranchHandoff, error) {
 	if err != nil {
 		return BranchHandoff{}, err
 	}
-	older, err := target.legacyText(ctx, db)
-	if err != nil {
-		return BranchHandoff{}, err
+	for _, item := range []EarlierHandoff{
+		{Label: "Before 0.6", binding: target.access},
+		{Label: "Before 0.5", binding: target.legacy},
+		{Label: "Unassigned", binding: unassignedHandoffPrefix + target.access},
+	} {
+		h, readErr := db.Handoff(ctx, item.binding)
+		if readErr != nil {
+			return BranchHandoff{}, readErr
+		}
+		if h.Text != "" {
+			item.target, item.revision = target, h.Revision
+			v.Earlier = append(v.Earlier, item)
+		}
 	}
-	v.HasLegacy = older != ""
 	if err = target.check(ctx); err != nil {
 		return BranchHandoff{}, err
 	}
 	return v, nil
 }
 
-func (target handoffTarget) legacyText(ctx context.Context, db service.HandoffStore) (string, error) {
-	var older []string
-	for _, key := range []string{target.access, target.legacy, unassignedHandoffPrefix + target.access} {
-		h, err := db.Handoff(ctx, key)
-		if err != nil {
-			return "", err
-		}
-		if h.Text != "" {
-			older = append(older, h.Text)
-		}
-	}
-	return strings.Join(older, "\n\n"), nil
+// EarlierHandoff identifies one unassigned checkout summary for local review.
+type EarlierHandoff struct {
+	Label    string
+	target   handoffTarget
+	binding  string
+	revision int64
 }
 
-// ReadLegacyHandoff opens earlier and unassigned summaries for local review only.
-func (v BranchHandoff) ReadLegacyHandoff(ctx context.Context, open OpenStore) (string, error) {
+// Read returns the selected earlier summary while its checkout and revision match.
+func (h EarlierHandoff) Read(ctx context.Context, open OpenStore) (string, error) {
 	prefs, _, err := reviewProject()
 	if err != nil {
 		return "", err
 	}
-	if open == nil {
-		return "", errors.New("private storage unavailable")
-	}
-	if !v.HasLegacy || v.target.check(ctx) != nil {
+	if open == nil || h.binding == "" || h.target.check(ctx) != nil {
 		return "", errors.New("review the earlier handoff in the approved checkout")
 	}
 	prefs.Config.ReadOnly = true
@@ -321,14 +302,38 @@ func (v BranchHandoff) ReadLegacyHandoff(ctx context.Context, open OpenStore) (s
 		return "", err
 	}
 	defer db.DB.Close()
-	text, err := v.target.legacyText(ctx, db)
+	item, err := db.Handoff(ctx, h.binding)
 	if err != nil {
 		return "", err
 	}
-	if err = v.target.check(ctx); err != nil {
+	if item.Revision != h.revision || item.Text == "" {
+		return "", errors.New("earlier handoff changed, refresh the branch")
+	}
+	if err = h.target.check(ctx); err != nil {
 		return "", err
 	}
-	return text, nil
+	return item.Text, nil
+}
+
+// Clear removes only the selected earlier revision, leaving branch handoffs intact.
+func (h EarlierHandoff) Clear(ctx context.Context, open OpenStore) error {
+	if open == nil || h.binding == "" || strings.HasPrefix(h.binding, service.BranchHandoffPrefix) {
+		return errors.New("review an earlier handoff first")
+	}
+	prefs, _, err := reviewProject()
+	if err != nil {
+		return err
+	}
+	db, err := open(ctx, prefs.Config)
+	if err != nil {
+		return err
+	}
+	defer db.DB.Close()
+	if err = h.target.check(ctx); err != nil {
+		return err
+	}
+	_, err = service.ReplaceHandoff(ctx, db, h.binding, h.revision, nil)
+	return err
 }
 
 // HandoffDraft captures only the progress the user chooses to keep.
@@ -389,24 +394,23 @@ func (c HandoffChange) Summary() string {
 }
 
 // Apply rechecks the grant, branch, worktree and revision before writing.
-func (c HandoffChange) Apply(ctx context.Context, open OpenStore) error {
+func (c HandoffChange) Apply(ctx context.Context, open OpenStore) (BranchHandoff, error) {
 	if c.target.key() == "" || c.review == "" || open == nil {
-		return errors.New("review a branch handoff first")
+		return BranchHandoff{}, errors.New("review a branch handoff first")
 	}
 	prefs, w, err := reviewProject()
 	if err != nil {
-		return err
+		return BranchHandoff{}, err
 	}
 	if err = c.target.check(ctx); err != nil {
-		return err
+		return BranchHandoff{}, err
 	}
 	db, err := open(ctx, prefs.Config)
 	if err != nil {
-		return err
+		return BranchHandoff{}, err
 	}
 	defer db.DB.Close()
-	_, err = c.save(ctx, prefs, w, db)
-	return err
+	return c.save(ctx, prefs, w, db)
 }
 
 func (c HandoffChange) save(
@@ -414,9 +418,9 @@ func (c HandoffChange) save(
 	prefs config.Settings,
 	w Workspace,
 	db service.HandoffStore,
-) (service.Handoff, error) {
+) (BranchHandoff, error) {
 	if c.target.noBranch {
-		return service.Handoff{}, gittransport.ErrNoBranch
+		return BranchHandoff{}, gittransport.ErrNoBranch
 	}
 	state := service.HandoffState{Base: c.target.head.Commit}
 	if c.target.key() != "" {
@@ -425,21 +429,42 @@ func (c HandoffChange) save(
 		cancel()
 	}
 	if c.review != "" && c.review != c.target.review(c.revision, state.Tree) {
-		return service.Handoff{}, errors.New(
+		return BranchHandoff{}, errors.New(
 			"checkout, branch, commit or working tree changed, review the handoff again",
 		)
 	}
 	if err := c.target.check(ctx); err != nil {
-		return service.Handoff{}, err
+		return BranchHandoff{}, err
 	}
 	h, err := state.Replace(ctx, db, c.target.binding(), c.revision, c.text)
 	if err != nil {
-		return service.Handoff{}, err
+		return BranchHandoff{}, err
 	}
-	if c.target.key() != "" {
-		if err = consumeHandoffReminder(prefs, c.target.key()); err != nil {
-			return h, fmt.Errorf("handoff saved but reminder remains: %w", err)
-		}
+	status := "cleared"
+	if c.text != nil {
+		status = statusSaved
 	}
-	return h, nil
+	if c.revision == h.Revision {
+		status = "unchanged"
+	}
+	result := BranchHandoff{
+		Project:  w.Project,
+		Status:   status,
+		Revision: h.Revision,
+		Base:     h.Base,
+		Branch:   strings.TrimPrefix(c.target.head.Ref, "refs/heads/"),
+	}
+	if c.target.head.Ref == "" {
+		result.Warning = "Git metadata unavailable. This checkout handoff is unassigned to any branch."
+		result.Uncertain = true
+	} else if h.Text != "" && h.Tree == "" {
+		result.Warning = "Worktree comparison unavailable."
+		result.Uncertain = true
+	}
+	if c.target.key() != "" && consumeHandoffReminder(prefs, c.target.key()) != nil {
+		result.Warning = strings.TrimSpace(
+			"Reminder not confirmed. Choose Dismiss reminder in Branch handoff. " + result.Warning,
+		)
+	}
+	return result, nil
 }

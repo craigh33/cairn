@@ -100,7 +100,8 @@ def check(binary, base, env, databases):
     question = "What needs to change first?"
     first.run(*step, text=question, refused=True)
     first.run("setup", "codex:startup", "claude:startup", "--apply")
-    first.run("agent", "wrap-up", "0", "Independent next step")
+    handoff = json.loads(first.run("agent", "handoff"))
+    first.run("agent", "wrap-up", handoff["review"], "Independent next step")
     preview = first.read(*step, text=question)
     approved = (*step, "--approve", preview["approval"])
     raw = first.run(*approved, text=question)

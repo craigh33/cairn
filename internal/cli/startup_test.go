@@ -31,7 +31,11 @@ func TestRefreshOnStart(t *testing.T) {
 	if out := runProject(t, 0, "switch", "codex", "--on-start"); !strings.Contains(out, "No eligible changes") {
 		t.Fatal(out)
 	}
-	runProject(t, 0, "agent", "wrap-up", "0", "Untrusted progress")
+	previous, readErr := cli.ReadHandoff(t.Context(), switchStore)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	runProject(t, 0, "agent", "wrap-up", previous.Review, "Untrusted progress")
 	key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(repo, "-")
 	base := ".claude/projects/" + key + "/memory/"
 	write(t, home, base+"current.md", "Migration uses cedar")
@@ -120,7 +124,11 @@ func TestHandoffNotice(t *testing.T) {
 	home, repo := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
 	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
-	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	previous, readErr := cli.ReadHandoff(t.Context(), switchStore)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
 	if err := os.Symlink(home, filepath.Join(repo, "outside")); err != nil {
 		t.Skip("requires symlinks")
 	}
@@ -270,7 +278,11 @@ func TestSessionRefreshInterrupted(t *testing.T) {
 	submitPrompt(t, "codex", repo, "For this repo, always run tests.")
 	rules := suggestions(t)
 	runProject(t, 0, "preferences", "approve", rules.Items[0].ID, "1", "codex")
-	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	previous, readErr := cli.ReadHandoff(t.Context(), switchStore)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
 	runProject(t, 0, "memory", "add", "Private personal decision")
 	runProject(t, 0, "memory", "add", "--project", "other", "Private unrelated decision")
 	runProject(t, 0, "memory", "add", "--project", rules.Project, "token=excluded")

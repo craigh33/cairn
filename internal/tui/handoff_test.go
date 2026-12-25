@@ -13,6 +13,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -81,6 +82,33 @@ func TestReviewHandoff(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.show("› Review and save")
 	s.press(tea.KeyEnter)
+	fixture(t, repo, "docs.md", "During the draft")
+	s.complete(s.press('y'))
+	s.show("working tree changed")
+	s.press(tea.KeyDown)
+	s.show("› Refresh branch")
+	for _, branch := range []string{"other", "feature/docs"} {
+		args := []string{"checkout", "--quiet", branch}
+		if branch == "other" {
+			args = []string{"checkout", "--quiet", "-b", branch}
+		}
+		cmd := exec.CommandContext(t.Context(), git, args...)
+		cmd.Env = []string{"HOME=" + home, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
+		if data, e := cmd.CombinedOutput(); e != nil {
+			t.Fatal(e, string(data))
+		}
+		s.complete(s.press(tea.KeyEnter))
+		if branch == "other" {
+			s.show("Return to the original checkout")
+			s.show("› Refresh branch")
+		}
+	}
+	s.show("› Review and save")
+	s.press(tea.KeyEnter)
+	s.show("› Cancel")
+	s.show("Keep the index")
+	s.show("Check links")
+	s.show("Review the examples")
 	s.press(tea.KeyRight)
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Branch handoff saved")
@@ -168,6 +196,21 @@ func TestInspectHandoff(t *testing.T) {
 	s.show(h.Text)
 	s.press(tea.KeyEsc)
 	s.show("› Review earlier handoff")
+	s.press(tea.KeyDown)
+	s.show("› Clear earlier handoff")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Keep all branch handoffs")
+	s.show(h.Text)
+	s.show("› Cancel")
+	s.press(tea.KeyEnter)
+	s.complete(s.press(tea.KeyEnter))
+	s.show(h.Text)
+	s.complete(s.press('y'))
+	s.show("Earlier handoff cleared")
+	if current, readErr := importStore(t).Handoff(t.Context(), string(key)); readErr != nil ||
+		current.Text != "" || current.Revision != 2 {
+		t.Fatal(current, readErr)
+	}
 }
 
 func TestDismissReminder(t *testing.T) {
@@ -231,6 +274,35 @@ func TestDismissReminder(t *testing.T) {
 	s.show("› Branch handoff")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("› Write a handoff")
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.model.Update(tea.PasteMsg{Content: "Check the release"})
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyEnter)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := filesystem.TryLock(prefs.PrivateDir, "handoff-reminder.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('y'))
+	if err = lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s.show("Branch handoff saved")
+	s.show("Dismiss reminder")
+	s.show("Review wrap-up reminder")
+	for range 6 {
+		s.press(tea.KeyDown)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("› View handoff")
+	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.show("› Dismiss reminder")
 	s.press(tea.KeyEnter)

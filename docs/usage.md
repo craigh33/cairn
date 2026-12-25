@@ -409,12 +409,12 @@ Enable **m** for both clients in the same checkout. Use **s** instead for automa
 To wrap up directly in Cairn, open **Local → Branch handoff** in the approved checkout. You can also reach it from **Settings → Branch handoff**.
 
 1. Check the branch and choose **Write a handoff**. Press **Enter** to edit each field and again to finish it. Only **Next step** is required. Keep the last decision, remaining work and next step to a combined 2,048 bytes, including labels.
-2. Choose **Review and save**. Check the branch, commit and wording, then select **Apply**. **Esc** cancels the review. Leaving the draft keeps any previous handoff.
+2. Choose **Review and save**. Check the branch, commit and wording, then select **Apply**. **Esc** cancels the review. If the working tree changes, **Refresh branch** keeps the draft on the same branch for another review. Leaving the draft keeps any previous handoff.
 3. Return to that checkout and branch to **View handoff**, **Replace handoff** or **Clear handoff**. Switching to a hotfix leaves your feature’s next step intact. A clone or linked worktree has its own access and handoffs.
 
-Cairn saves a private summary, the base commit and, when possible, a fingerprint of the working tree. If the handoff is stale or the comparison is unavailable, check the current files before resuming. Choose **Refresh branch** after switching branches. A detached HEAD, a renamed branch or missing Git metadata cannot identify an earlier branch’s handoff. Use **Review earlier handoff** to inspect a pre-upgrade summary separately. Keep lasting decisions as memories.
+Cairn saves a private summary, the base commit and, when possible, a fingerprint of the working tree. If the handoff is stale or the comparison is unavailable, check the current files before resuming. Choose **Refresh branch** after switching branches. A detached HEAD, a renamed branch or missing Git metadata cannot identify an earlier branch’s handoff. Use **Review earlier handoff** to inspect a pre-upgrade summary separately. **Clear earlier handoff** removes that summary after confirmation and leaves branch handoffs alone. Keep lasting decisions as memories.
 
-To opt in to a reminder after closing a Claude Code or Codex session, enable startup first. Preview `cairn handoff reminders claude on` or `cairn handoff reminders codex on`, then repeat with `--approve CODE`. Use `off` to stop reminders. Check hook trust in the client. **Needs attention → Branch handoff** lets you draft a summary or **Dismiss reminder**. Closing a session never replaces an approved summary. For clients without a session-end hook, use the explicit wrap-up command or the menu.
+To opt in to a reminder after closing a Claude Code or Codex session, enable startup first. Preview `cairn handoff reminders claude on` or `cairn handoff reminders codex on`, then repeat with `--approve CODE`. Use `off` to stop reminders. Check hook trust in the client. **Needs attention → Branch handoff** lets you draft a summary or **Dismiss reminder**. If a handoff was saved but the reminder could not be cleared, choose **Dismiss reminder**. Closing a session never replaces an approved summary. For clients without a session-end hook, use the explicit wrap-up command or the menu.
 
 Startup refreshes the active project’s portable notes and enabled Claude topics. It can send approved preferences, a handoff notice and a search hint. This project hook leaves notes and handoffs for explicit requests. [Provider sync](#sync-to-your-providers) has its own user hook. Cairn reads no transcript. If you see **Cairn refresh incomplete**, run `cairn sync` for a full refresh and check **x** on Overview. Existing memories remain searchable.
 
@@ -512,7 +512,7 @@ Keep private text out of shell history, process listings and logs. Use the lates
 | Correct a search result | `cairn agent correct ID REVISION 'replacement'` |
 | Check the current handoff | `cairn agent handoff` returns a `review` value for the current checkout, branch, commit, revision and working tree when available. |
 | Save or replace a handoff | `cairn agent wrap-up -- REVIEW 'Migration drafted. Next run integration tests.'` with that value. |
-| Clear it | `cairn agent clear-handoff REVIEW`. Older scripts can still pass a numeric revision to either command. A number alone checks only the revision on the active branch. |
+| Clear it | `cairn agent clear-handoff REVIEW`. On a branch, both commands require the complete review value. Update older scripts that pass a revision number. |
 | Review preferences | `cairn preferences list` shows recipients and a revision for the whole list. |
 | Choose recipients | `cairn preferences approve ID REVISION codex,antigravity` requires startup access for both. |
 | Replace an approved rule | `cairn preferences replace APPROVED_ID REVISION SUGGESTION_ID` retains the recipients. |

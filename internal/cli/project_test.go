@@ -45,7 +45,11 @@ func TestProjectBinding(t *testing.T) {
 		t.Fatal(got)
 	}
 	runProject(t, 0, "setup", "codex:capture", "--apply")
-	runProject(t, 0, "agent", "wrap-up", "0", "Private handoff")
+	previous, readErr := cli.ReadHandoff(t.Context(), switchStore)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private handoff")
 	runProject(t, 0, "memory", "add", "--project", "garden", "Portable decision")
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
 	root := filepath.Join(home, ".cairn")
@@ -109,7 +113,11 @@ func TestProjectReapproval(t *testing.T) {
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
 	approvedSource(t, "project", "bind", "garden")
 	runProject(t, 0, "setup", "codex:capture", "--apply")
-	runProject(t, 0, "agent", "wrap-up", "0", "Private handoff")
+	previous, readErr := cli.ReadHandoff(t.Context(), switchStore)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private handoff")
 	cancelled, err := cli.PrepareProjectBinding(t.Context(), "undo", "")
 	if err != nil || !projectStatus(t).Access {
 		t.Fatal("preview disabled access", err)

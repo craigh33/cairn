@@ -407,6 +407,13 @@ func TestThreadImportReview(t *testing.T) {
 	if _, err = selected.Review(ctx, prefs, testStore); err == nil {
 		t.Fatal("followed link")
 	}
+	t.Run("profile alias", func(t *testing.T) {
+		target := noteFile(t, home, "profile-data/discussion.json", string(raw))
+		if err := os.Symlink(filepath.Dir(target), filepath.Join(home, ".claude")); err != nil {
+			t.Fatal(err)
+		}
+		transferCommand(t, 1, "", "import", "--file", target)
+	})
 }
 
 func TestThreadImportBranch(t *testing.T) {

@@ -91,7 +91,11 @@ func TestSwitchAntigravityMemory(t *testing.T) {
 		t.Fatal(out)
 	}
 	runProject(t, 0, "agent", "remember", "Private memory")
-	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	previous, readErr := cli.ReadHandoff(t.Context(), switchStore)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
 	if !strings.Contains(runProject(t, 0, "agent", "search", "memory"), "Private memory") {
 		t.Fatal("recall failed")
 	}
@@ -146,7 +150,11 @@ func TestAntigravityHook(t *testing.T) {
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['antigravity']\n")
 	runRefresh(t)
 	runProject(t, 0, "switch", gravity, "--capture", "--apply")
-	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	previous, readErr := cli.ReadHandoff(t.Context(), switchStore)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
 	approvedSource(t, "project", "separate")
 	if projectStatus(t).Access {
 		t.Fatal("separate project inherited access")
@@ -172,7 +180,11 @@ func TestSwitchAntigravityScope(t *testing.T) {
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['antigravity']\n")
 	runRefresh(t)
 	runProject(t, 0, "switch", gravity, "--capture", "--apply")
-	runProject(t, 0, "agent", "wrap-up", "0", "Synthetic")
+	previous, readErr := cli.ReadHandoff(t.Context(), switchStore)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	runProject(t, 0, "agent", "wrap-up", previous.Review, "Synthetic")
 	for _, fields := range []map[string]any{
 		{"hookEventName": "PostInvocation"}, {"cwd": home}, {"cwd": ""}, {"workspacePaths": []string{repo, home}},
 		{"workspacePaths": []string{home}}, {"workspacePaths": nil}, {"rootConversationId": "another"}, {"rootConversationId": nil},

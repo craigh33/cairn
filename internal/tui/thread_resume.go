@@ -213,7 +213,7 @@ func (m *Model) reviewThreadReply() tea.Cmd {
 				ui.status = "Reply already saved"
 				return
 			}
-			if plan.Project != current.Project || plan.Revision != current.Revision+1 {
+			if plan.Project != current.Project || plan.AnchorID != current.Turns[anchor-1].ID {
 				ui.status = "Discussion changed · Reopen before saving"
 				return
 			}

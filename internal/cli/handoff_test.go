@@ -1,8 +1,10 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -91,9 +94,13 @@ func TestReadHandoff(t *testing.T) {
 		base := sourceGit(t, repo, "rev-parse", "HEAD")
 		write(t, repo, "private.txt", "dirty")
 		const next = "Run feature checks"
-		execute(t, testStore, 0, "agent", "wrap-up", "0", next)
 		ctx := t.Context()
 		v, err := cli.ReadHandoff(ctx, testStore)
+		if err != nil {
+			t.Fatal(err)
+		}
+		execute(t, testStore, 0, "agent", "wrap-up", v.Review, next)
+		v, err = cli.ReadHandoff(ctx, testStore)
 		if err != nil || v.Text != next || v.Branch != "feature/active" || v.Base != base || v.Warning != "" ||
 			v.Revision != 1 {
 			t.Fatal(v, err)
@@ -104,16 +111,15 @@ func TestReadHandoff(t *testing.T) {
 			strings.Contains(raw, v.Branch) || strings.Contains(raw, home) {
 			t.Fatal(raw)
 		}
-		write(t, repo, "private.txt", "again")
-		raw = execute(t, testStore, 0, "agent", "session-start", "codex")
-		if !strings.Contains(raw, "stale") || strings.Contains(raw, "private.txt") || strings.Contains(raw, next) {
-			t.Fatal(raw)
-		}
 		sourceGit(t, repo, "checkout", "-b", "hotfix")
 		if got := execute(t, testStore, 0, "agent", "session-start", "codex"); strings.Contains(got, "handoff") {
 			t.Fatal(got)
 		}
-		execute(t, testStore, 0, "agent", "wrap-up", "0", "Run hotfix checks")
+		v, err = cli.ReadHandoff(ctx, testStore)
+		if err != nil {
+			t.Fatal(err)
+		}
+		execute(t, testStore, 0, "agent", "wrap-up", v.Review, "Run hotfix checks")
 		sourceGit(t, repo, "checkout", "feature/active")
 		sourceGit(t, repo, "commit", "--allow-empty", "-m", "change")
 		v, err = cli.ReadHandoff(ctx, testStore)
@@ -121,7 +127,7 @@ func TestReadHandoff(t *testing.T) {
 			!strings.Contains(v.Warning, "commit changed") {
 			t.Fatal(v, err)
 		}
-		execute(t, testStore, 0, "agent", "clear-handoff", "1")
+		execute(t, testStore, 0, "agent", "clear-handoff", v.Review)
 		execute(t, testStore, 1, "agent", "wrap-up", "1", "Stale draft")
 		sourceGit(t, repo, "checkout", "hotfix")
 		got := execute(t, testStore, 0, "agent", "handoff")
@@ -157,7 +163,14 @@ func TestHandoffReview(t *testing.T) {
 	runProject(t, 1, "agent", "wrap-up", current.Review, "Stale edit")
 	write(t, repo, "task.md", "new work")
 	sourceGit(t, repo, "checkout", "-b", "hotfix")
-	runProject(t, 0, "agent", "wrap-up", "0", "Hotfix step")
+	runProject(t, 1, "agent", "wrap-up", "0", "Wrong branch")
+	hotfix, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "wrap-up", hotfix.Review, "Hotfix step")
+	runProject(t, 1, "agent", "clear-handoff", "1")
+	runProject(t, 1, "agent", "wrap-up", "1", "Wrong branch")
 	runProject(t, 1, "agent", "clear-handoff", current.Review)
 	runProject(t, 1, "agent", "wrap-up", current.Review, "Wrong branch")
 	if got := runProject(t, 0, "agent", "handoff"); !strings.Contains(got, "Hotfix step") {
@@ -183,11 +196,75 @@ func TestHandoffReview(t *testing.T) {
 	runProject(t, 0, "agent", "clear-handoff", renewed.Review)
 }
 
+func TestHandoffSave(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	args := []string{"handoff", "reminders", "codex", "on"}
+	_, code, _ := strings.Cut(runProject(t, 0, args...), "--approve ")
+	runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)
+	event, err := json.Marshal(map[string]string{"cwd": repo, "hook_event_name": "SessionEnd"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	var output bytes.Buffer
+	cmd := cli.Command("test", &output, &output, nil, nil)
+	cmd.SetArgs([]string{"agent", "session-end", "codex"})
+	cmd.SetIn(bytes.NewReader(event))
+	if err = cmd.ExecuteContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	prefs, err := config.ReadSettings("")
+	if err != nil || !cli.HandoffReminder(ctx, prefs) {
+		t.Fatal("missing reminder", err)
+	}
+	key, err := cli.HandoffKey(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := filesystem.TryLock(prefs.PrivateDir, "handoff-reminder.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"saved", "cleared"} {
+		v, readErr := cli.ReadHandoff(ctx, switchStore)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		change := []string{"agent", "clear-handoff", v.Review}
+		if want == "saved" {
+			change = []string{"agent", "wrap-up", v.Review, "Next step"}
+		}
+		raw := runProject(t, 0, change...)
+		var got cli.BranchHandoff
+		if err = json.Unmarshal([]byte(raw), &got); err != nil || got.Status != want ||
+			got.Revision != v.Revision+1 || !strings.Contains(got.Warning, "Dismiss reminder") {
+			t.Fatal(got, err)
+		}
+	}
+	if err = lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !cli.HandoffReminder(ctx, prefs) || cli.DismissHandoffReminder(ctx, prefs, key) != nil ||
+		cli.HandoffReminder(ctx, prefs) {
+		t.Fatal("could not dismiss reminder independently")
+	}
+	v, err := cli.ReadHandoff(ctx, switchStore)
+	if err != nil || v.Revision != 2 || v.Text != "" {
+		t.Fatal(v, err)
+	}
+}
+
 func TestHandoffChange(t *testing.T) {
 	home, repo := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
 	runProject(t, 0, "switch", "codex", "--with-memory", "--apply")
-	runProject(t, 0, "agent", "wrap-up", "0", "Old step")
+	before, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "wrap-up", before.Review, "Old step")
 	ctx := t.Context()
 	v, err := cli.ReadHandoff(ctx, switchStore)
 	if err != nil {
@@ -206,11 +283,11 @@ func TestHandoffChange(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if change.Apply(cancelled, switchStore) == nil {
+	if _, err = change.Apply(cancelled, switchStore); err == nil {
 		t.Fatal("applied cancelled change")
 	}
 	write(t, repo, "drift", "changed")
-	if change.Apply(ctx, switchStore) == nil {
+	if _, err = change.Apply(ctx, switchStore); err == nil {
 		t.Fatal("applied after a tree change")
 	}
 	if err = os.Remove(filepath.Join(repo, "drift")); err != nil {
@@ -220,21 +297,20 @@ func TestHandoffChange(t *testing.T) {
 		sourceGit(t, repo, "checkout", "-b", "replacement")
 		return switchStore(ctx, cfg)
 	}
-	if change.Apply(ctx, interrupted) == nil {
+	if _, err = change.Apply(ctx, interrupted); err == nil {
 		t.Fatal("applied on another branch")
 	}
 	sourceGit(t, repo, "checkout", "main")
-	if err = change.Apply(ctx, switchStore); err != nil {
+	if _, err = change.Apply(ctx, switchStore); err != nil {
 		t.Fatal(err)
 	}
-	if change.Apply(ctx, switchStore) == nil {
+	if _, err = change.Apply(ctx, switchStore); err == nil {
 		t.Fatal("reused stale review")
 	}
 	got := runProject(t, 0, "agent", "handoff")
-	for _, part := range []string{draft.Decision, draft.Remaining, draft.Next} {
-		if !strings.Contains(got, part) {
-			t.Fatal(got)
-		}
+	if !strings.Contains(got, draft.Decision) || !strings.Contains(got, draft.Remaining) ||
+		!strings.Contains(got, draft.Next) {
+		t.Fatal(got)
 	}
 	v, err = cli.ReadHandoff(ctx, switchStore)
 	if err != nil {
@@ -245,19 +321,19 @@ func TestHandoffChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	runProject(t, 0, "agent", "disconnect")
-	if removal.Apply(ctx, switchStore) == nil {
+	if _, err = removal.Apply(ctx, switchStore); err == nil {
 		t.Fatal("cleared a disconnected handoff")
 	}
 	runProject(t, 0, "switch", "codex", "--with-memory", "--apply")
 	if key, keyErr := cli.HandoffKey(ctx); keyErr != nil || key != v.Key() {
 		t.Fatal("handoff key changed after reconnect", keyErr)
 	}
-	if removal.Apply(ctx, switchStore) == nil {
+	if _, err = removal.Apply(ctx, switchStore); err == nil {
 		t.Fatal("reused a review after reconnect")
 	}
 }
 
-func TestReadLegacyHandoff(t *testing.T) {
+func TestEarlierHandoffRead(t *testing.T) {
 	home, _ := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
 	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
@@ -291,33 +367,65 @@ func TestReadLegacyHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err := cli.ReadHandoff(ctx, switchStore)
-	if err != nil || v.Text != "" || !v.HasLegacy || v.Revision != 0 {
+	if err != nil || v.Text != "" || len(v.Earlier) != 3 || v.Revision != 0 {
 		t.Fatal(v, err)
 	}
-	original, err := v.ReadLegacyHandoff(ctx, switchStore)
-	if err != nil || !strings.Contains(original, "Earlier progress") ||
-		!strings.Contains(original, "Original progress") ||
-		!strings.Contains(original, "Unassigned progress") {
-		t.Fatal(original, err)
+	for i, want := range []string{"Earlier progress", "Original progress", "Unassigned progress"} {
+		if got, readErr := v.Earlier[i].Read(ctx, switchStore); readErr != nil || got != want {
+			t.Fatal(got, readErr)
+		}
 	}
 	if strings.Contains(runProject(t, 0, "agent", "session-start", "codex"), "handoff") ||
 		strings.Contains(runProject(t, 0, "agent", "handoff"), "progress") {
 		t.Fatal("disclosed an unassigned handoff")
 	}
 	runProject(t, 0, "agent", "disconnect")
-	if text, readErr := v.ReadLegacyHandoff(ctx, switchStore); readErr == nil || text != "" {
+	if text, readErr := v.Earlier[0].Read(ctx, switchStore); readErr == nil || text != "" {
 		t.Fatal("legacy review after disconnect")
 	}
 	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
-	if text, readErr := v.ReadLegacyHandoff(ctx, switchStore); readErr == nil || text != "" {
+	if text, readErr := v.Earlier[0].Read(ctx, switchStore); readErr == nil || text != "" {
 		t.Fatal("reused a legacy review after reconnect")
 	}
+	if v.Earlier[0].Clear(ctx, switchStore) == nil {
+		t.Fatal("cleared earlier handoff after reconnect")
+	}
+}
+
+func TestEarlierHandoffClear(t *testing.T) {
+	home, _ := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	ctx := t.Context()
+	t.Run("unassigned", func(t *testing.T) {
+		t.Setenv("PATH", "")
+		runProject(t, 0, "agent", "wrap-up", "0", "Unassigned progress")
+	})
+	v, err := cli.ReadHandoff(ctx, switchStore)
+	if err != nil || len(v.Earlier) != 1 {
+		t.Fatal(v, err)
+	}
+	runProject(t, 0, "agent", "wrap-up", v.Review, "Current branch")
+	t.Run("changed", func(t *testing.T) {
+		t.Setenv("PATH", "")
+		runProject(t, 0, "agent", "wrap-up", "1", "Changed progress")
+	})
+	if v.Earlier[0].Clear(ctx, switchStore) == nil {
+		t.Fatal("cleared a newer revision")
+	}
 	v, err = cli.ReadHandoff(ctx, switchStore)
-	if err != nil {
+	if err != nil || len(v.Earlier) != 1 {
+		t.Fatal(v, err)
+	}
+	if text, readErr := v.Earlier[0].Read(ctx, switchStore); readErr != nil || text != "Changed progress" {
+		t.Fatal(text, readErr)
+	}
+	if err = v.Earlier[0].Clear(ctx, switchStore); err != nil {
 		t.Fatal(err)
 	}
-	if text, readErr := v.ReadLegacyHandoff(ctx, switchStore); readErr != nil || text != original {
-		t.Fatal(text, readErr)
+	v, err = cli.ReadHandoff(ctx, switchStore)
+	if err != nil || len(v.Earlier) != 0 || v.Text != "Current branch" || v.Revision != 1 {
+		t.Fatal(v, err)
 	}
 }
 
@@ -325,11 +433,26 @@ func TestHandoffKey(t *testing.T) {
 	home, repo := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
 	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
-	runProject(t, 0, "agent", "wrap-up", "0", "Private step")
+	before, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "wrap-up", before.Review, "Private step")
 	ctx := t.Context()
 	key, err := cli.HandoffKey(ctx)
 	if err != nil || key == "" {
 		t.Fatal(err)
+	}
+	expired, cancel := context.WithTimeout(ctx, 0)
+	cancel()
+	if _, err = cli.HandoffKey(expired); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("ignored the checkout lookup deadline", err)
+	}
+	write(t, repo, "private.txt", "new work")
+	raw := runProject(t, 0, "agent", "session-start", "codex")
+	if !strings.Contains(raw, "stale") || strings.Contains(raw, "private.txt") ||
+		strings.Contains(raw, "Private step") {
+		t.Fatal(raw)
 	}
 	sourceGit(t, repo, "branch", "-m", "renamed")
 	if next, keyErr := cli.HandoffKey(ctx); keyErr != nil || next == key || next == "" {

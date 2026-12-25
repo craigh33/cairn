@@ -65,10 +65,17 @@ type projectGrant struct {
 	access   []byte
 }
 
+func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
+	return w.grantContext(context.Background(), prefs)
+}
+
 // Only machine-local receipts depend on the directory identity and storage.
 // The library can still be absent when the user first connects a project.
-func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
-	identity, err := gittransport.Checkout(context.Background(), w.Repo)
+func (w Workspace) grantContext(ctx context.Context, prefs config.Settings) (projectGrant, error) {
+	identity, err := gittransport.Checkout(ctx, w.Repo)
+	if ctx.Err() != nil {
+		return projectGrant{}, ctx.Err()
+	}
 	if err != nil {
 		return projectGrant{}, err
 	}

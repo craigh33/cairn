@@ -19,14 +19,25 @@ const (
 
 func (m *Model) openHandoff() tea.Cmd {
 	open, prefs := m.open, m.prefs
+	draft, prior := m.page == handoffDraft, m.handoff
 	return m.run("Checking branch handoff", false, func(ctx context.Context) result {
 		view, err := cli.ReadHandoff(ctx, open)
 		if err != nil {
 			return result{apply: func(ui *Model) { ui.show(handoffPage, err.Error()) }}
 		}
+		if draft && (prior.Key() == "" || view.Key() != prior.Key() || view.Project != prior.Project) {
+			return result{
+				apply: func(ui *Model) { ui.status = "Return to the original checkout and branch to refresh this draft" },
+			}
+		}
 		reminder := cli.HandoffReminder(ctx, prefs)
 		return result{apply: func(ui *Model) {
 			ui.handoff, ui.handoffReminder = view, reminder
+			if draft {
+				ui.pos = max(0, ui.pos-1)
+				ui.status = "Draft kept · Review and save to confirm"
+				return
+			}
 			ui.goTo(handoffPage)
 		}}
 	})
@@ -64,7 +75,7 @@ func (m *Model) handoffRows() []row {
 			row{
 				label: "View handoff",
 				hint:  "Check the saved commit and next step",
-				open:  func() tea.Cmd { return m.inspectHandoff(false) },
+				open:  m.inspectHandoff,
 			},
 		)
 	}
@@ -89,13 +100,14 @@ func (m *Model) handoffRows() []row {
 			)
 		}
 	}
-	if v.HasLegacy {
+	for _, item := range v.Earlier {
 		rows = append(
 			rows,
+			row{label: legacyHandoff, hint: item.Label, open: func() tea.Cmd { return m.earlierHandoff(item, false) }},
 			row{
-				label: legacyHandoff,
-				hint:  "No branch assigned",
-				open:  func() tea.Cmd { return m.inspectHandoff(true) },
+				label: "Clear earlier handoff",
+				hint:  item.Label,
+				open:  func() tea.Cmd { return m.earlierHandoff(item, true) },
 			},
 		)
 	}
@@ -106,7 +118,7 @@ func (m *Model) handoffRows() []row {
 	return rows
 }
 
-func (m *Model) inspectHandoff(legacy bool) tea.Cmd {
+func (m *Model) inspectHandoff() tea.Cmd {
 	open, prior := m.open, m.handoff
 	return m.run("Reading private handoff", false, func(ctx context.Context) result {
 		v, err := cli.ReadHandoff(ctx, open)
@@ -116,7 +128,6 @@ func (m *Model) inspectHandoff(legacy bool) tea.Cmd {
 		if v.Key() != prior.Key() || v.Project != prior.Project {
 			return result{apply: func(ui *Model) { ui.status = "Checkout or branch changed · Choose Refresh branch" }}
 		}
-		title := handoffPage
 		body := fmt.Sprintf(
 			"Branch · %s\nSaved commit · %s\nCurrent commit · %s\n%s\n\n%s",
 			v.Branch,
@@ -125,17 +136,35 @@ func (m *Model) inspectHandoff(legacy bool) tea.Cmd {
 			v.Warning,
 			cmp.Or(v.Text, "No handoff saved"),
 		)
-		if legacy {
-			text, readErr := prior.ReadLegacyHandoff(ctx, open)
-			if readErr != nil {
-				return result{err: readErr}
-			}
-			title = legacyHandoff
-			body = "This summary has no confirmed branch. Check the files before using it.\n\n" + text
-		}
 		return result{apply: func(ui *Model) {
 			ui.handoff = v
-			ui.show(title, body)
+			ui.show(handoffPage, body)
+		}}
+	})
+}
+
+func (m *Model) earlierHandoff(item cli.EarlierHandoff, remove bool) tea.Cmd {
+	open := m.open
+	return m.run("Reading earlier handoff", false, func(ctx context.Context) result {
+		text, err := item.Read(ctx, open)
+		if err != nil {
+			return result{err: err}
+		}
+		return result{apply: func(ui *Model) {
+			body := item.Label + " · This summary has no confirmed branch.\n\n" + text
+			if !remove {
+				ui.show(legacyHandoff, body)
+				return
+			}
+			ui.ask("Clear earlier handoff?", "Keep all branch handoffs and other summaries.\n\n"+body, func() tea.Cmd {
+				ui.cancelPrompt()
+				return ui.run("Clearing earlier handoff", true, func(ctx context.Context) result {
+					if clearErr := item.Clear(ctx, open); clearErr != nil {
+						return result{err: clearErr}
+					}
+					return refreshed(ctx, "Earlier handoff cleared", cli.SyncReport{})
+				})
+			})
 		}}
 	})
 }
@@ -162,6 +191,7 @@ func (m *Model) draftRows() []row {
 	return append(
 		rows,
 		row{label: "Review and save", hint: "This branch only", open: func() tea.Cmd { return m.reviewHandoff(false) }},
+		row{label: "Refresh branch", hint: "Keep this draft and check the current files", open: m.openHandoff},
 	)
 }
 
@@ -180,11 +210,19 @@ func (m *Model) reviewHandoff(clearHandoff bool) tea.Cmd {
 		return nil
 	}
 	open := m.open
-	return m.ask(title, change.Summary(), func() tea.Cmd {
+	summary := change.Summary()
+	if m.handoff.Text != "" {
+		summary += "\n\nCurrent handoff\n" + m.handoff.Text
+	}
+	return m.ask(title, summary, func() tea.Cmd {
 		m.cancelPrompt()
 		return m.run("Updating branch handoff", true, func(ctx context.Context) result {
-			if applyErr := change.Apply(ctx, open); applyErr != nil {
+			saved, applyErr := change.Apply(ctx, open)
+			if applyErr != nil {
 				return result{err: applyErr}
+			}
+			if saved.Warning != "" {
+				message += " · " + saved.Warning
 			}
 			return refreshed(ctx, message, cli.SyncReport{})
 		})

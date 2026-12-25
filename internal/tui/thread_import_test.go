@@ -81,4 +81,9 @@ func TestReviewThreadImport(t *testing.T) {
 	if items, e := db.Threads(t.Context(), original.Project, "From file"); e != nil || len(items) != 0 {
 		t.Fatal("imported a changed file", e)
 	}
+	s.show("› Review and save")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("From file")
+	s.complete(s.press('y'))
+	s.show("Discussion saved")
 }

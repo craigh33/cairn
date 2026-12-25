@@ -124,6 +124,16 @@ func TestReviewThreadCopy(t *testing.T) {
 		t.Fatal("saved on cancel", err)
 	}
 	s.complete(s.press(tea.KeyEnter))
+	prior.Title, prior.Revision = "Updated in another session", prior.Revision+1
+	if err = db.SaveThread(t.Context(), prior, thread.Revision); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('y'))
+	s.show("review the reply again")
+	s.show("› Review and save reply")
+	s.complete(s.press(tea.KeyEnter))
+	s.show(question)
+	s.show("Keep both readers.")
 	s.complete(s.press('y'))
 	s.show("Reply saved")
 	saved, err := db.Thread(t.Context(), thread.Project, thread.ID)

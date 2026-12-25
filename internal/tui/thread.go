@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -330,36 +331,36 @@ func (m *Model) reviewThread(action, value string, turns []int) tea.Cmd {
 
 func (m *Model) applyThread(id, success string, apply func(context.Context, cli.OpenStore) error) tea.Cmd {
 	m.cancelPrompt()
-	if m.page == threadContinue {
-		m.returnPage()
-	}
-	if m.page == threadImportPage {
-		m.returnPage()
-		m.query = ""
-	} else {
+	draft := m.page == threadContinue || m.page == threadImportPage
+	if !draft {
 		m.returnPage()
 		m.returnPage()
 	}
-	open, query := m.open, m.query
-	m.discussions = threadState{project: m.discussions.project}
-	m.pos = 0
+	open, query, expected := m.open, m.query, m.discussions.project
 	return m.run("Applying discussion change", true, func(ctx context.Context) result {
 		err := apply(ctx, open)
 		project, items, readErr := cli.ProjectThreads(ctx, open, query)
+		if err != nil && draft && readErr == nil && expected == project {
+			return result{err: err}
+		}
 		return result{apply: func(ui *Model) {
-			if readErr == nil && ui.discussions.project != project {
+			switch ui.page {
+			case threadContinue:
+				ui.returnPage()
+				ui.returnPage()
+				fallthrough
+			case threadImportPage:
+				ui.returnPage()
+				ui.query = query
+			}
+			ui.discussions = threadState{project: expected, list: items}
+			if readErr == nil && expected != project {
 				ui.leaveThread()
 				ui.status = threadChanged
 				return
 			}
-			ui.discussions.list = items
 			ui.status = success
-			for i, item := range items {
-				if item.ID == id {
-					ui.pos = i
-					break
-				}
-			}
+			ui.pos = max(0, slices.IndexFunc(items, func(item models.ThreadSummary) bool { return item.ID == id }))
 			if err != nil {
 				ui.status = err.Error()
 			}

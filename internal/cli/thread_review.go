@@ -299,7 +299,11 @@ func (p *ThreadPlan) prepareExport(w Workspace, prefs config.Settings) error {
 	if !models.ValidName(name) || !strings.HasSuffix(name, ".json") {
 		return errors.New("choose a new .json file")
 	}
-	dir, err := canonical(filepath.Dir(path))
+	absolute, err := filepath.Abs(path)
+	if err != nil || !outsideAgentProfiles(absolute, w.Root, w.Repo, prefs.PrivateDir) {
+		return errors.New("export outside agent profiles, the library, checkout and private state directory")
+	}
+	dir, err := canonical(filepath.Dir(absolute))
 	if err != nil {
 		return err
 	}

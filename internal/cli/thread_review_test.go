@@ -137,6 +137,36 @@ func TestPrepareExport(t *testing.T) {
 	})
 }
 
+func TestPrepareExportProfile(t *testing.T) {
+	home := privateHome(t)
+	thread, _ := resumeDiscussion(t, home)
+	ctx := t.Context()
+	request := cli.ThreadAction{Project: thread.Project, ID: thread.ID, Revision: thread.Revision, Action: "export"}
+	profile := filepath.Join(home, "profile-data")
+	nested := filepath.Join(home, ".claude")
+	for _, dir := range []string{profile, filepath.Join(home, "outside")} {
+		if err := os.MkdirAll(filepath.Join(dir, "subdir"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(profile, nested); err != nil {
+		t.Skip("requires symlinks")
+	}
+	if err := os.Symlink(filepath.Join(home, "outside"), filepath.Join(profile, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{".claude/subdir", "profile-data/subdir", ".claude/alias/subdir"} {
+		request.Value = filepath.Join(home, dir, "discussion.json")
+		if _, err := request.Review(ctx, testStore); err == nil {
+			t.Error("exported into a profile", dir)
+		}
+	}
+	request.Value = filepath.Join(home, "outside", "subdir", "discussion.json")
+	if _, err := request.Review(ctx, testStore); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPrepareDecision(t *testing.T) {
 	historyDrivers(t, func(t *testing.T, home string) {
 		thread, db := resumeDiscussion(t, home)

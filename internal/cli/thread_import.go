@@ -90,20 +90,23 @@ func readThreadExport(file string) ([]byte, error) {
 }
 
 func outsideAgentProfiles(file string, protected ...string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	profiles := []string{
+		"agents", codexTool, claudeTool, "gemini", antigravityTool, cursorTool, kiroTool, "opencode", "copilot",
+	}
+	protected = append(protected, os.Getenv("CODEX_HOME"), os.Getenv("CLAUDE_CONFIG_DIR"))
+	for _, name := range profiles {
+		protected = append(protected, filepath.Join(home, "."+name))
+	}
 	var roots []os.FileInfo
-	for _, home := range append(protected, os.Getenv("CODEX_HOME"), os.Getenv("CLAUDE_CONFIG_DIR")) {
-		if home == "" {
+	for _, path := range protected {
+		if path == "" {
 			continue
 		}
-		resolved, err := config.ResolvePath(home)
-		if err != nil {
-			return false
-		}
-		rel, err := filepath.Rel(resolved, file)
-		if err == nil && filepath.IsLocal(rel) {
-			return false
-		}
-		info, err := fs.Stat(os.DirFS(resolved), ".")
+		info, err := fs.Stat(os.DirFS(path), ".")
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -112,10 +115,7 @@ func outsideAgentProfiles(file string, protected ...string) bool {
 		}
 		roots = append(roots, info)
 	}
-	profiles := []string{
-		"agents", codexTool, claudeTool, "gemini", antigravityTool, cursorTool, kiroTool, "opencode", "copilot",
-	}
-	for dir := filepath.Dir(file); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+	for dir := filepath.Dir(file); ; dir = filepath.Dir(dir) {
 		name, hidden := strings.CutPrefix(strings.ToLower(filepath.Base(dir)), ".")
 		if hidden && slices.Contains(profiles, name) {
 			return false
@@ -124,8 +124,10 @@ func outsideAgentProfiles(file string, protected ...string) bool {
 		if err != nil || slices.ContainsFunc(roots, func(root os.FileInfo) bool { return os.SameFile(root, info) }) {
 			return false
 		}
+		if dir == filepath.Dir(dir) {
+			return true
+		}
 	}
-	return true
 }
 
 // Review binds this input, selection, checkout, project, private store and exact

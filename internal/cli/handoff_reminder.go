@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -43,7 +44,9 @@ func (w Workspace) reminderToken(prefs config.Settings, tool string) string {
 	return token
 }
 
-func reminderName(key string) string { return "handoff-" + digestJSON(key) + ".pending" }
+func reminderName(key, tool string) string {
+	return "handoff-" + digestJSON([2]string{key, tool}) + ".pending"
+}
 
 // HandoffReminder reports a consented session end in the active checkout and branch.
 func HandoffReminder(ctx context.Context, prefs config.Settings) bool {
@@ -60,7 +63,7 @@ func HandoffReminder(ctx context.Context, prefs config.Settings) bool {
 		if err != nil || key == "" {
 			return false
 		}
-		raw, _, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(reminderName(key), setupFileLimit)
+		raw, _, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(reminderName(key, tool), setupFileLimit)
 		if err == nil && string(raw) == token {
 			return true
 		}
@@ -81,17 +84,32 @@ func consumeHandoffReminder(prefs config.Settings, key string) error {
 	if key == "" {
 		return nil
 	}
-	name := reminderName(key)
-	raw, found, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(name, setupFileLimit)
-	if err != nil || !found || string(raw) == offDefault {
-		return err
+	files := filesystem.NewPlan(prefs.PrivateDir)
+	pending := map[string][]byte{}
+	for _, tool := range []string{claudeTool, codexTool} {
+		name := reminderName(key, tool)
+		raw, found, err := files.ReadLimit(name, setupFileLimit)
+		if err != nil {
+			return err
+		}
+		if found && string(raw) != offDefault {
+			pending[name] = raw
+		}
+	}
+	if len(pending) == 0 {
+		return nil
 	}
 	lock, err := filesystem.TryLock(prefs.PrivateDir, reminderLock)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	return filesystem.ReplacePrivate(prefs.PrivateDir, name, []byte(offDefault), raw)
+	for name, raw := range pending {
+		if err = filesystem.ReplacePrivate(prefs.PrivateDir, name, []byte(offDefault), raw); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func sessionEndCommand() *cobra.Command {
@@ -133,7 +151,7 @@ func recordSessionEnd(ctx context.Context, tool string, input io.Reader) {
 		return
 	}
 	defer lock.Close()
-	name := reminderName(key)
+	name := reminderName(key, tool)
 	prior, _, err := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(name, setupFileLimit)
 	if err != nil || string(prior) == token || ctx.Err() != nil || w.reminderToken(prefs, tool) != token {
 		return
@@ -175,7 +193,7 @@ func configureReminder(cmd *cobra.Command, tool, action, approval string) error 
 	if enabled && !w.hasStartup(prefs, tool, false) {
 		return errors.New("approve project startup for this agent first")
 	}
-	grant, err := w.grant(prefs)
+	grant, err := w.grantContext(cmd.Context(), prefs)
 	if err != nil {
 		return err
 	}
@@ -183,6 +201,10 @@ func configureReminder(cmd *cobra.Command, tool, action, approval string) error 
 	if err != nil {
 		return err
 	}
+	if err = p.plan.BindRoot(); err != nil {
+		return err
+	}
+	defer p.plan.Release()
 	captureOn := w.hasStartup(prefs, tool, true)
 	hook := hookFile(tool, captureOn, enabled)
 	old, _, err := p.plan.ReadLimit(hook.Path, setupFileLimit)
@@ -201,14 +223,12 @@ func configureReminder(cmd *cobra.Command, tool, action, approval string) error 
 		return err
 	}
 	code := digestJSON([]any{grant.access, tool, action, old, hook.Data, prior, managed})[:16]
-	data := []byte(offDefault)
-	detail := "Revoke reminders. Leave edited project files untouched."
-	if enabled {
-		detail = "Offer a private reminder after this agent exits. No transcript is read and no handoff is saved."
-		data = prior
-		if w.reminderToken(prefs, tool) == "" {
-			data = []byte(digestJSON([]any{grant.access, tool}) + " " + uuid.NewString())
-		}
+	data, detail := prior, "Offer a private reminder after this agent exits. No transcript is read and no handoff is saved."
+	switch {
+	case !enabled:
+		data, detail = []byte(offDefault), "Revoke reminders. Leave edited project files untouched."
+	case w.reminderToken(prefs, tool) == "":
+		data = []byte(digestJSON([]any{grant.access, tool}) + " " + uuid.NewString())
 	}
 	if approval == "" {
 		_, err = fmt.Fprintf(
@@ -230,7 +250,7 @@ func configureReminder(cmd *cobra.Command, tool, action, approval string) error 
 	if err = p.receipts.Add(models.File{Path: name, Data: data}, prior); err != nil {
 		return err
 	}
-	if err = p.Updates.Apply(); err != nil {
+	if err = p.plan.ApplyWithReceipts(filepath.Join(p.prefs.PrivateDir, "backups"), p.receipts); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(cmd.OutOrStdout(), "Session end reminders", action)

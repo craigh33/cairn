@@ -259,7 +259,8 @@ def preferences(options, source, target, base, observe=None, *, heading_seed=Non
     run("setup", f"{source}:capture", f"{target}:capture", "--apply")
     note, handoff, other_note, new_note = (secrets.token_hex(6) for _ in range(4))
     run("agent", "remember", "Private decision " + note)
-    run("agent", "wrap-up", "0", "Private summary " + handoff)
+    review = json.loads(run("agent", "handoff"))["review"]
+    run("agent", "wrap-up", review, "Private summary " + handoff)
 
     def rule_for(prefix):
         heading = preference_heading(prefix, source, heading_seed)
