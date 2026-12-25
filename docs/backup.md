@@ -99,14 +99,16 @@ If another client advances the working branch, inspect and reconcile its changes
 
 ### Review a backup on GitHub
 
-Sign in to GitHub.com with `gh auth login` and configure Git access to your dotfiles. Choose an existing base and a dedicated, unprotected working branch. The base can be protected.
+Sign in to GitHub.com with `gh auth login` and configure Git access to your dotfiles. Choose an existing base and a dedicated, unprotected working branch. The base can be protected. If Git rewrites the destination, use the exact GitHub HTTPS or SSH address and remove conflicting URL rules.
 
 ```sh
 cairn repo set --github me/dotfiles --base main --branch cairn
 cairn repo push --dry-run
 ```
 
-Review the changes to the working branch and the full diff against the base. Run the printed approval command to push and open a pull request. Further approved changes update the existing PR. Review decisions, checks and merging stay on GitHub. Use `--json` for the `pull_request` URL, head SHA, state and review decision.
+The preview lists paths added, changed or removed on the working branch and across the whole PR. Inspect the corresponding files in your local library for private content before running the printed approval command. It pushes and opens a pull request. Further approved changes update the existing PR. Review decisions, checks and merging stay on GitHub. Use `--json` for the `pull_request` URL, head SHA, state and review decision.
+
+Keep the branch and PR target unchanged during publication. Git push and GitHub PR updates are separate operations. If someone changes the target between checks, the push or PR may already exist. Inspect the head and base on GitHub before retrying. To switch back to branch-only backups, repeat `cairn repo set` without `--github`.
 
 Use `--base` or `--branch` on both preview and approval for a one-off change. If PR creation fails after the push, preview and approve again using the same branches. Cairn reuses the commit. After a merge, a deleted working branch can start again from the current base. For a closed, diverged or unexpectedly changed branch, inspect GitHub and choose a fresh branch.
 

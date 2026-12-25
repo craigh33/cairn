@@ -57,7 +57,7 @@ type Review struct {
 	URL          string `json:"url,omitempty"`
 	State        string `json:"state,omitempty"`
 	Decision     string `json:"decision,omitempty"`
-	repositoryID string
+	RepositoryID string `json:"repository_id"`
 }
 
 type ref struct {
@@ -160,7 +160,7 @@ func (r repository) review(repo, base, branch string) (Review, error) {
 	if r.DefaultBranchRef.Name == "" || strings.EqualFold(branch, r.DefaultBranchRef.Name) {
 		return Review{}, errors.New("choose a GitHub working branch distinct from the default branch")
 	}
-	review := Review{BaseSHA: r.Base.Target.OID, repositoryID: r.ID}
+	review := Review{BaseSHA: r.Base.Target.OID, RepositoryID: r.ID}
 	if r.Head != nil {
 		if !validSHA(r.Head.Target.OID) || r.Head.Rules == nil || r.Head.Rules.TotalCount == nil {
 			return Review{}, errors.New("cannot verify the GitHub working branch")
@@ -190,7 +190,7 @@ func (r *Review) match(list pulls, repo, base, branch string, states ...string) 
 		if open && pr.HeadRepository.ID == "" {
 			return errors.New("cannot identify the GitHub pull request source")
 		}
-		if pr.HeadRepository.ID != r.repositoryID || pr.HeadRefName != branch {
+		if pr.HeadRepository.ID != r.RepositoryID || pr.HeadRefName != branch {
 			continue
 		}
 		if pr.BaseRefName != base || r.State != "" {
@@ -218,12 +218,13 @@ func (r *Review) match(list pulls, repo, base, branch string, states ...string) 
 }
 
 // Open reuses or creates a pull request only for the approved pair of branch tips.
-func Open(ctx context.Context, repo, base, branch, head, expectedBase string) (Review, error) {
+func Open(ctx context.Context, repo, base, branch, head string, expected Review) (Review, error) {
 	before, err := Inspect(ctx, repo, base, branch)
 	if err != nil {
 		return Review{}, err
 	}
-	if head == "" || before.BaseSHA != expectedBase || before.HeadSHA != head {
+	if head == "" || before.RepositoryID != expected.RepositoryID || before.BaseSHA != expected.BaseSHA ||
+		before.HeadSHA != head {
 		return Review{}, errors.New("GitHub branch tips changed, review again")
 	}
 	switch before.State {
@@ -241,12 +242,12 @@ func Open(ctx context.Context, repo, base, branch, head, expectedBase string) (R
 	}
 
 	// GitHub accepts branch names, not expected tips. Recheck even if the creation response was lost.
-	result, createErr := query(ctx, openMutation, "repo="+before.repositoryID, "base="+base, "branch="+branch)
+	result, createErr := query(ctx, openMutation, "repo="+before.RepositoryID, "base="+base, "branch="+branch)
 	after, err := Inspect(ctx, repo, base, branch)
 	if err != nil {
 		return Review{}, fmt.Errorf("check GitHub before retrying, the pull request may exist: %w", err)
 	}
-	if after.repositoryID != before.repositoryID || after.BaseSHA != expectedBase || after.HeadSHA != head ||
+	if after.RepositoryID != before.RepositoryID || after.BaseSHA != expected.BaseSHA || after.HeadSHA != head ||
 		after.State != openState || after.PRHead != head {
 		return Review{}, errors.New("cannot confirm the pull request and reviewed tips, check GitHub before retrying")
 	}

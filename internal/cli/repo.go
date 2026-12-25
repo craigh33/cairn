@@ -30,10 +30,15 @@ type boundRepo struct {
 	backup.Binding
 
 	Storage string            `json:"storage"`
+	GitHub  string            `json:"github,omitempty"`
 	Heads   map[string]string `json:"heads,omitempty"`
 }
 
 func (b boundRepo) save(dir string, prior []byte) error {
+	// Older versions require remote and must reject review destinations.
+	if b.Review {
+		b.GitHub, b.Remote = b.Remote, ""
+	}
 	data, err := json.Marshal(b)
 	if err != nil {
 		return errors.New("cannot encode repository binding")
@@ -86,7 +91,7 @@ func setRepo(ctx context.Context, binding backup.Binding) error {
 	}
 	var prev boundRepo
 	if b.Review && json.Unmarshal(prior, &prev) == nil && prev.Review &&
-		b.Storage == prev.Storage && b.Remote == prev.Remote && b.Folder == prev.Folder {
+		b.Storage == prev.Storage && b.Remote == prev.GitHub && b.Folder == prev.Folder {
 		b.Heads = prev.Heads
 	}
 	return b.save(prefs.PrivateDir, prior)
@@ -101,7 +106,13 @@ func readRepo(prefs config.Settings) (boundRepo, []byte, error) {
 	if err != nil || !found {
 		return b, nil, errors.New("bind a backup with cairn repo set first")
 	}
-	if json.Unmarshal(data, &b) != nil || b.Validate() != nil {
+	if json.Unmarshal(data, &b) != nil || b.Review != (b.GitHub != "") || b.Review && b.Remote != "" {
+		return b, nil, errors.New("invalid local backup binding, review cairn repo set")
+	}
+	if b.Review {
+		b.Remote = b.GitHub
+	}
+	if b.Validate() != nil {
 		return b, nil, errors.New("invalid local backup binding, review cairn repo set")
 	}
 	key, err := prefs.GrantStorageID()
@@ -259,6 +270,7 @@ func (p *RepoPush) Summary() string {
 	}
 	out.WriteString("Anyone with repository access can read these files and their history.\n")
 	if p.Diff != nil {
+		out.WriteString("Only paths are shown. Inspect local file contents before approving.\n")
 		if !p.Empty() && !reflect.DeepEqual(p.BackupChanges, *p.Diff) {
 			out.WriteString("Working branch changes\n")
 			p.paths(&out, p.BackupChanges)
@@ -266,7 +278,7 @@ func (p *RepoPush) Summary() string {
 		if p.Diff.Empty() {
 			out.WriteString("No difference from base. No new pull request.")
 		} else {
-			out.WriteString("Pull request changes against " + p.Base + "\n")
+			out.WriteString("Pull request paths against " + p.Base + "\n")
 			p.paths(&out, *p.Diff)
 		}
 	} else {
@@ -347,12 +359,13 @@ func (p *RepoPush) finishReview(ctx context.Context, head string) error {
 	var err error
 	if before.State == prOpen || p.Diff.Empty() {
 		pr, err = github.Inspect(ctx, p.repository, b.Base, b.Branch)
-		if err == nil && (pr.HeadSHA != head || pr.BaseSHA != before.BaseSHA ||
-			before.State == prOpen && (pr.URL != before.URL || pr.State != prOpen || pr.PRHead != head)) {
+		if err == nil &&
+			(pr.RepositoryID != before.RepositoryID || pr.HeadSHA != head || pr.BaseSHA != before.BaseSHA ||
+				before.State == prOpen && (pr.URL != before.URL || pr.State != prOpen || pr.PRHead != head)) {
 			err = errors.New("branch or pull request changed")
 		}
 	} else {
-		pr, err = github.Open(ctx, p.repository, b.Base, b.Branch, head, before.BaseSHA)
+		pr, err = github.Open(ctx, p.repository, b.Base, b.Branch, head, *before)
 	}
 	if err != nil {
 		return fmt.Errorf("working branch published, check GitHub and preview again: %w", err)

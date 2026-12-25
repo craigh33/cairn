@@ -224,6 +224,7 @@ func TestOpen(t *testing.T) {
 		{"different number", plain, created, strings.Replace(open, "42", "43", 1), true},
 		{"missing branch", snapshot("null", nil, nil), "", "", true},
 		{"base changed", strings.Replace(plain, base, head, 1), "", "", true},
+		{"repository changed", strings.ReplaceAll(plain, "R1", "R2"), "", "", true},
 		{"head changed", strings.Replace(plain, head, base, 1), "", "", true},
 		{"base race", plain, created, strings.Replace(open, base, head, 1), true},
 		{"head race", plain, created, strings.Replace(open, head, base, 1), true},
@@ -234,7 +235,8 @@ func TestOpen(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := fakeGH(t, tc.before, tc.mutation, tc.after)
-			got, err := github.Open(t.Context(), repo, "main", branch, head, base)
+			expected := github.Review{RepositoryID: "R1", BaseSHA: base}
+			got, err := github.Open(t.Context(), repo, "main", branch, head, expected)
 			if tc.reject != (err != nil) || err != nil && strings.Contains(err.Error(), "private") {
 				t.Fatal(got, err)
 			}

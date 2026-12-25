@@ -185,6 +185,9 @@ func (g *checkout) send(ctx context.Context, commit string, verify func() error)
 	if commit == g.tips.Head {
 		return commit, nil
 	}
+	if err := g.reviewAddress(ctx); err != nil {
+		return "", err
+	}
 	if _, err := g.git(
 		ctx,
 		"push",

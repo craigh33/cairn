@@ -137,7 +137,26 @@ func (g *checkout) git(ctx context.Context, args ...string) ([]byte, error) {
 	return gittransport.Run(ctx, g.dir, g.protocol, nil, args...)
 }
 
+func (g *checkout) reviewAddress(ctx context.Context) error {
+	if !g.binding.Review || g.protocol == localProtocol {
+		return nil
+	}
+	for _, args := range [][]string{
+		{"remote", "get-url", "--all", g.address},
+		{"remote", "get-url", "--push", "--all", g.address},
+	} {
+		data, err := g.git(ctx, args...)
+		if err != nil || string(data) != g.address+"\n" {
+			return errors.New("cannot verify the reviewed destination, check Git URL rewrites and push URLs")
+		}
+	}
+	return nil
+}
+
 func (g *checkout) lookup(ctx context.Context) (Tips, error) {
+	if err := g.reviewAddress(ctx); err != nil {
+		return Tips{}, err
+	}
 	data, err := g.git(ctx, "ls-remote", "--heads", "--", g.address)
 	if err != nil {
 		return Tips{}, errors.New("cannot read backup branches, check Git access and retry")
@@ -165,6 +184,12 @@ func (g *checkout) load(ctx context.Context) error {
 	if _, err := g.git(ctx, "init", "--bare", "--template=", "."); err != nil {
 		return errors.New("cannot initialise a private backup workspace, check Git installation")
 	}
+	if g.binding.Review && g.protocol != localProtocol {
+		// Git can interpret a literal URL as a remote name. Resolve the exact argument used for transfers.
+		if _, err := g.git(ctx, "config", "--local", "remote."+g.address+".url", g.address); err != nil {
+			return errors.New("cannot configure the reviewed Git destination")
+		}
+	}
 	tips, err := g.lookup(ctx)
 	if err != nil {
 		return err
@@ -187,6 +212,9 @@ func (g *checkout) load(ctx context.Context) error {
 	depth := 1
 	if g.binding.Review && tip != tips.Base {
 		depth += maxReviewCommits
+	}
+	if err = g.reviewAddress(ctx); err != nil {
+		return err
 	}
 	if _, err = g.git(
 		ctx,

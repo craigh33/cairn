@@ -144,8 +144,13 @@ func TestBackupAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var b backup.Binding
-	if err = json.Unmarshal(data, &b); err != nil || !b.Review || b.Remote != "team/dotfiles" ||
+	var b struct {
+		backup.Binding
+
+		GitHub string `json:"github"`
+	}
+	if err = json.Unmarshal(data, &b); err != nil || !b.Review || b.GitHub != "team/dotfiles" ||
+		b.Remote != "" || b.Binding.Validate() == nil ||
 		b.Base != "main-team" || b.Branch != "cairn-review" || b.Folder != ".cairn" {
 		t.Fatal("wrong backup destination", b, err)
 	}
