@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"math"
 	"strings"
@@ -11,11 +12,23 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 )
 
-// Handoff is the latest short progress summary for one local checkout.
+// BranchHandoffPrefix separates versioned branch records from legacy plain text.
+const BranchHandoffPrefix = "branch-v1/"
+
+// Handoff is the latest short progress summary for one local binding.
 // Clearing the text preserves the revision so a stale session cannot recreate it.
 type Handoff struct {
+	HandoffState
+
 	Revision int64  `json:"revision"`
 	Text     string `json:"text,omitempty"`
+}
+
+// HandoffState records the reviewed commit and optional branch and worktree digests.
+type HandoffState struct {
+	Base   string `json:"base,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Tree   string `json:"tree,omitempty"`
 }
 
 // HandoffStore replaces one summary only if its previous revision still matches.
@@ -32,12 +45,35 @@ func (h Handoff) Check() error {
 		Sensitive(models.File{Data: []byte(h.Text)}) {
 		return errors.New("use one line of up to 2048 bytes without sensitive information")
 	}
+	if h.HandoffState != (HandoffState{}) {
+		const sha1Size, sha256Size = 20, 32
+		base, baseErr := hex.DecodeString(h.Base)
+		if h.Text == "" || baseErr != nil || len(base) != sha1Size && len(base) != sha256Size {
+			return errors.New("invalid handoff evidence")
+		}
+		for _, digest := range []string{h.Branch, h.Tree} {
+			if decoded, err := hex.DecodeString(digest); err != nil || digest != "" && len(decoded) != sha256Size {
+				return errors.New("invalid handoff evidence")
+			}
+		}
+	}
 	return nil
 }
 
 // ReplaceHandoff compares the caller's last seen revision, including on clear.
 // A nil summary clears the handoff. Replaying unchanged text is a no-op.
 func ReplaceHandoff(
+	ctx context.Context,
+	store HandoffStore,
+	key string,
+	expected int64,
+	summary *string,
+) (Handoff, error) {
+	return (HandoffState{}).Replace(ctx, store, key, expected, summary)
+}
+
+// Replace saves the branch evidence and summary in a single revision.
+func (s HandoffState) Replace(
 	ctx context.Context,
 	store HandoffStore,
 	key string,
@@ -53,6 +89,7 @@ func ReplaceHandoff(
 	}
 	next := Handoff{Revision: expected + 1}
 	if summary != nil {
+		next.HandoffState = s
 		next.Text = strings.TrimSpace(*summary)
 		if next.Text == "" {
 			return Handoff{}, errors.New("provide a short project handoff")
@@ -61,7 +98,7 @@ func ReplaceHandoff(
 	if err = next.Check(); err != nil {
 		return Handoff{}, err
 	}
-	if next.Text == current.Text {
+	if next.Text == current.Text && next.HandoffState == current.HandoffState {
 		return current, nil
 	}
 	if err = store.SaveHandoff(ctx, key, next); err != nil {

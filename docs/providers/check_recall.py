@@ -105,11 +105,12 @@ def tool_result(tool, request):
 
 
 def codex_hook_fixture(home, repo, approved):
-    # Native approvals from reviewing Cairn's two exact commands with Codex CLI 0.177.4.
+    # Native approvals from reviewing the exact commands with Codex CLI 0.177.4 and 0.179.0.
     # Never derive trust from the files under test. A changed command needs a new review.
     reviewed = {
         "session_start": "67bcea2d39dd7222e2542a5ce8b36b422a0e22f3c17056b78db6220805ddadde",
         "user_prompt_submit": "0ef67f7a57f7220f21a35776d56f36722cb6d7a3f149ed3f44607a5432c09411",
+        "session_end": "ca87d81aea36c649ec6caf74f7a2938570a14b0746bd6ac5ea7941abdc357f6a",
     }
     with (home / ".codex/config.toml").open("a") as config:
         if repo == home:
@@ -197,7 +198,9 @@ def setup(options, base, name, *, checkout=True):
     env = dict(HOME=str(home), SHELL="/bin/bash", PATH=f"{options.cairn.parent}:{os.defpath}",
                NO_PROXY="127.0.0.1", TERM="dumb")
     if checkout:
-        subprocess.run(["git", "init", "-q"], cwd=repo, env=env, check=True)
+        subprocess.run(["git", "init", "--template=", "-q", "-b", "main"], cwd=repo, env=env, check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "--allow-empty", "-q", "-m", "Start"], cwd=repo, env=env, check=True)
 
     def run(*args, cwd=repo):
         return subprocess.check_output([options.cairn, *args], cwd=cwd, env=env, text=True)
@@ -256,7 +259,8 @@ def preferences(options, source, target, base, observe=None, *, heading_seed=Non
     run("setup", f"{source}:capture", f"{target}:capture", "--apply")
     note, handoff, other_note, new_note = (secrets.token_hex(6) for _ in range(4))
     run("agent", "remember", "Private decision " + note)
-    run("agent", "wrap-up", "0", "Private summary " + handoff)
+    review = json.loads(run("agent", "handoff"))["review"]
+    run("agent", "wrap-up", review, "Private summary " + handoff)
 
     def rule_for(prefix):
         heading = preference_heading(prefix, source, heading_seed)
@@ -281,7 +285,7 @@ def preferences(options, source, target, base, observe=None, *, heading_seed=Non
             raise RuntimeError(f"{tool} {stage}: private content reached the endpoint")
         if ("Cairn has project memories" in initial) != reviewed:
             raise RuntimeError(f"{tool} {stage}: unexpected startup hook status")
-        if ("A Cairn project handoff is available" in initial) != (reviewed and checkout == first_repo):
+        if ("A Cairn branch handoff is available" in initial) != (reviewed and checkout == first_repo):
             raise RuntimeError(f"{tool} {stage}: unexpected handoff notice")
         for rule, marker in markers:
             if initial.count(marker) != int(rule == active) + question.count(marker):
@@ -586,6 +590,41 @@ def vault_recall(options, base):
     print("Claude and Codex recalled only the selected Obsidian decision", flush=True)
 
 
+def branch_reminder(options, tool, base):
+    repo, env, run = setup(options, base, "branch")
+    run("settings", "set", "providers", tool)
+    run("sync")
+    run("setup", tool + ":startup", "--apply")
+    args = ["handoff", "reminders", tool, "on"]
+    code = run(*args).split("--approve ")[-1].strip()
+    run(*args, "--approve", code)
+    secret = secrets.token_hex(12)
+    main = json.loads(run("agent", "handoff"))
+    run("agent", "wrap-up", main["review"], "Private step " + secret)
+    state = Path(env["HOME"]) / ".local/state/cairn"
+    if list(state.glob("handoff-*.pending")):
+        raise RuntimeError("Setup created a reminder")
+    calls = requests(getattr(options, tool), tool, env, repo, "Explain the migration.", reviewed_hooks=True)
+    flags = list(state.glob("handoff-*.pending"))
+    if len(flags) != 1 or len(flags[0].read_bytes()) != 73:
+        raise RuntimeError(f"{tool} did not leave one session-end reminder")
+    if "A Cairn branch handoff is available" not in json.dumps(calls[0]) or secret in json.dumps(calls):
+        raise RuntimeError(f"{tool} branch notice missing or private text exposed")
+    subprocess.run(["git", "switch", "-qc", "hotfix"], cwd=repo, env=env, check=True)
+    hotfix = json.loads(run("agent", "handoff"))
+    if "text" in hotfix or hotfix["review"] == main["review"]:
+        raise RuntimeError("Handoff crossed branches")
+    run("agent", "wrap-up", hotfix["review"], "Verify hotfix")
+    subprocess.run(["git", "switch", "-q", "main"], cwd=repo, env=env, check=True)
+    saved = json.loads(run("agent", "handoff"))
+    if saved["text"] != "Private step " + secret:
+        raise RuntimeError("Session end replaced a handoff")
+    run("agent", "clear-handoff", saved["review"])
+    if flags[0].read_text() != "off":
+        raise RuntimeError("Clearing left a reminder")
+    print(tool, "verified branch isolation, startup notice and session-end reminder", flush=True)
+
+
 def handoff(options, source, target, base):
     repo, env, run = setup(options, base, "handoff")
     run("settings", "set", "providers", "claude,codex")
@@ -594,7 +633,8 @@ def handoff(options, source, target, base):
         run("switch", tool, "--with-memory", "--apply")
     text = "Next migration " + secrets.token_hex(6)
     skill = {"claude": "/cairn", "codex": "$cairn"}
-    save = f"cairn agent wrap-up -- 0 '{text}'"
+    review = json.loads(run("agent", "handoff"))["review"]
+    save = f"cairn agent wrap-up -- {review} '{text}'"
     calls = requests(getattr(options, source), source, env, repo, skill[source] + " wrap-up",
                      save, save=True, verb="wrap-up")
     if len(calls) < 2 or tool_result(source, calls[1])["status"] != "saved":
@@ -604,7 +644,7 @@ def handoff(options, source, target, base):
     if (len(calls) < 2 or text in json.dumps(calls[0])
             or tool_result(target, calls[1]).get("text") != text):
         raise RuntimeError(f"{target} did not retrieve just the saved handoff on request")
-    run("agent", "clear-handoff", "1")
+    run("agent", "clear-handoff", tool_result(target, calls[1])["review"])
     if "text" in json.loads(run("agent", "handoff")):
         raise RuntimeError("Cleared handoff still visible")
     print(source, "handed off to", target, "and cleared the private summary", flush=True)
@@ -645,9 +685,15 @@ if __name__ == "__main__":
     mode.add_argument("--preferences-only", action="store_true", help="Check fresh sessions with project hooks")
     mode.add_argument("--portable-only", action="store_true", help="Check user hooks outside a checkout")
     mode.add_argument("--modules-only", action="store_true", help="Check module recall, filtering and skills")
+    mode.add_argument("--branches-only", action="store_true", help="Check private branch handoffs and exit reminders")
     options = parser.parse_args()
     for name in ("cairn", "claude", "codex"):
         setattr(options, name, getattr(options, name).resolve(strict=True))
+    if options.branches_only:
+        for provider in ("claude", "codex"):
+            with tempfile.TemporaryDirectory() as tmp:
+                branch_reminder(options, provider, Path(tmp).resolve())
+        raise SystemExit(0)
     if options.modules_only:
         with tempfile.TemporaryDirectory() as tmp:
             module_startup(options, Path(tmp).resolve())

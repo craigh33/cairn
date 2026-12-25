@@ -2,7 +2,7 @@
 
 Use Cairn to [import a decision](#first-launch), find it later and choose when to share it. On a new machine, restore your trusted [portable library](https://github.com/craigh33/cairn/blob/main/docs/usage.md#restore-on-another-machine) as `~/.cairn` before launch.
 
-**Upgrading?** Keep your library in place and [back up the full database](https://github.com/craigh33/cairn/blob/main/docs/architecture/storage.md#upgrades-and-concurrent-edits) first. Version 0.3.0 cannot open schemas 9 and 10. Keep a matching pre-upgrade library.
+**Upgrading?** Keep your library in place and [back up the full database and matching library](https://github.com/craigh33/cairn/blob/main/docs/architecture/storage.md#upgrades-and-concurrent-edits) first. A normal launch can upgrade the database to schema 11 for private discussions. Earlier versions cannot open the upgraded database.
 
 ## Homebrew
 

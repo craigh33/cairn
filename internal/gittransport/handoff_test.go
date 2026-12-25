@@ -1,0 +1,157 @@
+package gittransport_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/craigh33/cairn/internal/gittransport"
+)
+
+func TestCurrentHead(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	ctx := t.Context()
+	commit := git(t, dir, "rev-parse", "HEAD")
+	git(t, dir, "tag", "main")
+	got, err := gittransport.CurrentHead(ctx, dir)
+	if err != nil || got.Ref != "refs/heads/main" || got.Commit != commit {
+		t.Fatal(got, err)
+	}
+	git(t, dir, "checkout", "--detach", commit)
+	if _, err = gittransport.CurrentHead(ctx, dir); !errors.Is(err, gittransport.ErrNoBranch) {
+		t.Fatal("accepted detached HEAD")
+	}
+	git(t, dir, "symbolic-ref", "refs/heads/alias", "refs/heads/main")
+	git(t, dir, "symbolic-ref", "HEAD", "refs/heads/alias")
+	if _, err = gittransport.CurrentHead(ctx, dir); !errors.Is(err, gittransport.ErrNoBranch) {
+		t.Fatal("followed a branch alias")
+	}
+	git(t, dir, "symbolic-ref", "HEAD", "refs/heads/missing")
+	if _, err = gittransport.CurrentHead(ctx, dir); !errors.Is(err, gittransport.ErrNoBranch) {
+		t.Fatal("accepted missing branch")
+	}
+}
+
+func TestBranchBirth(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir := checkout(t)
+	git(t, dir, "checkout", "-b", "feature/docs")
+	head, err := gittransport.CurrentHead(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	birth := head.BranchBirth(ctx, dir)
+	if birth == "" {
+		t.Skip("no branch log creation time available")
+	}
+	git(t, dir, "checkout", "main")
+	linked := filepath.Join(t.TempDir(), "linked")
+	git(t, dir, "worktree", "add", linked, "feature/docs")
+	if head.BranchBirth(ctx, linked) != birth {
+		t.Fatal("linked worktree lost the common branch log")
+	}
+	git(t, dir, "worktree", "remove", linked)
+	git(t, dir, "checkout", "feature/docs")
+	git(t, dir, "commit", "--allow-empty", "-m", "next")
+	git(t, dir, "pack-refs", "--all")
+	if head.BranchBirth(ctx, dir) != birth {
+		t.Fatal("lost the original branch during regular updates")
+	}
+	git(t, dir, "checkout", "main")
+	git(t, dir, "branch", "-D", "feature/docs")
+	git(t, dir, "checkout", "-b", "feature/docs")
+	recreated, err := gittransport.CurrentHead(ctx, dir)
+	if err != nil || recreated != head || recreated.BranchBirth(ctx, dir) == birth {
+		t.Fatal("missed recreation at the original commit", err)
+	}
+	log := filepath.Join(dir, ".git", "logs", "refs", "heads", "feature", "docs")
+	if err = os.WriteFile(log, []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if head.BranchBirth(ctx, dir) != "" {
+		t.Fatal("accepted incomplete branch evidence")
+	}
+}
+
+func TestWorktree(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	ctx := t.Context()
+	original := gittransport.Worktree(ctx, dir)
+	if original == "" {
+		t.Fatal("empty checkout unavailable")
+	}
+	path := filepath.Join(dir, "name with spaces")
+	if err := os.WriteFile(path, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	untracked := gittransport.Worktree(ctx, dir)
+	git(t, dir, "add", "--", "name with spaces")
+	staged := gittransport.Worktree(ctx, dir)
+	if untracked == "" || staged == "" || untracked == original || staged == untracked {
+		t.Fatal("missed index changes")
+	}
+	if err := os.WriteFile(path, []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first := gittransport.Worktree(ctx, dir)
+	if err := os.WriteFile(path, []byte("six"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second := gittransport.Worktree(ctx, dir)
+	again := gittransport.Worktree(ctx, dir)
+	if first == "" || second == "" || again == "" {
+		t.Fatal("dirty worktree unavailable")
+	}
+	if first == staged || first == second {
+		t.Fatal("missed changed contents")
+	}
+	if second != again {
+		t.Fatal("unchanged contents produced different digests")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if deleted := gittransport.Worktree(ctx, dir); deleted == "" || deleted == original || deleted == second {
+		t.Fatal("missed deletion")
+	}
+}
+
+func TestWorktreeSafety(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	ctx := t.Context()
+	git(t, dir, "config", "filter.synthetic.clean", "touch executed")
+	git(t, dir, "config", "core.fsmonitor", "touch executed")
+	for name, body := range map[string]string{".gitattributes": "*.txt filter=synthetic\n", "fixture.txt": "private input"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hash := gittransport.Worktree(ctx, dir); len(hash) != 64 {
+		t.Fatal("unavailable worktree")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "executed")); !os.IsNotExist(err) {
+		t.Fatal("ran external command")
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if gittransport.Worktree(canceled, dir) != "" {
+		t.Fatal("compared after cancellation")
+	}
+	expired, stop := context.WithTimeout(ctx, 0)
+	defer stop()
+	if gittransport.Worktree(expired, dir) != "" {
+		t.Fatal("compared after deadline")
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "outside")); err != nil {
+		t.Skip("requires symlinks")
+	}
+	if gittransport.Worktree(ctx, dir) != "" {
+		t.Fatal("accepted an escaping symlink")
+	}
+}

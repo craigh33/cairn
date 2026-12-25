@@ -1,0 +1,267 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
+)
+
+func resumeDiscussion(t *testing.T, home string) (models.Thread, *repository.Notes) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	repo := filepath.Join(home, "garden")
+	sourceGit(t, home, "init", "--template=", "-b", "main", repo)
+	sourceGit(t, repo, "commit", "--allow-empty", "-m", "base")
+	t.Chdir(repo)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
+	execute(t, testStore, 0, "setup", "codex:startup", "claude:memory", "--project", "garden", "--apply")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := testStore(t.Context(), prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.DB.Close() })
+	const sample = "Title: Rollout\n1 user: Replace directly?\n2 agent: Leave this out\n3 agent: No, keep old reads.\n|   add_column()\n4 user: How to roll back?"
+	thread, err := service.ParseTranscript([]byte(sample), prefs.Machine.Project, "codex", "initial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread.Turns[3].Open = true
+	if err = db.SaveThread(t.Context(), thread, 0); err != nil {
+		t.Fatal(err)
+	}
+	return thread, db
+}
+
+func transferCommand(t *testing.T, want int, input string, args ...string) string {
+	t.Helper()
+	var out, diag bytes.Buffer
+	cmd := cli.Command("test", &out, &diag, testStore, nil)
+	cmd.SetArgs(append([]string{"thread"}, args...))
+	cmd.SetIn(strings.NewReader(input))
+	got := cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag)
+	if got != want || want != 0 && out.Len() != 0 || strings.Contains(diag.String(), "SYNTHETIC_PRIVATE") {
+		t.Fatalf("exit %d, expected %d, %s", got, want, diag.String())
+	}
+	return out.String()
+}
+
+func TestThreadResumeCommand(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, _ := resumeDiscussion(t, home)
+		args := []string{"resume", thread.ID, "--to", "claude", "--anchor", "4", "--turns", "1,3-4", "--json"}
+		const query = "Give a rollback plan"
+		var preview cli.ThreadResumePlan
+		raw := transferCommand(t, 0, query, args...)
+		if err := json.Unmarshal(
+			[]byte(raw),
+			&preview,
+		); err != nil || preview.Approval == "" ||
+			!slices.Equal(preview.Omitted, []int{2}) {
+			t.Fatal("review", err)
+		}
+		if strings.Contains(raw, "Leave this out") || !strings.Contains(preview.Payload, thread.Turns[2].Text) ||
+			!strings.Contains(preview.Payload, query) || !strings.Contains(preview.Payload, "open question") {
+			t.Fatal("wrong selection")
+		}
+		apply := slices.Concat(args, []string{"--approve", preview.Approval})
+		if got := transferCommand(t, 0, query, apply...); got != preview.Payload || len(got) != preview.Bytes {
+			t.Fatal("copy differed from review")
+		}
+		transferCommand(t, 1, "SYNTHETIC_PRIVATE", apply...)
+		transferCommand(t, 1, "<think>SYNTHETIC_PRIVATE</think>", args...)
+		transferCommand(t, 1, "token=SYNTHETIC_PRIVATE", args...)
+		transferCommand(t, 1, strings.Repeat("a", 65537), args...)
+		transferCommand(t, 1, query, append(apply, "--mode", "both")...)
+		transferCommand(t, 1, query, append(apply, "--turns", "1-4")...)
+		transferCommand(t, 1, query, append(apply, "--to", "codex")...)
+		transferCommand(t, 1, query, append(args, "--to", "unknown")...)
+		if got := execute(
+			t,
+			testStore,
+			0,
+			"agent",
+			"session-start",
+			"codex",
+		); strings.Contains(got, "rollback") ||
+			strings.Contains(got, "add_column") {
+			t.Fatal("discussion entered startup")
+		}
+	})
+}
+
+func TestThreadReplyCommand(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, db := resumeDiscussion(t, home)
+		args := []string{
+			"reply",
+			thread.ID,
+			"--from",
+			"claude",
+			"--retry",
+			"first",
+			"--anchor",
+			"4",
+			"--pair",
+			"--json",
+		}
+		const pair = `{"question":"Give a rollback plan","answer":"Keep both fields while old readers exist."}`
+		var review cli.ThreadReplyPlan
+		raw := transferCommand(t, 0, pair, args...)
+		if err := json.Unmarshal([]byte(raw), &review); err != nil || review.Added != 2 || review.Approval == "" {
+			t.Fatal(err)
+		}
+		if got, err := db.Thread(
+			t.Context(),
+			thread.Project,
+			thread.ID,
+		); err != nil ||
+			got.Revision != thread.Revision {
+			t.Fatal("preview wrote turns", err)
+		}
+		apply := slices.Concat(args, []string{"--approve", review.Approval})
+		transferCommand(t, 1, strings.Replace(pair, "Keep", "SYNTHETIC_PRIVATE", 1), apply...)
+		transferCommand(t, 1, pair, append(apply, "--from", "codex")...)
+		transferCommand(t, 1, pair, append(apply, "--anchor", "3")...)
+		transferCommand(t, 1, pair, append(apply, "--retry", "other")...)
+		transferCommand(t, 1, "tool: SYNTHETIC_PRIVATE", append(args, "--pair=false")...)
+		transferCommand(t, 0, pair, apply...)
+		if got := transferCommand(t, 0, pair, apply...); !strings.Contains(got, `"added":0`) {
+			t.Fatal(got)
+		}
+		saved, err := db.Thread(t.Context(), thread.Project, thread.ID)
+		if err != nil || len(saved.Turns) != 6 || saved.Turns[4].Speaker != "user" ||
+			saved.Turns[5].ParentID != saved.Turns[4].ID {
+			t.Fatal("wrong reply", err)
+		}
+		back := []string{"resume", thread.ID, "--to", "codex", "--anchor", "6", "--turns", "1,3-6", "--json"}
+		var resume cli.ThreadResumePlan
+		if err = json.Unmarshal([]byte(transferCommand(t, 0, "Next?", back...)), &resume); err != nil {
+			t.Fatal(err)
+		}
+		got := transferCommand(t, 0, "Next?", append(back, "--approve", resume.Approval)...)
+		if got != resume.Payload || !strings.Contains(got, "Keep both fields") ||
+			!strings.Contains(got, "agent · claude") ||
+			strings.Contains(got, "Leave this out") {
+			t.Fatal("return copy differed")
+		}
+	})
+}
+
+func TestPrepareThreadResume(t *testing.T) {
+	for _, change := range []string{"branch", "commit", "checkout", "disconnect", "reconnect", "edited", "deleted", "canceled", "writer", "recipient", "storage"} {
+		t.Run(change, func(t *testing.T) {
+			home := privateHome(t)
+			thread, db := resumeDiscussion(t, home)
+			ctx := t.Context()
+			o := cli.ThreadResumeOptions{ID: thread.ID, To: "claude", Turns: []int{1, 3}, Anchor: 3, Question: "Next?"}
+			plan, err := cli.PrepareThreadResume(ctx, testStore, o)
+			if err != nil || !strings.Contains(plan.Summary(), "fresh session") {
+				t.Fatal(err)
+			}
+			repo := filepath.Join(home, "garden")
+			var out bytes.Buffer
+			var dest io.Writer = &out
+			switch change {
+			case "branch":
+				sourceGit(t, repo, "checkout", "-b", "other")
+			case "commit":
+				sourceGit(t, repo, "commit", "--allow-empty", "-m", "next")
+			case "checkout":
+				other := filepath.Join(home, "other")
+				sourceGit(t, repo, "worktree", "add", "-b", "feature", other)
+				t.Chdir(other)
+			case "disconnect":
+				runProject(t, 0, "agent", "disconnect")
+			case "reconnect":
+				runProject(t, 0, "agent", "disconnect")
+				runProject(t, 0, "setup", "codex:startup", "claude:memory", "--apply")
+			case "edited":
+				thread.Title = "Changed"
+				thread.Revision++
+				err = db.SaveThread(ctx, thread, 1)
+			case "deleted":
+				err = db.DeleteThread(ctx, thread.Project, thread.ID, 1)
+			case "canceled":
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			case "writer":
+				dest = failingHookWriter{}
+			case "recipient":
+				plan.To = "codex"
+			case "storage":
+				t.Setenv("CAIRN_DATABASE", filepath.Join(home, "other.sqlite"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = plan.Apply(
+				ctx,
+				testStore,
+				dest,
+			); err == nil || out.Len() > 0 ||
+				strings.Contains(err.Error(), "Next?") {
+				t.Fatal("stale copy accepted", err)
+			}
+		})
+	}
+}
+
+func TestPrepareThreadReply(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, db := resumeDiscussion(t, home)
+		ctx := t.Context()
+		first, err := cli.PrepareThreadReply(
+			ctx,
+			testStore,
+			cli.ThreadReplyOptions{ID: thread.ID, From: "claude", Anchor: 4, Retry: "one", Text: "Stage it"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := cli.ThreadReplyOptions{ID: thread.ID, From: "codex", Anchor: 4, Retry: "two", Text: "Use a flag"}
+		second, err := cli.PrepareThreadReply(ctx, testStore, other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		firstResult := make(chan error, 1)
+		go func() { firstResult <- first.Apply(ctx, testStore) }()
+		secondErr := second.Apply(ctx, testStore)
+		firstErr := <-firstResult
+		if (firstErr == nil) == (secondErr == nil) {
+			t.Fatal("expected one successful writer", firstErr, secondErr)
+		}
+		if firstErr != nil {
+			other = first.ThreadReplyOptions
+		}
+		review, err := cli.PrepareThreadReply(ctx, testStore, other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = review.Apply(ctx, testStore); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.Thread(ctx, thread.Project, thread.ID)
+		if err != nil || len(got.Turns) != 6 || got.Turns[4].ParentID != got.Turns[5].ParentID {
+			t.Fatal("lost sibling", err)
+		}
+	})
+}

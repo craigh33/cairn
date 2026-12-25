@@ -274,6 +274,9 @@ func TestGitPlanSummary(t *testing.T) {
 	t.Chdir(repo)
 	runProject(t, 0, "settings", "set", "providers", "codex")
 	runProject(t, 0, "setup", "codex:capture", "--project", "garden", "--apply")
+	args := []string{"handoff", "reminders", "codex", "on"}
+	_, code, _ := strings.Cut(runProject(t, 0, args...), "--approve ")
+	runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)
 	runProject(t, 0, "settings", "set", "providers", "none")
 	runProject(t, 0, "sync")
 	if projectStatus(t).Access {
@@ -294,7 +297,7 @@ func TestGitPlanSummary(t *testing.T) {
 	t.Setenv("USERPROFILE", laptop)
 	t.Chdir(laptop)
 	preview := runProject(t, 0, "repo", "sync", "review")
-	if !strings.Contains(preview, "project access, startup and capture can resume for codex") ||
+	if !strings.Contains(preview, "project access, startup, capture and session-end reminders can resume for codex") ||
 		!strings.Contains(preview, "Import Claude Code project topics") {
 		t.Fatal(preview)
 	}
@@ -304,7 +307,7 @@ func TestGitPlanSummary(t *testing.T) {
 	}
 	approvedSource(t, "repo", "sync", "review")
 	status := projectStatus(t)
-	if !status.Access || len(status.Agents) == 0 || !status.Agents[0].Capture {
+	if !status.Access || len(status.Agents) == 0 || !status.Agents[0].Capture || !status.Agents[0].Reminder {
 		t.Fatal(status)
 	}
 }

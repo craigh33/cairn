@@ -8,17 +8,28 @@ import (
 // DirectoryID returns a machine-local directory identity for approval digests
 // across separate commands. Never store this value in a portable library.
 func DirectoryID(path string) (string, error) {
+	_, id, err := DirectoryInfo(path)
+	return id, err
+}
+
+// DirectoryInfo obtains the SameFile guard and approval ID from one open directory.
+func DirectoryInfo(path string) (os.FileInfo, string, error) {
 	root, err := os.OpenRoot(path)
 	if err != nil {
-		return "", errors.New("cannot open directory for review")
+		return nil, "", errors.New("cannot open directory for review")
 	}
 	defer root.Close()
 	dir, err := root.Open(".")
 	if err != nil {
-		return "", errors.New("cannot open directory for review")
+		return nil, "", errors.New("cannot open directory for review")
 	}
 	defer dir.Close()
-	return directoryID(dir)
+	info, err := dir.Stat()
+	if err != nil {
+		return nil, "", errors.New("cannot identify directory")
+	}
+	id, err := directoryID(dir)
+	return info, id, err
 }
 
 // FileID identifies an existing regular file across opens on the same machine.

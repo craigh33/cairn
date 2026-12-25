@@ -40,6 +40,7 @@ func (m *Model) rememberPage(next string) {
 	case home,
 		advanced,
 		teamPage, teamItems, teamReview,
+		threadsPage, threadMessages, threadActions, threadContinue,
 		agentsPage,
 		agentPage,
 		agentItems,
@@ -58,6 +59,7 @@ func (m *Model) rememberPage(next string) {
 		pendingPage,
 		projectConnections,
 		projectRecognition,
+		handoffPage, handoffDraft,
 		memoryHistory,
 		notes,
 		providers:
@@ -111,8 +113,9 @@ func (m *Model) toolsRows() []row {
 			open:  func() tea.Cmd { m.goTo(automationScreen); return nil },
 		},
 		{label: "Project", hint: "Set scope for new memories", open: m.scope},
-		{label: switchAgent, hint: "Project access and handoffs", open: m.chooseAgent},
+		{label: switchAgent, hint: "Project access and startup", open: m.chooseAgent},
 		{label: preferences, hint: "Review project rules", open: m.openPreferences},
+		{label: handoffPage, hint: "Wrap up or resume work", open: m.openHandoff},
 		{
 			label: "Import sources & storage",
 			hint:  "Preferences on this machine",
@@ -142,14 +145,15 @@ func (m *Model) overviewRows() []row {
 		return m.repairRows()
 	case projectRecognition:
 		return m.projectRows()
+	case handoffPage, handoffDraft:
+		return m.handoffRows()
 	}
 	items := m.modules.items
 	if len(items) == 0 {
 		items = []cli.ModuleInfo{m.localModule()}
 	}
 	var rows []row
-	total := 0
-	offline := items[0].Status == moduleOffline
+	total, offline := 0, items[0].Status == moduleOffline
 	for _, item := range items {
 		alias, label, _ := strings.Cut(item.Key, "/")
 		hint := memoryCount(item.Memories) + " · " + countLabel(item.SkillCount, "skill")
@@ -225,6 +229,9 @@ func (m *Model) attentionRows(repair string) []row {
 	if repair != "" {
 		attention = append(attention, row{label: projectConnections, hint: repair, open: m.openProjectRepair})
 	}
+	if m.handoffReminder {
+		attention = append(attention, row{label: handoffPage, hint: "Review wrap-up reminder", open: m.openHandoff})
+	}
 	if m.claudeSkipped {
 		attention = append(attention, row{
 			label: "Claude Code · File scan",
@@ -278,6 +285,9 @@ func (m *Model) openPage() tea.Cmd {
 
 func (m *Model) confirmChoices() []string {
 	labels := []string{"Cancel", "Apply"}
+	if m.prompt == copyThread {
+		labels[1] = "Copy"
+	}
 	if m.prompt == scanPrompt {
 		labels[1] = "Scan"
 	}

@@ -36,6 +36,11 @@ jobs:
       - name: Restore synthetic personal and project profiles offline
         run: python3 docs/providers/check_profiles.py
 
+      - name: Verify private discussions and reviewed transfers offline
+        run: |
+          python3 -B -m unittest discover -s docs/providers -p 'test_check_conversations.py'
+          python3 -B docs/providers/check_threads.py
+
       - name: Check snapshot packaging
         uses: goreleaser/goreleaser-action@v7
         with:

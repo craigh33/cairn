@@ -1,0 +1,68 @@
+[
+  {
+    "data": [
+      {
+        "id": "turn-1",
+        "status": "completed",
+        "itemsView": "full",
+        "startedAt": 0,
+        "completedAt": 1,
+        "items": [
+          {
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "How should we rename a field without breaking readers?"
+              }
+            ]
+          },
+          {
+            "type": "agentMessage",
+            "phase": "commentary",
+            "text": "{\"tool_result\": \"TOOL_PAYLOAD_NOT_FOR_EXPORT\"}"
+          },
+          {
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "Accept both names first. Remove the old name in a later release."
+          }
+        ]
+      }
+    ],
+    "nextCursor": "next"
+  },
+  {
+    "data": [
+      {
+        "id": "turn-2",
+        "status": "completed",
+        "itemsView": "full",
+        "startedAt": 2,
+        "completedAt": 3,
+        "items": [
+          {
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "OMITTED_SECOND_TURN"
+              }
+            ]
+          },
+          {
+            "type": "agentMessage",
+            "phase": "commentary",
+            "text": "{\"tool_result\": \"TOOL_PAYLOAD_NOT_FOR_EXPORT\"}"
+          },
+          {
+            "type": "agentMessage",
+            "phase": "final_answer",
+            "text": "UNSELECTED_ANSWER"
+          }
+        ]
+      }
+    ],
+    "nextCursor": null
+  }
+]

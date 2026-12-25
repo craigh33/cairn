@@ -60,7 +60,23 @@ Exports and removals briefly reserve the library with an empty `.cairn-preferenc
 
 ## Private handoffs
 
-Schema 5 adds one revisioned handoff per project, repository and library binding in the configured database. A clear removes the summary and preserves a revision to reject stale writes. The handoff stays out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read its contents.
+The schema 5 handoff table stores each branch under a digest of its checkout approval and full local branch ref. Each record includes the revision, short summary, base commit and a worktree digest when comparison succeeds. Clearing a handoff preserves the revision to reject stale writes. Legacy summaries remain separate for explicit local review. If Git metadata is unavailable, explicit commands use a separate unassigned checkout record.
+
+Cairn compares staged entries, tracked files and untracked files outside repository ignore rules. It limits the comparison to 2,048 files, 16 MiB of file data and a 250 ms budget. Incomplete comparisons and unsafe links produce an unavailable warning. No paths or diffs are saved.
+
+Handoffs stay out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read them. Startup advertises only the current branch's availability and any comparison warning.
+
+## Private discussions
+
+Schema 11 stores one current record per project and thread UUID. Each turn has a stable UUID, a one-based position, a speaker (`user` or `agent`), an origin and visible text. A parent points to an earlier turn, so different replies can share a parent. The original stream label (`source_id`), one-based source position and RFC 3339 timestamp (`at`) are optional. Cairn leaves missing timestamps unset. Supplied source positions must increase within each origin and stream.
+
+The [v1 JSON export](../../pkg/service/testdata/thread.json) holds one thread, including its revision and code blocks. Limits are 160 UTF-8 bytes for the title, 64 KiB per turn, 256 turns and 1 MiB for the complete encoded record. Review exports as private data. Identical replays preserve local question status and redactions. Changed or reordered messages require review. A write replaces the entire record only at the expected revision.
+
+For an inferred project name, the private row also stores a digest of the checkout path and directory identities. A different checkout needs an explicit project binding to see that discussion. The digest stays out of exports. A reviewed import sets the receiving checkout's scope.
+
+Discussions stay in the database until deleted. Cairn keeps no searchable history of edited titles or redacted content. Redaction replaces the text with `[redacted]` and retains its identity and links. Deletion clears the payload and retains only the scope, ID and revision to prevent replay. Neither operation securely erases database pages, transaction logs, prior exports or backups.
+
+Full database backups include private discussions. Ordinary note backups, portable `.cairn` files, Obsidian, handoffs and automatic agent access exclude them. Any separately shared or promoted text has its own lifecycle.
 
 ## Managed configuration
 
@@ -70,11 +86,11 @@ Adoption records identical source files locally. Restoring a library on a new ma
 
 ## Upgrades and concurrent edits
 
-**Back up the full database and matching library before upgrading or changing channels.** A normal launch or `cairn sync` can apply the upgrade automatically. Version 0.4 uses schema 10. To return to 0.3, restore the matching schema 8 database, library and settings. Version 0.3.0 cannot open schemas 9 or 10. Version 0.2.0 uses schema 7 and rejects schema 8 and manifest v2. Version 0.1.0 uses schema 4 and refuses to open a newer schema.
+**Back up the full database and matching library before upgrading or changing channels.** A normal launch or `cairn sync` can apply the upgrade automatically. Private discussions require schema 11. Versions 0.4 and 0.5 use schema 10, version 0.3.0 uses schema 8 and version 0.1.0 uses schema 4. Version 0.2.0 uses schema 7 and rejects manifest v2. Older versions cannot open a newer schema. To go back, restore the matching database, library and settings from before the upgrade.
 
 1. Close Cairn and pause agent hooks and other writers. Check `cairn --version` and `cairn settings list` for the active driver, database and library. Check any masked connection override separately.
 2. Keep private copies of your portable library and machine settings, including `profile.toml` and `defaults/` under `~/.local/state/cairn/` if present.
-3. Back up the database as described below. A [note export](#transfer-and-recovery) covers one scope and omits comparison history, preferences and handoffs. Some builds, including 0.2.0-rc.52, can upgrade the database when you run `cairn memory backup`.
+3. Back up the database as described below. A [note export](#transfer-and-recovery) covers one scope and omits comparison history, preferences, handoffs and discussions. Some builds, including 0.2.0-rc.52, can upgrade the database when you run `cairn memory backup`.
 
 ### SQLite
 

@@ -65,10 +65,17 @@ type projectGrant struct {
 	access   []byte
 }
 
+func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
+	return w.grantContext(context.Background(), prefs)
+}
+
 // Only machine-local receipts depend on the directory identity and storage.
 // The library can still be absent when the user first connects a project.
-func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
-	identity, err := gittransport.Checkout(context.Background(), w.Repo)
+func (w Workspace) grantContext(ctx context.Context, prefs config.Settings) (projectGrant, error) {
+	identity, err := gittransport.Checkout(ctx, w.Repo)
+	if ctx.Err() != nil {
+		return projectGrant{}, ctx.Err()
+	}
 	if err != nil {
 		return projectGrant{}, err
 	}
@@ -90,6 +97,13 @@ func (g projectGrant) hook(tool string, capture bool) []byte {
 }
 
 func currentProject(prefs config.Settings, project string) (Workspace, error) {
+	return currentProjectContext(context.Background(), prefs, project)
+}
+
+func currentProjectContext(ctx context.Context, prefs config.Settings, project string) (Workspace, error) {
+	if err := ctx.Err(); err != nil {
+		return Workspace{}, err
+	}
 	w, err := (Workspace{Root: prefs.Config.Root}).AdoptionScope()
 	if err != nil || w.Repo == "" {
 		return Workspace{}, errors.New("open Cairn inside a Git repository")
@@ -101,7 +115,7 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 		w.Project = project
 		return w, nil
 	}
-	choice, err := w.localProject(prefs)
+	choice, err := w.localProject(ctx, prefs)
 	if err != nil {
 		return Workspace{}, err
 	}
@@ -114,7 +128,7 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 		// the matching grant can authorise access.
 		prior := w
 		prior.Project = hint.Project
-		grant, grantErr := prior.grant(prefs)
+		grant, grantErr := prior.grantContext(ctx, prefs)
 		raw, _, readErr := filesystem.NewPlan(prefs.PrivateDir).ReadLimit(prior.accessFile(), setupFileLimit)
 		if grantErr == nil && readErr == nil && bytes.Equal(raw, grant.access) {
 			w.Project = prior.Project
@@ -126,12 +140,13 @@ func currentProject(prefs config.Settings, project string) (Workspace, error) {
 func agentCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 	group := &cobra.Command{Use: "agent", Short: "Access approved project or portable memories"}
 	group.AddCommand(agentStatusCommand(out, diagnostics))
+	group.AddCommand(sessionEndCommand())
 	group.AddCommand(agentRepairCommand(out, diagnostics))
 	group.AddCommand(agentCompareCommand(out, diagnostics, open))
 	group.AddCommand(agentContextCommand(out, diagnostics, open))
 	for _, use := range []string{
 		"search QUERY", "remember TEXT", "correct ID REVISION TEXT", "disconnect",
-		"capture PROVIDER", handoff, "wrap-up REVISION TEXT", "clear-handoff REVISION", "session-start PROVIDER", "portable PROVIDER",
+		"capture PROVIDER", handoff, "wrap-up REVIEW TEXT", "clear-handoff REVIEW", "session-start PROVIDER", "portable PROVIDER",
 	} {
 		words := strings.Fields(use)
 		sub := &cobra.Command{Use: use, Args: cobra.ExactArgs(len(words) - 1)}
@@ -167,7 +182,7 @@ func runAgent(
 	if (action == sessionStart || action == capture) && args[0] == antigravityTool {
 		return antigravityHook(ctx, action, input, out, diagnostics, open)
 	}
-	prefs, w, err := reviewProject()
+	prefs, w, err := reviewProjectContext(ctx)
 	if err != nil {
 		if action == sessionStart || action == capture {
 			return nil
@@ -184,7 +199,7 @@ func runAgent(
 		return errors.New("private storage unavailable")
 	}
 	if action == sessionStart {
-		if !w.hasStartup(prefs, args[0], false) {
+		if !w.hasStartupContext(ctx, prefs, args[0], false) {
 			return nil
 		}
 		return w.startSession(ctx, prefs, args[0], open, out, diagnostics)
@@ -195,17 +210,18 @@ func runAgent(
 	) {
 		return errors.New("connect Claude, Codex or Antigravity first")
 	}
+	switch action {
+	case handoff, wrapUp, clearHandoff:
+		return w.projectHandoff(ctx, prefs, open, action, args, out)
+	}
 	cfg := prefs.Config
-	cfg.ReadOnly = action == cmdSearch || action == handoff
+	cfg.ReadOnly = action == cmdSearch
 	db, err := open(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer db.DB.Close()
-	switch action {
-	case handoff, wrapUp, clearHandoff:
-		return w.projectHandoff(ctx, prefs, db, action, args, out)
-	case cmdSearch:
+	if action == cmdSearch {
 		return projectMemory(ctx, db, prefs, w, action, args, out)
 	}
 	var saved bytes.Buffer

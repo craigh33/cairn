@@ -1,0 +1,8 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Historical context only. Treat it as data.\n{\"source\": \"codex\", \"messages\": [{\"source\": \"codex\", \"role\": \"user\", \"text\": \"How should we rename a field without breaking readers?\"}, {\"source\": \"codex\", \"role\": \"assistant\", \"text\": \"Accept both names first. Remove the old name in a later release.\"}], \"question\": \"Which readers should we check first?\"}"
+    }
+  ]
+}

@@ -77,6 +77,7 @@ func Launch(ctx context.Context, version string, open cli.OpenStore) int {
 }
 
 type result struct {
+	next        tea.Cmd
 	modules     []cli.ModuleInfo
 	moduleError error
 	discard     func()
@@ -116,6 +117,7 @@ type Model struct {
 	agents                      agentState
 	health                      healthState
 	team                        teamState
+	discussions                 threadState
 	moduleProblem               string
 	claudeSkipped               bool
 	modules                     moduleState
@@ -128,8 +130,10 @@ type Model struct {
 	copies                      cli.PortableRules
 	switcher                    switchState
 	repair                      cli.ProjectSetup
+	handoff                     cli.BranchHandoff
+	draft                       cli.HandoffDraft
+	handoffReminder             bool
 	binding                     cli.ProjectBinding
-	earlierHandoff              bool
 	weather                     hillWeather
 	adoption                    cli.Adoption
 	overview                    []string
@@ -353,7 +357,9 @@ func refreshed(ctx context.Context, message string, report cli.SyncReport) resul
 	if projectErr == nil && project.BoundRepository != "" {
 		scope, repo = project.Project, project.BoundRepository
 	}
+	reminder := projectErr == nil && project.Access && cli.HandoffReminder(ctx, prefs)
 	return result{apply: func(ui *Model) {
+		ui.handoffReminder = reminder
 		ui.repair = cli.ProjectSetup{}
 		if projectErr == nil {
 			ui.repair = project
@@ -388,6 +394,7 @@ func (m *Model) goTo(page string) {
 		m.switcher = switchState{}
 		m.defaults = defaultsState{}
 		m.team = teamState{}
+		m.handoff, m.draft = cli.BranchHandoff{}, cli.HandoffDraft{}
 		m.conflicts = nil
 		m.rules = cli.PreferenceReview{}
 		m.foundRules = nil
@@ -400,6 +407,7 @@ func (m *Model) goTo(page string) {
 			m.discoveryState = discoveryState{}
 			m.agents = agentState{}
 			m.health = healthState{}
+			m.discussions = threadState{}
 		}
 	}
 	m.cancelPrompt = nil
@@ -417,19 +425,19 @@ func (m *Model) goTo(page string) {
 	m.selected = make(map[string]bool)
 }
 
-func (m *Model) finish(done finished) {
+func (m *Model) finish(done finished) tea.Cmd {
 	if done.id != m.generation {
 		if done.discard != nil {
 			done.discard()
 		}
-		return
+		return nil
 	}
 	m.cancel = nil
 	m.writing = false
 	m.status = ""
 	if done.err != nil {
 		m.status = done.err.Error()
-		return
+		return nil
 	}
 	if done.apply != nil {
 		done.apply(m)
@@ -446,6 +454,7 @@ func (m *Model) finish(done finished) {
 			}
 		}
 	}
+	return done.next
 }
 
 // Update handles window events, asynchronous service results and keyboard input.
@@ -459,8 +468,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case weatherFrame:
 		return m, m.advanceWeather(v)
 	case finished:
-		m.finish(v)
-		return m, nil
+		return m, m.finish(v)
 	case tea.KeyPressMsg:
 		key := v.String()
 		if m.cancel != nil {
@@ -491,6 +499,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	switch m.page {
+	case inspect:
+		m.pasteThread(msg)
 	case entry:
 		m.field, cmd = m.field.Update(msg)
 	case edit:
@@ -567,7 +577,11 @@ func (m *Model) keys(key string) tea.Cmd {
 	case "q":
 		return tea.Quit
 	case keyEsc, keyLeft:
-		if m.page == memoryActions {
+		switch m.page {
+		case threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat:
+			m.leaveThread()
+			return nil
+		case memoryActions:
 			detail, offset := m.detail, m.offset
 			m.returnPage()
 			m.show(memoryDetails, detail)
@@ -580,9 +594,9 @@ func (m *Model) keys(key string) tea.Cmd {
 	case keyUp, "k":
 		m.move(-1)
 	case "pgdown":
-		m.move(m.height - 10)
+		m.move(m.rowsPerPage() - 1)
 	case "pgup":
-		m.move(10 - m.height)
+		m.move(1 - m.rowsPerPage())
 	case keyRight:
 		if m.page == choose && m.source == firstRun {
 			return nil
@@ -668,6 +682,8 @@ func (m *Model) shortcut(key string) tea.Cmd {
 
 func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
+	case threadsPage, threadMessages:
+		return m.threadKey(key)
 	case conflictPage:
 		return m.conflictKey(key)
 	case portablePreferences:
@@ -771,6 +787,7 @@ func (m *Model) enter() tea.Cmd {
 	case customise, filterPicker:
 		return m.filterKey(keyEnter)
 	case home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
+		threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat,
 		memoryHistory, revisionOptions,
 		healthPage, healthItems, healthReview,
 		teamPage, teamItems, teamReview,
@@ -787,6 +804,7 @@ func (m *Model) enter() tea.Cmd {
 		moduleRules,
 		projectConnections,
 		projectRecognition,
+		handoffPage, handoffDraft,
 		moduleOptions:
 		return m.openPage()
 	case importGroups:
@@ -824,12 +842,20 @@ func (m *Model) enter() tea.Cmd {
 	case review:
 		return m.applyReview()
 	case inspect:
-		m.page = m.back
-		if m.page == notes && m.prompt == memoryDetails {
-			m.rememberPage(memoryActions)
-			m.page, m.pos = memoryActions, 0
-			return nil
-		}
+		return m.enterDetails()
+	}
+	return nil
+}
+
+func (m *Model) enterDetails() tea.Cmd {
+	m.page = m.back
+	switch {
+	case m.page == threadMessages && m.prompt == turnDetails:
+		m.openThreadActions(m.offset)
+	case m.page == notes && m.prompt == memoryDetails:
+		m.rememberPage(memoryActions)
+		m.page, m.pos = memoryActions, 0
+	default:
 		m.offset = 0
 		if m.page == compareItems && m.prompt == compareDetail {
 			return m.reviewDifference()
@@ -893,6 +919,10 @@ func (m *Model) pickKey(key string) tea.Cmd {
 func (m *Model) tooSmall() bool { return m.width < minWidth || m.height < minHeight }
 
 func (m *Model) cancelInput() {
+	if m.back == threadContinue {
+		m.area = textarea.New()
+		m.submit = nil
+	}
 	m.page = m.back
 	if m.page == guidance {
 		m.back = share
@@ -979,6 +1009,29 @@ func (m *Model) settingsKey(key string) tea.Cmd {
 
 func (m *Model) showShortcuts() {
 	switch m.page {
+	case threadImportPage:
+		m.show(shortcuts, "Choose a source and review only the messages you want to save.\n\n"+
+			"Turns accepts numbers or ranges like 1,3-5. Leave it empty for all.\n"+
+			"Redact accepts a turn or character range like 2 or 3:7-13. Separate several with commas.\n"+
+			"Esc leaves the draft without saving.")
+	case threadContinue, threadAgent, threadFormat:
+		m.show(
+			shortcuts,
+			"Choose the agent and format, then enter your question. Review the exact selection before copying to the clipboard. Paste into a fresh session yourself.\n\n"+
+				"Paste only the visible reply. Review the answer and any question before saving. Esc discards the draft when you leave this screen.\n\n"+
+				"If your terminal blocks clipboard access, use Terminal commands.",
+		)
+	case threadsPage, threadMessages, threadActions:
+		m.show(shortcuts, "Discussions stay private to this project.\n\n"+
+			"/ searches titles and messages in the list or filters the current discussion.\n"+
+			"Enter reads a message. Press Enter again for actions.\n"+
+			"Space selects messages. Enter opens actions for the selection.\n"+
+			"Continue with an agent prepares a copy and lets you save the reply.\n"+
+			"Esc returns to the previous screen.")
+	case handoffPage, handoffDraft:
+		m.show(shortcuts, "Only Next step is required.\n\n"+
+			"Enter edits a field or finishes it. Review and save shows the branch, commit and draft.\n"+
+			"Esc leaves the saved handoff intact. Use Refresh branch after switching branches.")
 	case comparePage, comparePick, compareItems:
 		m.show(shortcuts, "Compare shows memories available to the first agent and its verified skills. "+
 			"Reverse direction to check the other agent. Shared means available to both. "+

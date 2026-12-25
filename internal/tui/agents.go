@@ -76,6 +76,20 @@ func (m *Model) refreshAgent() tea.Cmd {
 }
 
 func (m *Model) agentTitle() string {
+	switch m.page {
+	case comparePage, compareItems:
+		c := m.agents.comparison
+		title := agentName(c.From) + " → " + agentName(c.To)
+		if m.page == compareItems {
+			return m.agents.category + " · " + title
+		}
+		return title
+	case comparePick:
+		if m.agents.pickFrom {
+			return "Choose first agent"
+		}
+		return "Choose second agent"
+	}
 	title := agentsPage + " · All modules and projects"
 	if m.page == agentPage {
 		a := m.agents.current

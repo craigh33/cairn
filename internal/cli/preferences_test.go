@@ -203,13 +203,18 @@ func TestSwitchCaptureRevocation(t *testing.T) {
 }
 
 func TestSwitchPreferencesSurviveIncompleteRefresh(t *testing.T) {
-	_, repo := switchHome(t)
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
 	runRefresh(t)
 	runProject(t, 0, "switch", "codex", "--capture", "--apply")
 	submitPrompt(t, "codex", repo, "For this repo, always run tests.")
 	r := suggestions(t)
 	runProject(t, 0, "preferences", "approve", r.Items[0].ID, "1", "codex")
-	runProject(t, 0, "agent", "wrap-up", "0", "Private progress")
+	previous, readErr := cli.ReadHandoff(t.Context(), switchStore)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
 	brokenNotes := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 		db, err := switchStore(ctx, cfg)
 		if err != nil {

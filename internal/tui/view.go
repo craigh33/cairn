@@ -82,6 +82,7 @@ func (m *Model) rows() []row {
 	case agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems:
 		return m.agentRows()
 	case modulesPage,
+		threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat,
 		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
 		pendingPage,
@@ -95,6 +96,8 @@ func (m *Model) rows() []row {
 		advanced,
 		projectConnections,
 		projectRecognition,
+		handoffPage,
+		handoffDraft,
 		healthPage,
 		healthItems,
 		healthReview,
@@ -210,14 +213,22 @@ func (m *Model) scopeName() string {
 		page = m.askFrom
 	case inspect, entry:
 		page = m.back
+	case edit:
+		if m.back == threadContinue {
+			page = m.back
+		}
 	}
 	switch page {
 	case projectRecognition:
 		return currentCheckout
+	case threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat:
+		return m.discussions.project
 	case compareItems, healthReview:
 		return allProjects
 	case projectConnections:
 		return m.repair.Project
+	case handoffPage, handoffDraft:
+		return m.handoff.Project
 	}
 	if m.page == inspect && m.prompt == currentCheckout {
 		return m.switcher.setup.Project
@@ -254,6 +265,13 @@ func (m *Model) maxOffset() int { return max(0, len(m.detailLines())-m.bodyHeigh
 
 func (m *Model) bodyHeight() int { return max(1, m.height-chromeHeight) }
 
+func (m *Model) rowsPerPage() int {
+	if m.page == notes && m.width < wideMemories || m.page == threadMessages && m.width < narrow {
+		return max(1, m.bodyHeight()/2)
+	}
+	return m.bodyHeight()
+}
+
 func (m *Model) body(p palette) string {
 	switch m.page {
 	case automationScreen:
@@ -280,10 +298,7 @@ func (m *Model) listView(p palette) string {
 		return m.emptyList()
 	}
 	width := m.bodyWidth()
-	count := m.bodyHeight()
-	if m.page == notes && m.width < wideMemories {
-		count /= 2
-	}
+	count := m.rowsPerPage()
 	lines := m.listLines(rows, count, width, p)
 	if m.page == switchAgent {
 		lines = m.switchDetails(lines, p)
@@ -340,8 +355,11 @@ func (m *Model) listLines(rows []row, count, width int, p palette) []string {
 			lines = append(lines, p.accent.Render(strings.ToUpper(r.section)))
 		}
 		var meta string
-		if m.page == notes && r.open == nil {
+		switch {
+		case m.page == notes && r.open == nil:
 			r, meta = m.memoryRow(r)
+		case m.page == threadMessages:
+			meta, r.hint = r.hint, ""
 		}
 		lines = append(lines, m.listLine(r, i == m.pos, width, p))
 		if meta != "" {
@@ -371,6 +389,7 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 			compareItems,
 			healthPage, healthItems, healthReview,
 			teamPage, teamItems, teamReview,
+			threadsPage, threadImportPage, threadContinue, threadAgent, threadFormat,
 			modulesPage,
 			cataloguePage, pinnedSourcesPage,
 			moduleRecipients,
@@ -381,6 +400,7 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 			moduleRules,
 			moduleOptions,
 			projectRecognition,
+			handoffPage, handoffDraft,
 			customise,
 			providerSync,
 			choose:
@@ -404,6 +424,11 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 
 func (m *Model) contextFooter() string {
 	switch m.page {
+	case inspect:
+		if m.prompt == memoryDetails && m.back == notes || m.prompt == turnDetails && m.back == threadMessages {
+			return "Enter Actions  ↑↓ Scroll  Esc"
+		}
+		return "↑↓  Scroll    Esc  Back"
 	case notes:
 		if m.archive {
 			return "Enter Review   / Filter   Esc Back"
@@ -419,24 +444,18 @@ func (m *Model) contextFooter() string {
 	case filterPicker:
 		return "Space Pick  Enter Done  Esc Back"
 	case customise:
-		if m.width < narrow {
-			return "Enter Pick  e Type  Esc Back"
-		}
 		return "Enter Choose or toggle  e Type IDs  Esc Back"
 	case automationScreen:
 		return "↑↓ Move  Enter Choose  Esc Back"
 	case projectConnections:
 		return "↑↓ Move  Enter Open  Esc Later"
-	case projectRecognition:
+	case projectRecognition, handoffPage, handoffDraft:
 		return "↑↓ Move  Enter Review  Esc Back"
 	case switchAgent:
 		return m.switchFooter()
 	case personalDefaults:
 		return "a Add  r Use here  x Override  f Off here  e Edit  d Remove  Enter View"
 	case recipients, defaultAgents:
-		if m.width < narrow {
-			return "Space Pick  Enter Review  Esc"
-		}
 		return "Space Toggle  Enter Review  Esc Back"
 	case replaceRule:
 		return "Enter Compare  Esc Back"
@@ -480,12 +499,23 @@ func (m *Model) pageFooter() string {
 				return "Enter " + action + "  ↑↓ Scroll  Esc"
 			}
 		}
-	case comparePage, comparePick, compareItems, healthPage, healthItems, healthReview, expiryPage,
-		teamPage, teamItems, teamReview:
+	case comparePage,
+		comparePick,
+		compareItems,
+		healthPage,
+		healthItems,
+		healthReview,
+		expiryPage,
+		threadActions,
+		threadImportPage, threadContinue, threadAgent, threadFormat,
+		teamPage,
+		teamItems,
+		teamReview:
 		return "↑↓ Move  Enter Open  Esc Back"
 	case agentsPage, agentPage, agentItems:
 		return m.agentFooter()
 	case modulesPage,
+		threadsPage, threadMessages,
 		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
 		pendingPage,
@@ -568,11 +598,6 @@ func (m *Model) footer() string {
 			return "Esc  Back"
 		}
 		return "Enter  Review write    Esc  Back    ↑↓  Scroll"
-	case inspect:
-		if m.prompt == memoryDetails && m.back == notes {
-			return "Enter Actions  ↑↓ Scroll  Esc"
-		}
-		return "↑↓  Scroll    Esc  Back"
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
@@ -600,28 +625,20 @@ func (m *Model) title() string {
 		return "Opening Cairn"
 	}
 	switch m.page {
+	case threadMessages:
+		return m.discussions.current.Title
 	case memoryHistory:
 		if m.revisions.Gap {
 			return "History · Some revisions unavailable"
 		}
 	case revisionOptions:
 		return m.revisions.Revisions[m.revisionIndex].Summary()
-	case agentsPage, agentPage, agentItems:
+	case agentsPage, agentPage, agentItems, comparePage, compareItems, comparePick:
 		return m.agentTitle()
 	case healthItems:
 		return m.health.category + " · " + healthPage
-	case comparePage, compareItems:
-		c := m.agents.comparison
-		title := agentName(c.From) + " → " + agentName(c.To)
-		if m.page == compareItems {
-			return m.agents.category + " · " + title
-		}
-		return title
-	case comparePick:
-		if m.agents.pickFrom {
-			return "Choose first agent"
-		}
-		return "Choose second agent"
+	case handoffPage, handoffDraft:
+		return m.page + " · " + cmp.Or(m.handoff.Branch, "Branch unavailable")
 	case modulesPage,
 		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
@@ -667,6 +684,8 @@ func (m *Model) pageStatus() string {
 		return status
 	}
 	switch m.page {
+	case threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat:
+		return m.threadStatus()
 	case comparePage, compareItems:
 		c := m.agents.comparison
 		switch {
@@ -695,6 +714,8 @@ func (m *Model) pageStatus() string {
 		}
 	case projectRecognition, projectConnections:
 		return m.projectStatus()
+	case handoffPage, handoffDraft:
+		return m.handoffStatus()
 	case switchAgent:
 		if m.switcher.levels != nil {
 			return m.setupStatus()
@@ -785,14 +806,16 @@ func (m *Model) View() tea.View {
 			healthPage, healthItems, healthReview,
 			teamPage, teamItems, teamReview,
 			moduleOptions,
+			threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat,
 			modulesPage,
 			moduleUpdates,
 			moduleSharing,
 			projectConnections,
 			projectRecognition,
+			handoffPage, handoffDraft,
 			cataloguePage, pinnedSourcesPage,
 			choose:
-			if n := len(m.rows()); n > m.bodyHeight() {
+			if n := len(m.rows()); n > m.rowsPerPage() {
 				progress = fmt.Sprintf("%d of %d · ↑↓ Scroll", m.pos+1, n)
 			}
 		}
@@ -903,6 +926,10 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
+	case customise:
+		return "Enter Pick  e Type  Esc Back"
+	case recipients, defaultAgents:
+		return "Space Pick  Enter Review  Esc"
 	case personalDefaults:
 		return "a Add  r Use  x Change  f Off  ?"
 	case notes:

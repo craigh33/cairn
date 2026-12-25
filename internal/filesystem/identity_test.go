@@ -42,3 +42,30 @@ func TestDirectoryID(t *testing.T) {
 		t.Fatal("missed checkout replacement", e)
 	}
 }
+
+func TestDirectoryInfo(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	path, moved := filepath.Join(home, "exports"), filepath.Join(home, "moved")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info, id, err := filesystem.DirectoryInfo(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(path, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original, oldID, err := filesystem.DirectoryInfo(moved)
+	if err != nil || oldID != id || !os.SameFile(info, original) {
+		t.Fatal("lost the reviewed folder", err)
+	}
+	replacement, newID, err := filesystem.DirectoryInfo(path)
+	if err != nil || newID == id || os.SameFile(info, replacement) {
+		t.Fatal("matched the replacement folder", err)
+	}
+}

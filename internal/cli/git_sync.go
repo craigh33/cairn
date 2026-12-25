@@ -289,14 +289,18 @@ func (p *GitPlan) describe(
 	next := x.Preferences
 	for _, agent := range service.ProjectAgents() {
 		was, now := slices.Contains(current.Providers, agent), slices.Contains(next.Providers, agent)
+		access := "project access, startup and capture"
+		if agent == claudeTool || agent == codexTool {
+			access = "project access, startup, capture and session-end reminders"
+		}
 		switch {
 		case !was && now:
 			p.Effects = append(
 				p.Effects,
-				"Previously approved project access, startup and capture can resume for "+agent+".",
+				"Previously approved "+access+" can resume for "+agent+".",
 			)
 		case was && !now:
-			p.Effects = append(p.Effects, "Pause project access, startup and capture for "+agent+".")
+			p.Effects = append(p.Effects, "Pause "+access+" for "+agent+".")
 		}
 	}
 	if current.ImportsClaudeTopics() != next.ImportsClaudeTopics() {

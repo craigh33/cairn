@@ -3,7 +3,9 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -27,7 +29,18 @@ func (s *Notes) Handoff(ctx context.Context, binding string) (service.Handoff, e
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.Handoff{}, nil
 	}
-	if err != nil || h.Check() != nil {
+	if err != nil {
+		return service.Handoff{}, failure(ctx)
+	}
+	if strings.HasPrefix(binding, service.BranchHandoffPrefix) {
+		var record service.Handoff
+		if json.Unmarshal([]byte(h.Text), &record) != nil || record.Revision != h.Revision ||
+			(record.Text != "") != (record.Base != "") {
+			return service.Handoff{}, failure(ctx)
+		}
+		h = record
+	}
+	if h.Check() != nil {
 		return service.Handoff{}, failure(ctx)
 	}
 	return h, nil
@@ -39,7 +52,17 @@ func (s *Notes) SaveHandoff(ctx context.Context, binding string, h service.Hando
 		return errors.New("invalid handoff")
 	}
 	query := `UPDATE cairn_handoffs SET summary=$1,revision=$2 WHERE binding=$3 AND revision=$4`
-	args := []any{h.Text, h.Revision, binding}
+	summary := h.Text
+	if strings.HasPrefix(binding, service.BranchHandoffPrefix) {
+		raw, err := json.Marshal(h)
+		if err != nil || (h.Text != "") != (h.Base != "") {
+			return errors.New("invalid branch handoff")
+		}
+		summary = string(raw)
+	} else if h.Base != "" {
+		return errors.New("handoff requires a branch binding")
+	}
+	args := []any{summary, h.Revision, binding}
 	if h.Revision == 1 {
 		query = `INSERT INTO cairn_handoffs (summary,revision,binding) VALUES ($1,$2,$3) ON CONFLICT (binding) DO NOTHING`
 	} else {

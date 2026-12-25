@@ -36,6 +36,13 @@ Usage: cairn [--help | --version]
        cairn team accept KEY --from FOLDER [--to PROVIDER] [--approve CODE]
        cairn team keep KEY --from FOLDER [--approve CODE]
        cairn team remove FILE --to PROVIDER [--approve CODE]
+       cairn thread import [--source AGENT --stream NAME | --file EXPORT] [--turns RANGE] [--redact SPAN] [--approve CODE]
+       cairn thread list | search | show ID [--turns RANGE] [--json]
+       cairn thread rename|delete ID [--approve CODE]
+       cairn thread open|resolve|redact|promote ID --turns RANGE [--approve CODE]
+       cairn thread export ID --output FILE [--turns RANGE] [--approve CODE]
+       cairn thread resume ID --to AGENT --anchor N --turns RANGE [--mode quotes|recap|both] [--approve CODE]
+       cairn thread reply ID --from AGENT --anchor N --retry NAME [--pair] [--approve CODE]
        cairn memory history ID [--diff A,B | --restore VERSION | --clear] [--approve CODE] [--json]
        cairn skill status|enable|disable|remove PROVIDER [--write] [--apply]
        cairn schedule status|enable|pause|resume|run|disable
@@ -62,7 +69,8 @@ Usage: cairn [--help | --version]
        cairn agent compare FROM TO [--json]
        cairn agent repair PROVIDER [--approve CODE]
        cairn agent search QUERY | remember TEXT | correct ID REVISION TEXT | disconnect
-       cairn agent handoff | wrap-up REVISION TEXT | clear-handoff REVISION
+       cairn agent handoff | wrap-up REVIEW TEXT | clear-handoff REVIEW
+       cairn handoff reminders PROVIDER on|off [--approve CODE]
        cairn agent session-start claude|codex|antigravity
        cairn agent capture claude|codex|antigravity
        cairn init [--root PATH] [--json]

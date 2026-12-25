@@ -77,6 +77,16 @@ func (m *Model) moduleTitle() string {
 func (m *Model) moduleFooter() string {
 	const toggle = "Space Toggle  Enter Toggle  Esc"
 	switch m.page {
+	case threadsPage:
+		return "Enter Open  / Search  Esc Back"
+	case threadMessages:
+		if len(m.selected) > 0 {
+			return "Enter Actions  Space Pick  Esc"
+		}
+		if m.width < narrow {
+			return "Enter Read  Space Pick  / Find"
+		}
+		return "Enter Read  Space Pick  / Search  Esc Back"
 	case cataloguePage:
 		if m.pos < len(m.modules.available) {
 			return "Space Pick  Enter Options  Esc"
@@ -102,6 +112,8 @@ func (m *Model) moduleFooter() string {
 
 func (m *Model) moduleRows() []row {
 	switch m.page {
+	case threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat:
+		return m.threadRows()
 	case pinnedSourcesPage:
 		return m.pinRows()
 	case cataloguePage, moduleOptions:

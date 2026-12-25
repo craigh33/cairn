@@ -23,6 +23,7 @@ func TestReviewSources(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.press(tea.KeyPgDown)
 	s.press(tea.KeyUp)
+	s.press(tea.KeyUp)
 	s.show("› Review sources")
 	s.press(tea.KeyEnter)
 	s.model.Update(tea.PasteMsg{Content: filepath.Join(home, "team")})

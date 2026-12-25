@@ -8,7 +8,63 @@ import (
 	_ "modernc.org/sqlite" // Register the test driver.
 
 	"github.com/craigh33/cairn/internal/database"
+	"github.com/craigh33/cairn/internal/repository"
 )
+
+func TestMigrateThread(t *testing.T) {
+	t.Parallel()
+	checkThreadUpgrade(t, "sqlite", filepath.Join(t.TempDir(), "legacy.sqlite"))
+}
+
+func checkThreadUpgrade(t *testing.T, driver, dsn string) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := database.Open(ctx, driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, statement := range []string{
+		"DROP TABLE cairn_threads",
+		"DELETE FROM cairn_schema WHERE version=11",
+		"INSERT INTO cairn_handoffs (binding,revision,summary) VALUES ('garden',1,'Keep this handoff')",
+	} {
+		if _, err = db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var id string
+	if err = db.QueryRowContext(ctx, "SELECT id FROM cairn_identity").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	view, err := repository.Preview(ctx, driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.DB.Close()
+	if list, readErr := view.Threads(ctx, "garden", ""); readErr != nil || len(list) != 0 {
+		t.Fatal("expected empty preview", readErr)
+	}
+	var version int
+	if err = db.QueryRowContext(ctx, "SELECT MAX(version) FROM cairn_schema").
+		Scan(&version); err != nil ||
+		version != 10 {
+		t.Fatal("preview migrated the source", err)
+	}
+	upgraded, err := database.Open(ctx, driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	var after, summary string
+	const state = "SELECT id,summary,(SELECT COUNT(*) FROM cairn_threads) FROM cairn_identity CROSS JOIN cairn_handoffs WHERE binding='garden'"
+	var count int
+	if err = upgraded.QueryRowContext(ctx, state).
+		Scan(&after, &summary, &count); err != nil || id != after || summary != "Keep this handoff" ||
+		count != 0 {
+		t.Fatal("upgrade did not preserve private data", err)
+	}
+}
 
 func TestMigrationFailureRollsBackVersion(t *testing.T) {
 	t.Parallel()
@@ -43,7 +99,7 @@ func TestMigrationFailureRollsBackVersion(t *testing.T) {
 	defer recovered.Close()
 	if err := recovered.QueryRowContext(ctx, "SELECT MAX(version) FROM cairn_schema").
 		Scan(&count); err != nil ||
-		count != 10 {
+		count != 11 {
 		t.Fatalf("version %d: %v", count, err)
 	}
 }
