@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -72,15 +73,64 @@ func GuardDelivery(open OpenStore) OpenStore {
 		if err != nil || cfg.ReadOnly || db == nil || db.BeforeWrite != nil {
 			return db, err
 		}
-		db.BeforeWrite = func(ctx context.Context, ids ...string) (func(), error) {
+		db.BeforeWrite = func(ctx context.Context, ids ...string) (repository.WriteGuard, error) {
 			prefs, readErr := config.ReadSettings("")
 			if readErr != nil {
-				return nil, readErr
+				return repository.WriteGuard{}, readErr
 			}
-			return blockDelivery(ctx, prefs, []string{""}, ids)
+			lock, lockErr := filesystem.Lock(ctx, prefs.PrivateDir, deliveryLock)
+			if lockErr != nil {
+				return repository.WriteGuard{}, lockErr
+			}
+			guard := repository.WriteGuard{Release: func() { _ = lock.Close() }}
+			a, raw, readErr := readAccess(prefs)
+			var active bool
+			if readErr == nil && len(a.Providers) > 0 {
+				active, readErr = a.coversStore(ctx, prefs.Config, cfg, db)
+			}
+			if readErr != nil {
+				guard.Release()
+				return repository.WriteGuard{}, readErr
+			}
+			if active {
+				guard.BeforeCommit = func() error { return a.invalidate(prefs, raw, []string{""}, ids) }
+			}
+			return guard, nil
 		}
 		return db, nil
 	}
+}
+
+func (a *providerAccess) coversStore(
+	ctx context.Context,
+	active, writer config.Config,
+	db *repository.Notes,
+) (bool, error) {
+	if active.Driver != writer.Driver {
+		return false, nil
+	}
+	if active.Database == writer.Database {
+		return true, nil
+	}
+	if writer.Driver == config.SQLite {
+		// A copy shares the store UUID. Only aliases of the same file affect delivery.
+		expected := a.File
+		if expected == "" {
+			var err error
+			expected, err = filesystem.FileID(active.Database)
+			if err != nil {
+				return false, err
+			}
+		}
+		path, err := filepath.Abs(writer.Database)
+		if err != nil {
+			return false, errors.New("cannot locate the SQLite database")
+		}
+		file, err := filesystem.FileID(path)
+		return file == expected, err
+	}
+	store, err := db.StoreID(ctx)
+	return a.Store == "" || a.Store == store, err
 }
 
 // InvalidateDelivery withdraws the affected entries before changing a module.
@@ -154,28 +204,36 @@ func blockDelivery(ctx context.Context, prefs config.Settings, modules, ids []st
 	}
 	release := func() { _ = lock.Close() }
 	a, raw, err := readAccess(prefs)
-	if err == nil && len(a.Providers) > 0 {
-		changed := len(modules) > 0 && modules[0] != ""
-		for key := range a.Notes {
-			prefix, id := "", key
-			if i := strings.LastIndexByte(key, '/'); i >= 0 {
-				prefix, id = key[:i], key[i+1:]
-			}
-			if slices.Contains(modules, prefix) && (len(ids) == 0 || slices.Contains(ids, id)) {
-				delete(a.Notes, key)
-				delete(a.Records, key)
-				changed = true
-			}
-		}
-		if changed {
-			err = a.save(prefs, raw)
-		}
+	if err == nil {
+		err = a.invalidate(prefs, raw, modules, ids)
 	}
 	if err != nil {
 		release()
 		return nil, err
 	}
 	return release, nil
+}
+
+func (a *providerAccess) invalidate(prefs config.Settings, raw []byte, modules, ids []string) error {
+	if len(a.Providers) == 0 {
+		return nil
+	}
+	changed := len(modules) > 0 && modules[0] != ""
+	for key := range a.Notes {
+		prefix, id := "", key
+		if i := strings.LastIndexByte(key, '/'); i >= 0 {
+			prefix, id = key[:i], key[i+1:]
+		}
+		if slices.Contains(modules, prefix) && (len(ids) == 0 || slices.Contains(ids, id)) {
+			delete(a.Notes, key)
+			delete(a.Records, key)
+			changed = true
+		}
+	}
+	if changed {
+		return a.save(prefs, raw)
+	}
+	return nil
 }
 
 // save switches the permission generation and its copies in a single rename.

@@ -40,7 +40,7 @@ func (p Push) CheckApproval(current, approved string, remove bool) error {
 func Preview(ctx context.Context, b Binding, files Inventory) (Push, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	g, err := openCheckout(ctx, b)
+	g, err := openCheckout(ctx, b, forPush)
 	if err != nil {
 		return Push{}, err
 	}
@@ -109,7 +109,7 @@ func (g *checkout) preview(inventory Inventory, manifest []byte, proposed map[st
 			return Push{}, err
 		}
 	}
-	if g.binding.Review {
+	if g.reviewPush {
 		remaining := g.remaining
 		for _, f := range inventory.Files {
 			if !g.checked[proposed[f.Path]+":"+f.Path] {
@@ -148,7 +148,7 @@ func Publish(
 ) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	g, err := openCheckout(ctx, b)
+	g, err := openCheckout(ctx, b, forPush)
 	if err != nil {
 		return "", err
 	}
@@ -252,8 +252,7 @@ func (g *checkout) commit(ctx context.Context, d service.BackupChanges, files ma
 func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	b.Review = false
-	g, err := openCheckout(ctx, b)
+	g, err := openCheckout(ctx, b, forRestore)
 	if err != nil {
 		return Inventory{}, "", err
 	}

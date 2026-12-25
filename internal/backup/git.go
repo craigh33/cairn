@@ -68,11 +68,19 @@ type Tips struct {
 	Head string `json:"head_commit,omitempty"`
 }
 
+type checkoutMode uint8
+
+const (
+	forPush checkoutMode = iota
+	forRestore
+)
+
 type checkout struct {
 	tree
 
 	dir, protocol, address string
 	binding                Binding
+	reviewPush             bool
 	tips                   Tips
 	base                   tree
 	checked                map[string]bool
@@ -88,11 +96,11 @@ type tree struct {
 
 // A bare scratch repository never checks out provider files, runs filters or
 // touches the user's working directory, index or existing branches.
-func openCheckout(ctx context.Context, b Binding) (*checkout, error) {
+func openCheckout(ctx context.Context, b Binding, mode checkoutMode) (*checkout, error) {
 	if err := b.Validate(); err != nil {
 		return nil, err
 	}
-	g := &checkout{binding: b, protocol: "ssh", address: b.Remote}
+	g := &checkout{binding: b, protocol: "ssh", address: b.Remote, reviewPush: b.Review && mode == forPush}
 	switch {
 	case filepath.IsAbs(b.Remote):
 		if err := g.localAddress(); err != nil {
@@ -141,11 +149,12 @@ func (g *checkout) reviewAddress(ctx context.Context) error {
 	if !g.binding.Review || g.protocol == localProtocol {
 		return nil
 	}
-	for _, args := range [][]string{
-		{"remote", "get-url", "--all", g.address},
-		{"remote", "get-url", "--push", "--all", g.address},
-	} {
-		data, err := g.git(ctx, args...)
+	data, err := g.git(ctx, "remote", "get-url", "--all", g.address)
+	if err != nil || string(data) != g.address+"\n" {
+		return errors.New("cannot verify the backup source, check Git URL rewrites")
+	}
+	if g.reviewPush {
+		data, err = g.git(ctx, "remote", "get-url", "--push", "--all", g.address)
 		if err != nil || string(data) != g.address+"\n" {
 			return errors.New("cannot verify the reviewed destination, check Git URL rewrites and push URLs")
 		}
@@ -187,7 +196,7 @@ func (g *checkout) load(ctx context.Context) error {
 	if g.binding.Review && g.protocol != localProtocol {
 		// Git can interpret a literal URL as a remote name. Resolve the exact argument used for transfers.
 		if _, err := g.git(ctx, "config", "--local", "remote."+g.address+".url", g.address); err != nil {
-			return errors.New("cannot configure the reviewed Git destination")
+			return errors.New("cannot configure the reviewed Git remote")
 		}
 	}
 	tips, err := g.lookup(ctx)
@@ -195,7 +204,7 @@ func (g *checkout) load(ctx context.Context) error {
 		return err
 	}
 	g.tips = tips
-	if g.binding.Review {
+	if g.reviewPush {
 		if tips.Base == "" {
 			return errors.New("a pull request needs an existing base branch")
 		}
@@ -210,7 +219,7 @@ func (g *checkout) load(ctx context.Context) error {
 		branch, tip = g.binding.Base, tips.Base
 	}
 	depth := 1
-	if g.binding.Review && tip != tips.Base {
+	if g.reviewPush && tip != tips.Base {
 		depth += maxReviewCommits
 	}
 	if err = g.reviewAddress(ctx); err != nil {
@@ -234,7 +243,7 @@ func (g *checkout) load(ctx context.Context) error {
 	if err != nil || strings.TrimSpace(string(rev)) != tip {
 		return errors.New("remote moved, preview again")
 	}
-	if g.binding.Review && tip != tips.Base {
+	if g.reviewPush && tip != tips.Base {
 		return g.reviewHistory(ctx)
 	}
 	return g.readTree(ctx, tip)
@@ -297,7 +306,7 @@ func (g *checkout) readTree(ctx context.Context, tip string) error {
 			return err
 		}
 	}
-	if g.binding.Review {
+	if g.reviewPush {
 		return g.reviewFiles(ctx, manifest)
 	}
 	return nil
@@ -355,7 +364,7 @@ func (g *checkout) index(raw []byte) error {
 			if strings.HasPrefix(key, folded+"/") {
 				return errors.New("backup folder differs from an existing path only by case")
 			}
-			if g.binding.Review {
+			if g.reviewPush {
 				g.unrelated[name] = meta
 			}
 			continue

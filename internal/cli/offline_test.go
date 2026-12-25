@@ -102,6 +102,57 @@ func TestLegacyApproval(t *testing.T) {
 	}
 }
 
+func TestGuardDelivery(t *testing.T) {
+	for _, action := range []string{"restore", "copy", "stale delete"} {
+		t.Run(action, func(t *testing.T) {
+			switchHome(t)
+			id := strings.Fields(runProject(t, 0, "memory", "add", "Original note"))[0]
+			runProject(t, 0, "sync", "--to", "codex", "--apply")
+			prefs := checkSyncProviders(t, "codex")
+			other := filepath.Join(filepath.Dir(prefs.Config.Database), "other.sqlite")
+			switch action {
+			case "restore":
+				backup := filepath.Join(t.TempDir(), "backup")
+				runProject(t, 0, "memory", "backup", backup)
+				target := filepath.Dir(other) + filepath.FromSlash("/missing/../other.sqlite")
+				runProject(t, 0, "memory", "restore", "--database", target, backup)
+			case "copy":
+				data, err := os.ReadFile(prefs.Config.Database)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(other, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				runProject(t, 0, "memory", "update", "--database", other, "--revision", "1", id, "Edited copy")
+			case "stale delete":
+				runProject(t, 1, "memory", "delete", "--revision", "2", id)
+			}
+			for _, store := range []cli.OpenStore{unavailable, switchStore} {
+				got := startWithStore(t, "codex", store)
+				if !strings.Contains(got, "Original note") {
+					t.Fatalf("unexpected delivery: %s", got)
+				}
+			}
+		})
+	}
+}
+
+func TestGuardDeliveryAlias(t *testing.T) {
+	switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Original note"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	prefs := checkSyncProviders(t, "codex")
+	alias := filepath.Join(filepath.Dir(prefs.Config.Database), "alias.sqlite")
+	if err := os.Link(prefs.Config.Database, alias); err != nil {
+		t.Skipf("hard links unavailable: %v", err)
+	}
+	runProject(t, 0, "memory", "delete", "--database", alias, "--revision", "1", id)
+	if got := startWithStore(t, "codex", unavailable); got != "{}" {
+		t.Fatalf("deleted note still available offline: %s", got)
+	}
+}
+
 func TestOfflineInterruption(t *testing.T) {
 	switchHome(t)
 	id := strings.Fields(runProject(t, 0, "memory", "add", "Before change"))[0]

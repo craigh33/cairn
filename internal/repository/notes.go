@@ -20,8 +20,17 @@ type Notes struct {
 	// ThreadCheckout restricts inferred project names to the originating checkout.
 	ThreadCheckout string
 
-	// BeforeWrite blocks old local deliveries until the transaction finishes.
-	BeforeWrite func(context.Context, ...string) (release func(), err error)
+	// BeforeWrite reserves delivery for affected note IDs before opening the transaction.
+	BeforeWrite func(context.Context, ...string) (WriteGuard, error)
+}
+
+// WriteGuard keeps local delivery locked through commit or rollback.
+// Its zero value leaves delivery unchanged.
+type WriteGuard struct {
+	// BeforeCommit withdraws old deliveries once all writes pass validation.
+	BeforeCommit func() error
+	// Release ends the reservation after the transaction finishes.
+	Release func()
 }
 
 var errNoteNotFound = errors.New("note not found")
@@ -105,36 +114,60 @@ func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
 }
 
 func (s *Notes) save(ctx context.Context, changes []service.Change, retired map[string]retirementChange) error {
-	if s.BeforeWrite != nil && len(changes)+len(retired) > 0 {
-		ids := make([]string, 0, len(changes))
+	var ids []string
+	if s.BeforeWrite != nil {
+		ids = make([]string, 0, len(changes)+len(retired))
 		for id := range retired {
 			ids = append(ids, id)
 		}
 		for _, change := range changes {
 			ids = append(ids, change.Memory.ID)
 		}
-		release, err := s.BeforeWrite(ctx, ids...)
+	}
+	return s.write(ctx, ids, func(tx *sql.Tx) error {
+		for _, marker := range retired {
+			if err := restoreRetirement(ctx, tx, marker); err != nil {
+				return err
+			}
+		}
+		for _, change := range changes {
+			if err := saveOne(ctx, tx, change, ""); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Notes) write(ctx context.Context, ids []string, apply func(*sql.Tx) error) error {
+	var guard WriteGuard
+	if s.BeforeWrite != nil && len(ids) != 0 {
+		var err error
+		guard, err = s.BeforeWrite(ctx, ids...)
 		if err != nil {
 			return err
 		}
-		defer release()
+		if guard.Release != nil {
+			defer guard.Release()
+		}
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return failure(ctx)
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, marker := range retired {
-		if err = restoreRetirement(ctx, tx, marker); err != nil {
+	if err = apply(tx); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if guard.BeforeCommit != nil {
+		if err = guard.BeforeCommit(); err != nil {
 			return err
 		}
 	}
-	for _, change := range changes {
-		if err := saveOne(ctx, tx, change, ""); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(); err != nil {
+	if err = tx.Commit(); err != nil {
 		return failure(ctx)
 	}
 	return nil
@@ -211,38 +244,25 @@ func checkWrite(result sql.Result) error {
 
 // Delete removes only the expected version of a note.
 func (s *Notes) Delete(ctx context.Context, id string, revision int64) error {
-	if s.BeforeWrite != nil {
-		release, err := s.BeforeWrite(ctx, id)
+	return s.write(ctx, []string{id}, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE cairn_memory_history SET version=version+1,deleted=$1,payload='{}' WHERE id=$2`,
+			revision,
+			id,
+		); err != nil {
+			return failure(ctx)
+		}
+		result, err := tx.ExecContext(ctx, "DELETE FROM cairn_notes WHERE id=$1 AND revision=$2", id, revision)
 		if err != nil {
+			return failure(ctx)
+		}
+		if err = checkWrite(result); err != nil {
 			return err
 		}
-		defer release()
-	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return failure(ctx)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.ExecContext(
-		ctx,
-		`UPDATE cairn_memory_history SET version=version+1,deleted=$1,payload='{}' WHERE id=$2`,
-		revision,
-		id,
-	); err != nil {
-		return failure(ctx)
-	}
-	result, err := tx.ExecContext(ctx, "DELETE FROM cairn_notes WHERE id=$1 AND revision=$2", id, revision)
-	if err != nil {
-		return failure(ctx)
-	}
-	if err = checkWrite(result); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM cairn_revisions WHERE stream='' AND id=$1", id); err != nil {
-		return failure(ctx)
-	}
-	if err = tx.Commit(); err != nil {
-		return failure(ctx)
-	}
-	return nil
+		if _, err = tx.ExecContext(ctx, "DELETE FROM cairn_revisions WHERE stream='' AND id=$1", id); err != nil {
+			return failure(ctx)
+		}
+		return nil
+	})
 }

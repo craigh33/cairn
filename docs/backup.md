@@ -131,6 +131,8 @@ cairn repo restore ./recovered/.cairn
 cairn repo restore ./recovered/.cairn --apply --commit COMMIT_FROM_PREVIEW
 ```
 
+With `--github`, Cairn checks the fetch address before preview and restore. Remove any Git URL rewrite that redirects the source. You can still recover a working branch after the base advances.
+
 If the working branch moves, the pinned restore stops before writing. Review the new preview. Using `--apply` alone restores the latest working branch commit.
 
 To use the recovered library, set its path locally and refresh.

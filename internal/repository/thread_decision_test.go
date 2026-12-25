@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -50,8 +51,8 @@ func TestSaveThreadDecision(t *testing.T) {
 				t.Fatal("changed wording accepted")
 			}
 			note.Content = thread.Turns[0].Text
-			db.BeforeWrite = func(_ context.Context, _ ...string) (func(), error) {
-				return func() {}, db.DeleteThread(ctx, thread.Project, thread.ID, thread.Revision)
+			db.BeforeWrite = func(_ context.Context, _ ...string) (repository.WriteGuard, error) {
+				return repository.WriteGuard{}, db.DeleteThread(ctx, thread.Project, thread.ID, thread.Revision)
 			}
 			if db.SaveThreadDecision(ctx, thread, 1, note) == nil {
 				t.Fatal("deleted source promoted")

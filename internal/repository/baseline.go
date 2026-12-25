@@ -93,48 +93,36 @@ func (s *Notes) saveAgreement(
 	if err != nil {
 		return err
 	}
-	if s.BeforeWrite != nil && !confirm {
-		ids := []string{change.Memory.ID}
+	var ids []string
+	if !confirm {
+		ids = []string{change.Memory.ID}
 		if copyNote != nil {
 			ids = append(ids, copyNote.ID)
 		}
-		release, guardErr := s.BeforeWrite(ctx, ids...)
-		if guardErr != nil {
-			return guardErr
+	}
+	return s.write(ctx, ids, func(tx *sql.Tx) error {
+		if confirm {
+			err = verifyRevision(ctx, tx, change.Memory.ID, digest)
+		} else {
+			err = saveOne(ctx, tx, change, "Sync")
 		}
-		defer release()
-	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return failure(ctx)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if confirm {
-		err = verifyRevision(ctx, tx, change.Memory.ID, digest)
-	} else {
-		err = saveOne(ctx, tx, change, "Sync")
-	}
-	if err != nil {
-		return err
-	}
-	if err = writeBaseline(ctx, tx, dir, change.Memory.ID, digest); err != nil {
-		return err
-	}
-	if copyNote != nil {
-		if err = saveOne(ctx, tx, service.Change{Memory: *copyNote}, "Copy"); err != nil {
+		if err != nil {
 			return err
 		}
-	}
-	if vault {
-		raw := fmt.Sprintf("%x", sha256.Sum256([]byte(change.Memory.Content)))
-		if err = writeBaseline(ctx, tx, dir, "source/"+change.Memory.ID, raw); err != nil {
+		if err = writeBaseline(ctx, tx, dir, change.Memory.ID, digest); err != nil {
 			return err
 		}
-	}
-	if err = tx.Commit(); err != nil {
-		return failure(ctx)
-	}
-	return nil
+		if copyNote != nil {
+			if err = saveOne(ctx, tx, service.Change{Memory: *copyNote}, "Copy"); err != nil {
+				return err
+			}
+		}
+		if vault {
+			raw := fmt.Sprintf("%x", sha256.Sum256([]byte(change.Memory.Content)))
+			return writeBaseline(ctx, tx, dir, "source/"+change.Memory.ID, raw)
+		}
+		return nil
+	})
 }
 
 func verifyRevision(ctx context.Context, tx *sql.Tx, id, expected string) error {

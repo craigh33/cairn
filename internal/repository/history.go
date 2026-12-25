@@ -88,42 +88,32 @@ func (s *Notes) readHistories(ctx context.Context, query string, args ...any) ([
 // CommitComparison updates the record, source agreement and portable
 // transfer guard atomically. A stale review rolls the whole transaction back.
 func (s *Notes) CommitComparison(ctx context.Context, h History, c service.Comparison) error {
-	if s.BeforeWrite != nil && c.Change != nil {
-		release, err := s.BeforeWrite(ctx, c.Change.Memory.ID)
+	var ids []string
+	if c.Change != nil {
+		ids = []string{c.Change.Memory.ID}
+	}
+	return s.write(ctx, ids, func(tx *sql.Tx) error {
+		if err := writeHistory(ctx, tx, h, c.Next); err != nil {
+			return err
+		}
+		var err error
+		if c.Change != nil {
+			err = saveOne(ctx, tx, *c.Change, "Sync")
+		} else {
+			err = checkLocal(ctx, tx, h.ID, c.Local)
+		}
 		if err != nil {
 			return err
 		}
-		defer release()
-	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return failure(ctx)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err = writeHistory(ctx, tx, h, c.Next); err != nil {
-		return err
-	}
-	if c.Change != nil {
-		err = saveOne(ctx, tx, *c.Change, "Sync")
-	} else {
-		err = checkLocal(ctx, tx, h.ID, c.Local)
-	}
-	if err != nil {
-		return err
-	}
-	if h.Channel == PortableSource {
-		hash, e := service.Fingerprint(c.Incoming)
-		if e != nil {
-			return e
+		if h.Channel == PortableSource {
+			hash, e := service.Fingerprint(c.Incoming)
+			if e != nil {
+				return e
+			}
+			return writeBaseline(ctx, tx, h.Root, h.ID, hash)
 		}
-		if err = writeBaseline(ctx, tx, h.Root, h.ID, hash); err != nil {
-			return err
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return failure(ctx)
-	}
-	return nil
+		return nil
+	})
 }
 
 func checkLocal(ctx context.Context, tx *sql.Tx, id string, n models.Memory) error {

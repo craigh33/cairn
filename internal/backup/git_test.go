@@ -106,24 +106,36 @@ esac
 	const prefix = `[url "git@example.invalid:private/"]
 `
 	const rewrite = prefix + "pushInsteadOf = git@example.invalid:fixture/\n"
-	for _, tc := range []struct{ name, rule, afterLookup string }{
-		{"insteadOf", prefix + "insteadOf = git@example.invalid:fixture/\n", ""},
-		{"pushInsteadOf", rewrite, ""},
-		{"literal push URL", "[remote \"" + b.Remote + "\"]\npushurl = git@example.invalid:private/repo.git\n", ""},
-		{"before fetch", "", rewrite},
+	const fetchRewrite = prefix + "insteadOf = git@example.invalid:fixture/\n"
+	for _, tc := range []struct {
+		name, rule, afterLookup string
+		restore                 bool
+	}{
+		{"insteadOf", fetchRewrite, "", false},
+		{"pushInsteadOf", rewrite, "", false},
+		{"literal push URL", "[remote \"" + b.Remote + "\"]\npushurl = git@example.invalid:private/repo.git\n", "", false},
+		{"before fetch", "", rewrite, false},
+		{"restore", fetchRewrite, "", true},
+		{"literal fetch URL", "[remote \"" + b.Remote + "\"]\nurl = git@example.invalid:private/repo.git\n", "", true},
+		{"restore before fetch", "", fetchRewrite, true},
 	} {
 		t.Setenv("FIXTURE_REWRITE", tc.afterLookup)
 		if err := os.WriteFile(config, []byte(tc.rule), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := backup.Preview(t.Context(), b, files)
+		var err error
+		if tc.restore {
+			_, _, err = backup.Restore(t.Context(), b)
+		} else {
+			_, err = backup.Preview(t.Context(), b, files)
+		}
 		if err == nil || !strings.Contains(err.Error(), "Git URL") || strings.Contains(err.Error(), "private") {
 			t.Fatal(tc.name, "expected a redacted error", err)
 		}
 	}
 	calls, err := os.ReadFile(filepath.Join(home, "calls"))
-	if err != nil || string(calls) != "read\n" {
-		t.Fatal("expected only the lookup before the rewrite", err)
+	if err != nil || string(calls) != "read\nread\n" {
+		t.Fatal("expected only the lookups before the rewrites", err)
 	}
 	t.Setenv("FIXTURE_REWRITE", "")
 	if err := os.WriteFile(config, []byte(prefix+"insteadOf = git@example.invalid:other/\n"), 0o600); err != nil {

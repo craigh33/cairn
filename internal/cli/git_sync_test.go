@@ -119,11 +119,11 @@ func TestGitStateCommit(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		db.BeforeWrite = func(ctx context.Context, _ ...string) (func(), error) {
+		db.BeforeWrite = func(ctx context.Context, _ ...string) (repository.WriteGuard, error) {
 			wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 			defer cancel()
 			disconnect = cli.DisconnectGitSync(wait, prefs)
-			return func() {}, nil
+			return repository.WriteGuard{}, nil
 		}
 		return db, nil
 	}

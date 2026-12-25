@@ -24,7 +24,7 @@ type Exchange struct {
 // OpenExchange reads the selected branch, using the base only on first setup.
 func OpenExchange(ctx context.Context, binding Binding, established bool) (*Exchange, error) {
 	binding.Published = ""
-	g, err := openCheckout(ctx, binding)
+	g, err := openCheckout(ctx, binding, forPush)
 	if err != nil {
 		return nil, err
 	}

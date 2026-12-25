@@ -262,17 +262,19 @@ func (a *providerAccess) remember(
 	}
 	// Check the grant under the same reservation that guards the transaction.
 	guard := db.BeforeWrite
-	db.BeforeWrite = func(ctx context.Context, ids ...string) (func(), error) {
-		release, blockErr := guard(ctx, ids...)
+	db.BeforeWrite = func(ctx context.Context, ids ...string) (repository.WriteGuard, error) {
+		reservation, blockErr := guard(ctx, ids...)
 		if blockErr != nil {
-			return nil, blockErr
+			return repository.WriteGuard{}, blockErr
 		}
 		enabled, write := CommandSkillStatus(prefs, tool)
 		if !enabled || project == "" && !write || project != "" && checkSkillProject(prefs, tool, project) != nil {
-			release()
-			return nil, errors.New("command access changed before saving")
+			if reservation.Release != nil {
+				reservation.Release()
+			}
+			return repository.WriteGuard{}, errors.New("command access changed before saving")
 		}
-		return release, nil
+		return reservation, nil
 	}
 	result, err := rememberDecision(ctx, db, tool, models.Scope{Project: project}, text)
 	if err != nil {

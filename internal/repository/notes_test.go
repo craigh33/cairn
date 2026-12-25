@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -62,6 +63,60 @@ func TestRepository(t *testing.T) {
 			t.Parallel()
 			checkRepository(t, open(t, driver))
 		})
+	}
+}
+
+func TestWriteGuard(t *testing.T) {
+	t.Parallel()
+	db := open(t, "sqlite")
+	ctx := t.Context()
+	note, err := service.NewMemories(db).Add(ctx, models.Scope{Project: uuid.NewString()}, "reviewed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	blocked := errors.New("cannot withdraw delivery")
+	db.BeforeWrite = func(_ context.Context, ids ...string) (repository.WriteGuard, error) {
+		if !slices.Equal(ids, []string{note.ID}) || db.DB.Stats().InUse != 0 {
+			t.Fatal("expected a reservation for the note before opening the transaction")
+		}
+		calls = append(calls, "reserve")
+		return repository.WriteGuard{
+			BeforeCommit: func() error {
+				if db.DB.Stats().InUse != 1 {
+					t.Fatal("expected an open transaction")
+				}
+				calls = append(calls, "withdraw")
+				return blocked
+			},
+			Release: func() {
+				if db.DB.Stats().InUse != 0 {
+					t.Fatal("released delivery while the transaction was open")
+				}
+				calls = append(calls, "release")
+			},
+		}, nil
+	}
+	if err = db.Save(ctx, nil); err != nil {
+		t.Fatal("empty save", err)
+	}
+	if db.Delete(ctx, note.ID, note.Revision+1) == nil || !slices.Equal(calls, []string{"reserve", "release"}) {
+		t.Fatal("stale deletion", calls)
+	}
+	calls = nil
+	if err = db.Delete(ctx, note.ID, note.Revision); !errors.Is(err, blocked) {
+		t.Fatal("expected withdrawal failure", err)
+	}
+	if !slices.Equal(calls, []string{"reserve", "withdraw", "release"}) {
+		t.Fatal("failed withdrawal", calls)
+	}
+	if got, getErr := db.Get(ctx, note.ID); getErr != nil || got.Revision != note.Revision {
+		t.Fatal("deletion was not rolled back", getErr)
+	}
+	calls, blocked = nil, nil
+	err = db.Delete(ctx, note.ID, note.Revision)
+	if err != nil || !slices.Equal(calls, []string{"reserve", "withdraw", "release"}) {
+		t.Fatal("approved deletion", err, calls)
 	}
 }
 

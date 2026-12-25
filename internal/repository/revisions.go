@@ -223,33 +223,17 @@ func (s *Notes) RestoreRevision(ctx context.Context, current models.Memory, targ
 	if !target.matches(current) || target.Version >= current.Revision {
 		return errors.New("choose an earlier revision of this memory")
 	}
-	if s.BeforeWrite != nil {
-		release, err := s.BeforeWrite(ctx, current.ID)
-		if err != nil {
+	return s.write(ctx, []string{current.ID}, func(tx *sql.Tx) error {
+		if err := checkLocal(ctx, tx, current.ID, current); err != nil {
 			return err
 		}
-		defer release()
-	}
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return failure(ctx)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err = checkLocal(ctx, tx, current.ID, current); err != nil {
-		return err
-	}
-	if err = target.verify(ctx, tx, ""); err != nil {
-		return err
-	}
-	change := service.Change{Expected: current.Revision, Memory: current}
-	change.Memory.Content = target.Note.Content
-	change.Memory.Revision++
-	change.Memory.Updated = time.Now().UTC()
-	if err = saveOne(ctx, tx, change, fmt.Sprintf("Restored v%d", target.Version)); err != nil {
-		return err
-	}
-	if tx.Commit() != nil {
-		return failure(ctx)
-	}
-	return nil
+		if err := target.verify(ctx, tx, ""); err != nil {
+			return err
+		}
+		change := service.Change{Expected: current.Revision, Memory: current}
+		change.Memory.Content = target.Note.Content
+		change.Memory.Revision++
+		change.Memory.Updated = time.Now().UTC()
+		return saveOne(ctx, tx, change, fmt.Sprintf("Restored v%d", target.Version))
+	})
 }

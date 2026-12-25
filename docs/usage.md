@@ -673,7 +673,7 @@ cairn memory restore --database ./restored.sqlite ./demo-backup
 cairn memory list --database ./restored.sqlite --project demo
 ```
 
-Without `--project`, list, search and backup select personal notes. Use `cairn memory show ID` for the current revision. [Restore](architecture/storage.md#transfer-and-recovery) validates the whole batch before writing. A note backup contains no skills or settings.
+Without `--project`, list, search and backup select personal notes. Use `cairn memory show ID` for the current revision. [Restore](architecture/storage.md#transfer-and-recovery) validates the whole batch before writing. Restoring into a separate SQLite file leaves the active library’s agent approvals intact. A note backup contains no skills or settings.
 
 ## Preferences that travel with you
 
