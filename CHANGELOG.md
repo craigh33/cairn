@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/craigh33/cairn/compare/v0.4.0...v0.5.0) (2026-12-25)
+
+
+### Features
+
+* sync Cairn libraries across machines and review team setup ([#146](https://github.com/craigh33/cairn/issues/146)) ([ab69b1e](https://github.com/craigh33/cairn/commit/ab69b1e3f202f3e2677401dbe772808a1d505587))
+
 ## [0.4.0](https://github.com/craigh33/cairn/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 
