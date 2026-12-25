@@ -634,6 +634,8 @@ If you use 0.1.0, follow its [restore steps](https://github.com/craigh33/cairn/b
 
 Portable settings, notes, rules, skills and selected preferences travel in `.cairn`. Handoffs, machine paths and approvals stay behind. Use a [separate backup](architecture/storage.md#transfer-and-recovery) for private notes. [Git backup and two-way sync](backup.md) each need separate approval.
 
+From Overview, press **b** for **Backup & automation**. Choose **g** for a direct Git branch or **h** for a [GitHub pull request](backup.md#review-a-backup-on-github). Saving the destination stays local. Press **u** to preview the branches and files. Confirm with **y** to publish or press **Esc** to cancel.
+
 ### Take a preference to another machine
 
 1. Press **v** on Overview. Select a saved project preference and press **b**. Check the wording and source for private details before confirming with **y**. Anyone with the file can read it.

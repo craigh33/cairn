@@ -22,7 +22,8 @@ const runSchedule = "run"
 func automationActions() []struct{ key, title string } {
 	return []struct{ key, title string }{
 		{"e", "Export → New config"},
-		{"g", "Set Git destination"},
+		{"g", "Set direct Git destination"},
+		{"h", "Set GitHub pull request destination"},
 		{"u", "Preview Git backup"},
 		{"d", "Two-way Git sync"},
 		{"s", "Background sync status"},
@@ -134,30 +135,14 @@ func (m *Model) automationAction(key string) tea.Cmd {
 				}}
 			})
 		})
-	case "g":
-		return m.input("Git repository · no credentials", "", m.backupAddress)
+	case "g", "h":
+		return m.backupAddress(key == "h")
 	case "d":
 		m.openGitSync()
 	case "u":
 		return m.run("Checking backup branch", false, func(ctx context.Context) result {
 			p, err := cli.PrepareRepoPush(ctx)
-			return result{err: err, apply: func(ui *Model) {
-				if p.Empty() && p.Tips.Head != "" {
-					ui.show("Git backup", p.Summary())
-					return
-				}
-				remove := len(p.Removed) > 0
-				label := "Push directly to the working branch?"
-				if remove {
-					label = "Push and remove the listed files?"
-				}
-				ui.ask(label, p.Summary(), func() tea.Cmd {
-					return ui.applyAutomation(
-						"Backup pushed",
-						func(c context.Context) error { return p.Apply(c, remove) },
-					)
-				})
-			}}
+			return result{err: err, apply: func(ui *Model) { ui.reviewBackup(p) }}
 		})
 	case "s":
 		state, err := cli.ScheduleStatus()
@@ -215,21 +200,81 @@ func (m *Model) reviewSchedule(action string, every time.Duration) tea.Cmd {
 	})
 }
 
-func (m *Model) backupAddress(remote string) tea.Cmd {
-	m.cancelInput()
-	return m.input("Working branch · base main", "cairn", func(branch string) tea.Cmd {
-		b := backup.Binding{Remote: remote, Base: "main", Branch: branch, Folder: ".cairn"}
+func (m *Model) backupAddress(github bool) tea.Cmd {
+	b := backup.Binding{Base: "main", Folder: ".cairn", Review: github}
+	prompt, save := "Git repository · no credentials", cli.SetRepo
+	if github {
+		prompt, save = "GitHub repository · owner/repo", cli.SetGitHubRepo
+	}
+	working := func(branch string) tea.Cmd {
+		b.Branch = branch
 		if err := b.Validate(); err != nil {
 			m.status = err.Error()
 			return nil
 		}
 		m.cancelInput()
-		detail := fmt.Sprintf("%s\nBase main · Working branch %s · .cairn/\nNothing will be pushed.", remote, branch)
-		return m.ask("Save this destination locally?", detail, func() tea.Cmd {
-			return m.applyAutomation("Git destination saved", func(ctx context.Context) error {
-				return cli.SetRepo(ctx, remote, b.Base, branch, b.Folder)
+		title := "Save direct Git destination?"
+		if github {
+			title = "Save GitHub PR destination?"
+		}
+		detail := fmt.Sprintf("%s\nBase %s · Working branch %s · .cairn/\n", b.Remote, b.Base, branch) +
+			"This replaces the backup destination on this machine.\nNothing will be pushed."
+		return m.ask(title, detail, func() tea.Cmd {
+			return m.applyAutomation(
+				"Git destination saved · Choose Preview Git backup",
+				func(ctx context.Context) error {
+					return save(ctx, b.Remote, b.Base, branch, b.Folder)
+				},
+			)
+		})
+	}
+	return m.input(prompt, "", func(remote string) tea.Cmd {
+		m.cancelInput()
+		b.Remote = remote
+		if !github {
+			return m.input("Working branch · base main", "cairn", working)
+		}
+		return m.input("Base branch", b.Base, func(base string) tea.Cmd {
+			m.cancelInput()
+			b.Base = base
+			return m.input("Working branch", "cairn", working)
+		})
+	})
+}
+
+func (m *Model) reviewBackup(p cli.RepoPush) {
+	if !p.NeedsApproval() {
+		m.show("Git backup", p.Summary())
+		return
+	}
+	remove := p.NeedsDelete()
+	if p.Route == "github" {
+		title, action := "GitHub pull request", "Open GitHub pull request"
+		switch {
+		case p.Diff != nil && p.Diff.Empty():
+			title, action = "GitHub backup", "Update GitHub working branch"
+		case p.PullRequest != nil && p.PullRequest.State == "OPEN":
+			action = "Update GitHub pull request"
+		}
+		if remove {
+			action += " with deletions"
+		}
+		m.ask(action+"?", p.Summary(), func() tea.Cmd {
+			m.cancelPrompt()
+			return m.run("Publishing GitHub backup", true, func(ctx context.Context) result {
+				return result{err: p.Apply(ctx, remove), apply: func(ui *Model) {
+					ui.show(title, p.Summary())
+				}}
 			})
 		})
+		return
+	}
+	label := "Push directly to the working branch?"
+	if remove {
+		label = "Push and remove the listed files?"
+	}
+	m.ask(label, p.Summary(), func() tea.Cmd {
+		return m.applyAutomation("Backup pushed", func(ctx context.Context) error { return p.Apply(ctx, remove) })
 	})
 }
 

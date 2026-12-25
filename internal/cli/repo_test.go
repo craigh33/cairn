@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -91,5 +92,178 @@ func TestRepoBackup(t *testing.T) {
 	checkFile(t, filepath.Join(target, privateVersion(t, second).Path), "Remember fir")
 	if _, err := os.Stat(filepath.Join(target, "repo.json")); !os.IsNotExist(err) {
 		t.Fatal("restored a private binding")
+	}
+}
+
+const repoSSH = `#!/bin/sh
+if test -n "${CLOSE_ON_FETCH:-}"; then echo CLOSED > "$HOME/cairn.state"; fi
+case "$*" in
+  *git-upload-pack*) exec git-upload-pack "$HOME/bare" ;;
+  *git-receive-pack*) exec git-receive-pack "$HOME/bare" ;;
+  *" -G "*) exit 0 ;;
+  *) exit 1 ;;
+esac
+`
+
+const repoGH = `#!/bin/sh
+set -eu
+for arg do
+  case "$arg" in
+    query=mutation*) create=yes ;;
+    base=*) base=${arg#base=} ;;
+    branch=*) branch=${arg#branch=} ;;
+    *cedar*|*'Remember fir'*) exit 1 ;;
+  esac
+done
+if [ "${create:-}" = yes ]; then
+  echo "$branch" >> "$HOME/creates"
+  test -z "${FAIL_CREATE:-}" || exit 1
+  echo OPEN > "$HOME/$branch.state"
+  echo '{"data":{"createPullRequest":{"pullRequest":{"number":4}}}}'
+  exit
+fi
+cd "$HOME/bare"
+tip=$(git rev-parse --verify "refs/heads/$base")
+head=null
+if oid=$(git rev-parse --verify "refs/heads/$branch" 2>/dev/null); then
+  head='{"target":{"oid":"'$oid'"},"branchProtectionRule":null,"rules":{"totalCount":0}}'
+else
+  oid=$tip
+fi
+open='{"totalCount":0,"nodes":[]}'
+history=$open
+if test -f "$HOME/$branch.state"; then
+  state=$(cat "$HOME/$branch.state")
+  if [ "$state" = MERGED ]; then oid=$tip; fi
+  nodes=$(printf '{"totalCount":1,"nodes":[{"number":4,"headRepository":{"id":"R_1"},"baseRefName":"%s",
+    "headRefName":"%s","headRefOid":"%s","state":"%s","reviewDecision":"CHANGES_REQUESTED"}]}' \
+    "$base" "$branch" "$oid" "$state")
+  if [ "$state" = OPEN ]; then open=$nodes; else history=$nodes; fi
+fi
+printf '{"data":{"repository":{"id":"R_1","nameWithOwner":"fixture/dotfiles","defaultBranchRef":{"name":"main"},
+  "base":{"target":{"oid":"%s"}},"head":%s,"open":%s,"history":%s}}}\n' "$tip" "$head" "$open" "$history"
+`
+
+func TestPrepareRepoPush(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX fake ssh and gh")
+	}
+	home, repo := projectHome(t)
+	remote := filepath.Join(home, "bare")
+	for _, path := range []string{".zshrc", ".config/tool", ".tmux.conf"} {
+		write(t, repo, path, "unchanged")
+		sourceGit(t, repo, "add", path)
+	}
+	sourceGit(t, repo, "commit", "-m", "dotfiles")
+	sourceGit(t, repo, "branch", "stable")
+	sourceGit(t, repo, "clone", "--bare", "--no-local", ".", remote)
+	for name, data := range map[string]string{"ssh": repoSSH, "gh": repoGH} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(data), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	runProject(t, 0, "repo", "set", "--github", "git@github.com:fixture/dotfiles.git")
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Remember cedar"))[0]
+	runProject(t, 0, "memory", "push", id)
+	runProject(t, 1, "repo", "set", "--github", remote)
+	runProject(t, 1, "repo", "push", "--base", "stable", "--branch", "main")
+	first := runProject(t, 0, "repo", "push", "--dry-run", "--base", "stable", "--branch", "test")
+	if !strings.Contains(first, "Base stable · Working branch test") ||
+		!strings.Contains(first, "--base 'stable' --branch 'test'") || strings.Contains(first, "Remember cedar") {
+		t.Fatal(first)
+	}
+	if branches := sourceGit(t, remote, "branch", "--format=%(refname:short)"); branches != "main\nstable" {
+		t.Fatal(branches)
+	}
+	preview, err := cli.PrepareRepoPush(t.Context())
+	if err != nil || preview.Route != "github" || preview.Base != "main" || preview.Branch != "cairn" ||
+		!preview.NeedsApproval() || !strings.Contains(preview.Summary(), privateVersion(t, id).Path) {
+		t.Fatal(preview, err)
+	}
+	runProject(t, 1, "repo", "push", "--branch", "test", "--approve", preview.Approval)
+	t.Setenv("FAIL_CREATE", "yes")
+	runProject(t, 1, "repo", "push", "--approve", preview.Approval)
+	t.Setenv("FAIL_CREATE", "")
+	head := sourceGit(t, remote, "rev-parse", "cairn")
+	retry, err := cli.PrepareRepoPush(t.Context())
+	if err != nil || !retry.Empty() || !retry.NeedsApproval() || retry.Diff == nil || retry.Diff.Empty() {
+		t.Fatal(retry, err)
+	}
+	result := runProject(t, 0, "repo", "push", "--approve", retry.Approval, "--json")
+	var pushed cli.RepoPush
+	const url = "https://github.com/fixture/dotfiles/pull/4"
+	if err = json.Unmarshal([]byte(result), &pushed); err != nil || pushed.PullRequest == nil ||
+		pushed.PullRequest.URL != url || pushed.PullRequest.HeadSHA != head ||
+		pushed.PullRequest.State != "OPEN" || strings.Contains(result, "Remember cedar") {
+		t.Fatal(result, err)
+	}
+	if again := runProject(t, 0, "repo", "push"); !strings.Contains(again, "No changes") ||
+		!strings.Contains(again, url) || strings.Contains(again, "--approve") {
+		t.Fatal(again)
+	}
+
+	checkFile(t, filepath.Join(home, "creates"), "cairn\ncairn\n")
+}
+
+func TestRepoPush(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX fake ssh and gh")
+	}
+	home, repo := projectHome(t)
+	remote := filepath.Join(home, "bare")
+	sourceGit(t, repo, "clone", "--bare", "--no-local", ".", remote)
+	for name, data := range map[string]string{"ssh": repoSSH, "gh": repoGH} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(data), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", home+":"+os.Getenv("PATH"))
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	runProject(t, 0, "repo", "set", "--github", "git@github.com:fixture/dotfiles.git")
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Remember cedar"))[0]
+	runProject(t, 0, "memory", "push", id)
+	base := sourceGit(t, remote, "rev-parse", "main")
+	approvedSource(t, "repo", "push")
+	head := sourceGit(t, remote, "rev-parse", "cairn")
+	const url = "https://github.com/fixture/dotfiles/pull/4"
+	second := strings.Fields(runProject(t, 0, "memory", "add", "Remember fir"))[0]
+	runProject(t, 0, "memory", "push", second)
+	update, err := cli.PrepareRepoPush(t.Context())
+	if err != nil || !strings.Contains(update.Summary(), "CHANGES_REQUESTED") {
+		t.Fatal(update, err)
+	}
+	t.Setenv("CLOSE_ON_FETCH", "1")
+	if err := update.Apply(t.Context(), false); err == nil {
+		t.Fatal("published after closure")
+	}
+	runProject(t, 1, "repo", "push")
+	if sourceGit(t, remote, "rev-parse", "cairn") != head {
+		t.Fatal("changed a closed review")
+	}
+	t.Setenv("CLOSE_ON_FETCH", "")
+	write(t, home, "cairn.state", "OPEN")
+	result := runProject(t, 0, "repo", "push", "--approve", update.Approval)
+	updated := sourceGit(t, remote, "rev-parse", "cairn")
+	if !strings.Contains(result, url) || !strings.Contains(result, updated) || updated == head ||
+		sourceGit(t, remote, "rev-parse", "cairn^") != head || sourceGit(t, remote, "rev-parse", "main") != base {
+		t.Fatal(result)
+	}
+	checkFile(t, filepath.Join(home, "creates"), "cairn\n")
+	sourceGit(t, remote, "update-ref", "refs/heads/main", updated)
+	sourceGit(t, remote, "branch", "-D", "cairn")
+	runProject(t, 1, "repo", "push")
+	write(t, home, "cairn.state", "MERGED")
+	if again := runProject(t, 0, "repo", "push"); !strings.Contains(again, "No changes") {
+		t.Fatal(again)
+	}
+	third := strings.Fields(runProject(t, 0, "memory", "add", "Remember pine"))[0]
+	runProject(t, 0, "memory", "push", third)
+	approvedSource(t, "repo", "push")
+	if sourceGit(t, remote, "rev-parse", "cairn^") != updated {
+		t.Fatal("new review did not start at merged base")
 	}
 }

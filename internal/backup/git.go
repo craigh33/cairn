@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -20,12 +22,13 @@ import (
 )
 
 const (
-	heads          = "refs/heads/"
-	headRef        = "HEAD"
-	plainFile      = "100644"
-	executableFile = "100755"
-	timeout        = 90 * time.Second
-	localProtocol  = "file"
+	heads            = "refs/heads/"
+	headRef          = "HEAD"
+	plainFile        = "100644"
+	executableFile   = "100755"
+	timeout          = 90 * time.Second
+	localProtocol    = "file"
+	maxReviewCommits = 100
 )
 
 // Binding lives in the private profile. A remote or branch is never taken from a portable file.
@@ -35,6 +38,7 @@ type Binding struct {
 	Branch    string `json:"branch"`
 	Folder    string `json:"folder"`
 	Published string `json:"published,omitempty"`
+	Review    bool   `json:"review,omitempty"`
 }
 
 // Validate limits writes to a dedicated branch and a .cairn subtree.
@@ -65,11 +69,21 @@ type Tips struct {
 }
 
 type checkout struct {
+	tree
+
 	dir, protocol, address string
 	binding                Binding
 	tips                   Tips
-	files                  map[string]string
-	owned                  map[string]bool
+	base                   tree
+	checked                map[string]bool
+	remaining              int
+	commits                int
+}
+
+type tree struct {
+	files     map[string]string
+	owned     map[string]bool
+	unrelated map[string]string
 }
 
 // A bare scratch repository never checks out provider files, runs filters or
@@ -123,7 +137,26 @@ func (g *checkout) git(ctx context.Context, args ...string) ([]byte, error) {
 	return gittransport.Run(ctx, g.dir, g.protocol, nil, args...)
 }
 
+func (g *checkout) reviewAddress(ctx context.Context) error {
+	if !g.binding.Review || g.protocol == localProtocol {
+		return nil
+	}
+	for _, args := range [][]string{
+		{"remote", "get-url", "--all", g.address},
+		{"remote", "get-url", "--push", "--all", g.address},
+	} {
+		data, err := g.git(ctx, args...)
+		if err != nil || string(data) != g.address+"\n" {
+			return errors.New("cannot verify the reviewed destination, check Git URL rewrites and push URLs")
+		}
+	}
+	return nil
+}
+
 func (g *checkout) lookup(ctx context.Context) (Tips, error) {
+	if err := g.reviewAddress(ctx); err != nil {
+		return Tips{}, err
+	}
 	data, err := g.git(ctx, "ls-remote", "--heads", "--", g.address)
 	if err != nil {
 		return Tips{}, errors.New("cannot read backup branches, check Git access and retry")
@@ -151,18 +184,37 @@ func (g *checkout) load(ctx context.Context) error {
 	if _, err := g.git(ctx, "init", "--bare", "--template=", "."); err != nil {
 		return errors.New("cannot initialise a private backup workspace, check Git installation")
 	}
+	if g.binding.Review && g.protocol != localProtocol {
+		// Git can interpret a literal URL as a remote name. Resolve the exact argument used for transfers.
+		if _, err := g.git(ctx, "config", "--local", "remote."+g.address+".url", g.address); err != nil {
+			return errors.New("cannot configure the reviewed Git destination")
+		}
+	}
 	tips, err := g.lookup(ctx)
 	if err != nil {
 		return err
 	}
 	g.tips = tips
-	g.files = map[string]string{}
+	if g.binding.Review {
+		if tips.Base == "" {
+			return errors.New("a pull request needs an existing base branch")
+		}
+		g.checked = make(map[string]bool)
+		g.remaining = gittransport.MaxTransfer
+	}
 	if tips == (Tips{}) {
 		return nil
 	}
 	branch, tip := g.binding.Branch, tips.Head
 	if tip == "" {
 		branch, tip = g.binding.Base, tips.Base
+	}
+	depth := 1
+	if g.binding.Review && tip != tips.Base {
+		depth += maxReviewCommits
+	}
+	if err = g.reviewAddress(ctx); err != nil {
+		return err
 	}
 	if _, err = g.git(
 		ctx,
@@ -171,7 +223,7 @@ func (g *checkout) load(ctx context.Context) error {
 		"--no-tags",
 		"--no-recurse-submodules",
 		"--no-auto-maintenance",
-		"--depth=1",
+		"--depth="+strconv.Itoa(depth),
 		"--",
 		g.address,
 		heads+branch,
@@ -182,7 +234,49 @@ func (g *checkout) load(ctx context.Context) error {
 	if err != nil || strings.TrimSpace(string(rev)) != tip {
 		return errors.New("remote moved, preview again")
 	}
-	if _, err = g.git(ctx, "read-tree", tip); err != nil {
+	if g.binding.Review && tip != tips.Base {
+		return g.reviewHistory(ctx)
+	}
+	return g.readTree(ctx, tip)
+}
+
+// Check each commit, including reverted edits that would still be visible in the PR history.
+func (g *checkout) reviewHistory(ctx context.Context) error {
+	history, err := g.git(ctx, "rev-list", "--reverse", "--topo-order", "--parents",
+		"--max-count="+strconv.Itoa(maxReviewCommits+1), g.tips.Base+".."+g.tips.Head, "--")
+	if err != nil {
+		return errors.New("cannot verify review history, start a new branch from the current base")
+	}
+	if err = g.readTree(ctx, g.tips.Base); err != nil {
+		return err
+	}
+	g.base = g.tree
+	known := map[string]bool{g.tips.Base: true}
+	for line := range strings.SplitSeq(strings.TrimSpace(string(history)), "\n") {
+		commit := strings.Fields(line)
+		if len(commit) < 2 || len(known) > maxReviewCommits {
+			return errors.New("review history is incomplete or too long, start a new branch from the current base")
+		}
+		for _, parent := range commit[1:] {
+			if !known[parent] {
+				return errors.New("review branch diverged, start a new branch from the current base")
+			}
+		}
+		if err = g.readTree(ctx, commit[0]); err != nil {
+			return err
+		}
+		if !maps.Equal(g.base.unrelated, g.unrelated) {
+			return errors.New("review branch changes unrelated files, choose a dedicated backup branch")
+		}
+		known[commit[0]] = true
+	}
+	g.commits = len(known) - 1
+	return nil
+}
+
+func (g *checkout) readTree(ctx context.Context, tip string) error {
+	g.tree = tree{files: make(map[string]string), unrelated: make(map[string]string)}
+	if _, err := g.git(ctx, "read-tree", tip); err != nil {
 		return errors.New("cannot read backup tree")
 	}
 	raw, err := g.git(ctx, "ls-files", "--stage", "-z")
@@ -192,15 +286,51 @@ func (g *checkout) load(ctx context.Context) error {
 	if err = g.index(raw); err != nil {
 		return err
 	}
-	if _, ok := g.files[manifestName]; !ok {
-		return nil
+	var manifest []byte
+	if _, ok := g.files[manifestName]; ok {
+		manifest, err = g.blob(ctx, manifestName)
+		if err != nil {
+			return err
+		}
+		g.owned, err = ownership(manifest, g.files)
+		if err != nil {
+			return err
+		}
 	}
-	manifest, err := g.blob(ctx, manifestName)
-	if err != nil {
-		return err
+	if g.binding.Review {
+		return g.reviewFiles(ctx, manifest)
 	}
-	g.owned, err = ownership(manifest, g.files)
-	return err
+	return nil
+}
+
+// Apply the portable file rules to each distinct path and revision only once.
+func (g *checkout) reviewFiles(ctx context.Context, manifest []byte) error {
+	var files Inventory
+	for name, fingerprint := range g.files {
+		if !g.owned[name] {
+			g.unrelated[g.binding.Folder+"/"+name] = fingerprint
+			continue
+		}
+		key := fingerprint + ":" + name
+		if g.checked[key] {
+			continue
+		}
+		data := manifest
+		if name != manifestName {
+			var err error
+			data, err = g.blob(ctx, name)
+			if err != nil {
+				return err
+			}
+		}
+		g.remaining -= len(data)
+		if g.remaining < 0 {
+			return errors.New("review history exceeds backup limits, start a new branch from the current base")
+		}
+		g.checked[key] = true
+		files.Files = append(files.Files, models.File{Path: name, Data: data})
+	}
+	return files.validate()
 }
 
 func (g *checkout) index(raw []byte) error {
@@ -224,6 +354,9 @@ func (g *checkout) index(raw []byte) error {
 		if !under {
 			if strings.HasPrefix(key, folded+"/") {
 				return errors.New("backup folder differs from an existing path only by case")
+			}
+			if g.binding.Review {
+				g.unrelated[name] = meta
 			}
 			continue
 		}

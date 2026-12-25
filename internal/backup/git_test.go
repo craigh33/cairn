@@ -4,10 +4,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/backup"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -70,5 +72,211 @@ func TestBinding(t *testing.T) {
 		if err := b.Validate(); err == nil || strings.Contains(err.Error(), "SECRET") {
 			t.Fatal("unsafe repository")
 		}
+	}
+}
+
+func TestReviewAddress(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX stand-in SSH client")
+	}
+	b := remote(t, true)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FIXTURE_REMOTE", b.Remote)
+	const ssh = `#!/bin/sh
+case "$*" in
+  *git-upload-pack*)
+    if test -n "$FIXTURE_REWRITE"; then printf '%s' "$FIXTURE_REWRITE" > "$HOME/.gitconfig"; fi
+    echo read >> "$HOME/calls"
+    exec git-upload-pack "$FIXTURE_REMOTE" ;;
+  *git-receive-pack*) echo write >> "$HOME/calls"; exit 1 ;;
+  *" -G "*) exit 0 ;;
+  *) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(home, "ssh"), []byte(ssh), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.Review = true
+	b.Remote = "git@example.invalid:fixture/dotfiles.git"
+	files := backup.Inventory{Files: []models.File{{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}}}
+	config := filepath.Join(home, ".gitconfig")
+	const prefix = `[url "git@example.invalid:private/"]
+`
+	const rewrite = prefix + "pushInsteadOf = git@example.invalid:fixture/\n"
+	for _, tc := range []struct{ name, rule, afterLookup string }{
+		{"insteadOf", prefix + "insteadOf = git@example.invalid:fixture/\n", ""},
+		{"pushInsteadOf", rewrite, ""},
+		{"literal push URL", "[remote \"" + b.Remote + "\"]\npushurl = git@example.invalid:private/repo.git\n", ""},
+		{"before fetch", "", rewrite},
+	} {
+		t.Setenv("FIXTURE_REWRITE", tc.afterLookup)
+		if err := os.WriteFile(config, []byte(tc.rule), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := backup.Preview(t.Context(), b, files)
+		if err == nil || !strings.Contains(err.Error(), "Git URL") || strings.Contains(err.Error(), "private") {
+			t.Fatal(tc.name, "expected a redacted error", err)
+		}
+	}
+	calls, err := os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil || string(calls) != "read\n" {
+		t.Fatal("expected only the lookup before the rewrite", err)
+	}
+	t.Setenv("FIXTURE_REWRITE", "")
+	if err := os.WriteFile(config, []byte(prefix+"insteadOf = git@example.invalid:other/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := backup.Preview(t.Context(), b, files)
+	if err != nil {
+		t.Fatal("unrelated rewrite", err)
+	}
+	_, err = backup.Publish(t.Context(), b, files, p.Approval, false, func() error {
+		return os.WriteFile(config, []byte(rewrite), 0o600)
+	})
+	if err == nil || !strings.Contains(err.Error(), "Git URL") {
+		t.Fatal("ignored a changed push destination", err)
+	}
+	calls, err = os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil || strings.Contains(string(calls), "write") {
+		t.Fatal("attempted a push to the rewritten destination", err)
+	}
+}
+
+func TestReviewHistory(t *testing.T) {
+	t.Parallel()
+	files := backup.Inventory{Files: []models.File{{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}}}
+	t.Run("missing base", func(t *testing.T) {
+		t.Parallel()
+		b := remote(t, false)
+		b.Review = true
+		_, err := backup.Preview(t.Context(), b, files)
+		if err == nil || !strings.Contains(err.Error(), "base branch") {
+			t.Fatal(err)
+		}
+	})
+	t.Run("base moved", func(t *testing.T) {
+		t.Parallel()
+		b := remote(t, true)
+		b.Review = true
+		ctx := t.Context()
+		p, err := backup.Preview(ctx, b, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Published, err = backup.Publish(ctx, b, files, p.Approval, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stale := b
+		stale.Published = p.Tips.Base
+		if _, err = backup.Preview(ctx, stale, files); err == nil {
+			t.Fatal("accepted a competing update on the published branch")
+		}
+		p, err = backup.Preview(ctx, b, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Dir(b.Remote)
+		git(t, dir, "commit", "--allow-empty", "-m", "concurrent base edit")
+		git(t, dir, "push", b.Remote, "main")
+		if _, err = backup.Publish(ctx, b, files, p.Approval, false, nil); err == nil {
+			t.Fatal("accepted stale base")
+		}
+		if _, err = backup.Preview(ctx, b, files); err == nil {
+			t.Fatal("accepted divergent branch")
+		}
+		restored, tip, err := backup.Restore(ctx, b)
+		if err != nil || tip != b.Published || len(restored.Files) != len(files.Files) {
+			t.Fatal("could not restore the working branch after a base update", tip, err)
+		}
+	})
+	t.Run("unrelated root", func(t *testing.T) {
+		t.Parallel()
+		b := remote(t, true)
+		b.Review = true
+		head := git(t, b.Remote, "commit-tree", "main^{tree}", "-m", "unrelated")
+		git(t, b.Remote, "update-ref", "refs/heads/working", head)
+		if _, err := backup.Preview(t.Context(), b, files); err == nil {
+			t.Fatal("accepted unrelated history with identical files")
+		}
+	})
+}
+
+func TestReadTree(t *testing.T) {
+	t.Parallel()
+	files := backup.Inventory{Files: []models.File{{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}}}
+	for _, tc := range []struct {
+		name, path, mode string
+		revert           bool
+	}{
+		{"outside folder", "other/.cairn/cairn.json", "100644", false},
+		{"deleted outside folder", ".tmux.conf", "", false},
+		{"unowned file", ".cairn/other.md", "100644", false},
+		{"deleted unowned file", ".cairn/draft.md", "", false},
+		{"linked manifest", ".cairn/cairn.json", "120000", false},
+		{"reverted edit", ".tmux.conf", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b := remote(t, true)
+			b.Review = true
+			dir := filepath.Dir(b.Remote)
+			id := git(t, dir, "rev-parse", "main:.tmux.conf")
+			git(t, dir, "update-index", "--add", "--cacheinfo", "100644,"+id+",.cairn/draft.md")
+			git(t, dir, "commit", "-m", "existing draft")
+			git(t, dir, "push", b.Remote, "main")
+			if tc.mode == "" {
+				git(t, dir, "rm", "--cached", tc.path)
+			} else {
+				git(t, dir, "update-index", "--add", "--cacheinfo", tc.mode+","+id+","+tc.path)
+			}
+			git(t, dir, "commit", "-m", "other changes")
+			if tc.revert {
+				git(t, dir, "read-tree", "main^")
+				git(t, dir, "commit", "-m", "revert other changes")
+			}
+			git(t, dir, "push", b.Remote, "HEAD:refs/heads/working")
+			if _, err := backup.Preview(t.Context(), b, files); err == nil {
+				t.Fatal("accepted an unsafe review branch")
+			}
+		})
+	}
+}
+
+func TestReviewFiles(t *testing.T) {
+	t.Parallel()
+	for _, change := range []string{"added", "removed"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			b := remote(t, true)
+			b.Review = true
+			dir := filepath.Dir(b.Remote)
+			if err := os.Mkdir(filepath.Join(dir, b.Folder), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			manifest := models.File{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}
+			settings := models.File{Path: "settings.toml", Data: []byte("source = '/home/fixture/private'\n")}
+			for _, file := range []models.File{manifest, settings} {
+				if err := os.WriteFile(filepath.Join(dir, b.Folder, file.Path), file.Data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			git(t, dir, "add", b.Folder)
+			git(t, dir, "commit", "-m", "private settings")
+			if change == "removed" {
+				git(t, dir, "push", b.Remote, "main")
+				git(t, dir, "rm", ".cairn/settings.toml")
+				git(t, dir, "commit", "-m", "remove settings")
+			}
+			git(t, dir, "push", b.Remote, "HEAD:refs/heads/working")
+			files := backup.Inventory{Files: []models.File{manifest}}
+			_, err := backup.Preview(t.Context(), b, files)
+			if err == nil || !strings.Contains(err.Error(), "sensitive") {
+				t.Fatal("included private settings", err)
+			}
+		})
 	}
 }
