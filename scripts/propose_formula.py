@@ -230,7 +230,8 @@ def propose(tag):
         body = (f"Update `{path}` from [{tag}]({repo}/releases/tag/{tag}) "
                 f"at [{commit[:7]}]({repo}/commit/{commit}).\n\n"
                 f"[Verification run]({repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}) "
-                "checked the release assets and exercised Homebrew on macOS and Linux.")
+                "checked the release assets and tested Homebrew on Linux. "
+                "The PR checks cover fresh installs and upgrades on macOS and Linux.")
         open_review(branch, head, title, body)
     else:
         print("The tap or its pending review already has this version or a newer one.")
