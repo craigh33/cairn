@@ -1,12 +1,15 @@
 package tui_test
 
 import (
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/filesystem"
 )
 
@@ -98,6 +101,101 @@ func TestAutomationBackup(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".local/state/cairn/repo.json")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestBackupAddress(t *testing.T) {
+	s, home := fresh(t)
+	s.complete(s.model.Init())
+	s.press('b')
+	s.show("Set direct Git destination")
+	s.show("Set GitHub pull request destination")
+	file := filepath.Join(home, ".local/state/cairn/repo.json")
+	s.press('h')
+	s.show("GitHub repository")
+	for _, r := range "team/dotfiles" {
+		s.press(r)
+	}
+	s.press(tea.KeyEnter)
+	s.show("Base branch")
+	s.press(tea.KeyEnter)
+	s.show("Working branch")
+	s.press(tea.KeyEnter)
+	s.show("Save GitHub PR destination?")
+	s.show("Nothing will be pushed")
+	s.show("Base main · Working branch cairn · .cairn/")
+	s.press(tea.KeyEsc)
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("cancel saved a destination", err)
+	}
+
+	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	for _, value := range []string{"team/dotfiles", "-team", "-review"} {
+		for _, r := range value {
+			s.press(r)
+		}
+		s.press(tea.KeyEnter)
+	}
+	s.show("Base main-team · Working branch cairn-review · .cairn/")
+	s.complete(s.press('y'))
+	s.show("Choose Preview Git backup")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b backup.Binding
+	if err = json.Unmarshal(data, &b); err != nil || !b.Review || b.Remote != "team/dotfiles" ||
+		b.Base != "main-team" || b.Branch != "cairn-review" || b.Folder != ".cairn" {
+		t.Fatal("wrong backup destination", b, err)
+	}
+	s.complete(s.press('u'))
+	s.show("install GitHub CLI")
+	s.show("Preview Git backup")
+}
+
+func TestReviewBackup(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("requires Git")
+	}
+	s, home := fresh(t)
+	t.Setenv("PATH", filepath.Dir(git))
+	remote := filepath.Join(t.TempDir(), "backup.git")
+	cmd := exec.CommandContext(t.Context(), git, "init", "--bare", "--template=", "-b", "main", remote)
+	cmd.Env = []string{
+		"HOME=" + home,
+		"PATH=" + filepath.Dir(git),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+	}
+	if out, e := cmd.CombinedOutput(); e != nil {
+		t.Fatal(e, string(out))
+	}
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	s.complete(s.model.Init())
+	s.press('b')
+	s.press('g')
+	for _, r := range remote {
+		s.press(r)
+	}
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyEnter)
+	s.complete(s.press('y'))
+	s.complete(s.press('u'))
+	s.show("Push directly to the working branch?")
+	s.show(".cairn/cairn.json")
+	s.press(tea.KeyEsc)
+	if _, err = os.Stat(filepath.Join(remote, "refs/heads/cairn")); !os.IsNotExist(err) {
+		t.Fatal("cancel pushed a backup", err)
+	}
+	s.complete(s.press('u'))
+	s.complete(s.press('y'))
+	s.show("Backup pushed")
+	s.complete(s.press('u'))
+	s.show("No changes.")
+	s.press(tea.KeyEsc)
+	s.show("Preview Git backup")
 }
 
 func TestExportSelection(t *testing.T) {

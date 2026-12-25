@@ -20,8 +20,20 @@ import (
 type Push struct {
 	service.BackupChanges
 
-	Tips     Tips   `json:"tips"`
-	Approval string `json:"approval"`
+	Diff     *service.BackupChanges `json:"diff,omitempty"`
+	Tips     Tips                   `json:"tips"`
+	Approval string                 `json:"approval"`
+}
+
+// CheckApproval covers removals in both the next commit and the complete pull request.
+func (p Push) CheckApproval(current, approved string, remove bool) error {
+	if err := p.BackupChanges.CheckApproval(current, approved, remove); err != nil {
+		return err
+	}
+	if p.Diff != nil {
+		return p.Diff.CheckApproval(current, approved, remove)
+	}
+	return nil
 }
 
 // Preview fetches into a temporary bare repository and never updates a remote.
@@ -79,21 +91,61 @@ func (g *checkout) plan(ctx context.Context, inventory Inventory) (Push, map[str
 		}
 		proposed[f.Path] = modes[f.Executable] + "," + strings.TrimSpace(string(hash))
 	}
-	changes, err := service.CompareBackup(g.files, proposed, g.owned)
-	if err != nil {
-		return Push{}, nil, err
-	}
-	data, err := json.Marshal([]any{g.binding, g.tips, inventory.Digest()})
-	if err != nil {
-		return Push{}, nil, errors.New("cannot bind backup approval")
-	}
-	digest := sha256.Sum256(data)
-	return Push{BackupChanges: changes, Tips: g.tips, Approval: hex.EncodeToString(digest[:])}, proposed, nil
+	push, err := g.preview(inventory, manifest, proposed)
+	return push, proposed, err
 }
 
-// Publish rechecks the branch and file inventory. It only pushes a new child
-// of the reviewed branch tip and never uses force or a base-branch fallback.
-func Publish(ctx context.Context, b Binding, files Inventory, approval string, remove bool) (string, error) {
+func (g *checkout) preview(inventory Inventory, manifest []byte, proposed map[string]string) (Push, error) {
+	changes, err := service.CompareBackup(g.files, proposed, g.owned)
+	if err != nil {
+		return Push{}, err
+	}
+	p := Push{BackupChanges: changes, Tips: g.tips}
+	reviewed := []any{g.binding, g.tips, inventory.Digest()}
+	diff := changes
+	if g.base.files != nil {
+		diff, err = service.CompareBackup(g.base.files, proposed, g.base.owned)
+		if err != nil {
+			return Push{}, err
+		}
+	}
+	if g.binding.Review {
+		remaining := g.remaining
+		for _, f := range inventory.Files {
+			if !g.checked[proposed[f.Path]+":"+f.Path] {
+				remaining -= len(f.Data)
+			}
+		}
+		if remaining < 0 || g.commits == maxReviewCommits && !changes.Empty() {
+			return Push{}, errors.New("update would exceed review limits, start a new branch from the current base")
+		}
+		owned, checkErr := ownership(manifest, proposed)
+		if checkErr != nil || len(owned) != len(proposed) {
+			return Push{}, errors.New("review includes files outside the backup manifest")
+		}
+		p.Diff = &diff
+		reviewed = append(reviewed, diff)
+	}
+	data, err := json.Marshal(reviewed)
+	if err != nil {
+		return Push{}, errors.New("cannot bind backup approval")
+	}
+	digest := sha256.Sum256(data)
+	p.Approval = hex.EncodeToString(digest[:])
+	return p, nil
+}
+
+// Publish rechecks the branch and file inventory. It calls verify, if supplied,
+// after checking Git tips and before pushing or accepting an unchanged review.
+// It never uses force or a base-branch fallback.
+func Publish(
+	ctx context.Context,
+	b Binding,
+	files Inventory,
+	approval string,
+	remove bool,
+	verify func() error,
+) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	g, err := openCheckout(ctx, b)
@@ -108,6 +160,9 @@ func Publish(ctx context.Context, b Binding, files Inventory, approval string, r
 	if err = p.CheckApproval(p.Approval, approval, remove); err != nil {
 		return "", err
 	}
+	if p.Empty() && b.Review {
+		return g.send(ctx, p.Tips.Head, verify)
+	}
 	if p.Empty() && p.Tips.Head != "" {
 		return p.Tips.Head, nil
 	}
@@ -115,7 +170,7 @@ func Publish(ctx context.Context, b Binding, files Inventory, approval string, r
 	if err != nil {
 		return "", err
 	}
-	return g.send(ctx, commit, nil)
+	return g.send(ctx, commit, verify)
 }
 
 func (g *checkout) send(ctx context.Context, commit string, verify func() error) (string, error) {
@@ -126,6 +181,9 @@ func (g *checkout) send(ctx context.Context, commit string, verify func() error)
 		if err := verify(); err != nil {
 			return "", err
 		}
+	}
+	if commit == g.tips.Head {
+		return commit, nil
 	}
 	if _, err := g.git(
 		ctx,
@@ -191,6 +249,7 @@ func (g *checkout) commit(ctx context.Context, d service.BackupChanges, files ma
 func Restore(ctx context.Context, b Binding) (Inventory, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	b.Review = false
 	g, err := openCheckout(ctx, b)
 	if err != nil {
 		return Inventory{}, "", err

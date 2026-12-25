@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,14 +17,20 @@ import (
 	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/github"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
-const repoFile = "repo.json"
+const (
+	repoFile = "repo.json"
+	prOpen   = "OPEN"
+)
 
 type boundRepo struct {
 	backup.Binding
 
-	Storage string `json:"storage"`
+	Storage string            `json:"storage"`
+	Heads   map[string]string `json:"heads,omitempty"`
 }
 
 func (b boundRepo) save(dir string, prior []byte) error {
@@ -39,9 +46,22 @@ func (b boundRepo) save(dir string, prior []byte) error {
 
 // SetRepo binds an explicit Git destination on this machine, without contacting it.
 func SetRepo(ctx context.Context, remote, base, branch, folder string) error {
-	b := boundRepo{Binding: backup.Binding{
-		Remote: remote, Base: cmp.Or(base, "main"), Branch: cmp.Or(branch, "cairn"), Folder: cmp.Or(folder, ".cairn"),
-	}}
+	return setRepo(ctx, backup.Binding{Remote: remote, Base: base, Branch: branch, Folder: folder})
+}
+
+// SetGitHubRepo binds a working branch for pull requests without contacting GitHub.
+func SetGitHubRepo(ctx context.Context, remote, base, branch, folder string) error {
+	if _, err := github.Repository(remote); err != nil {
+		return err
+	}
+	return setRepo(ctx, backup.Binding{Remote: remote, Base: base, Branch: branch, Folder: folder, Review: true})
+}
+
+func setRepo(ctx context.Context, binding backup.Binding) error {
+	b := boundRepo{Binding: binding}
+	b.Base = cmp.Or(b.Base, "main")
+	b.Branch = cmp.Or(b.Branch, "cairn")
+	b.Folder = cmp.Or(b.Folder, ".cairn")
 	if err := b.Validate(); err != nil {
 		return err
 	}
@@ -63,6 +83,11 @@ func SetRepo(ctx context.Context, remote, base, branch, folder string) error {
 	prior, _, err := filesystem.NewPlan(prefs.PrivateDir).Read(repoFile)
 	if err != nil {
 		return err
+	}
+	var prev boundRepo
+	if b.Review && json.Unmarshal(prior, &prev) == nil && prev.Review &&
+		b.Storage == prev.Storage && b.Remote == prev.Remote && b.Folder == prev.Folder {
+		b.Heads = prev.Heads
 	}
 	return b.save(prefs.PrivateDir, prior)
 }
@@ -90,18 +115,26 @@ func readRepo(prefs config.Settings) (boundRepo, []byte, error) {
 type RepoPush struct {
 	backup.Push
 
-	Source       string   `json:"source"`
-	Route        string   `json:"route"`
-	Remote       string   `json:"remote"`
-	Base         string   `json:"base"`
-	Branch       string   `json:"branch"`
-	Folder       string   `json:"folder"`
-	Repositories []string `json:"repositories,omitempty"`
+	Source       string         `json:"source"`
+	Route        string         `json:"route"`
+	Remote       string         `json:"remote"`
+	Base         string         `json:"base"`
+	Branch       string         `json:"branch"`
+	Folder       string         `json:"folder"`
+	Repositories []string       `json:"repositories,omitempty"`
+	PullRequest  *github.Review `json:"pull_request,omitempty"`
 	prior        []byte
+	binding      backup.Binding
+	repository   string
+	gitApproval  string
 }
 
 // PrepareRepoPush lists exact changes without writing to the remote or user checkout.
 func PrepareRepoPush(ctx context.Context) (RepoPush, error) {
+	return prepareRepoPush(ctx, "", "")
+}
+
+func prepareRepoPush(ctx context.Context, base, branch string) (RepoPush, error) {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return RepoPush{}, err
@@ -110,37 +143,101 @@ func PrepareRepoPush(ctx context.Context) (RepoPush, error) {
 	if err != nil {
 		return RepoPush{}, err
 	}
+	p := RepoPush{Route: "direct", Source: "custom library", prior: prior, binding: b.Binding}
+	if b.Review {
+		if err = p.inspect(ctx, b, base, branch); err != nil {
+			return RepoPush{}, err
+		}
+	} else if base != "" || branch != "" {
+		return RepoPush{}, errors.New("one-off branches require cairn repo set --github")
+	}
 	files, err := backup.Build(ctx, prefs, backup.Selection{All: true}, nil)
 	if err != nil {
 		return RepoPush{}, err
 	}
-	p, err := backup.Preview(ctx, b.Binding, files)
+	p.Push, err = backup.Preview(ctx, p.binding, files)
 	if err != nil {
 		return RepoPush{}, err
 	}
-	source := "custom library"
-	if home, homeErr := os.UserHomeDir(); homeErr == nil && prefs.Config.Root == filepath.Join(home, ".cairn") {
-		source = "~/.cairn"
+	if review := p.PullRequest; review != nil {
+		if p.Tips.Base != review.BaseSHA || p.Tips.Head != review.HeadSHA {
+			return RepoPush{}, errors.New("branch tips differ between Git and GitHub, preview again")
+		}
+		if p.binding.Published == "" && p.Tips.Head != "" && p.Tips.Head != p.Tips.Base && !p.Empty() {
+			return RepoPush{}, errors.New("working branch contains unpublished edits, choose a new --branch")
+		}
+		p.gitApproval = p.Approval
+		p.Approval = digestJSON([]any{p.gitApproval, review})
 	}
-	return RepoPush{
-		Push:         p,
-		Source:       source,
-		Route:        "direct",
-		Remote:       b.Remote,
-		Base:         b.Base,
-		Branch:       b.Branch,
-		Folder:       b.Folder,
-		Repositories: files.Repositories,
-		prior:        prior,
-	}, nil
+	if home, homeErr := os.UserHomeDir(); homeErr == nil && prefs.Config.Root == filepath.Join(home, ".cairn") {
+		p.Source = "~/.cairn"
+	}
+	p.Remote, p.Folder, p.Repositories = b.Remote, b.Folder, files.Repositories
+	p.Base, p.Branch = p.binding.Base, p.binding.Branch
+	return p, nil
+}
+
+func (p *RepoPush) inspect(ctx context.Context, saved boundRepo, base, branch string) error {
+	b := &p.binding
+	b.Base, b.Branch = cmp.Or(base, b.Base), cmp.Or(branch, b.Branch)
+	if strings.EqualFold(b.Branch, saved.Base) {
+		return errors.New("the configured base cannot be a working branch")
+	}
+	if err := b.Validate(); err != nil {
+		return err
+	}
+	repo, err := github.Repository(b.Remote)
+	if err != nil {
+		return err
+	}
+	pr, err := github.Inspect(ctx, repo, b.Base, b.Branch)
+	if err != nil {
+		return err
+	}
+	b.Published = saved.Heads[b.Branch]
+	switch pr.State {
+	case "CLOSED":
+		return errors.New("pull request closed without merging, choose another --branch")
+	case prOpen:
+		if pr.PRHead != pr.HeadSHA {
+			return errors.New("pull request head changed or disappeared, check GitHub before retrying")
+		}
+	case "MERGED":
+		if pr.HeadSHA == "" && b.Published == pr.PRHead {
+			b.Published = ""
+		}
+	}
+	if b.Published != "" && pr.HeadSHA != b.Published {
+		return errors.New("working branch changed or was deleted, reconcile it or choose another --branch")
+	}
+	p.Route, p.repository, p.PullRequest = "github", repo, &pr
+	return nil
+}
+
+// NeedsApproval includes opening a pull request after a previous successful push.
+func (p *RepoPush) NeedsApproval() bool {
+	if p.PullRequest == nil {
+		return !p.Empty() || p.Tips.Head == ""
+	}
+	return !p.Empty() || p.Diff != nil && !p.Diff.Empty() && p.PullRequest.State != prOpen
+}
+
+// NeedsDelete checks both the next commit and the complete pull request.
+func (p *RepoPush) NeedsDelete() bool {
+	return len(p.Removed) > 0 || p.Diff != nil && len(p.Diff.Removed) > 0
 }
 
 // Summary shows the audience, working branch and every change without file contents.
-func (p RepoPush) Summary() string {
+func (p *RepoPush) Summary() string {
 	var out strings.Builder
+	title := "Direct Git backup"
+	if p.PullRequest != nil {
+		title = "GitHub review"
+	}
 	fmt.Fprintf(
 		&out,
-		"Direct Git backup · %s → %s\nBase %s · Working branch %s · %s/\n",
+		"%s · %s → %s\nBase %s · Working branch %s · %s/\n",
+		title,
 		p.Source,
 		p.Remote,
 		p.Base,
@@ -150,24 +247,47 @@ func (p RepoPush) Summary() string {
 	for _, repo := range p.Repositories {
 		fmt.Fprintf(&out, "Repository reference · %s\n", repo)
 	}
-	if p.Empty() && p.Tips.Head != "" {
+	if pr := p.PullRequest; pr != nil {
+		fmt.Fprintf(&out, "Head %s\n", cmp.Or(pr.HeadSHA, "(new branch)"))
+		if pr.URL != "" {
+			fmt.Fprintf(&out, "%s %s %s\n", pr.URL, pr.State, pr.Decision)
+		}
+	}
+	if p.Empty() && !p.NeedsApproval() {
 		out.WriteString("No changes.")
 		return out.String()
 	}
 	out.WriteString("Anyone with repository access can read these files and their history.\n")
-	for _, group := range []struct {
-		marker string
-		names  []string
-	}{{"+", p.Added}, {"~", p.Changed}, {"-", p.Removed}} {
-		for _, name := range group.names {
-			fmt.Fprintf(&out, "%s %s/%s\n", group.marker, p.Folder, name)
+	if p.Diff != nil {
+		if !p.Empty() && !reflect.DeepEqual(p.BackupChanges, *p.Diff) {
+			out.WriteString("Working branch changes\n")
+			p.paths(&out, p.BackupChanges)
 		}
+		if p.Diff.Empty() {
+			out.WriteString("No difference from base. No new pull request.")
+		} else {
+			out.WriteString("Pull request changes against " + p.Base + "\n")
+			p.paths(&out, *p.Diff)
+		}
+	} else {
+		p.paths(&out, p.BackupChanges)
 	}
 	return out.String()
 }
 
-// Apply rechecks local state and Git tips before making a direct, non-forced push.
-func (p RepoPush) Apply(ctx context.Context, allowDelete bool) error {
+func (p *RepoPush) paths(out *strings.Builder, changes service.BackupChanges) {
+	for _, group := range []struct {
+		marker string
+		names  []string
+	}{{"+", changes.Added}, {"~", changes.Changed}, {"-", changes.Removed}} {
+		for _, name := range group.names {
+			fmt.Fprintf(out, "%s %s/%s\n", group.marker, p.Folder, name)
+		}
+	}
+}
+
+// Apply rechecks local state, Git tips and review status before publishing.
+func (p *RepoPush) Apply(ctx context.Context, allowDelete bool) error {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return err
@@ -181,23 +301,70 @@ func (p RepoPush) Apply(ctx context.Context, allowDelete bool) error {
 	if err != nil || !bytes.Equal(p.prior, prior) {
 		return errors.New("backup binding changed, preview again")
 	}
+	approval := p.Approval
+	var verify func() error
+	if b.Review {
+		approval = p.gitApproval
+		verify = func() error {
+			current, checkErr := github.Inspect(ctx, p.repository, p.binding.Base, p.binding.Branch)
+			if checkErr != nil {
+				return checkErr
+			}
+			if p.PullRequest == nil || current != *p.PullRequest || digestJSON([]any{approval, current}) != p.Approval {
+				return errors.New("pull request changed, preview again")
+			}
+			return nil
+		}
+	}
 	files, err := backup.Build(ctx, prefs, backup.Selection{All: true}, nil)
 	if err != nil {
 		return err
 	}
-	b.Published, err = backup.Publish(ctx, b.Binding, files, p.Approval, allowDelete)
+	head, err := backup.Publish(ctx, p.binding, files, approval, allowDelete, verify)
 	if err != nil {
 		return err
+	}
+	if b.Review {
+		if b.Heads == nil {
+			b.Heads = make(map[string]string)
+		}
+		b.Heads[p.binding.Branch] = head
+	} else {
+		b.Published = head
 	}
 	if err = b.save(prefs.PrivateDir, prior); err != nil {
 		return errors.New("push completed, check remote and review the local binding again")
 	}
+	if b.Review {
+		return p.finishReview(ctx, head)
+	}
+	return nil
+}
+
+func (p *RepoPush) finishReview(ctx context.Context, head string) error {
+	b, before := p.binding, p.PullRequest
+	var pr github.Review
+	var err error
+	if before.State == prOpen || p.Diff.Empty() {
+		pr, err = github.Inspect(ctx, p.repository, b.Base, b.Branch)
+		if err == nil && (pr.HeadSHA != head || pr.BaseSHA != before.BaseSHA ||
+			before.State == prOpen && (pr.URL != before.URL || pr.State != prOpen || pr.PRHead != head)) {
+			err = errors.New("branch or pull request changed")
+		}
+	} else {
+		pr, err = github.Open(ctx, p.repository, b.Base, b.Branch, head, before.BaseSHA)
+	}
+	if err != nil {
+		return fmt.Errorf("working branch published, check GitHub and preview again: %w", err)
+	}
+	p.PullRequest = &pr
 	return nil
 }
 
 func repoCommand(open OpenStore) *cobra.Command {
 	var base, branch, folder, approve, commit string
-	var preview, remove, apply, jsonOut bool
+	var preview, remove, apply, jsonOut, review bool
+	var pushBase, pushBranch string
 	group := &cobra.Command{Use: "repo", Short: "Back up portable files on a separate Git branch"}
 	group.PersistentFlags().BoolVar(&jsonOut, "json", false, "print a redacted review")
 	bind := &cobra.Command{
@@ -208,8 +375,13 @@ func repoCommand(open OpenStore) *cobra.Command {
 	bind.Flags().StringVar(&base, "base", "main", "base branch, never updated")
 	bind.Flags().StringVar(&branch, "branch", "cairn", "working branch")
 	bind.Flags().StringVar(&folder, "path", ".cairn", "relative .cairn folder")
+	bind.Flags().BoolVar(&review, "github", false, "open or update a GitHub pull request after approval")
 	bind.RunE = func(cmd *cobra.Command, args []string) error {
-		err := SetRepo(cmd.Context(), args[0], base, branch, folder)
+		configure := SetRepo
+		if review {
+			configure = SetGitHubRepo
+		}
+		err := configure(cmd.Context(), args[0], base, branch, folder)
 		if err == nil {
 			if jsonOut {
 				err = writeJSON(cmd.OutOrStdout(), map[string]bool{"configured": true})
@@ -227,14 +399,16 @@ func repoCommand(open OpenStore) *cobra.Command {
 	}
 	push := &cobra.Command{
 		Use:   "push",
-		Short: "Preview or approve a direct push to the working branch",
+		Short: "Preview or approve a branch backup or GitHub pull request",
 		Args:  cobra.NoArgs,
 	}
 	push.Flags().BoolVar(&preview, "dry-run", false, "preview without publishing")
 	push.Flags().BoolVar(&remove, "allow-delete", false, "also approve the listed removals")
-	push.Flags().StringVar(&approve, "approve", "", "confirm this exact preview for a direct push")
+	push.Flags().StringVar(&approve, "approve", "", "confirm this exact preview")
+	push.Flags().StringVar(&pushBase, "base", "", "override the GitHub base for this push")
+	push.Flags().StringVar(&pushBranch, "branch", "", "override the GitHub working branch for this push")
 	push.RunE = func(cmd *cobra.Command, _ []string) error {
-		if err := pushRepo(cmd, approve, preview, remove, jsonOut); err != nil {
+		if err := pushRepo(cmd, approve, pushBase, pushBranch, preview, remove, jsonOut); err != nil {
 			return exitError(report(cmd.ErrOrStderr(), err))
 		}
 		return nil
@@ -256,41 +430,50 @@ func repoCommand(open OpenStore) *cobra.Command {
 	return group
 }
 
-func pushRepo(cmd *cobra.Command, approve string, preview, remove, jsonOut bool) error {
+func pushRepo(cmd *cobra.Command, approve, base, branch string, preview, remove, jsonOut bool) error {
 	if preview && approve != "" || remove && approve == "" {
 		return errors.New("review first, then approve without --dry-run")
 	}
-	p, err := PrepareRepoPush(cmd.Context())
+	p, err := prepareRepoPush(cmd.Context(), base, branch)
 	if err != nil {
 		return err
 	}
+	publish := p.NeedsApproval()
 	if approve != "" {
-		if err = p.CheckApproval(p.Approval, approve, remove); err != nil {
-			return err
+		err = p.CheckApproval(p.Approval, approve, remove)
+		if err == nil && publish {
+			err = p.Apply(cmd.Context(), remove)
 		}
-		if err = p.Apply(cmd.Context(), remove); err != nil {
-			return err
-		}
+	}
+	if err != nil {
+		return err
 	}
 	out := cmd.OutOrStdout()
+	if jsonOut && filepath.IsAbs(p.Remote) {
+		p.Remote = "[local repository]"
+	}
 	if jsonOut {
-		if filepath.IsAbs(p.Remote) {
-			p.Remote = "[local repository]"
-		}
 		return writeJSON(out, p)
 	}
-	if _, err = fmt.Fprintln(out, p.Summary()); err != nil {
+	_, err = fmt.Fprintln(out, p.Summary())
+	if err != nil || !publish {
 		return err
 	}
-	if p.Empty() && p.Tips.Head != "" {
-		return nil
-	}
-	if approve != "" {
+	switch {
+	case approve != "" && p.PullRequest == nil:
 		_, err = fmt.Fprintln(out, "Pushed to the working branch.")
 		return err
+	case approve != "":
+		return nil
 	}
 	action := "cairn repo push --approve " + p.Approval
-	if len(p.Removed) > 0 {
+	if base != "" {
+		action += " --base '" + strings.ReplaceAll(base, "'", "'\\''") + "'"
+	}
+	if branch != "" {
+		action += " --branch '" + strings.ReplaceAll(branch, "'", "'\\''") + "'"
+	}
+	if p.NeedsDelete() {
 		action += " --allow-delete"
 	}
 	_, err = fmt.Fprintln(out, "To publish, run", action)

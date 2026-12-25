@@ -34,7 +34,7 @@ func TestPublish(t *testing.T) {
 	if err != nil || !slices.Equal(p.Added, []string{"cairn.json"}) {
 		t.Fatal("preview", p, err)
 	}
-	first, err := backup.Publish(ctx, b, files, p.Approval, false)
+	first, err := backup.Publish(ctx, b, files, p.Approval, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,14 +44,14 @@ func TestPublish(t *testing.T) {
 	if git(t, dir, "status", "--porcelain") != before {
 		t.Fatal("changed staged or untracked files")
 	}
-	if _, err = backup.Publish(ctx, b, files, p.Approval, false); err == nil {
+	if _, err = backup.Publish(ctx, b, files, p.Approval, false, nil); err == nil {
 		t.Fatal("accepted stale branch preview")
 	}
 	again, err := backup.Preview(ctx, b, files)
 	if err != nil || !again.Empty() {
 		t.Fatal("not a no-op", again, err)
 	}
-	same, err := backup.Publish(ctx, b, files, again.Approval, false)
+	same, err := backup.Publish(ctx, b, files, again.Approval, false, nil)
 	if err != nil || first != same {
 		t.Fatal("duplicated commit", err)
 	}
@@ -66,14 +66,22 @@ func TestPublishConcurrent(t *testing.T) {
 	git(t, dir, "rm", "--cached", ".tmux.conf")
 	before := git(t, dir, "status", "--porcelain")
 	parent := base
-	// Compete once to create the branch and again to advance it.
-	for _, themes := range [][2]string{{"ocean", "heather"}, {"plain", "auto"}} {
+	// Compete to create the branch, advance it directly and update a pull request.
+	for _, round := range []struct {
+		review bool
+		themes [2]string
+	}{
+		{false, [2]string{"ocean", "heather"}},
+		{false, [2]string{"plain", "auto"}},
+		{true, [2]string{"ocean", "heather"}},
+	} {
+		b.Review = round.review
 		var clients [2]struct {
 			files            backup.Inventory
 			approval, commit string
 			err              error
 		}
-		for i, theme := range themes {
+		for i, theme := range round.themes {
 			files := backup.Inventory{Files: []models.File{
 				{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)},
 				{Path: "settings.toml", Data: []byte("version = 1\ntheme = '" + theme + "'\n")},
@@ -90,7 +98,7 @@ func TestPublishConcurrent(t *testing.T) {
 			c := &clients[i]
 			group.Go(func() {
 				<-start
-				c.commit, c.err = backup.Publish(ctx, b, c.files, c.approval, false)
+				c.commit, c.err = backup.Publish(ctx, b, c.files, c.approval, false, nil)
 			})
 		}
 		close(start)
@@ -103,7 +111,7 @@ func TestPublishConcurrent(t *testing.T) {
 			git(t, b.Remote, "rev-parse", b.Branch+"^") != parent {
 			t.Fatal("expected one approved child", winner.err, loser.err)
 		}
-		if _, err := backup.Publish(ctx, b, loser.files, loser.approval, false); err == nil {
+		if _, err := backup.Publish(ctx, b, loser.files, loser.approval, false, nil); err == nil {
 			t.Fatal("accepted stale approval")
 		}
 		if p, err := backup.Preview(ctx, b, winner.files); err != nil || !p.Empty() {
@@ -114,6 +122,102 @@ func TestPublishConcurrent(t *testing.T) {
 	if git(t, b.Remote, "rev-parse", "main") != base || git(t, b.Remote, "show", "working:.tmux.conf") != "keep" ||
 		git(t, dir, "status", "--porcelain") != before {
 		t.Fatal("changed base, unrelated files or index")
+	}
+}
+
+func TestPublishReview(t *testing.T) {
+	t.Parallel()
+	b := remote(t, true)
+	b.Folder = "profiles/.cairn"
+	base := git(t, b.Remote, "rev-parse", "main")
+	git(t, b.Remote, "update-ref", "refs/heads/working", base)
+	ctx := t.Context()
+	files := backup.Inventory{Files: []models.File{{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}}}
+	direct, err := backup.Preview(ctx, b, files)
+	if err != nil || direct.Diff != nil {
+		t.Fatal(direct, err)
+	}
+	b.Review = true
+	p, err := backup.Preview(ctx, b, files)
+	if err != nil || p.Tips.Head != base || p.Diff == nil || !slices.Equal(p.Diff.Added, []string{"cairn.json"}) {
+		t.Fatal("equal tips", p, err)
+	}
+	if _, err = backup.Publish(ctx, b, files, direct.Approval, false, nil); err == nil {
+		t.Fatal("reused direct approval")
+	}
+	b.Published, err = backup.Publish(ctx, b, files, p.Approval, false, nil)
+	if err != nil || git(t, b.Remote, "rev-parse", "working^") != base {
+		t.Fatal(err)
+	}
+	files.Files = append(files.Files, models.File{Path: "settings.toml", Data: []byte("version = 1\n")})
+	p, err = backup.Preview(ctx, b, files)
+	if err != nil || !slices.Equal(p.Added, []string{"settings.toml"}) ||
+		p.Diff == nil || !slices.Equal(p.Diff.Added, []string{"cairn.json", "settings.toml"}) {
+		t.Fatal("incomplete pull request", p, err)
+	}
+	first := b.Published
+	b.Published, err = backup.Publish(ctx, b, files, p.Approval, false, nil)
+	if err != nil || git(t, b.Remote, "rev-parse", "working^") != first {
+		t.Fatal("lost previous commit", err)
+	}
+	files.Files = files.Files[:1]
+	p, err = backup.Preview(ctx, b, files)
+	if err != nil || !slices.Equal(p.Removed, []string{"settings.toml"}) ||
+		p.Diff == nil || len(p.Diff.Removed) != 0 || !slices.Equal(p.Diff.Added, []string{"cairn.json"}) {
+		t.Fatal("incremental removal", p, err)
+	}
+	if _, err = backup.Publish(ctx, b, files, p.Approval, false, nil); err == nil {
+		t.Fatal("removed without incremental consent")
+	}
+}
+
+func TestPublishReviewRemovals(t *testing.T) {
+	t.Parallel()
+	b := remote(t, true)
+	b.Review = true
+	ctx := t.Context()
+	dir := filepath.Dir(b.Remote)
+	files := backup.Inventory{Files: []models.File{
+		{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)},
+		{Path: "settings.toml", Data: []byte("version = 1\n")},
+	}}
+	if err := os.Mkdir(filepath.Join(dir, b.Folder), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files.Files {
+		if err := os.WriteFile(filepath.Join(dir, b.Folder, f.Path), f.Data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, dir, "add", b.Folder)
+	git(t, dir, "commit", "-m", "portable base")
+	git(t, dir, "push", b.Remote, "main")
+	p, err := backup.Preview(ctx, b, files)
+	if err != nil || !p.Empty() || p.Diff == nil || !p.Diff.Empty() {
+		t.Fatal("identical files", p, err)
+	}
+	head, err := backup.Publish(ctx, b, files, p.Approval, false, nil)
+	if err != nil || head != "" || git(t, b.Remote, "branch", "--list", "working") != "" {
+		t.Fatal("created empty branch", head, err)
+	}
+	files.Files = files.Files[:1]
+	p, err = backup.Preview(ctx, b, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Published, err = backup.Publish(ctx, b, files, p.Approval, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = backup.Preview(ctx, b, files)
+	if err != nil || !p.Empty() || p.Diff == nil || !slices.Equal(p.Diff.Removed, []string{"settings.toml"}) {
+		t.Fatal("previous removal hidden", p, err)
+	}
+	if _, err = backup.Publish(ctx, b, files, p.Approval, false, nil); err == nil {
+		t.Fatal("approved a pull request removal without consent")
+	}
+	if head, err = backup.Publish(ctx, b, files, p.Approval, true, nil); err != nil || head != b.Published {
+		t.Fatal("repeated removal", head, err)
 	}
 }
 
@@ -150,7 +254,7 @@ func TestPreviewRetry(t *testing.T) {
 	root := filepath.Dir(b.Remote)
 	git(t, root, "commit", "--allow-empty", "-m", "another client")
 	git(t, root, "push", b.Remote, "main")
-	if _, err = backup.Publish(t.Context(), b, files, p.Approval, false); err == nil {
+	if _, err = backup.Publish(t.Context(), b, files, p.Approval, false, nil); err == nil {
 		t.Fatal("published after base moved")
 	}
 }
@@ -170,7 +274,7 @@ func TestPublishRemovals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Published, err = backup.Publish(ctx, b, files, p.Approval, false)
+	b.Published, err = backup.Publish(ctx, b, files, p.Approval, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,10 +283,10 @@ func TestPublishRemovals(t *testing.T) {
 	if err != nil || !slices.Equal(p.Removed, []string{"personal/notes/a.md"}) {
 		t.Fatal(p, err)
 	}
-	if _, err = backup.Publish(ctx, b, files, p.Approval, false); err == nil {
+	if _, err = backup.Publish(ctx, b, files, p.Approval, false, nil); err == nil {
 		t.Fatal("removed without review")
 	}
-	if _, err = backup.Publish(ctx, b, files, p.Approval, true); err != nil {
+	if _, err = backup.Publish(ctx, b, files, p.Approval, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = backup.Preview(ctx, b, files); err == nil {
@@ -224,7 +328,7 @@ func TestPublishSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	commit, err := backup.Publish(t.Context(), b, files, preview.Approval, false)
+	commit, err := backup.Publish(t.Context(), b, files, preview.Approval, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
