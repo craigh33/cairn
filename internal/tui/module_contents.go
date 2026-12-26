@@ -253,11 +253,17 @@ func (m *Model) sharingRows() []row {
 		}
 		return rows
 	}
+	var connected []string
 	var rows []row
 	for _, tool := range config.Providers() {
 		hint := "Needs sync approval"
 		if slices.Contains(m.receivers, tool) {
-			hint = "Connected"
+			if m.savedFilters[tool].Paused {
+				hint = "Memory delivery paused"
+			} else {
+				hint = "Connected"
+				connected = append(connected, tool)
+			}
 		}
 		rows = append(rows, row{label: mark(slices.Contains(m.choices, tool)) + tool, hint: hint, open: func() tea.Cmd {
 			m.toggleChoice(tool)
@@ -266,6 +272,15 @@ func (m *Model) sharingRows() []row {
 	}
 	selected := cmp.Or(strings.Join(m.choices, ", "), "Private")
 	if m.page == moduleRecipients {
+		if len(connected) > 0 {
+			rows = append(rows, row{
+				label: "Use connected agents", hint: strings.Join(connected, ", "),
+				open: func() tea.Cmd {
+					m.choices = slices.Clone(connected)
+					return nil
+				},
+			})
+		}
 		return append(rows, row{section: nextSection, label: "Done", hint: selected, open: func() tea.Cmd {
 			m.modules.draft.Providers = slices.Clone(m.choices)
 			m.returnPage()

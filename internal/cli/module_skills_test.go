@@ -193,7 +193,7 @@ func TestModuleSkillDuplicate(t *testing.T) {
 		t.Fatal(r)
 	}
 	checkFile(t, notes, "Read me")
-	approvedSource(t, "source", "add", dir, "--as", "team", "--module", "one", "--skills")
+	approvedSource(t, "source", "add", dir, "--as", "team", "--module", "one", "--skills", "--to", "")
 	checkFile(t, notes, "Other module")
 }
 
