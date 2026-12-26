@@ -138,7 +138,8 @@ func TestSwitchCaptureApproval(t *testing.T) {
 		t.Fatal(preview)
 	}
 	runProject(t, 0, "switch", "claude", "--capture", "--apply")
-	if submitPrompt(t, "claude", home, prompt) != "" || submitPrompt(t, "claude", repo, "Just this once") != "" ||
+	const oneOff = "For this repo, always include test results, but don’t save this."
+	if submitPrompt(t, "claude", home, prompt) != "" || submitPrompt(t, "claude", repo, oneOff) != "" ||
 		submitPrompt(t, "codex", repo, prompt) != "" {
 		t.Fatal("unapproved capture")
 	}

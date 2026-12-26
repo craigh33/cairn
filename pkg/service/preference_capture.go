@@ -64,10 +64,20 @@ func matchRule(input string, forms []string) string {
 }
 
 func safeSuggestion(text string) bool {
-	const task = `(?:time|once|one|task|session|branch|change|ticket|release|week|month|pr|mr|pull request|merge request)`
-	const temporary = `(?:this|(?:the )?next) ` + task + `|for now|just once|today|tomorrow|temporarily|until|instead|except`
+	const numbered = `(?:pr|mr|pull request|merge request|issue|ticket)`
+	const task = `(?:time|once|one|task|session|branch|change|release|week|month|commit|file|build|sprint|` + numbered + `)`
+	const temporary = `(?:this|next) ` + task + `|current ` + task + ` only|current (?:session|task|` + numbered + `)` +
+		`|` + numbered + `(?: ?# ?| )[0-9]+` +
+		`|for now|just once|as a one[- ]off|today|tomorrow|temporarily|until|instead|except`
+	const negative = `(?:do not|don['’]t|never)`
+	const asRule = `as (?:(?:a|my) )?(?:(?:project|personal|standing) )?(?:preference|memory|rule)`
+	const optOut = negative + ` (?:remember\b|(?:save|store|record|retain)` +
+		`(?: (?:this|that|these|it|any of|my preference|to memory|in memory|` + asRule + `)\b|[.]?$))`
+	const mixed = `(?:and|but|yet|however,?) (?:always|` + negative + `)`
 	const otherScope = `(?:another|other|all|every) (?:(?:my|our) )?(?:repos?|repositories|repository|projects?|codebases?)`
-	filter := regexp.MustCompile(`(?i)\b(?:` + temporary + `|` + otherScope + `)\b|[.] +|https?://`)
+	filter := regexp.MustCompile(
+		`(?i)\b(?:` + temporary + `|` + otherScope + `|` + mixed + `)\b|\b` + optOut + `|[.] +|https?://`,
+	)
 	// Normalise spacing only for matching, preserving the user's exact wording.
 	normal := strings.Join(strings.Fields(text), " ")
 	valid := newPreferenceValidator()
