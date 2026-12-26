@@ -18,6 +18,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func sourceGit(t *testing.T, dir string, args ...string) string {
@@ -77,116 +78,143 @@ func TestSourceModules(t *testing.T) {
 	}
 	for _, driver := range []string{"sqlite", "postgres"} {
 		t.Run(driver, func(t *testing.T) {
-			if driver == "postgres" && os.Getenv("CAIRN_TEST_POSTGRES") == "" {
-				t.Skip("requires disposable PostgreSQL")
+			author := privateHome(t)
+			dir := filepath.Join(author, "catalogue")
+			setup := noteFile(t, author, "setup.md", "Local setup uses Garden")
+			first := noteFile(t, author, "first.md", "Add columns first")
+			hidden := noteFile(t, author, "hidden.md", "UNSELECTED")
+			projectSkill(t, author, "examples", "migrate", "")
+			approvedSource(t, "source", "init", dir, "--module", "setup", "--file", "shared="+setup)
+			mixed := []string{
+				"source",
+				"init",
+				dir,
+				"--module",
+				"rules",
+				"--file",
+				"shared=" + first,
+				"--bundle",
+				filepath.Join(author, "examples/migrate"),
 			}
-			checkSourceModules(t, driver)
+			approvedSource(t, mixed...)
+			approvedSource(t, "source", "init", dir, "--module", "hidden", "--file", hidden)
+			sourceGit(t, dir, "init", "--template=", "-b", "main")
+			sourceGit(t, dir, "add", ".")
+			sourceGit(t, dir, "commit", "-m", "initial")
+
+			home := privateHome(t)
+			if driver == "postgres" {
+				modulePostgres(t)
+			}
+			received := filepath.Join(home, ".cairn")
+			write(t, received, "settings.toml", "version=1\nproviders=['claude','cursor']\n")
+			execute(t, testStore, 0, "memory", "add", "Local memory")
+			execute(t, testStore, 0, "sync", "--to", "claude,cursor", "--apply")
+			sourceGit(t, received, "init", "--template=", "-b", "main")
+			sourceGit(t, received, "add", ".")
+			sourceGit(t, received, "commit", "-m", "local")
+			approvedSource(
+				t,
+				"source",
+				"add",
+				dir,
+				"--as",
+				"team",
+				"--module",
+				"rules,setup",
+				"--to",
+				"claude,cursor",
+				"--skills",
+			)
+			data, err := os.ReadFile(filepath.Join(received, "cairn.json"))
+			if err != nil || !bytes.Contains(data, []byte(`"version": 2`)) || bytes.Contains(data, []byte(author)) ||
+				sourceGit(t, received, "status", "--porcelain") != "M cairn.json" {
+				t.Fatal("unexpected portable changes", err)
+			}
+			sourceGit(t, received, "commit", "-am", "modules")
+			accepted := sourceGit(t, dir, "show", "HEAD:modules/rules/skills/migrate/SKILL.md")
+			checkSourceModules(t, "initial", accepted)
+
+			repo := t.TempDir()
+			sourceGit(t, repo, "init", "--bare", "--template=", "-b", "main")
+			execute(t, testStore, 0, "repo", "set", repo)
+			approvedSource(t, "repo", "push")
+			write(t, author, "first.md", "Use a new column")
+			other := noteFile(t, author, "other.md", "PENDING")
+			approvedSource(t, append(mixed, "--file", "other="+other)...)
+			sourceGit(t, dir, "add", "modules/rules/memories/other.md")
+			write(t, dir, "modules/rules/skills/migrate/SKILL.md", "invalid")
+			sourceGit(t, dir, "commit", "-am", "update note with a broken skill")
+			checkSourceModules(t, "refresh", accepted)
+			checkSourceModules(t, "repeat", accepted)
+			if err = os.Rename(dir, dir+"-offline"); err != nil {
+				t.Fatal(err)
+			}
+			checkSourceModules(t, "offline", accepted)
+			if !strings.Contains(execute(t, testStore, 0, "repo", "push", "--dry-run"), "No changes") ||
+				sourceGit(t, received, "status", "--porcelain") != "" {
+				t.Fatal("refresh dirtied subscriber files")
+			}
+			if err = os.Rename(dir+"-offline", dir); err != nil {
+				t.Fatal(err)
+			}
+			projectSkill(t, dir, "modules/rules/skills", "migrate", "")
+			write(t, author, "examples/migrate/notes.md", "Updated migration guide")
+			approvedSource(t, mixed...)
+			sourceGit(t, dir, "commit", "-am", "repair migration skill")
+			checkSourceRecovery(t, driver, repo, dir)
 		})
 	}
 }
 
-func checkSourceModules(t *testing.T, driver string) {
+func checkSourceModules(t *testing.T, step, accepted string) {
 	t.Helper()
-	author := privateHome(t)
-	dir := filepath.Join(author, "catalogue")
-	setup := noteFile(t, author, "setup.md", "Local setup uses Garden")
-	first := noteFile(t, author, "first.md", "Add columns first")
-	hidden := noteFile(t, author, "hidden.md", "UNSELECTED")
-	projectSkill(t, author, "examples", "migrate", "")
-	approvedSource(t, "source", "init", dir, "--module", "setup", "--file", "shared="+setup)
-	mixed := []string{
-		"source",
-		"init",
-		dir,
-		"--module",
-		"rules",
-		"--file",
-		"shared=" + first,
-		"--bundle",
-		filepath.Join(author, "examples/migrate"),
+	var raw string
+	if step != "initial" {
+		raw = execute(t, testStore, 0, "sync", "--json")
 	}
-	approvedSource(t, mixed...)
-	approvedSource(t, "source", "init", dir, "--module", "hidden", "--file", hidden)
-	sourceGit(t, dir, "init", "--template=", "-b", "main")
-	sourceGit(t, dir, "add", ".")
-	sourceGit(t, dir, "commit", "-m", "initial")
-	home := privateHome(t)
-	if driver == "postgres" {
-		modulePostgres(t)
-	}
-	received := filepath.Join(home, ".cairn")
-	write(t, received, "settings.toml", "version=1\nproviders=['claude','cursor']\n")
-	execute(t, testStore, 0, "memory", "add", "Local memory")
-	execute(t, testStore, 0, "sync", "--to", "claude,cursor", "--apply")
-	sourceGit(t, received, "init", "--template=", "-b", "main")
-	sourceGit(t, received, "add", ".")
-	sourceGit(t, received, "commit", "-m", "local")
-	approvedSource(
-		t,
-		"source",
-		"add",
-		dir,
-		"--as",
-		"team",
-		"--module",
-		"rules,setup",
-		"--to",
-		"claude,cursor",
-		"--skills",
-	)
-	data, err := os.ReadFile(filepath.Join(received, "cairn.json"))
-	if err != nil || !bytes.Contains(data, []byte(`"version": 2`)) || bytes.Contains(data, []byte(author)) ||
-		sourceGit(t, received, "status", "--porcelain") != "M cairn.json" {
-		t.Fatal("unexpected portable changes", err)
-	}
-	sourceGit(t, received, "commit", "-am", "modules")
-	session := sourceSession(t)
-	for _, note := range []string{"Add columns first", "Local setup uses Garden", "Local memory"} {
-		if strings.Count(session, note) != 1 || strings.Contains(session, "UNSELECTED") {
-			t.Fatal("missing or leaked startup notes", session)
+	skill := filepath.Join(os.Getenv("HOME"), ".claude/skills/migrate")
+	checkFile(t, filepath.Join(skill, "SKILL.md"), accepted)
+	checkFile(t, filepath.Join(skill, "notes.md"), "Read me")
+	if step == "initial" {
+		session := sourceSession(t)
+		for _, note := range []string{"Add columns first", "Local setup uses Garden", "Local memory"} {
+			if strings.Count(session, note) != 1 || strings.Contains(session, "UNSELECTED") {
+				t.Fatal("missing or leaked startup notes", session)
+			}
 		}
+		return
 	}
-	skill := filepath.Join(home, ".claude/skills/migrate/SKILL.md")
-	if _, err = os.Stat(skill); err != nil {
-		t.Fatal("expected compatible personal skill", err)
+	var report cli.SyncReport
+	if json.Unmarshal([]byte(raw), &report) != nil || (report.ModuleErrors > 0) != (step == "offline") {
+		t.Fatal("unexpected fetch result", raw)
 	}
-	repo := t.TempDir()
-	sourceGit(t, repo, "init", "--bare", "--template=", "-b", "main")
-	execute(t, testStore, 0, "repo", "set", repo)
-	approvedSource(t, "repo", "push")
-	write(t, author, "first.md", "Use a new column")
-	approvedSource(t, append(mixed, "--file", "other="+hidden)...)
-	write(t, dir, "modules/rules/skills/migrate/SKILL.md", "invalid")
-	sourceGit(t, dir, "commit", "-am", "update note with a broken skill")
-	execute(t, testStore, 0, "sync", "--json")
-	session = sourceSession(t)
-	if !strings.Contains(session, "Use a new column") || strings.Contains(session, "Add columns first") {
-		t.Fatal("broken skill blocked updated memory", session)
+	var modules []cli.ModuleInfo
+	list := execute(t, testStore, 0, "module", "list", "--json")
+	if json.Unmarshal([]byte(list), &modules) != nil ||
+		!slices.ContainsFunc(modules, func(m cli.ModuleInfo) bool {
+			return m.Key == "team/rules" && slices.Contains(m.Pending, "other")
+		}) {
+		t.Fatal("new memory missing from review", list)
 	}
-	if !strings.Contains(execute(t, testStore, 0, "repo", "push", "--dry-run"), "No changes") {
-		t.Fatal("a catalogue update changed the portable backup")
+	got := sourceSession(t)
+	if strings.Count(got, "Use a new column") != 1 || strings.Contains(got, "Add columns first") {
+		t.Fatal("missing or stale approved memory", got)
 	}
-	if data, err = os.ReadFile(skill); err != nil || !bytes.Contains(data, []byte("Check the guide")) {
-		t.Fatal("broken upgrade lost the accepted skill", err)
+	search := execute(t, testStore, 0, "memory", "search", "PENDING")
+	if strings.Contains(got, "PENDING") || strings.Contains(search, "PENDING") {
+		t.Fatal(step, "pending memory reached startup or search")
 	}
-	if err = os.Rename(dir, dir+"-offline"); err != nil {
-		t.Fatal(err)
-	}
-	execute(t, testStore, 0, "sync", "--json")
-	if !strings.Contains(sourceSession(t), "Use a new column") ||
-		sourceGit(t, received, "status", "--porcelain") != "" {
-		t.Fatal("failed fetch lost last version or dirtied subscriber files")
-	}
-	if err = os.Rename(dir+"-offline", dir); err != nil {
-		t.Fatal(err)
-	}
-	checkSourceRecovery(t, driver, repo, dir)
 }
 
 func checkSourceRecovery(t *testing.T, driver, repo, dir string) {
 	t.Helper()
 	approvedSource(t, "module", "disable", "team/setup")
-	approvedSource(t, "source", "add", dir, "--as", "team", "--module", "rules", "--entry", "shared", "--to", "claude")
+	id := models.StableID("cairn", models.Scope{}, "migrate")
+	approvedSource(t, "source", "add", dir, "--as", "team", "--module", "rules",
+		"--entry", "shared,"+id, "--to", "claude,cursor", "--skills")
+	approvedSource(t, "module", "accept", "team/rules/"+id)
+	checkFile(t, filepath.Join(os.Getenv("HOME"), ".claude/skills/migrate/notes.md"), "Updated migration guide")
 	exported := filepath.Join(t.TempDir(), ".cairn")
 	execute(t, testStore, 0, "config", "export", exported, "--all", "--apply")
 	approvedSource(t, "repo", "push")
@@ -252,8 +280,9 @@ func checkSourceClone(t *testing.T, clone, dir string) {
 	execute(t, testStore, 1, "source", "review", "team/setup")
 	raw := execute(t, testStore, 0, "source", "review", "team/rules", "--json")
 	var review cli.SourceReview
+	entries := []string{"shared", models.StableID("cairn", models.Scope{}, "migrate")}
 	if json.Unmarshal([]byte(raw), &review) != nil || !review.Local || review.Code == "" ||
-		strings.Contains(raw, dir) || strings.Join(review.Selection.Entries, ",") != "shared" {
+		strings.Contains(raw, dir) || !review.Selection.Skills || !slices.Equal(review.Selection.Entries, entries) {
 		t.Fatal("lost the private folder boundary or saved entry restriction")
 	}
 	t.Setenv("PATH", path)
@@ -263,10 +292,16 @@ func checkSourceClone(t *testing.T, clone, dir string) {
 	if strings.TrimSpace(sourceSession(t)) != "{}" || sourceGit(t, clone, "status", "--porcelain") != "" {
 		t.Fatal("source approval granted agent access or edited the clone")
 	}
-	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	skill := filepath.Join(os.Getenv("HOME"), ".claude/skills/migrate")
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatal("source approval alone installed a skill", err)
+	}
+	execute(t, testStore, 0, "sync", "--to", "claude,cursor,codex", "--apply")
+	checkFile(t, filepath.Join(skill, "notes.md"), "Updated migration guide")
 	for _, agent := range []string{"claude", "codex"} {
 		got := startWithStore(t, agent, testStore)
-		if !strings.Contains(got, "Local memory") || strings.Contains(got, "UNSELECTED") ||
+		if !strings.Contains(got, "Local memory") ||
+			strings.Contains(got, "UNSELECTED") || strings.Contains(got, "PENDING") ||
 			strings.Contains(got, "Local setup uses Garden") || strings.Contains(got, "Add columns first") ||
 			strings.Contains(got, `"team/rules/shared\",\"revision\":2`) != (agent == "claude") ||
 			strings.Contains(got, "Use a new column") != (agent == "claude") {
@@ -290,6 +325,9 @@ func checkRecoveredModules(t *testing.T) {
 		}
 		delete(status, m.Key)
 	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".claude/skills/migrate")); !os.IsNotExist(err) {
+		t.Fatal("provider approval alone installed a skill", err)
+	}
 	session := sourceSession(t)
 	if strings.Count(session, "Local memory") != 1 || strings.Contains(session, "Use a new column") ||
 		strings.Contains(session, "Local setup uses Garden") {
@@ -300,6 +338,9 @@ func checkRecoveredModules(t *testing.T) {
 func modulePostgres(t *testing.T) {
 	t.Helper()
 	dsn := os.Getenv("CAIRN_TEST_POSTGRES")
+	if dsn == "" {
+		t.Skip("requires disposable PostgreSQL")
+	}
 	cfg, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal("invalid test connection")
