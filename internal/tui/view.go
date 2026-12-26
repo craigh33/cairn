@@ -568,6 +568,9 @@ func (m *Model) confirmFooter() string {
 }
 
 func (m *Model) footer() string {
+	if m.page == automationScreen && m.automationState.publish {
+		return "Space Pick  Enter Next  Esc Back  x Clear"
+	}
 	if m.page == teamItems && len(m.team.folders) == 0 && m.pos < len(m.team.items) {
 		return "Space Pick  Enter Toggle  Esc"
 	}
@@ -745,6 +748,9 @@ const allProjects = "All projects"
 
 func (m *Model) header(p palette) string {
 	scope := m.scopeName()
+	if m.automationState.publish {
+		scope = allProjects
+	}
 	switch m.page {
 	case projectRecognition:
 		scope = m.binding.Project

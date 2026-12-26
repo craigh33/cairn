@@ -24,6 +24,7 @@ type ExportChoice struct {
 	Label, EntryID     string
 	Selected, Explicit bool
 	selection          ExportOptions
+	kind               models.Kind
 }
 
 // ConfigChoices groups entries by scope and never includes note bodies.

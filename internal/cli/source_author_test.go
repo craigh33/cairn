@@ -6,10 +6,164 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/repository/modules"
+	"github.com/craigh33/cairn/pkg/models"
 )
+
+func TestPublishChoices(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Private cedar"))[0]
+	runProject(t, 0, "memory", "push", id)
+	ctx := t.Context()
+	choices, err := cli.PublishChoices(ctx, testStore)
+	if err != nil || len(choices) != 1 || choices[0].EntryID != id ||
+		!strings.Contains(choices[0].Label, "projects/garden · Portable memory") || choices[0].Selected {
+		t.Fatal(choices, err)
+	}
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Private willow")
+	choices, err = cli.PublishChoices(ctx, testStore)
+	if err != nil || len(choices) != 2 || choices[0].Selected || choices[0].Explicit ||
+		!choices[1].Explicit || choices[1].Selected || !strings.Contains(choices[1].Label, "Private memory") {
+		t.Fatal(choices, err)
+	}
+	choices[1].Selected = true
+	opts := cli.PublishOptions{Dir: filepath.Join(home, "team"), Module: "trees", Licence: "Internal use"}
+	p, err := cli.PreparePublication(ctx, testStore, opts, choices)
+	if err != nil || p.Updating || !strings.Contains(p.Preview, "Private willow") ||
+		strings.Contains(p.Preview, "Private cedar") || !strings.Contains(p.Example, "Internal use") {
+		t.Fatal(p.Preview, p.Example, err)
+	}
+	runProject(t, 0, "memory", "update", "--revision", "2", id, "Private oak")
+	if p.Apply(ctx) == nil {
+		t.Fatal("accepted stale private memory")
+	}
+	if _, err = os.Stat(opts.Dir); !os.IsNotExist(err) {
+		t.Fatal("wrote a stale review", err)
+	}
+	choices[0].Selected = true
+	if _, err = cli.PreparePublication(ctx, testStore, opts, choices); err == nil {
+		t.Fatal("accepted two revisions")
+	}
+}
+
+func TestPreparePublication(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Use cedar"))[0]
+	runProject(t, 0, "memory", "push", id)
+	const manifest = ".cairn/cairn.json"
+	data, err := os.ReadFile(filepath.Join(home, manifest))
+	var m models.Manifest
+	if err != nil || json.Unmarshal(data, &m) != nil || len(m.Entries) != 1 {
+		t.Fatal("invalid fixture", err)
+	}
+	e := &m.Entries[0]
+	e.Tags = []string{"timber"}
+	e.Targets = []string{"codex"}
+	e.Extensions = map[string]string{"cairn.module": "source/garden/trees", "native.path": "memory/trees.md"}
+	data, err = json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, manifest, string(data))
+	ctx := t.Context()
+	choices, err := cli.PublishChoices(ctx, nil)
+	if err != nil || len(choices) != 1 || !strings.Contains(choices[0].Label, "timber") {
+		t.Fatal(choices, err)
+	}
+	choices[0].Selected = true
+	opts := cli.PublishOptions{Dir: filepath.Join(home, "team"), Module: "trees"}
+	p, err := cli.PreparePublication(ctx, nil, opts, choices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"source/garden/trees", "permission", "timber", "codex", "Use cedar", "native.path", "memory/trees.md"} {
+		if !strings.Contains(p.Preview, part) {
+			t.Fatal("missing", part, p.Preview)
+		}
+	}
+	if err = p.Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := modules.Check(ctx, opts.Dir)
+	if err != nil || len(snapshot.Modules) != 1 || len(snapshot.Modules[0].Entries) != 1 {
+		t.Fatal(snapshot, err)
+	}
+	got := snapshot.Modules[0].Entries[0]
+	if got.ID != id || got.Scope != e.Scope || got.Source != e.Source || len(got.Targets) != 1 ||
+		got.Targets[0] != "codex" || got.Extensions["cairn.module"] != "source/garden/trees" ||
+		got.Extensions["native.path"] != "memory/trees.md" {
+		t.Fatal(got)
+	}
+	checkFile(t, filepath.Join(home, manifest), string(data))
+	p, err = cli.PreparePublication(ctx, nil, opts, choices)
+	if err != nil || !p.Updating {
+		t.Fatal("did not detect existing module", err)
+	}
+	write(t, opts.Dir, "modules/trees/memories/"+id+".md", "Manual edit")
+	if p.Apply(ctx) == nil {
+		t.Fatal("overwrote manual edit")
+	}
+	checkFile(t, filepath.Join(opts.Dir, "modules/trees/memories", id+".md"), "Manual edit")
+	e.Extensions["token"] = "synthetic-credential"
+	data, err = json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, manifest, string(data))
+	opts.Dir = filepath.Join(home, "second")
+	p, err = cli.PreparePublication(ctx, nil, opts, choices)
+	if err == nil || strings.Contains(err.Error()+p.Preview, "synthetic-credential") {
+		t.Fatal("exposed sensitive metadata")
+	}
+	runProject(t, 1, "source", "init", opts.Dir, "--module", opts.Module, "--memory", id)
+}
+
+func TestPublicationApply(t *testing.T) {
+	home := privateHome(t)
+	t.Chdir(home)
+	ctx := t.Context()
+	runProject(t, 0, "memory", "add", "Private cedar")
+	choices, err := cli.PublishChoices(ctx, testStore)
+	if err != nil || len(choices) != 1 {
+		t.Fatal(choices, err)
+	}
+	choices[0].Selected = true
+	opts := cli.PublishOptions{Dir: "team", Module: "trees"}
+	dir, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []string{"created", "replaced"} {
+		p, issue := cli.PreparePublication(ctx, testStore, opts, choices)
+		if issue != nil || !strings.Contains(p.Preview, filepath.Base(dir)) ||
+			!strings.Contains(p.Example, "Run from") || !strings.Contains(p.Example, filepath.Base(dir)) {
+			t.Fatal(p.Preview, p.Example, issue)
+		}
+		if change == "replaced" {
+			if err = os.Rename(opts.Dir, "previous"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err = os.Mkdir(opts.Dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if p.Apply(ctx) == nil {
+			t.Fatal("accepted", change, "directory")
+		}
+		if files, issue := os.ReadDir(opts.Dir); issue != nil || len(files) != 0 {
+			t.Fatal("wrote to unreviewed directory", files, issue)
+		}
+	}
+}
 
 func TestSourceAuthorCommands(t *testing.T) {
 	home, _ := switchHome(t)
+	runProject(t, 1, "source", "init", "~/team", "--module", "review")
+	for _, dir := range []string{".cairn", ".cairn/team", ".codex", ".local/state/cairn/team", "team/.git/tmp"} {
+		runProject(t, 1, "source", "init", filepath.Join(home, dir), "--module", "review")
+	}
 	dir := filepath.Join(home, "team")
 	file := noteFile(t, home, "migration.md", "Add columns first")
 	projectSkill(t, home, "exports", "review", "")

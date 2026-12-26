@@ -49,7 +49,7 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | Check what originated in Codex | **Agents → Codex → Memories from Codex**. Generated stores stay private. Use a reviewed Markdown excerpt or the [optional command](providers/command.md). |
 | Import skills or rules | **Local → Import files**. Select a provider, review the scan and choose the files to bring into Local. |
 | Follow a shared collection | **Add source**. A single repository or folder can supply multiple modules. |
-| Publish a shared memory | [Copy the one-note starter](../examples/source/README.md) and [share a pinned version](community.md#publish-your-own). |
+| Publish a shared memory | [Publish a module](#publish-a-module) and [share a pinned version](community.md#publish-your-own). |
 | Refresh approved content | **Sync now**. Use **Settings → Memory conflicts** to resolve conflicting edits. |
 | Set access or filters | **Agents →** choose an agent, then **Change access** or **Memory filters**. |
 | Switch project agents | **Settings → Switch agent**. [Review project access](#switch-agents). |
@@ -589,6 +589,15 @@ Use the key from the list. The list and `--json` omit private text and paths. In
 For scripts, `cairn conflicts --report --json` returns only the pending count and sorted conflict keys. It leaves the library and sources unchanged. An empty report is `{"count":0,"keys":[]}`. Review a key separately with `cairn conflicts KEY`.
 
 For a manual excerpt append `--from codex --file decision.md` to each command, substituting the original provider, path and `--project NAME` if applicable. For Obsidian, run `cairn vault review` separately.
+
+## Publish a module
+
+1. From Overview, press **b** for **Backup & automation**, then **m** for **Export → Publish module**. **New config** creates a personal configuration instead.
+2. Press **Space** to select individual local memories and complete skills. Nothing starts selected. Leave the list unchecked to start an empty module.
+3. Press **Enter**. Give a local directory separate from your dotfiles, a module ID such as `onboarding` and an optional licence for the README example. Reuse an ID to update that module. Unselected entries already in it stay in place.
+4. Review the files, scripts, sources and sharing rights. Press **Esc** to cancel or **y** to write locally. For a Git repository, review the diff and commit the module before trying the subscriber command. You decide who can read the repository and when to push. Anyone with access can read every file and the Git history.
+
+For Markdown files, edits or removals, see [catalogue commands](architecture/catalogue.md#publish-a-decision). Removing a file leaves past commits and existing copies intact.
 
 ## Share a memory
 
