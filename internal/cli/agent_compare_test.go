@@ -68,7 +68,7 @@ func TestCompareAgentsRevisions(t *testing.T) {
 	}
 	item := before.Memories.Items[0]
 	if item.ID != id || item.Revision != 2 || item.FromRevision != 2 || item.ToRevision != 1 ||
-		!strings.Contains(item.ToStatus, "Ready") {
+		!strings.Contains(item.ToStatus, "Ready · start a new session") {
 		t.Fatal(item)
 	}
 	startWithStore(t, "codex", testStore)

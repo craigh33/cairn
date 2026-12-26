@@ -22,16 +22,21 @@ func TestOpenAgents(t *testing.T) {
 	}
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Agents · All modules and projects")
-	s.show("1 available")
+	s.show("1 available · 0 sent")
+	s.show("r Refresh delivery")
+	s.show("Manage sharing")
+	s.show("Stop sharing")
 	s.press(tea.KeyDown)
 	s.press(tea.KeyEnter)
 	s.show("Codex · Connected")
 	s.show("Memories for Codex")
 	s.press(tea.KeyEnter)
 	s.show("Use a local fixture")
+	s.show("Ready · start a new session")
 	s.press(tea.KeyEnter)
 	s.show("Source Claude Code")
 	s.show("Ready for")
+	s.show("start a new session")
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	for range 3 {
@@ -56,6 +61,62 @@ func TestOpenAgents(t *testing.T) {
 	}
 	s.press(tea.KeyEnter)
 	s.show("Use a local fixture")
+}
+
+func TestAgentRows(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Use local fixtures")
+	s.complete(s.model.Init())
+	s.complete(s.press('p'))
+	s.complete(s.model.Init())
+	s.show("g Sharing")
+	for range 3 {
+		s.press(tea.KeyDown)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	for range len(config.Providers()) + 1 {
+		s.press(tea.KeyDown)
+	}
+	s.show("› Manage sharing")
+	s.press(tea.KeyEnter)
+	s.show("[✓] Import Claude topics")
+	s.press(tea.KeyDown)
+	s.press(' ')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Sync to codex")
+	s.show("1 eligible")
+	s.complete(s.press('y'))
+	s.complete(s.model.Init())
+	for range 3 {
+		s.press(tea.KeyDown)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	for range len(config.Providers()) + 2 {
+		s.press(tea.KeyDown)
+	}
+	s.show("› Stop sharing")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Stop delivery to codex")
+	s.show("Import Claude Code project topics.")
+	s.press(tea.KeyEnter)
+	s.show("› Stop sharing")
+	prefs, err := config.ReadSettings("")
+	if err != nil || len(cli.SyncProviders(prefs)) != 1 {
+		t.Fatal("cancel changed sharing", err)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyRight)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Startup delivery off · Claude topics import privately")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Use local fixtures")
+	s.show("Private + .cairn")
+	prefs, err = config.ReadSettings("")
+	if err != nil || len(cli.SyncProviders(prefs)) != 0 || !prefs.Portable.ImportsClaudeTopics() {
+		t.Fatal("wrong access after stopping delivery", err)
+	}
 }
 
 func TestAgentMenu(t *testing.T) {

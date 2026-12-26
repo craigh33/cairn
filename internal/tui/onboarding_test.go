@@ -54,8 +54,11 @@ func TestInitialSync(t *testing.T) {
 	fixture(t, home, topic, "Choose native plants")
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	s.show("All projects · Current and future notes")
 	s.press(' ')
 	s.show("Import off · Space on last row to keep importing Claude topics")
+	s.show("Off · Space to import")
 	for range 4 {
 		s.press('j')
 	}

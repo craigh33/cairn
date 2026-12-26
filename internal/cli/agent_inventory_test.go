@@ -27,7 +27,7 @@ func TestAgentInventory(t *testing.T) {
 		claude.From[0].Note.Content != "Use fixtures" {
 		t.Fatal(claude)
 	}
-	if len(codex.Available) != 1 || len(codex.From) != 0 || len(codex.Excluded) != 2 ||
+	if len(codex.Available) != 1 || codex.Sent != 0 || len(codex.From) != 0 || len(codex.Excluded) != 2 ||
 		!slices.Contains(codex.Available[0].Delivery.Ready, "codex") {
 		t.Fatal(codex)
 	}
@@ -43,7 +43,8 @@ func TestAgentInventory(t *testing.T) {
 		t.Fatal("missing startup memory")
 	}
 	agents, err = cli.AgentInventory(t.Context(), prefs, unavailable)
-	if err != nil || !agents[1].Offline || len(agents[1].Available) != 1 ||
+	if err != nil || !agents[1].Offline || len(agents[1].Available) != 1 || agents[1].Sent != 1 ||
+		agents[0].Sent != 0 ||
 		!slices.Contains(agents[1].Available[0].Delivery.Active, "codex") {
 		t.Fatal(agents, err)
 	}

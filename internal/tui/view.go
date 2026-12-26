@@ -34,7 +34,7 @@ All memories searches personal and project notes. Agents shows access, exclusion
 
 Optional shortcuts on Overview
 / Search memories   i Import files
-g Set up sync       r Sync now
+g Manage sharing    r Sync now
 x Resolve conflicts b Backup and automation
 
 When editing, use Ctrl+S to review. Select Apply on the confirmation screen to save.`
@@ -310,8 +310,8 @@ func (m *Model) listView(p palette) string {
 		lines = append(
 			lines,
 			"",
-			"Open Cairn to sync. Start a new agent session to receive guidance.",
-			"c  Customise filters or enable the optional Cairn command.",
+			"Start a new session to receive current and future notes.",
+			"To stop sharing, clear all agents and review with Enter.",
 		)
 		if m.width >= narrow {
 			lines = append(
@@ -325,8 +325,8 @@ func (m *Model) listView(p palette) string {
 	if m.page == choose && m.source == firstRun {
 		lines = append(
 			lines,
-			"c Customise for one agent · p Import privately",
-			"Selected agents receive eligible notes from all projects at startup.",
+			"All projects · Current and future notes",
+			"p Import privately · No agent receives notes",
 		)
 	}
 	return strings.Join(lines, "\n")
@@ -528,7 +528,7 @@ func (m *Model) pageFooter() string {
 	}
 	if m.page == providerSync {
 		if m.width < narrow {
-			return "Space Pick  c Filter  l Local  Enter Review  Esc"
+			return "Space Pick  Enter Review  x Clear  c Filter  l Local  Esc"
 		}
 		return "Space Pick  c Customise  l Dotfiles only  x Clear  Enter Review  Esc"
 	}
@@ -614,7 +614,7 @@ func (m *Model) footer() string {
 		}
 		return "Space Pick  a All  p Project  g Agents  r Review  Enter View  Esc Back"
 	case home:
-		return "↑↓ Move   Enter Open   / Search   ? Help   q Quit"
+		return "↑↓ Move  Enter Open  / Search  g Sharing  ? Help  q Quit"
 	default:
 		return "↑↓  Move    Enter  Select    Esc  Back"
 	}
@@ -684,6 +684,8 @@ func (m *Model) pageStatus() string {
 		return status
 	}
 	switch m.page {
+	case agentsPage, agentPage:
+		return "Sent counts current revisions returned by the startup hook"
 	case threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat:
 		return m.threadStatus()
 	case comparePage, compareItems:
@@ -935,7 +937,7 @@ func (m *Model) smallFooter() string {
 	case notes:
 		return "Enter View  / Search  Esc Back"
 	case home:
-		return "↑↓ Move  Enter Open  / Search  ?"
+		return "Enter Open  g Sharing  / Search  ?"
 	case adopt:
 		return "s Skills only  r Review  Esc"
 	case scan:

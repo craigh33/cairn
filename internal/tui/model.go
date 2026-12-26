@@ -293,7 +293,7 @@ func refreshStatus(report cli.SyncReport) string {
 	if len(parts) == 0 {
 		return "Ready · 0 new"
 	}
-	return "Memories · " + strings.Join(parts, " · ")
+	return "Sources · " + strings.Join(parts, " · ")
 }
 
 type finished struct {
@@ -663,6 +663,10 @@ func (m *Model) shortcut(key string) tea.Cmd {
 		return m.shareKey(key)
 	case providerSync:
 		return m.syncKey(key)
+	case agentsPage, agentPage:
+		if key == "r" {
+			return m.refreshAgent()
+		}
 	case destinations, teamItems:
 		return m.pickKey(key)
 	case adopt:

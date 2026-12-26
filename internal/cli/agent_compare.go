@@ -142,15 +142,15 @@ func CompareAgents(
 			ID: m.Note.ID, Module: m.Module, Project: m.Note.Scope.Project, Source: m.Note.Source.Tool,
 			Revision: m.Note.Revision, Status: compareShared, Note: &m.Note,
 		}
-		item.FromStatus, item.FromRevision = source.deliveryEvidence(m)
+		item.FromStatus, item.FromRevision = source.DeliveryEvidence(m)
 		if other := excluded[item.ID]; other != nil {
 			item.Status, item.Action, item.Reason = compareExcluded, other.Action, other.Reason
 			if other.Action == ActionAccess || other.Action == "" {
 				item.Status = compareMissing
 			}
-			item.ToStatus, item.ToRevision = target.deliveryEvidence(other)
+			item.ToStatus, item.ToRevision = target.DeliveryEvidence(other)
 		} else {
-			item.ToStatus, item.ToRevision = target.deliveryEvidence(m)
+			item.ToStatus, item.ToRevision = target.DeliveryEvidence(m)
 		}
 		result.Memories.add(item)
 	}
@@ -164,9 +164,10 @@ func CompareAgents(
 	return result, ctx.Err()
 }
 
-func (a *AgentInfo) deliveryEvidence(m *AgentMemory) (string, int64) {
+// DeliveryEvidence reports this agent's startup status and last known sent revision.
+func (a *AgentInfo) DeliveryEvidence(m *AgentMemory) (string, int64) {
 	key := m.Note.ID
-	label := cmp.Or(m.Reason, "Ready")
+	label := cmp.Or(m.Reason, "Ready · start a new session")
 	if slices.Contains(m.Delivery.Deferred, a.Tool) {
 		label = "Deferred at last startup · byte limit"
 	}

@@ -382,6 +382,10 @@ func (m *Model) memoryActionRows() []row {
 		{label: shareLabel, open: func() tea.Cmd { m.returnPage(); return m.chooseDestination() }},
 		{label: "Suggest a project preference", open: func() tea.Cmd { m.returnPage(); return m.suggestMemory() }},
 		{label: "History", hint: "Compare or restore revisions", open: m.openMemoryHistory},
+		{
+			label: "Manage sharing", hint: "All memories · Agents and delivery",
+			open: func() tea.Cmd { m.returnPage(); return m.openAgents() },
+		},
 		{label: deleteLabel, open: func() tea.Cmd { m.returnPage(); return m.removeNote() }},
 	}
 	if m.actionOwned {
@@ -409,7 +413,7 @@ func (m *Model) memoryRow(r row) (row, string) {
 	if d.Pending {
 		meta = "Module change pending review · " + meta
 	}
-	if agents := deliveryLabel(d); agents != "" {
+	if agents := deliveryLabel(d, false); agents != "" {
 		if m.width < narrow {
 			meta = agents + " · " + meta
 		} else {
@@ -453,18 +457,25 @@ func memoryTitle(note models.Memory) string {
 	return cmp.Or(strings.TrimSpace(strings.TrimLeft(line, "#")), fallback)
 }
 
-func deliveryLabel(d cli.MemoryDelivery) string {
+func deliveryLabel(d cli.MemoryDelivery, detail bool) string {
 	var labels []string
+	separator, sent, ready, deferred := " · ", "", "", ""
+	if detail {
+		separator = "\n"
+		sent = " · startup hook response"
+		ready = " · awaiting a new session\nCheck hook trust in the waiting agents and start a new session."
+		deferred = " · last startup byte limit\nOpen Agents, choose the agent and review Startup context."
+	}
 	if len(d.Active) > 0 {
-		labels = append(labels, "Sent to "+strings.Join(d.Active, ", "))
+		labels = append(labels, "Sent to "+strings.Join(d.Active, ", ")+sent)
 	}
 	if len(d.Ready) > 0 {
-		labels = append(labels, "Ready for "+strings.Join(d.Ready, ", "))
+		labels = append(labels, "Ready for "+strings.Join(d.Ready, ", ")+ready)
 	}
 	if len(d.Deferred) > 0 {
-		labels = append(labels, "Deferred for "+strings.Join(d.Deferred, ", "))
+		labels = append(labels, "Deferred for "+strings.Join(d.Deferred, ", ")+deferred)
 	}
-	return strings.Join(labels, " · ")
+	return strings.Join(labels, separator)
 }
 
 func (m *Model) singleNote() (models.Memory, bool) {
@@ -557,14 +568,8 @@ func describeSources(
 		} else {
 			fmt.Fprintf(b, "Stored locally · %s\n", copyLabel(d.Copy))
 		}
-		if len(d.Active) > 0 {
-			fmt.Fprintf(b, "Sent to %s · startup hook response\n", strings.Join(d.Active, ", "))
-		}
-		if len(d.Ready) > 0 {
-			fmt.Fprintf(b, "Ready for %s · awaiting a new session\n", strings.Join(d.Ready, ", "))
-		}
-		if len(d.Deferred) > 0 {
-			fmt.Fprintf(b, "Deferred for %s · last startup byte limit\n", strings.Join(d.Deferred, ", "))
+		if status := deliveryLabel(d, true); status != "" {
+			fmt.Fprintln(b, status)
 		}
 		for _, blocked := range d.Withheld {
 			fmt.Fprintf(b, "%s · Withheld · %s · %s\n", blocked.Tool, blocked.Reason, memoryAction(blocked))

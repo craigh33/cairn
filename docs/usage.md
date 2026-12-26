@@ -42,7 +42,8 @@ Overview lists **Local** and each external module with its source. Opening a mod
 | Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
 | Edit or remove a note | Open the memory, then press **Enter** for actions. Choose **Remove on this machine** or [**Retire from my library**](#retire-a-memory). Expand identical sources before changing one copy. |
 | Compare or restore a version | Open a memory in **Memories → Enter → History**. Choose an earlier version to compare or restore. |
-| Check what Codex can receive | **Agents → Codex → Memories for Codex**. Check **Excluded memories** for missing entries and **Installed skills** for verified installations. |
+| Check what Codex received | Open **Agents** and press **r** to refresh delivery. **Sent** counts current revisions returned by the startup hook. **Available** includes notes still waiting for a session. Open **Codex → Memories for Codex** for individual notes or **Excluded memories** for missing entries. |
+| Change who receives memories | **Agents → Manage sharing** or press **g** on Overview. **Agents → Stop sharing** reviews stopping delivery to all agents. |
 | Compare two agents | Open **Agents → Compare**. Choose **From** and **To**, then open a count to inspect the differences. |
 | Recognise a clone or worktree | Open **Project recognition** in the checkout. [Choose its project](#recognise-a-project) before granting access. |
 | Fix a broken project connection | In the affected checkout, open **Project connections** under **Needs attention**. Review the proposed repair or press **Esc** to leave it for later. |
@@ -127,7 +128,7 @@ Clients may shorten a response. [Codex](https://learn.chatgpt.com/docs/hooks#lar
 
 ## Sync to your providers
 
-On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents**, select an agent and choose **Connect** or **Change access**. This works from any directory.
+On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents → Manage sharing**. This works from any directory.
 
 On first launch, clearing Claude also turns off topic import unless you already chose an import setting. To send Claude Code topics only to Codex and Antigravity, select those two agents, leave Claude unchecked and tick **Import Claude topics** on the last row. Check the incoming count before connecting. Press **p** to keep the import private instead.
 
@@ -152,7 +153,9 @@ cairn sync --to codex,antigravity --claude-topics
 cairn sync --to codex,antigravity --claude-topics --apply
 ```
 
-Cairn publishes eligible changes on refresh and when saving a memory. Future sessions use the latest synced copies. To stop delivery, use **g** → **x** → **Enter** → **y** or `cairn sync --to none --apply`. Copies and disabled hook entries remain. You can remove the `cairn agent portable` entries in [your provider settings](providers/README.md). Removing a connected Claude stops automatic topic import by default. An independent topic selection can continue privately. To stop reading topics, clear **Import Claude topics** or pass `--claude-topics=false` with `--to`. Project access has separate controls.
+Cairn publishes eligible changes on refresh and when saving a memory. Future sessions use the latest synced copies. Choose **Agents → Stop sharing** and review before applying. This stops startup delivery and new automatic copies for all agents. Your import settings, existing copies and inactive hooks remain. You can remove the `cairn agent portable` entries in [your provider settings](providers/README.md).
+
+To change imports as well, use **Manage sharing**. Clearing Claude turns off topic import by default. Check **Import Claude topics** before applying. From the CLI, `cairn sync --to none --claude-topics=false --apply` stops both sharing and topic import. Project access has separate controls.
 
 ```sh
 cairn filters codex --only-project @personal
