@@ -219,13 +219,22 @@ func (r *DefaultReview) Plan(action, id, text string, targets []string) (Default
 	if err := next.Change(r.binding, action, id, text, targets); err != nil {
 		return DefaultChange{}, err
 	}
+	var skipped []string
 	for _, tool := range targets {
 		if !slices.Contains(r.Available, tool) {
 			return DefaultChange{}, errors.New("enable startup for each receiving agent first")
 		}
-		if _, over := r.projectRules.WithDefaults(next, r.binding, tool); over {
+		after := r.projectRules.OmittedDefaults(next, r.binding, tool)
+		if len(after) == 0 {
+			continue
+		}
+		before := r.projectRules.OmittedDefaults(r.catalog, r.binding, tool)
+		if slices.Contains(after, id) || slices.ContainsFunc(after, func(other string) bool {
+			return !slices.Contains(before, other)
+		}) {
 			return DefaultChange{}, errors.New("startup preferences are full, shorten or remove a rule first")
 		}
+		skipped = append(skipped, tool)
 	}
 	var previous PersonalRule
 	for _, item := range r.Items {
@@ -236,6 +245,9 @@ func (r *DefaultReview) Plan(action, id, text string, targets []string) (Default
 	}
 	text = strings.TrimSpace(text)
 	preview := r.summary(previous, action, text, targets)
+	if len(skipped) > 0 {
+		preview += "\n\nOther defaults still skipped for " + strings.Join(skipped, ", ") + " (2 KiB limit)."
+	}
 	if r.settings.Config.Driver != config.SQLite {
 		preview += "\n\nThe configured PostgreSQL server stores your defaults and project choices."
 	}

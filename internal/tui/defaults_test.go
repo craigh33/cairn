@@ -79,16 +79,16 @@ func TestDefaultSkippedAfterProjectApprovals(t *testing.T) {
 	s, home := recipientSession(t)
 	s.press('s')
 	s.complete(s.press('p'))
-	s.press('a')
-	for _, letter := range strings.Repeat("Include details. ", 14) + "Always." {
-		s.press(letter)
+	for i := range 2 {
+		s.press('a')
+		s.model.Update(tea.PasteMsg{Content: strings.Repeat("Include details. ", 14) + strconv.Itoa(i)})
+		s.press(tea.KeyEnter)
+		s.complete(s.press('y'))
+		s.press('r')
+		s.press(' ')
+		s.press(tea.KeyEnter)
+		s.complete(s.press('y'))
 	}
-	s.press(tea.KeyEnter)
-	s.complete(s.press('y'))
-	s.press('r')
-	s.press(' ')
-	s.press(tea.KeyEnter)
-	s.complete(s.press('y'))
 	s.show("codex · Include details.")
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
@@ -113,6 +113,17 @@ func TestDefaultSkippedAfterProjectApprovals(t *testing.T) {
 	s.show("Skipped for codex")
 	s.press(tea.KeyEnter)
 	s.show("2 KiB limit")
+	s.press(tea.KeyEsc)
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	s.press('x')
+	s.model.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	s.model.Update(tea.PasteMsg{Content: "List the checks."})
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyEnter)
+	s.show("Other defaults still skipped for codex")
+	s.complete(s.press('y'))
+	s.show("codex · Exception · List the checks.")
+	s.show("Skipped for codex")
 }
 
 func TestPausedDefaultCanBeRevoked(t *testing.T) {
