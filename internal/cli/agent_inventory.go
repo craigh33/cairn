@@ -29,6 +29,7 @@ type AgentInfo struct {
 	Command, Remember          bool
 	Offline, SkillsUnavailable bool
 	Available, Excluded, From  []*AgentMemory
+	Sent                       int // Available memories sent at their current revision.
 	Skills                     []ModuleSkill
 	receipt                    deliveryReceipt
 	filter                     service.DeliveryFilter
@@ -138,8 +139,11 @@ func (a *AgentInfo) include(item ModuleMemory, d MemoryDelivery) {
 	if item.Note.Source.Tool == a.Tool {
 		a.From = append(a.From, memory)
 	}
-	if a.Hook &&
-		(slices.Contains(d.Ready, a.Tool) || slices.Contains(d.Active, a.Tool) || slices.Contains(d.Deferred, a.Tool)) {
+	sent := slices.Contains(d.Active, a.Tool)
+	if a.Hook && (slices.Contains(d.Ready, a.Tool) || sent || slices.Contains(d.Deferred, a.Tool)) {
+		if sent {
+			a.Sent++
+		}
 		a.Available = append(a.Available, memory)
 		return
 	}

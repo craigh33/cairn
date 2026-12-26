@@ -68,12 +68,16 @@ func (m *Model) syncRows() []row {
 		rows = append(rows, row{label: label, hint: hint})
 	}
 	rows[0].section = "Receive at startup"
+	importHint := "All projects"
+	if !m.importTopics {
+		importHint = "Off · Space to import"
+	}
 	return append(
 		rows,
 		row{
 			section: "Import into Cairn",
 			label:   mark(m.importTopics) + "Import Claude topics",
-			hint:    "All projects · on refresh",
+			hint:    importHint,
 		},
 	)
 }
@@ -98,35 +102,40 @@ func (m *Model) syncKey(key string) tea.Cmd {
 			m.importTopics = false
 			m.status = topicsOffHint
 		}
-	case keyEnter, "l":
-		prefs, tools, open, filters := m.prefs, slices.Clone(m.choices), m.open, maps.Clone(m.filters)
-		topics := m.importTopics
-		if m.page != providerSync {
-			topics = prefs.Portable.ImportsClaudeTopics()
-		}
-		if key == "l" {
-			tools = []string{cli.LocalModule}
-			filters = nil
-		}
-		return m.run("Checking memories and provider files", false, func(ctx context.Context) result {
-			plan, err := cli.PrepareConnections(ctx, prefs, open, tools, &topics)
-			if err == nil {
-				err = plan.Customise(filters)
-			}
-			return result{err: err, apply: func(ui *Model) { ui.reviewSync(plan, tools) }}
-		})
+	case keyEnter:
+		return m.reviewSync(slices.Clone(m.choices))
+	case "l":
+		return m.reviewSync([]string{cli.LocalModule})
 	}
 	return nil
 }
 
-func (m *Model) reviewSync(plan cli.ProviderPlan, tools []string) {
+func (m *Model) reviewSync(tools []string) tea.Cmd {
+	prefs, open, filters := m.prefs, m.open, maps.Clone(m.filters)
+	topics := m.importTopics
+	if m.page != providerSync {
+		topics = prefs.Portable.ImportsClaudeTopics()
+	}
+	if len(tools) == 0 || slices.Contains(tools, cli.LocalModule) {
+		filters = nil
+	}
+	return m.run("Checking memories and provider files", false, func(ctx context.Context) result {
+		plan, err := cli.PrepareConnections(ctx, prefs, open, tools, &topics)
+		if err == nil {
+			err = plan.Customise(filters)
+		}
+		return result{err: err, apply: func(ui *Model) { ui.confirmSync(plan, tools, topics) }}
+	})
+}
+
+func (m *Model) confirmSync(plan cli.ProviderPlan, tools []string, topics bool) {
 	title := autoSync
 	message := "Sync configured · Review hooks in your clients and start a new session"
 	switch {
 	case len(tools) == 0:
 		title = stopSync
 		message = "Startup delivery off · Automatic copies off"
-		if m.importTopics {
+		if topics {
 			message = "Startup delivery off · Claude topics import privately on refresh"
 		}
 	case slices.Contains(tools, cli.LocalModule):
