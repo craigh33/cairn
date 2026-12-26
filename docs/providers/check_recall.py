@@ -317,6 +317,8 @@ def preferences(options, source, target, base, observe=None, *, heading_seed=Non
     once = "For this repo, always include a screenshot this time."
     before = review()
     fresh(source, "one-off", question=once)
+    fresh(source, "specific PR", question="For this repo, always list checks for PR #433 only.")
+    fresh(source, "opt-out", question="For this repo, always list checks, but don't remember this.")
     fresh(source, "limited update", question="Update my project preference: include results for the next PR.")
     fresh(source, "mixed request", question="Remember for this repo: always run tests.\nThen open a PR.")
     if review() != before:
