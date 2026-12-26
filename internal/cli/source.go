@@ -606,19 +606,6 @@ func (p *SourcePlan) reconcileSelection(old, sub *subscription, snapshot modules
 	} else if err := sub.State.Reselect(next, sub.Choice, rewind); err != nil {
 		return err
 	}
-	lostAccess := !sub.Choice.Skills || slices.ContainsFunc(old.Choice.Providers, func(tool string) bool {
-		return !slices.Contains(sub.Choice.Providers, tool)
-	})
-	for id, entry := range old.State.Current.Entries {
-		if entry.Kind == models.Bundle && !old.State.Excluded[id] &&
-			(lostAccess || sub.State.Current.Entries[id].Kind != models.Bundle) {
-			p.SkillReview = append(
-				p.SkillReview,
-				sub.key()+" · Remove managed skills that lose access. Check edited files manually.",
-			)
-			break
-		}
-	}
 	return nil
 }
 
@@ -676,7 +663,9 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 			})
 		}
 	}
-	if !slices.ContainsFunc(active, func(s subscription) bool { return s.Choice.Skills }) {
+	if !slices.ContainsFunc(active, func(s subscription) bool {
+		return s.Choice.Skills || p.Saved[s.Choice.ID].Skills
+	}) {
 		return
 	}
 	s := moduleSkills{access: access}
@@ -698,11 +687,27 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 		s.collect(ctx, sub)
 	}
 	for _, sub := range active {
-		for _, id := range slices.Sorted(maps.Keys(sub.State.Current.Entries)) {
-			entry := sub.State.Current.Entries[id]
-			p.SkillReview = append(p.SkillReview, s.previewSkill(ctx, root, sub, entry)...)
+		p.SkillReview = append(p.SkillReview, s.previewSkills(ctx, root, sub)...)
+	}
+}
+
+func (s *moduleSkills) previewSkills(ctx context.Context, root *os.Root, sub subscription) []string {
+	var lines []string
+	for dir, prior := range s.receipts {
+		if prior.Module != sub.key() {
+			continue
+		}
+		c := s.inspect(ctx, root, dir)
+		if c.remove && (len(c.previous) > 0 || c.blocked == skillEdited) {
+			lines = append(lines, sub.key()+" · Remove managed skills that lose access. Check edited files manually.")
+			break
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(sub.State.Current.Entries)) {
+		entry := sub.State.Current.Entries[id]
+		lines = append(lines, s.previewSkill(ctx, root, sub, entry)...)
+	}
+	return lines
 }
 
 func (s *moduleSkills) previewSkill(

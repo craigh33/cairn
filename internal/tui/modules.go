@@ -41,6 +41,7 @@ const (
 type moduleState struct {
 	pins         []cli.SourceReview
 	descriptions map[string]string
+	saved        map[string]models.ModuleSelection
 	selections   map[string]models.ModuleSelection
 	items        []cli.ModuleInfo
 	available    []string
@@ -361,42 +362,63 @@ func (m *Model) pinRows() []row {
 
 func (m *Model) readSource(options cli.SourceOptions) tea.Cmd {
 	open := m.open
+	previous := m.modules.saved
 	return m.run("Reviewing catalogue", false, func(ctx context.Context) result {
 		prefs, err := config.ReadSettings("")
 		if err != nil {
 			return result{err: err}
 		}
 		plan, err := cli.PrepareSource(ctx, prefs, open, options)
-		return result{err: err, apply: func(ui *Model) {
+		if err != nil {
+			return result{err: err}
+		}
+		for id := range options.Selections {
+			old, current := previous[id], plan.Saved[id]
+			if old.Skills != current.Skills || !slices.Equal(old.Providers, current.Providers) {
+				return result{err: errors.New("module permissions changed, press f then Enter to reload")}
+			}
+		}
+		return result{apply: func(ui *Model) {
 			if len(options.Modules) > 0 {
 				summary, _, _ := strings.Cut(plan.Summary(), "\nConfirm this review")
 				ui.ask(connectModules, summary, func() tea.Cmd { return ui.applyModule(plan.Apply) })
 				return
 			}
-			var drafts map[string]models.ModuleSelection
-			if ui.page == entry && ui.back == cataloguePage {
-				drafts = ui.modules.selections
-			}
-			selected := ui.selected
-			ui.goTo(cataloguePage)
-			ui.modules.available = plan.Available
-			ui.modules.descriptions = plan.Descriptions
-			ui.modules.source = options
-			ui.modules.selections = make(map[string]models.ModuleSelection, len(plan.Available))
-			for _, id := range plan.Available {
-				choice, saved := plan.Saved[id]
-				if !saved {
-					choice = models.ModuleSelection{ID: id, Enabled: true}
-				}
-				if draft, ok := drafts[id]; ok {
-					choice.Providers, choice.Skills = draft.Providers, draft.Skills
-					ui.selected[id] = selected[id]
-				}
-				ui.modules.selections[id] = choice
-			}
-			ui.status = "New modules start private · Enter for skills and sharing"
+			ui.showCatalogue(options, plan)
 		}}
 	})
+}
+
+func (m *Model) showCatalogue(options cli.SourceOptions, plan cli.SourcePlan) {
+	previous := m.modules.saved
+	var drafts map[string]models.ModuleSelection
+	if m.page == entry && m.back == cataloguePage {
+		drafts = m.modules.selections
+	}
+	selected := m.selected
+	m.goTo(cataloguePage)
+	m.modules.available = plan.Available
+	m.modules.descriptions = plan.Descriptions
+	m.modules.source = options
+	m.modules.saved = plan.Saved
+	m.modules.selections = make(map[string]models.ModuleSelection, len(plan.Available))
+	for _, id := range plan.Available {
+		choice, saved := plan.Saved[id]
+		if !saved {
+			choice = models.ModuleSelection{ID: id, Enabled: true}
+		}
+		if draft, ok := drafts[id]; ok {
+			if slices.Equal(previous[id].Providers, choice.Providers) {
+				choice.Providers = draft.Providers
+			}
+			if previous[id].Skills == choice.Skills {
+				choice.Skills = draft.Skills
+			}
+			m.selected[id] = selected[id]
+		}
+		m.modules.selections[id] = choice
+	}
+	m.status = "New modules start private · Enter for skills and sharing"
 }
 
 func (m *Model) reviewModule(change cli.ModuleChange) tea.Cmd {

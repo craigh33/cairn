@@ -392,6 +392,11 @@ func TestSourceAdd(t *testing.T) {
 	if strings.Contains(expand, "Remove managed skills") {
 		t.Fatal("adding a recipient warned about removal", expand)
 	}
+	approvedSource(t, append(add, "--to", "cursor,claude,codex")...)
+	retain := execute(t, testStore, 0, append(add, "--to", "claude,cursor")...)
+	if strings.Contains(retain, "Remove managed skills") {
+		t.Fatal("removing a skipped recipient warned about the retained skill", retain)
+	}
 	narrow := execute(t, testStore, 0, append(add, "--entry", "decision")...)
 	if !strings.Contains(narrow, "Remove managed skills") {
 		t.Fatal("missing skill removal warning", narrow)
@@ -601,5 +606,10 @@ func TestSourceSkillReview(t *testing.T) {
 	projectSkill(t, home, ".claude/skills", "check", "")
 	if out := runProject(t, 0, append(args, "--json")...); !strings.Contains(out, "Name already in use") {
 		t.Fatal(out)
+	}
+	approvedSource(t, args...)
+	private := runProject(t, 0, "source", "add", dir, "--module", "review", "--to", "")
+	if strings.Contains(private, "Remove managed skills") {
+		t.Fatal("a skipped install warned about removal", private)
 	}
 }
