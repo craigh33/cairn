@@ -24,8 +24,8 @@ func (p *SourcePlan) updatePin(l *moduleLibrary, prior, next models.Plugin) erro
 	if opts.Alias == "" || prior.Path != next.Path || len(opts.Modules) != len(prior.Modules) {
 		return errors.New("update a pin using the same alias, repository path and every subscribed module")
 	}
-	if opts.projectSet || opts.Project != "" || opts.Entries != nil || opts.Providers != nil || opts.Skills ||
-		opts.ReviewRevisions {
+	if opts.projectSet || opts.Project != "" || opts.Entries != nil || opts.Providers != nil ||
+		opts.skillsSet || opts.Skills || opts.ReviewRevisions {
 		return errors.New("update a pin separately from changes to scope or access")
 	}
 	for _, choice := range prior.Modules {

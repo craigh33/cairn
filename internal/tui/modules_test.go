@@ -107,7 +107,16 @@ func TestModules(t *testing.T) {
 	s.show("Review each memory revision")
 	s.press(' ')
 	s.show("[✓] Review each memory revision")
-	s.press(tea.KeyDown)
+	s.press('f')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("[✓] onboarding")
+	s.show("claude · skills off")
+	s.show("[✓] go-standards")
+	s.show("codex · skills on")
+	s.show("[ ] review-skills")
+	s.show("[✓] Review each memory revision")
+	s.press(tea.KeyPgDown)
+	s.press(tea.KeyUp)
 	s.show("› Review selection")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Connect these modules?")
@@ -133,6 +142,37 @@ func TestModules(t *testing.T) {
 		choices[1].ID != "go-standards" || !slices.Equal(choices[1].Providers, []string{"codex"}) || !choices[1].Skills {
 		t.Fatalf("unexpected module selections: %+v", choices)
 	}
+}
+
+func TestReadSource(t *testing.T) {
+	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, home := fresh(t)
+	if err = os.CopyFS(filepath.Join(home, "team"), os.DirFS(catalogue)); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.model.Init())
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	const manifest = `{"version":2,"entries":[],"plugins":[{"id":"team","repo":"local:team","modules":[
+		{"id":"go-standards","enabled":true,"providers":["codex"],"skills":true}]}]}`
+	fixture(t, home, ".cairn/cairn.json", manifest)
+	s.model.Update(tea.PasteMsg{Content: "~/team"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("codex · skills on")
+	s.press(tea.KeyDown)
+	s.press(' ')
+	fixture(t, home, ".cairn/cairn.json", strings.Replace(manifest, `,"providers":["codex"],"skills":true`, "", 1))
+	s.press(tea.KeyPgDown)
+	s.press(tea.KeyUp)
+	s.complete(s.press(tea.KeyEnter))
+	s.show("module permissions changed")
+	s.press('f')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("[✓] go-standards")
+	s.show("Private · skills off")
 }
 
 func TestLocalModule(t *testing.T) {

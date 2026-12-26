@@ -221,9 +221,8 @@ func TestModuleDelivery(t *testing.T) {
 	s.press('t')
 	s.press(tea.KeyDown)
 	s.press(' ')
-	for range len(config.Providers()) - 1 {
-		s.press(tea.KeyDown)
-	}
+	s.press(tea.KeyPgDown)
+	s.show("› Done")
 	s.press(tea.KeyEnter)
 	for range 4 {
 		s.press(tea.KeyDown)

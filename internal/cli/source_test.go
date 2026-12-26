@@ -362,6 +362,59 @@ func modulePostgres(t *testing.T) {
 	t.Setenv("CAIRN_DATABASE", ref)
 }
 
+func TestSourceAdd(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, testStore, 0, "sync", "--to", "claude,cursor,codex", "--apply")
+	add := []string{"source", "add", dir, "--module", "go-standards"}
+	approvedSource(t, append(add, "--to", "claude,cursor", "--skills", "--review-revisions")...)
+	both := []string{"source", "add", dir, "--module", "onboarding,go-standards"}
+	var plan cli.SourcePlan
+	out := execute(t, testStore, 0, append(both, "--json")...)
+	if err := json.Unmarshal([]byte(out), &plan); err != nil || len(plan.Selected) != 2 {
+		t.Fatal(err, out)
+	}
+	first, second := plan.Selected[0], plan.Selected[1]
+	if first.Key != "team/onboarding" || len(first.Providers) != 0 || first.Skills || first.ReviewRevisions ||
+		second.Key != "team/go-standards" || strings.Join(second.Providers, ",") != "claude,cursor" ||
+		!second.Skills || !second.ReviewRevisions {
+		t.Fatal("unexpected selections", out)
+	}
+	approvedSource(t, both...)
+	skill := filepath.Join(home, ".claude/skills/check-migrations/SKILL.md")
+	if _, err := os.Stat(skill); err != nil {
+		t.Fatal(err)
+	}
+	expand := execute(t, testStore, 0, append(add, "--to", "cursor,claude,codex")...)
+	if strings.Contains(expand, "Remove managed skills") {
+		t.Fatal("adding a recipient warned about removal", expand)
+	}
+	approvedSource(t, append(add, "--to", "cursor,claude,codex")...)
+	retain := execute(t, testStore, 0, append(add, "--to", "claude,cursor")...)
+	if strings.Contains(retain, "Remove managed skills") {
+		t.Fatal("removing a skipped recipient warned about the retained skill", retain)
+	}
+	narrow := execute(t, testStore, 0, append(add, "--entry", "decision")...)
+	if !strings.Contains(narrow, "Remove managed skills") {
+		t.Fatal("missing skill removal warning", narrow)
+	}
+	disable := slices.Concat(add, []string{"--skills=false"})
+	if got := execute(t, testStore, 0, disable...); !strings.Contains(got, "Remove managed skills") {
+		t.Fatal(got)
+	}
+	approvedSource(t, disable...)
+	if _, err := os.Stat(skill); !os.IsNotExist(err) || !strings.Contains(sourceSession(t), "team/go-standards") {
+		t.Fatal("expected only the skill to be removed", err)
+	}
+	approvedSource(t, append(add, "--to", "")...)
+	if got := sourceSession(t); strings.Contains(got, "team/go-standards") {
+		t.Fatal("explicit private selection ignored", got)
+	}
+}
+
 func TestSourceSelection(t *testing.T) {
 	for _, change := range []string{"narrow", "alias", "invalid"} {
 		t.Run(change, func(t *testing.T) {
@@ -553,5 +606,10 @@ func TestSourceSkillReview(t *testing.T) {
 	projectSkill(t, home, ".claude/skills", "check", "")
 	if out := runProject(t, 0, append(args, "--json")...); !strings.Contains(out, "Name already in use") {
 		t.Fatal(out)
+	}
+	approvedSource(t, args...)
+	private := runProject(t, 0, "source", "add", dir, "--module", "review", "--to", "")
+	if strings.Contains(private, "Remove managed skills") {
+		t.Fatal("a skipped install warned about removal", private)
 	}
 }

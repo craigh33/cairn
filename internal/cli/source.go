@@ -31,6 +31,7 @@ type SourceOptions struct {
 	Skills                          bool
 	ReviewRevisions                 bool
 	projectSet                      bool
+	skillsSet                       bool
 	review                          string
 	from                            string
 }
@@ -251,11 +252,18 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 		}
 		c := p.selection(m.ID)
 		version := service.SelectModule(p.Commit, m.Entries, c)
-		if isPin(plugin.Ref) &&
-			(len(m.Warnings) > 0 || len(c.Entries) > 0 && len(version.Entries) != len(c.Entries)) {
+		incompletePin := isPin(plugin.Ref) &&
+			(len(m.Warnings) > 0 || len(c.Entries) > 0 && len(version.Entries) != len(c.Entries))
+		switch {
+		case p.Saved[m.ID].Skills && !c.Skills && (len(version.Entries) == 0 || incompletePin):
+			return fmt.Errorf(
+				"cannot keep this selection without skills, use cairn module disable-skills %s/%s",
+				p.Alias,
+				m.ID,
+			)
+		case incompletePin:
 			return errors.New("pinned source is incomplete or restricted, review its declaration")
-		}
-		if len(version.Entries) == 0 {
+		case len(version.Entries) == 0:
 			return fmt.Errorf("no eligible selected entries in %s (skill bundles require approval)", m.ID)
 		}
 		p.Warnings = append(p.Warnings, m.Warnings...)
@@ -282,7 +290,13 @@ func (p *SourcePlan) selection(id string) models.ModuleSelection {
 		return c
 	}
 	opts := p.options
-	c.ID, c.Enabled, c.Providers, c.Skills = id, true, opts.Providers, opts.Skills
+	c.ID, c.Enabled = id, true
+	if opts.Providers != nil {
+		c.Providers = opts.Providers
+	}
+	if opts.skillsSet || opts.Skills {
+		c.Skills = opts.Skills
+	}
 	if opts.Entries != nil {
 		c.Entries = opts.Entries
 	}
@@ -343,7 +357,7 @@ func (p *SourcePlan) Summary() string {
 		return b.String() + "\nUse --module ID to preview a selection."
 	}
 	for _, m := range p.Selected {
-		fmt.Fprintf(&b, "\n%s", m.Summary())
+		fmt.Fprintf(&b, "\n%s · %s", m.Summary(), map[bool]string{true: "skills on", false: "skills off"}[m.Skills])
 	}
 	if p.folder == "" {
 		fmt.Fprintf(&b, "\nSource  %s  %s", p.plugin.Repo, p.plugin.Path)
@@ -496,14 +510,25 @@ func sourceCommand(open OpenStore) *cobra.Command {
 		nil,
 		"include only these entry IDs, or pass an empty value to clear the saved selection",
 	)
-	f.StringSliceVar(&opt.Providers, "to", nil, "intended providers")
-	f.BoolVar(&opt.Skills, "skills", false, "include reviewed compatible skills")
+	f.StringSliceVar(
+		&opt.Providers,
+		"to",
+		nil,
+		"set recipients or pass '' for private access (keeps saved recipients, starts private)",
+	)
+	f.BoolVar(
+		&opt.Skills,
+		"skills",
+		false,
+		"include compatible skills (keeps saved choice, starts off). Use module disable-skills to withdraw",
+	)
 	f.BoolVar(&opt.ReviewRevisions, reviewRevisions, false, "review each future memory revision on this machine")
 	f.StringVar(&approval, "approve", "", "code from this exact preview")
 	f.BoolVar(&jsonOut, "json", false, "print a redacted review")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		opt.Repo = args[0]
 		opt.projectSet = cmd.Flags().Changed("project")
+		opt.skillsSet = cmd.Flags().Changed("skills")
 		return opt.run(cmd, open, approval, jsonOut)
 	}
 	group.AddCommand(cmd, sourceReviewCommand(open))
@@ -638,7 +663,9 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 			})
 		}
 	}
-	if !slices.ContainsFunc(active, func(s subscription) bool { return s.Choice.Skills }) {
+	if !slices.ContainsFunc(active, func(s subscription) bool {
+		return s.Choice.Skills || p.Saved[s.Choice.ID].Skills
+	}) {
 		return
 	}
 	s := moduleSkills{access: access}
@@ -660,11 +687,27 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 		s.collect(ctx, sub)
 	}
 	for _, sub := range active {
-		for _, id := range slices.Sorted(maps.Keys(sub.State.Current.Entries)) {
-			entry := sub.State.Current.Entries[id]
-			p.SkillReview = append(p.SkillReview, s.previewSkill(ctx, root, sub, entry)...)
+		p.SkillReview = append(p.SkillReview, s.previewSkills(ctx, root, sub)...)
+	}
+}
+
+func (s *moduleSkills) previewSkills(ctx context.Context, root *os.Root, sub subscription) []string {
+	var lines []string
+	for dir, prior := range s.receipts {
+		if prior.Module != sub.key() {
+			continue
+		}
+		c := s.inspect(ctx, root, dir)
+		if c.remove && (len(c.previous) > 0 || c.blocked == skillEdited) {
+			lines = append(lines, sub.key()+" · Remove managed skills that lose access. Check edited files manually.")
+			break
 		}
 	}
+	for _, id := range slices.Sorted(maps.Keys(sub.State.Current.Entries)) {
+		entry := sub.State.Current.Entries[id]
+		lines = append(lines, s.previewSkill(ctx, root, sub, entry)...)
+	}
+	return lines
 }
 
 func (s *moduleSkills) previewSkill(
