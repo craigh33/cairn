@@ -43,13 +43,13 @@ func CurrentHead(ctx context.Context, dir string) (Head, error) {
 		ctx,
 		"for-each-ref",
 		"--count=1",
-		"--format=%(refname)%00%(objectname)%00%(objecttype)%00%(symref)",
+		"--format=%(refname)%00%(objectname)%00%(objecttype)%00%(symref)%00%(HEAD)",
 		"--",
 		ref,
 	)
 	fields := strings.Split(raw, "\x00")
-	if err != nil || len(fields) != 4 || fields[0] != ref || !objectID(fields[1]) || fields[2] != commitType ||
-		fields[3] != "" {
+	if err != nil || len(fields) != 5 || fields[0] != ref || !objectID(fields[1]) || fields[2] != commitType ||
+		fields[3] != "" || fields[4] != "*" {
 		return Head{}, ErrNoBranch
 	}
 	return Head{Ref: ref, Commit: fields[1]}, nil

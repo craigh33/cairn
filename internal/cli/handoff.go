@@ -24,8 +24,10 @@ const (
 	sessionStart            = "session-start"
 	unassignedHandoffPrefix = "unassigned/"
 	worktreeTimeout         = 250 * time.Millisecond
-	worktreeRetry           = 2 * time.Second
+	handoffRetry            = 2 * time.Second
 )
+
+var errBranchTimeout = errors.New("branch check timed out, refresh the branch and retry")
 
 type handoffTarget struct {
 	access, legacy string
@@ -35,6 +37,25 @@ type handoffTarget struct {
 }
 
 func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings) (handoffTarget, error) {
+	var head gittransport.Head
+	var birth string
+	var headErr error
+	for _, budget := range []time.Duration{time.Second, handoffRetry} {
+		probe, cancel := context.WithTimeout(ctx, budget)
+		head, headErr = gittransport.CurrentHead(probe, w.Repo)
+		birth = head.BranchBirth(probe, w.Repo)
+		timedOut := errors.Is(probe.Err(), context.DeadlineExceeded)
+		cancel()
+		if err := ctx.Err(); err != nil {
+			return handoffTarget{}, err
+		}
+		if !timedOut {
+			break
+		}
+		if budget == handoffRetry {
+			return handoffTarget{}, errBranchTimeout
+		}
+	}
 	grant, err := w.grantContext(ctx, prefs)
 	if err != nil {
 		return handoffTarget{}, err
@@ -49,20 +70,13 @@ func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings) (ha
 	if err != nil {
 		return handoffTarget{}, err
 	}
-	probe, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	head, err := gittransport.CurrentHead(probe, w.Repo)
-	birth := head.BranchBirth(probe, w.Repo)
-	if probe.Err() != nil {
-		return handoffTarget{}, errors.New("could not verify the current branch")
-	}
 	return handoffTarget{
 		access:   string(grant.access),
 		legacy:   w.accessFile(),
 		receipt:  digestJSON([]any{receipt, info.ModTime().UnixNano()}),
 		birth:    birth,
 		head:     head,
-		noBranch: errors.Is(err, gittransport.ErrNoBranch),
+		noBranch: errors.Is(headErr, gittransport.ErrNoBranch),
 	}, nil
 }
 
@@ -93,7 +107,10 @@ func (target handoffTarget) check(ctx context.Context) error {
 		return err
 	}
 	current, err := w.handoffTarget(ctx, prefs)
-	if err != nil || current != target {
+	if err != nil {
+		return err
+	}
+	if current != target {
 		return errors.New("checkout or branch changed, review the handoff again")
 	}
 	return ctx.Err()
@@ -142,7 +159,7 @@ func (v BranchHandoff) Key() string { return v.target.key() }
 // Startup has a single short budget. A user reviewing or changing a handoff
 // can wait for one more comparison if the first one timed out.
 func (w Workspace) handoffTree(ctx context.Context, startup bool) (string, error) {
-	for _, budget := range []time.Duration{worktreeTimeout, worktreeRetry} {
+	for _, budget := range []time.Duration{worktreeTimeout, handoffRetry} {
 		probe, cancel := context.WithTimeout(ctx, budget)
 		tree := gittransport.Worktree(probe, w.Repo)
 		timedOut := errors.Is(probe.Err(), context.DeadlineExceeded)
@@ -348,8 +365,11 @@ func (h EarlierHandoff) Read(ctx context.Context, open OpenStore) (string, error
 	if err != nil {
 		return "", err
 	}
-	if open == nil || h.binding == "" || h.target.check(ctx) != nil {
+	if open == nil || h.binding == "" {
 		return "", errors.New("review the earlier handoff in the approved checkout")
+	}
+	if err = h.target.check(ctx); err != nil {
+		return "", err
 	}
 	prefs.Config.ReadOnly = true
 	db, err := open(ctx, prefs.Config)
@@ -479,6 +499,9 @@ func (c HandoffChange) save(
 		return BranchHandoff{}, gittransport.ErrNoBranch
 	}
 	state := service.HandoffState{Base: c.target.head.Commit, Branch: c.target.birth}
+	if err := c.target.check(ctx); err != nil {
+		return BranchHandoff{}, err
+	}
 	var pending map[string][]byte
 	var reminderErr error
 	var reminders string
@@ -498,7 +521,14 @@ func (c HandoffChange) save(
 			"checkout, branch, commit, reminder or working tree changed, review the handoff again",
 		)
 	}
-	if err := c.target.check(ctx); err != nil {
+	// A retry here would reuse the tree from before the timeout.
+	final, cancel := context.WithTimeoutCause(ctx, time.Second, errBranchTimeout)
+	defer cancel()
+	err := c.target.check(final)
+	if final.Err() != nil {
+		return BranchHandoff{}, context.Cause(final)
+	}
+	if err != nil {
 		return BranchHandoff{}, err
 	}
 	h, err := state.Replace(ctx, db, c.target.binding(), c.revision, c.text)

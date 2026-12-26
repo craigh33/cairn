@@ -83,9 +83,11 @@ func HandoffReminder(ctx context.Context, prefs config.Settings) bool {
 // DismissHandoffReminder clears only the session ends in the reviewed branch snapshot.
 func DismissHandoffReminder(ctx context.Context, prefs config.Settings, view BranchHandoff) error {
 	key := view.Key()
-	current, err := HandoffKey(ctx)
-	if err != nil || key == "" || key != current {
+	if key == "" {
 		return errors.New("checkout changed, reopen the handoff")
+	}
+	if err := view.target.check(ctx); err != nil {
+		return err
 	}
 	pending, err := pendingHandoffReminders(prefs, key)
 	if err != nil || digestJSON(pending) != view.reminders {

@@ -364,6 +364,14 @@ func TestHandoffReminderReview(t *testing.T) {
 	if err != nil || current.Review == view.Review || current.Revision != view.Revision {
 		t.Fatal("wrong handoff revision or review", err)
 	}
+	sourceGit(t, repo, "commit", "--allow-empty", "-m", "more work")
+	if cli.DismissHandoffReminder(ctx, prefs, current) == nil || !cli.HandoffReminder(ctx, prefs) {
+		t.Fatal("dismissed a reminder after the reviewed commit changed")
+	}
+	current, err = cli.ReadHandoff(ctx, switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
 	runProject(t, 0, "agent", "wrap-up", current.Review, "Finish the migration")
 	if cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("retained the reviewed reminder")

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/gittransport"
@@ -32,6 +34,33 @@ func TestCurrentHead(t *testing.T) {
 	git(t, dir, "symbolic-ref", "HEAD", "refs/heads/missing")
 	if _, err = gittransport.CurrentHead(ctx, dir); !errors.Is(err, gittransport.ErrNoBranch) {
 		t.Fatal("accepted missing branch")
+	}
+}
+
+func TestCurrentHeadSwitch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git stub")
+	}
+	dir := checkout(t)
+	git(t, dir, "branch", "other")
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", realGit)
+	bin := t.TempDir()
+	const script = `#!/bin/sh
+case "$*" in
+  *for-each-ref*) "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1 ;;
+esac
+exec "$REAL_GIT" "$@"
+`
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if _, err = gittransport.CurrentHead(t.Context(), dir); !errors.Is(err, gittransport.ErrNoBranch) {
+		t.Fatal("accepted a branch that is no longer checked out", err)
 	}
 }
 
