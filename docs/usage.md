@@ -194,7 +194,11 @@ cairn sync --to local --apply
 
 ## Follow a shared module
 
-Open **Add source** and enter a Git repository or local folder. Select modules with **Space**. Open any module with **Enter** to review its recipients and skills. New selections start private with skills off. Choose **Review selection** to check the revision, scope, recipients and any manifest upgrade before applying. Only agents approved on this machine can receive memories.
+Open **Add source** and enter a Git repository or local folder. Select modules with **Space**. New modules start private with skills off.
+
+Press **Enter** on a module and open **Recipients**. Pick individual agents or choose **Use connected agents** to select the listed agents with memory delivery on. Choose **Done** to keep the selection for this module. Only agents approved on this machine can receive memories.
+
+Changing **Branch, tag or commit** keeps your choices for module IDs still in the catalogue. Choose **Review selection** to check the revision, scope, recipients, skills and any manifest upgrade before applying.
 
 ```sh
 cairn source add example/team
@@ -204,7 +208,9 @@ cairn module list --json
 cairn module disable team/style
 ```
 
-Replace the example repository and identifiers with your own. Repeat a reviewed module change with its `--approve CODE`. A branch follows upstream. A tag or commit pins the selected revision. Repeating `source add` with one module and a different `--to`, `--project` or `--entry` selection changes that module only. Cairn keeps the saved project and entry filters when you omit them. Use `--project ''` or `--entry ''` to clear the corresponding filter. Omit `--to` for private search. Use a separate alias to keep two refs, or [update a pin](backup.md#review-a-checkouts-sources) to advance all its subscribed modules together.
+Replace the example repository and identifiers with your own. Repeat a reviewed module change with its `--approve CODE`. A branch follows upstream. A tag or commit pins the selected revision. Use a separate alias to keep two refs, or [update a pin](backup.md#review-a-checkouts-sources) to advance all its subscribed modules together.
+
+When you repeat `source add`, each existing module keeps its recipients, skills setting, project and entry filters unless you specify a change. Use `--to ''` for private search or `--project ''` or `--entry ''` to clear the corresponding filter. Use `--skills=false` to keep only eligible memories. For a skills-only module or a pin that explicitly selects skill IDs, use `cairn module disable-skills ALIAS/MODULE`.
 
 Downloaded content stays private. Only the [module references](architecture/manifest.md#subscriptions-in-v2) travel in the portable manifest. A restored machine waits for approval before fetching or delivering them. The next startup can use the last verified revision even if the Git host is offline.
 

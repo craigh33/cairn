@@ -368,22 +368,33 @@ func (m *Model) readSource(options cli.SourceOptions) tea.Cmd {
 		}
 		plan, err := cli.PrepareSource(ctx, prefs, open, options)
 		return result{err: err, apply: func(ui *Model) {
-			if len(options.Modules) == 0 {
-				ui.goTo(cataloguePage)
-				ui.modules.available = plan.Available
-				ui.modules.descriptions = plan.Descriptions
-				ui.modules.source = options
-				ui.modules.selections = plan.Saved
-				for _, id := range plan.Available {
-					if _, saved := plan.Saved[id]; !saved {
-						ui.modules.selections[id] = models.ModuleSelection{ID: id, Enabled: true}
-					}
-				}
-				ui.status = "New modules start private · Enter for skills and sharing"
+			if len(options.Modules) > 0 {
+				summary, _, _ := strings.Cut(plan.Summary(), "\nConfirm this review")
+				ui.ask(connectModules, summary, func() tea.Cmd { return ui.applyModule(plan.Apply) })
 				return
 			}
-			summary, _, _ := strings.Cut(plan.Summary(), "\nConfirm this review")
-			ui.ask(connectModules, summary, func() tea.Cmd { return ui.applyModule(plan.Apply) })
+			var drafts map[string]models.ModuleSelection
+			if ui.page == entry && ui.back == cataloguePage {
+				drafts = ui.modules.selections
+			}
+			selected := ui.selected
+			ui.goTo(cataloguePage)
+			ui.modules.available = plan.Available
+			ui.modules.descriptions = plan.Descriptions
+			ui.modules.source = options
+			ui.modules.selections = make(map[string]models.ModuleSelection, len(plan.Available))
+			for _, id := range plan.Available {
+				choice, saved := plan.Saved[id]
+				if !saved {
+					choice = models.ModuleSelection{ID: id, Enabled: true}
+				}
+				if draft, ok := drafts[id]; ok {
+					choice.Providers, choice.Skills = draft.Providers, draft.Skills
+					ui.selected[id] = selected[id]
+				}
+				ui.modules.selections[id] = choice
+			}
+			ui.status = "New modules start private · Enter for skills and sharing"
 		}}
 	})
 }

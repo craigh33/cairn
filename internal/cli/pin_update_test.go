@@ -52,6 +52,7 @@ func TestPinUpdate(t *testing.T) {
 	approvedSource(t, "module", "exclude", "handbook/rules/skip")
 	execute(t, testStore, 1, stale...)
 	execute(t, testStore, 1, append(args, "--to", "codex")...)
+	execute(t, testStore, 1, append(args, "--skills=false")...)
 	execute(t, testStore, 1, append(args, "--project", "other")...)
 	execute(t, testStore, 1, append(args, "--entry", "shared")...)
 	execute(t, testStore, 1, append(args, "--path", "moved")...)

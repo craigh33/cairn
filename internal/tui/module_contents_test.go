@@ -107,6 +107,60 @@ func TestModuleMenu(t *testing.T) {
 	s.show("disabled")
 }
 
+func TestSharingRows(t *testing.T) {
+	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, home := firstSession(t)
+	if err = os.CopyFS(filepath.Join(home, "team"), os.DirFS(catalogue)); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Use fixtures")
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press('g')
+	s.press('j')
+	s.complete(s.press('c'))
+	for range 10 {
+		s.press('j')
+	}
+	s.show("› Pause memory delivery")
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.model.Update(tea.PasteMsg{Content: "~/team"})
+	s.complete(s.press(tea.KeyEnter))
+	s.press(' ')
+	s.press('t')
+	s.show("Private")
+	s.show("Memory delivery paused")
+	s.press(tea.KeyPgDown)
+	s.press(tea.KeyUp)
+	s.show("› Use connected agents")
+	s.press(tea.KeyEnter)
+	s.show("[✓] claude")
+	s.show("[ ] codex")
+	s.show("[ ] cursor")
+	s.press(tea.KeyEsc)
+	s.show("Private · skills off")
+	s.press('t')
+	s.press(tea.KeyPgDown)
+	s.press(tea.KeyUp)
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.show("claude · skills off")
+	s.press(tea.KeyDown)
+	s.press(' ')
+	s.show("Private · skills off")
+}
+
 func TestModuleSharingOffline(t *testing.T) {
 	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
 	if err != nil {
@@ -243,9 +297,12 @@ func TestModuleSkills(t *testing.T) {
 	for _, tool := range config.Providers() {
 		if tool == "cursor" {
 			s.press(' ')
+			break
 		}
 		s.press(tea.KeyDown)
 	}
+	s.press(tea.KeyPgDown)
+	s.show("› Done")
 	s.press(tea.KeyEnter)
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
