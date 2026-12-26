@@ -70,8 +70,9 @@ func safeSuggestion(text string) bool {
 		`|` + numbered + `(?: ?# ?| )[0-9]+` +
 		`|for now|just once|as a one[- ]off|today|tomorrow|temporarily|until|instead|except`
 	const negative = `(?:do not|don['’]t|never)`
+	const asRule = `as (?:(?:a|my) )?(?:(?:project|personal|standing) )?(?:preference|memory|rule)`
 	const optOut = negative + ` (?:remember\b|(?:save|store|record|retain)` +
-		`(?: (?:this|that|these|it|any of|my preference|as|to memory|in memory)\b|[.]?$))`
+		`(?: (?:this|that|these|it|any of|my preference|to memory|in memory|` + asRule + `)\b|[.]?$))`
 	const mixed = `(?:and|but|yet|however,?) (?:always|` + negative + `)`
 	const otherScope = `(?:another|other|all|every) (?:(?:my|our) )?(?:repos?|repositories|repository|projects?|codebases?)`
 	filter := regexp.MustCompile(
