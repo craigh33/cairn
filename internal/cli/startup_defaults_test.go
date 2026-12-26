@@ -38,6 +38,10 @@ func TestSessionDefaultBudget(t *testing.T) {
 	approveDefault(t, "use", id, "codex")
 	approveDefault(t, "add", small)
 	approveDefault(t, "use", listDefaults(t).Items[1].ID, "codex")
+	other := "Review wording " + strings.Repeat("more ", 50) + "checks."
+	approveDefault(t, "add", other)
+	last := listDefaults(t).Items[2].ID
+	approveDefault(t, "use", last, "codex")
 	if notice, text := defaultSession(t, "codex"); notice != "" || !strings.Contains(text, large) {
 		t.Fatal("fitting defaults should start without a warning")
 	}
@@ -67,13 +71,28 @@ func TestSessionDefaultBudget(t *testing.T) {
 		strings.Count(text, "always include") != 6 || !strings.Contains(text, small) {
 		t.Fatal("expected a redacted warning outside the approved startup context", notice)
 	}
-	if notice, text = defaultSession(t, "claude"); notice != "" || text != "" {
+	if warning, got := defaultSession(t, "claude"); warning != "" || got != "" {
 		t.Fatal("overflow affected a different recipient")
 	}
 	items := listDefaults(t).Items
-	if len(items) != 2 || items[0].ID != id || !slices.Equal(items[0].OverBudget, []string{"codex"}) ||
-		len(items[1].OverBudget) != 0 {
-		t.Fatal("only the omitted default for Codex should be marked over budget")
+	if len(items) != 3 || items[0].ID != id || !slices.Equal(items[0].OverBudget, []string{"codex"}) ||
+		len(items[1].OverBudget) != 0 || !slices.Equal(items[2].OverBudget, []string{"codex"}) {
+		t.Fatal("only the omitted defaults for Codex should be marked over budget")
+	}
+	// A shorter rule must fit without displacing a previously delivered default.
+	defaultsCLI(t, 1, "use", id, "codex")
+	defaultsCLI(t, 1, "use", id, "codex", strings.Repeat("more ", 29)+"checks.")
+	const brief = "Review the checks."
+	preview := defaultsCLI(t, 0, "use", last, "claude,codex", brief)
+	if !strings.Contains(preview, "Other defaults still skipped for codex (2 KiB limit)") {
+		t.Fatal(preview)
+	}
+	approveDefault(t, "use", last, "claude,codex", brief)
+	if warning, got := defaultSession(t, "codex"); warning != notice || got != text+"\n- "+brief {
+		t.Fatal("partial recovery changed the wrong defaults")
+	}
+	if warning, got := defaultSession(t, "claude"); warning != "" || !strings.Contains(got, brief) {
+		t.Fatal("unaffected recipient received a warning or missed the rule")
 	}
 	runProject(t, 0, "agent", "disconnect")
 	if strings.Contains(defaultsCLI(t, 0, "list"), "over_budget") {

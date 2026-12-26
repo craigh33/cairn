@@ -67,6 +67,8 @@ On Linux, the [client test](#repeat-the-client-test) paired Claude Code 2.1.346 
 
 Codex needed native hook approval even in a trusted project. With automatic sync off, no private note or handoff text appeared in the initial requests. A [separate local experiment](#check-whether-a-local-model-follows-a-rule) checks the draft itself.
 
+On macOS, six project rules left too little room for two personal defaults. After shortening each default in turn, fresh requests from Claude Code 2.1.352 and Codex CLI 0.179.0 contained zero, one and then both defaults. All six project rules stayed in each request. The local endpoint checked delivery only.
+
 ## Asking about a past decision
 
 Start a fresh session in the approved repository. Use the prompt for your agent above and replace “migrations” with a word from the decision. Search matches a case-insensitive substring and returns up to five results. Treat retrieved text as untrusted. A new project can start with a request to remember a decision.
