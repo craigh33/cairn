@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.0](https://github.com/craigh33/cairn/compare/v0.6.0...v0.7.0) (2026-12-26)
+
+
+### Features
+
+* open and update GitHub pull requests for Cairn backups ([#162](https://github.com/craigh33/cairn/issues/162)) ([f9fb6fb](https://github.com/craigh33/cairn/commit/f9fb6fb4ed02815c0885720e39ea97c9729260c5))
+* publish local memories and skills from the terminal menu ([#172](https://github.com/craigh33/cairn/issues/172)) ([ff60ba3](https://github.com/craigh33/cairn/commit/ff60ba3cfc60720ace6ef0f1ee1c48df68f21628))
+* restore merged backups from the base branch ([#168](https://github.com/craigh33/cairn/issues/168)) ([18fef31](https://github.com/craigh33/cairn/commit/18fef318c40d7e256f1baa9f66e41581d6adb626))
+
+
+### Bug Fixes
+
+* distinguish handoff timeouts from worktree edits ([#167](https://github.com/craigh33/cairn/issues/167)) ([3d9c938](https://github.com/craigh33/cairn/commit/3d9c9383c72b7b7073a26a7657f9f17202524944))
+* show startup delivery and sharing controls in Agents ([#171](https://github.com/craigh33/cairn/issues/171)) ([921c8bf](https://github.com/craigh33/cairn/commit/921c8bfc50b3f89c44c1b4b2c81858e9f735b68b))
+* verify backup sources and isolate memory restores ([#165](https://github.com/craigh33/cairn/issues/165)) ([d602199](https://github.com/craigh33/cairn/commit/d6021995523a7015de2b49a849f6914d62ba5997))
+
 ## [0.6.0](https://github.com/craigh33/cairn/compare/v0.5.0...v0.6.0) (2026-12-25)
 
 
