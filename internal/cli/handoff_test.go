@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -194,6 +195,88 @@ func TestHandoffReview(t *testing.T) {
 		t.Fatal(raw, err)
 	}
 	runProject(t, 0, "agent", "clear-handoff", renewed.Review)
+}
+
+func TestHandoffTree(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git stub")
+	}
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", git)
+	bin := t.TempDir()
+	const script = `#!/bin/sh
+case "$*" in
+  *ls-files*)
+    case "$CHECK" in
+      slow) sleep 0.35 ;;
+      timeout) exec sleep 10 ;;
+      unavailable) exit 1 ;;
+    esac ;;
+esac
+exec "$REAL_GIT" "$@"
+`
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("CHECK", "slow")
+	view, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || view.Review == "" || !view.CanSave || strings.Contains(view.Warning, "worktree") {
+		t.Fatal(view, err)
+	}
+	t.Setenv("CHECK", "")
+	runProject(t, 0, "agent", "wrap-up", view.Review, "First step")
+	view, err = cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHECK", "slow")
+	if raw := runProject(t, 0, "agent", "session-start", "codex"); !strings.Contains(raw, "unavailable") {
+		t.Fatal("startup retried the comparison", raw)
+	}
+	runProject(t, 0, "agent", "wrap-up", view.Review, "Second step")
+	view, err = cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || view.Text != "Second step" {
+		t.Fatal(view, err)
+	}
+	write(t, repo, "change", "edit")
+	runProject(t, 1, "agent", "wrap-up", view.Review, "Stale step")
+	if err = os.Remove(filepath.Join(repo, "change")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHECK", "unavailable")
+	blocked, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || !strings.Contains(blocked.Warning, "worktree comparison unavailable") ||
+		!blocked.Uncertain || blocked.CanSave || blocked.Review != "" ||
+		blocked.Stale || blocked.Text != "Second step" || blocked.Revision != view.Revision {
+		t.Fatal(blocked, err)
+	}
+	if _, err = blocked.Prepare(cli.HandoffDraft{Next: "Unexpected"}); err == nil {
+		t.Fatal("prepared a draft without a comparison")
+	}
+	if _, err = blocked.PrepareClear(); err == nil {
+		t.Fatal("prepared a deletion without a comparison")
+	}
+	change, err := view.PrepareClear()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHECK", "timeout")
+	if _, err = change.Apply(
+		t.Context(),
+		switchStore,
+	); err == nil ||
+		!strings.Contains(err.Error(), "worktree check timed out") {
+		t.Fatal("expected a timeout", err)
+	}
+	t.Setenv("CHECK", "slow")
+	runProject(t, 0, "agent", "clear-handoff", view.Review)
 }
 
 func TestHandoffSave(t *testing.T) {

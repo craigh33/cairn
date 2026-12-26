@@ -24,6 +24,7 @@ const (
 	sessionStart            = "session-start"
 	unassignedHandoffPrefix = "unassigned/"
 	worktreeTimeout         = 250 * time.Millisecond
+	worktreeRetry           = 2 * time.Second
 )
 
 type handoffTarget struct {
@@ -131,11 +132,36 @@ type BranchHandoff struct {
 	Earlier   []EarlierHandoff `json:"-"`
 	target    handoffTarget
 	tree      string
+	treeErr   error
 	reminders string
 }
 
 // Key returns the opaque identifier of a reviewed branch or an empty string.
 func (v BranchHandoff) Key() string { return v.target.key() }
+
+// Startup has a single short budget. A user reviewing or changing a handoff
+// can wait for one more comparison if the first one timed out.
+func (w Workspace) handoffTree(ctx context.Context, startup bool) (string, error) {
+	for _, budget := range []time.Duration{worktreeTimeout, worktreeRetry} {
+		probe, cancel := context.WithTimeout(ctx, budget)
+		tree := gittransport.Worktree(probe, w.Repo)
+		timedOut := errors.Is(probe.Err(), context.DeadlineExceeded)
+		cancel()
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if tree != "" {
+			return tree, nil
+		}
+		if !timedOut {
+			return "", errors.New("worktree comparison unavailable (2,048 files, 16 MiB max). Check Git and links")
+		}
+		if startup {
+			break
+		}
+	}
+	return "", errors.New("worktree check timed out, refresh the branch and retry")
+}
 
 func (w Workspace) loadHandoff(
 	ctx context.Context,
@@ -167,18 +193,21 @@ func (w Workspace) loadHandoff(
 		v.Status = "available"
 	}
 	if v.CanSave && (action != sessionStart || h.Text != "") {
-		probe, cancel := context.WithTimeout(ctx, worktreeTimeout)
-		v.tree = gittransport.Worktree(probe, w.Repo)
-		cancel()
+		v.tree, v.treeErr = w.handoffTree(ctx, action == sessionStart)
 		v = v.compare(h)
 	}
-	if action != sessionStart {
-		if v.CanSave {
-			pending, readErr := pendingHandoffReminders(prefs, target.key())
-			if readErr == nil {
-				v.reminders = digestJSON(pending)
-			}
+	if action == sessionStart {
+		return v, nil
+	}
+	if v.CanSave {
+		pending, readErr := pendingHandoffReminders(prefs, target.key())
+		if readErr == nil {
+			v.reminders = digestJSON(pending)
 		}
+	}
+	if v.treeErr != nil {
+		v.CanSave = false
+	} else {
 		v.Review = target.review(h.Revision, v.tree, v.reminders)
 	}
 	return v, nil
@@ -198,10 +227,14 @@ func (v BranchHandoff) compare(h service.Handoff) BranchHandoff {
 		v.Stale = true
 		warnings = append(warnings, "The commit changed.")
 	}
-	if v.tree == "" || h.Text != "" && h.Tree == "" {
+	switch {
+	case v.treeErr != nil:
+		v.Uncertain = true
+		warnings = append(warnings, v.treeErr.Error()+".")
+	case h.Text != "" && h.Tree == "":
 		v.Uncertain = true
 		warnings = append(warnings, "Worktree comparison unavailable.")
-	} else if h.Tree != "" && h.Tree != v.tree {
+	case h.Tree != "" && h.Tree != v.tree:
 		v.Stale = true
 		warnings = append(warnings, "The working tree changed.")
 	}
@@ -363,15 +396,17 @@ type HandoffDraft struct{ Decision, Remaining, Next string }
 
 // HandoffChange retains the original branch and revision through confirmation.
 type HandoffChange struct {
-	target      handoffTarget
-	revision    int64
-	review      string
-	unavailable bool
-	text        *string
+	target   handoffTarget
+	revision int64
+	review   string
+	text     *string
 }
 
 // Prepare previews a new or replacement handoff without writing it.
 func (v BranchHandoff) Prepare(d HandoffDraft) (HandoffChange, error) {
+	if v.treeErr != nil {
+		return HandoffChange{}, v.treeErr
+	}
 	if !v.CanSave || v.Key() == "" {
 		return HandoffChange{}, gittransport.ErrNoBranch
 	}
@@ -390,12 +425,15 @@ func (v BranchHandoff) Prepare(d HandoffDraft) (HandoffChange, error) {
 		return HandoffChange{}, err
 	}
 	return HandoffChange{
-		target: v.target, revision: v.Revision, review: v.Review, unavailable: v.tree == "", text: &text,
+		target: v.target, revision: v.Revision, review: v.Review, text: &text,
 	}, nil
 }
 
 // PrepareClear previews removal of this branch's handoff only.
 func (v BranchHandoff) PrepareClear() (HandoffChange, error) {
+	if v.treeErr != nil {
+		return HandoffChange{}, v.treeErr
+	}
 	if !v.CanSave || v.Key() == "" || v.Text == "" {
 		return HandoffChange{}, errors.New("no branch handoff to clear")
 	}
@@ -408,11 +446,7 @@ func (c HandoffChange) Summary() string {
 	if c.text == nil {
 		return fmt.Sprintf("Clear private handoff for %s · revision %d", branch, c.revision)
 	}
-	summary := fmt.Sprintf("Save private handoff for %s · %s\n%s", branch, c.target.head.Commit, *c.text)
-	if c.unavailable {
-		summary += "\nWorktree comparison unavailable."
-	}
-	return summary
+	return fmt.Sprintf("Save private handoff for %s · %s\n%s", branch, c.target.head.Commit, *c.text)
 }
 
 // Apply rechecks the grant, branch, worktree and revision before writing.
@@ -449,9 +483,11 @@ func (c HandoffChange) save(
 	var reminderErr error
 	var reminders string
 	if c.target.key() != "" {
-		probe, cancel := context.WithTimeout(ctx, worktreeTimeout)
-		state.Tree = gittransport.Worktree(probe, w.Repo)
-		cancel()
+		tree, err := w.handoffTree(ctx, false)
+		if err != nil {
+			return BranchHandoff{}, err
+		}
+		state.Tree = tree
 		pending, reminderErr = pendingHandoffReminders(prefs, c.target.key())
 		if reminderErr == nil {
 			reminders = digestJSON(pending)
