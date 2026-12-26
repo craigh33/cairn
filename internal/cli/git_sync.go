@@ -269,7 +269,7 @@ func (p *GitPlan) describe(
 	p.local, p.remote = local, x.Remote
 	p.Binding, p.Destination, p.Branch, p.Folder, p.Recipients = b, b.Remote, b.Branch, b.Folder, providers
 	if filepath.IsAbs(b.Remote) {
-		p.Destination = "[local repository]"
+		p.Destination = localRepoLabel
 	}
 	keys := slices.Concat(p.Incoming, p.Outgoing, p.Pending)
 	slices.Sort(keys)

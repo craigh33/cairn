@@ -94,6 +94,9 @@ func TestAutomationBackup(t *testing.T) {
 		s.press(r)
 	}
 	s.press(tea.KeyEnter)
+	s.show("Base branch")
+	s.press(tea.KeyEnter)
+	s.show("Working branch")
 	s.press(tea.KeyEnter)
 	s.show("Nothing will be pushed")
 	s.complete(s.press('y'))
@@ -186,6 +189,7 @@ func TestReviewBackup(t *testing.T) {
 	}
 	s.press(tea.KeyEnter)
 	s.press(tea.KeyEnter)
+	s.press(tea.KeyEnter)
 	s.complete(s.press('y'))
 	s.complete(s.press('u'))
 	s.show("Push directly to the working branch?")
@@ -201,6 +205,105 @@ func TestReviewBackup(t *testing.T) {
 	s.show("No changes.")
 	s.press(tea.KeyEsc)
 	s.show("Preview Git backup")
+}
+
+func TestRestoreBackup(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("requires Git")
+	}
+	s, home := fresh(t)
+	t.Setenv("PATH", filepath.Dir(git))
+	author := t.TempDir()
+	remote := filepath.Join(t.TempDir(), "backup.git")
+	const manifest = `{
+  "version": 1,
+  "entries": []
+}
+`
+	fixture(t, author, ".cairn/cairn.json", manifest)
+	fixture(t, author, "other.txt", "unrelated")
+	env := []string{
+		"PATH=" + filepath.Dir(git), "HOME=" + home,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
+	}
+	for _, args := range [][]string{
+		{"init", "--template=", "-b", "trunk"},
+		{"add", "."},
+		{"commit", "-m", "Merged backup"},
+		{"checkout", "-b", "later"},
+		{"commit", "--allow-empty", "-m", "Next commit"},
+		{"clone", "--bare", "--template=", ".", remote},
+	} {
+		cmd := exec.CommandContext(t.Context(), git,
+			append([]string{"-c", "user.name=Fixture", "-c", "user.email=test@example.invalid"}, args...)...)
+		cmd.Dir, cmd.Env = author, env
+		if data, e := cmd.CombinedOutput(); e != nil {
+			t.Fatal(e, string(data))
+		}
+	}
+	s.complete(s.model.Init())
+	s.model.Update(tea.WindowSizeMsg{Width: 130, Height: 35})
+	s.press('b')
+	s.show("Restore Git backup")
+	s.press('b')
+	s.show("Check Git destination")
+	s.press('g')
+	for _, value := range []string{remote, "trunk", "working"} {
+		s.model.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		s.model.Update(tea.PasteMsg{Content: value})
+		s.press(tea.KeyEnter)
+	}
+	s.show("Base trunk · Working branch working")
+	s.complete(s.press('y'))
+	s.press('b')
+	s.show("Working branch · working")
+	s.show("Base branch · trunk")
+	s.press(tea.KeyEnter)
+	s.show("New or empty directory for working")
+	s.model.Update(tea.PasteMsg{Content: "copy"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("working branch missing")
+	s.show("Base branch · trunk")
+	s.press(tea.KeyDown)
+	dir := filepath.Join(home, "copy")
+	for _, action := range []string{"cancel", "move", "restore"} {
+		s.press(tea.KeyEnter)
+		s.show("New or empty directory for trunk")
+		s.model.Update(tea.PasteMsg{Content: "copy"})
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Restore Git backup?")
+		s.show("backup.git")
+		s.show("Branch trunk (base) at")
+		s.show("copy")
+		s.show("cairn.json")
+		s.show("› Cancel")
+		switch action {
+		case "cancel":
+			s.press(tea.KeyEsc)
+		case "move":
+			cmd := exec.CommandContext(t.Context(), git, "-C", remote, "update-ref", "refs/heads/trunk", "later")
+			cmd.Env = env
+			if data, e := cmd.CombinedOutput(); e != nil {
+				t.Fatal(e, string(data))
+			}
+			s.complete(s.press('y'))
+			s.show("backup changed")
+		case "restore":
+			s.complete(s.press('y'))
+			s.show("Backup restored")
+			continue
+		}
+		if _, err = os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatal("wrote without a current approval", action, err)
+		}
+	}
+	if data, e := os.ReadFile(filepath.Join(dir, "cairn.json")); e != nil || string(data) != manifest {
+		t.Fatal("restored manifest", e, string(data))
+	}
+	if _, err = os.Stat(filepath.Join(dir, "other.txt")); !os.IsNotExist(err) {
+		t.Fatal("restored an unrelated file", err)
+	}
 }
 
 func TestExportSelection(t *testing.T) {

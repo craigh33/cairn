@@ -57,6 +57,37 @@ func TestPublish(t *testing.T) {
 	}
 }
 
+func TestRestore(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	b := remote(t, false)
+	files := backup.Inventory{Files: []models.File{{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}}}
+	p, err := backup.Preview(ctx, b, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := backup.Publish(ctx, b, files, p.Approval, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = backup.Restore(ctx, b, b.Base); err == nil {
+		t.Fatal("restored the working branch for a missing base")
+	}
+	base := git(t, b.Remote, "commit-tree", "working^{tree}", "-p", head, "-m", "merged")
+	git(t, b.Remote, "update-ref", "refs/heads/main", base)
+	git(t, b.Remote, "update-ref", "refs/heads/unrelated", base)
+	if _, _, err = backup.Restore(ctx, b, "unrelated"); err == nil {
+		t.Fatal("accepted a branch outside the binding")
+	}
+	for branch, expected := range map[string]string{b.Base: base, b.Branch: head} {
+		inventory, commit, restoreErr := backup.Restore(ctx, b, branch)
+		if restoreErr != nil || commit != expected || len(inventory.Files) != 1 ||
+			inventory.Files[0].Path != "cairn.json" {
+			t.Fatal(branch, commit, restoreErr)
+		}
+	}
+}
+
 func TestPublishConcurrent(t *testing.T) {
 	t.Parallel()
 	b := remote(t, true)
@@ -332,7 +363,7 @@ func TestPublishSkill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restored, tip, err := backup.Restore(t.Context(), b)
+	restored, tip, err := backup.Restore(t.Context(), b, b.Branch)
 	if err != nil || tip != commit || len(restored.Files) != len(files.Files) {
 		t.Fatal("incorrect restored inventory", tip, err)
 	}

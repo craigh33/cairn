@@ -13,18 +13,27 @@ import (
 )
 
 type automationState struct {
-	choices []cli.ExportChoice
-	git     *gitMenu
+	choices       []cli.ExportChoice
+	git           *gitMenu
+	working, base string
+	returnPos     int
 }
 
 const runSchedule = "run"
 
-func automationActions() []struct{ key, title string } {
+func (s automationState) actions() []struct{ key, title string } {
+	if s.working != "" {
+		return []struct{ key, title string }{
+			{"w", "Working branch · " + clean(s.working)},
+			{"b", "Base branch · " + clean(s.base)},
+		}
+	}
 	return []struct{ key, title string }{
 		{"e", "Export → New config"},
 		{"g", "Set direct Git destination"},
 		{"h", "Set GitHub pull request destination"},
 		{"u", "Preview Git backup"},
+		{"b", "Restore Git backup"},
 		{"d", "Two-way Git sync"},
 		{"s", "Background sync status"},
 		{"t", "Set refresh interval"},
@@ -42,10 +51,13 @@ func (m *Model) automationView() string {
 	}
 	var b strings.Builder
 	choices := m.automationState.choices
-	actions := automationActions()
+	actions := m.automationState.actions()
 	rows := len(actions)
 	height := m.bodyHeight()
-	if choices != nil {
+	if m.automationState.working != "" {
+		b.WriteString("Restore Git backup · Choose the base after merging\n")
+		height--
+	} else if choices != nil {
 		b.WriteString("New config · Space toggle · l local · a portable · x clear · Enter review\n")
 		height--
 		rows = len(choices)
@@ -76,13 +88,18 @@ func (m *Model) automation(key string) (tea.Model, tea.Cmd) {
 		return m, m.gitKey(key, g)
 	}
 	choices := m.automationState.choices
-	actions := automationActions()
+	actions := m.automationState.actions()
 	count := len(actions)
 	if choices != nil {
 		count = len(choices)
 	}
 	switch key {
 	case keyEsc, keyLeft:
+		if m.automationState.working != "" {
+			m.pos, m.status = m.automationState.returnPos, ""
+			m.automationState = automationState{}
+			return m, nil
+		}
 		m.automationState = automationState{}
 		if choices != nil {
 			m.goTo(automationScreen)
@@ -99,6 +116,9 @@ func (m *Model) automation(key string) (tea.Model, tea.Cmd) {
 		}
 		if key == keyEnter || key == keyRight {
 			key = actions[m.pos].key
+		}
+		if m.automationState.working != "" {
+			return m, m.restoreBackup(key)
 		}
 		return m, m.automationAction(key)
 	}
@@ -137,6 +157,14 @@ func (m *Model) automationAction(key string) tea.Cmd {
 		})
 	case "g", "h":
 		return m.backupAddress(key == "h")
+	case "b":
+		working, base, err := cli.RepoBranches()
+		if err != nil {
+			m.status = "Check Git destination (g or h) · " + err.Error()
+			return nil
+		}
+		m.automationState = automationState{working: working, base: base, returnPos: m.pos}
+		m.pos, m.status = 0, ""
 	case "d":
 		m.openGitSync()
 	case "u":
@@ -169,6 +197,33 @@ func (m *Model) automationAction(key string) tea.Cmd {
 		)
 	}
 	return nil
+}
+
+func (m *Model) restoreBackup(key string) tea.Cmd {
+	var branch, from string
+	switch key {
+	case "w":
+		branch, from, m.pos = m.automationState.working, "working", 0
+	case "b":
+		branch, from, m.pos = m.automationState.base, "base", 1
+	default:
+		return nil
+	}
+	return m.input("New or empty directory for "+clean(branch), "", func(path string) tea.Cmd {
+		m.cancelInput()
+		return m.run("Checking Git backup", false, func(ctx context.Context) result {
+			p, err := cli.PrepareRepoRestore(ctx, path, from)
+			return result{err: err, apply: func(ui *Model) {
+				if p.Branch != branch {
+					ui.status = "Backup branch changed · Reopen Restore Git backup"
+					return
+				}
+				ui.ask("Restore Git backup?", p.Summary(), func() tea.Cmd {
+					return ui.applyAutomation("Backup restored · Current library unchanged", p.Apply)
+				})
+			}}
+		})
+	})
 }
 
 func (m *Model) reviewSchedule(action string, every time.Duration) tea.Cmd {
@@ -221,7 +276,7 @@ func (m *Model) backupAddress(github bool) tea.Cmd {
 			"This replaces the backup destination on this machine.\nNothing will be pushed."
 		return m.ask(title, detail, func() tea.Cmd {
 			return m.applyAutomation(
-				"Git destination saved · Choose Preview Git backup",
+				"Git destination saved · Choose Preview Git backup or Restore Git backup",
 				func(ctx context.Context) error {
 					return save(ctx, b.Remote, b.Base, branch, b.Folder)
 				},
@@ -231,9 +286,6 @@ func (m *Model) backupAddress(github bool) tea.Cmd {
 	return m.input(prompt, "", func(remote string) tea.Cmd {
 		m.cancelInput()
 		b.Remote = remote
-		if !github {
-			return m.input("Working branch · base main", "cairn", working)
-		}
 		return m.input("Base branch", b.Base, func(base string) tea.Cmd {
 			m.cancelInput()
 			b.Base = base

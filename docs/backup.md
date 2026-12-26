@@ -116,15 +116,22 @@ Cairn checks up to 100 commits and 128 MiB of distinct backup file revisions, in
 
 ## Recover on another machine
 
-Clone the working branch into a fresh directory and inspect the library.
+To recover only the portable library, repeat `cairn repo set` on the new machine with the original repository, branches and folder. In **Backup & automation → Restore Git backup**, choose **Working branch** or **Base branch**. Select an empty directory outside your active library and check the branch, commit and files. Press **y** to restore or **Esc** to cancel. The restored copy starts without agent access.
+
+### After merging a backup
+
+If the working branch was deleted after merge, choose **Base branch**. On the command line, preview the configured base explicitly and use the approval code from that preview or its JSON `approval` field.
 
 ```sh
-git clone --branch cairn git@example.org:me/dotfiles.git ./recovered
-cairn init --root "$PWD/recovered/.cairn"
-cairn inventory --root "$PWD/recovered/.cairn"
+cairn repo restore ./recovered/.cairn --from base
+cairn repo restore ./recovered/.cairn --from base --apply --approve CODE
 ```
 
-To recover just the portable library, repeat `cairn repo set` on the new machine. Choose an empty destination outside the current library. Review the files and use the full commit from the preview or its JSON `commit` field.
+The code pins the repository, branch, commit, folder, portable files and destination. A changed selection or branch tip requires another preview. Cairn never switches branches during restore.
+
+### From the working branch
+
+The default source is the working branch. Use the full commit from the preview or its JSON `commit` field.
 
 ```sh
 cairn repo restore ./recovered/.cairn
@@ -134,6 +141,16 @@ cairn repo restore ./recovered/.cairn --apply --commit COMMIT_FROM_PREVIEW
 With `--github`, Cairn checks the fetch address before preview and restore. Remove any Git URL rewrite that redirects the source. You can still recover a working branch after the base advances.
 
 If the working branch moves, the pinned restore stops before writing. Review the new preview. Using `--apply` alone restores the latest working branch commit.
+
+To inspect the whole repository, clone the working branch into a fresh directory.
+
+```sh
+git clone --branch cairn git@example.org:me/dotfiles.git ./recovered
+cairn init --root "$PWD/recovered/.cairn"
+cairn inventory --root "$PWD/recovered/.cairn"
+```
+
+### Use the recovered library
 
 To use the recovered library, set its path locally and refresh.
 

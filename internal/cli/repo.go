@@ -22,8 +22,11 @@ import (
 )
 
 const (
-	repoFile = "repo.json"
-	prOpen   = "OPEN"
+	repoFile       = "repo.json"
+	prOpen         = "OPEN"
+	fromWorking    = "working"
+	fromBase       = "base"
+	localRepoLabel = "[local repository]"
 )
 
 type boundRepo struct {
@@ -374,10 +377,114 @@ func (p *RepoPush) finishReview(ctx context.Context, head string) error {
 	return nil
 }
 
+// RepoBranches returns the configured working and base names without contacting Git.
+func RepoBranches() (string, string, error) {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return "", "", err
+	}
+	b, _, err := readRepo(prefs)
+	if err != nil {
+		return "", "", err
+	}
+	return b.Branch, b.Base, nil
+}
+
+// RepoRestore reviews one portable snapshot and an independent destination.
+type RepoRestore struct {
+	backup.Inventory
+
+	From        string `json:"from"`
+	Remote      string `json:"remote"`
+	Branch      string `json:"branch"`
+	Folder      string `json:"folder"`
+	Commit      string `json:"commit"`
+	Approval    string `json:"approval"`
+	Destination string `json:"-"`
+	target      backup.Destination
+	prior       []byte
+}
+
+// PrepareRepoRestore previews either the working branch or the base without switching the active library.
+func PrepareRepoRestore(ctx context.Context, destination, from string) (RepoRestore, error) {
+	p := RepoRestore{From: from, Destination: destination}
+	err := p.read(ctx)
+	return p, err
+}
+
+func (p *RepoRestore) read(ctx context.Context) error {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return err
+	}
+	b, prior, err := readRepo(prefs)
+	if err != nil {
+		return err
+	}
+	if p.prior != nil && !bytes.Equal(prior, p.prior) {
+		return errors.New("backup binding changed, preview again")
+	}
+	switch p.From {
+	case fromWorking:
+		p.Branch = b.Branch
+	case fromBase:
+		p.Branch = b.Base
+	default:
+		return errors.New("choose --from working or --from base")
+	}
+	p.target, err = backup.NewDestination(prefs, p.Destination)
+	if err != nil {
+		return err
+	}
+	p.Inventory, p.Commit, err = backup.Restore(ctx, b.Binding, p.Branch)
+	if err != nil {
+		return err
+	}
+	p.Remote, p.Folder, p.prior = b.Remote, b.Folder, prior
+	p.Destination = p.target.Path
+	p.Approval = digestJSON([]any{prior, p.From, p.Branch, p.Commit, p.Destination, p.Digest()})
+	return nil
+}
+
+// Summary shows the source revision and destination without revealing file contents.
+func (p *RepoRestore) Summary() string {
+	return fmt.Sprintf("Backup %s · %s/\nBranch %s (%s) at %s\nRestore into %s\n%s",
+		p.Remote, p.Folder, p.Branch, p.From, p.Commit, p.Destination, p.Inventory.Summary())
+}
+
+// Apply rechecks the selected source, commit and files against this review.
+func (p *RepoRestore) Apply(ctx context.Context) error {
+	current := *p
+	if err := current.read(ctx); err != nil {
+		return err
+	}
+	if current.Approval != p.Approval {
+		return errors.New("backup changed, preview again before restoring")
+	}
+	return p.write(ctx, current.Inventory)
+}
+
+func (p *RepoRestore) write(ctx context.Context, files backup.Inventory) error {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return err
+	}
+	lock, err := filesystem.Lock(ctx, prefs.PrivateDir, "repo.lock")
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if _, prior, readErr := readRepo(prefs); readErr != nil || !bytes.Equal(prior, p.prior) {
+		return errors.New("backup binding changed, preview again")
+	}
+	return p.target.Write(ctx, files)
+}
+
 func repoCommand(open OpenStore) *cobra.Command {
 	var base, branch, folder, approve, commit string
 	var preview, remove, apply, jsonOut, review bool
 	var pushBase, pushBranch string
+	var from, restoreApproval string
 	group := &cobra.Command{Use: "repo", Short: "Back up portable files on a separate Git branch"}
 	group.PersistentFlags().BoolVar(&jsonOut, "json", false, "print a redacted review")
 	bind := &cobra.Command{
@@ -428,13 +535,16 @@ func repoCommand(open OpenStore) *cobra.Command {
 	}
 	restore := &cobra.Command{
 		Use:   "restore DESTINATION",
-		Short: "Restore the working branch as an independent configuration",
+		Short: "Restore the working or base branch as an independent configuration",
 		Args:  cobra.ExactArgs(1),
 	}
 	restore.Flags().BoolVar(&apply, "apply", false, "write the restored config into an empty directory")
-	restore.Flags().StringVar(&commit, "commit", "", "require the full working branch commit from the preview")
+	restore.Flags().StringVar(&from, "from", fromWorking, "backup source, working or base")
+	restore.Flags().StringVar(&commit, "commit", "", "require the full branch commit from the preview")
+	restore.Flags().
+		StringVar(&restoreApproval, "approve", "", "confirm this exact restore, required for the base branch")
 	restore.RunE = func(cmd *cobra.Command, args []string) error {
-		if err := restoreRepo(cmd, args[0], commit, apply, jsonOut); err != nil {
+		if err := restoreRepo(cmd, args[0], from, commit, restoreApproval, apply, jsonOut); err != nil {
 			return exitError(report(cmd.ErrOrStderr(), err))
 		}
 		return nil
@@ -463,7 +573,7 @@ func pushRepo(cmd *cobra.Command, approve, base, branch string, preview, remove,
 	}
 	out := cmd.OutOrStdout()
 	if jsonOut && filepath.IsAbs(p.Remote) {
-		p.Remote = "[local repository]"
+		p.Remote = localRepoLabel
 	}
 	if jsonOut {
 		return writeJSON(out, p)
@@ -493,41 +603,45 @@ func pushRepo(cmd *cobra.Command, approve, base, branch string, preview, remove,
 	return err
 }
 
-func restoreRepo(cmd *cobra.Command, destination, expected string, apply, jsonOut bool) error {
-	prefs, err := config.ReadSettings("")
+func restoreRepo(cmd *cobra.Command, destination, from, expected, approved string, apply, jsonOut bool) error {
+	if cmd.Flags().Changed("approve") && (!apply || approved == "") {
+		return errors.New("use --apply --approve with the code from the restore preview")
+	}
+	if apply && from == fromBase && approved == "" {
+		return errors.New("preview with --from base, then repeat with --apply --approve CODE")
+	}
+	p, err := PrepareRepoRestore(cmd.Context(), destination, from)
+	if errors.Is(err, backup.ErrWorkingBranchMissing) {
+		return fmt.Errorf("%w with --from base", err)
+	}
 	if err != nil {
 		return err
 	}
-	b, _, err := readRepo(prefs)
-	if err != nil {
-		return err
-	}
-	target, err := backup.NewDestination(prefs, destination)
-	if err != nil {
-		return err
-	}
-	files, commit, err := backup.Restore(cmd.Context(), b.Binding)
-	if err != nil {
-		return err
-	}
-	if cmd.Flags().Changed("commit") && expected != commit {
+	if cmd.Flags().Changed("commit") && expected != p.Commit {
 		return errors.New("backup commit differs from the reviewed commit, preview again before restoring")
 	}
+	if approved != "" && approved != p.Approval {
+		return errors.New("backup or destination changed, preview again before restoring")
+	}
 	if apply {
-		if err = target.Write(cmd.Context(), files); err != nil {
+		if err = p.write(cmd.Context(), p.Inventory); err != nil {
 			return err
 		}
 	}
 	if jsonOut {
-		return writeJSON(cmd.OutOrStdout(), struct {
-			backup.Inventory
-
-			Commit string `json:"commit"`
-		}{files, commit})
+		if filepath.IsAbs(p.Remote) {
+			p.Remote = localRepoLabel
+		}
+		return writeJSON(cmd.OutOrStdout(), p)
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Backup %s at %s\n%s", b.Branch, commit, files.Summary())
-	if err == nil && !apply {
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), "To restore this revision, repeat with --apply --commit", commit)
+	_, err = fmt.Fprint(cmd.OutOrStdout(), p.Summary())
+	if err != nil || apply {
+		return err
 	}
+	flags := "--apply --commit " + p.Commit
+	if from == fromBase {
+		flags = "--from base --apply --approve " + p.Approval
+	}
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), "To restore this revision, repeat with", flags)
 	return err
 }
