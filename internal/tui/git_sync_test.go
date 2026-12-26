@@ -34,10 +34,8 @@ func TestOpenGitSync(t *testing.T) {
 	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
 	s.complete(s.model.Init())
 	s.press('b')
-	for range 5 {
-		s.press(tea.KeyDown)
-	}
-	s.press(tea.KeyEnter)
+	s.show("d   Two-way Git sync")
+	s.press('d')
 	s.show("Two-way Git sync · Off")
 	for _, approve := range []bool{false, true} {
 		s.press(tea.KeyEnter)

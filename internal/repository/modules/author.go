@@ -49,7 +49,9 @@ type Publication struct {
 type Draft struct {
 	count, total int
 	Module       Module
+	Directory    string
 	Previous     []models.Artifact
+	Updating     bool
 	Code         string
 	plan         *filesystem.Plan
 	deleted      []models.File
@@ -69,18 +71,38 @@ func (p Publication) Prepare(ctx context.Context) (Draft, error) {
 		return Draft{}, errors.New("invalid module destination")
 	}
 	p.Dir = dir
-	d := Draft{input: p, plan: filesystem.NewPlan(dir)}
+	d := Draft{input: p, Directory: dir, plan: filesystem.NewPlan(dir)}
 	if err = d.plan.BindRoot(); err != nil {
 		return Draft{}, err
 	}
-	if err = d.prepare(ctx); err != nil {
+	anchor := dir
+	for {
+		if _, err = os.Stat(anchor); !os.IsNotExist(err) || filepath.Dir(anchor) == anchor {
+			break
+		}
+		anchor = filepath.Dir(anchor)
+	}
+	identity, err := filesystem.DirectoryID(anchor)
+	if err != nil {
 		d.Close()
 		return Draft{}, err
+	}
+	if err = d.prepare(ctx, anchor, identity); err != nil {
+		d.Close()
+		return Draft{}, err
+	}
+	for _, item := range slices.Concat(d.Previous, p.Entries) {
+		for key, value := range item.Extensions {
+			if filepath.IsAbs(value) || service.Sensitive(models.File{Path: value, Data: []byte(key + "=" + value)}) {
+				d.Close()
+				return Draft{}, errors.New("remove sensitive metadata before publishing")
+			}
+		}
 	}
 	return d, nil
 }
 
-func (d *Draft) prepare(ctx context.Context) error {
+func (d *Draft) prepare(ctx context.Context, anchor, identity string) error {
 	p := d.input
 	oldIndex, found, err := d.plan.ReadLimit(indexFile, maxFile)
 	if err != nil {
@@ -113,6 +135,7 @@ func (d *Draft) prepare(ctx context.Context) error {
 		return err
 	}
 	if exists {
+		d.Updating = true
 		r.readModule(&d.Module)
 		if len(d.Module.Warnings) > 0 {
 			return errors.New(d.Module.Warnings[0])
@@ -128,7 +151,7 @@ func (d *Draft) prepare(ctx context.Context) error {
 	if err = d.stageIndex(list, oldIndex, exists); err != nil {
 		return err
 	}
-	meta, err := json.Marshal([]any{p.Dir, p.ID, p.Name, p.Remove, p.Repair, p.Entries})
+	meta, err := json.Marshal([]any{p.Dir, anchor, identity, p.ID, p.Name, p.Remove, p.Repair, p.Entries})
 	if err != nil {
 		return err
 	}

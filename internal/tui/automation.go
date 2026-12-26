@@ -3,6 +3,9 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +20,7 @@ type automationState struct {
 	git           *gitMenu
 	working, base string
 	returnPos     int
+	publish       bool
 }
 
 const runSchedule = "run"
@@ -30,6 +34,7 @@ func (s automationState) actions() []struct{ key, title string } {
 	}
 	return []struct{ key, title string }{
 		{"e", "Export → New config"},
+		{"m", "Export → Publish module"},
 		{"g", "Set direct Git destination"},
 		{"h", "Set GitHub pull request destination"},
 		{"u", "Preview Git backup"},
@@ -58,7 +63,14 @@ func (m *Model) automationView() string {
 		b.WriteString("Restore Git backup · Choose the base after merging\n")
 		height--
 	} else if choices != nil {
-		b.WriteString("New config · Space toggle · l local · a portable · x clear · Enter review\n")
+		switch {
+		case !m.automationState.publish:
+			b.WriteString("New config · Space toggle · l local · a portable · x clear · Enter review\n")
+		case len(choices) == 0:
+			return "Publish module · No local entries\nEnter to start an empty module"
+		default:
+			b.WriteString("Publish module · Local memories and skills\n")
+		}
 		height--
 		rows = len(choices)
 	}
@@ -109,7 +121,7 @@ func (m *Model) automation(key string) (tea.Model, tea.Cmd) {
 	case keyUp, "k":
 		m.pos = max(0, m.pos-1)
 	case keyDown, "j":
-		m.pos = min(count-1, m.pos+1)
+		m.pos = max(0, min(count-1, m.pos+1))
 	default:
 		if choices != nil {
 			return m, m.exportKey(key)
@@ -128,12 +140,17 @@ func (m *Model) automation(key string) (tea.Model, tea.Cmd) {
 func (m *Model) automationAction(key string) tea.Cmd {
 	open := m.open
 	switch key {
-	case "e":
+	case "e", "m":
+		publish := key == "m"
+		read := cli.ConfigChoices
+		if publish {
+			read = cli.PublishChoices
+		}
 		return m.run("Reading export choices", false, func(ctx context.Context) result {
-			choices, err := cli.ConfigChoices(ctx, open)
+			choices, err := read(ctx, open)
 			return result{err: err, apply: func(ui *Model) {
+				ui.automationState = automationState{choices: choices, publish: publish}
 				ui.pos = 0
-				ui.automationState.choices = choices
 			}}
 		})
 	case "f":
@@ -334,20 +351,27 @@ func (m *Model) exportKey(key string) tea.Cmd {
 	choices := m.automationState.choices
 	switch key {
 	case keySpace, " ":
+		if len(choices) == 0 {
+			return nil
+		}
 		choice := &choices[m.pos]
 		choice.Selected = !choice.Selected
-		if choice.Selected && choice.EntryID != "" {
-			for i := range choices {
-				if i != m.pos && choices[i].EntryID == choice.EntryID {
-					choices[i].Selected = false
-				}
+		for i := range choices {
+			if choice.Selected && choice.EntryID != "" && i != m.pos && choices[i].EntryID == choice.EntryID {
+				choices[i].Selected = false
 			}
 		}
 	case "a", "l", "x":
+		if m.automationState.publish && key != "x" {
+			return nil
+		}
 		for i, c := range choices {
 			choices[i].Selected = !c.Explicit && (key == "a" || key == "l" && c.EntryID != "")
 		}
 	case keyEnter, keyRight:
+		if m.automationState.publish {
+			return m.publishModule()
+		}
 		return m.input("New configuration directory", "", func(path string) tea.Cmd {
 			m.cancelInput()
 			open := m.open
@@ -363,6 +387,55 @@ func (m *Model) exportKey(key string) tea.Cmd {
 		})
 	}
 	return nil
+}
+
+func (m *Model) publishModule() tea.Cmd {
+	return m.input("Local catalogue directory · e.g. ./team-modules", "", func(dir string) tea.Cmd {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			m.status = "Enter a local catalogue directory"
+			return nil
+		}
+		if strings.HasPrefix(dir, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				m.status = "Enter an absolute path to the catalogue"
+				return nil
+			}
+			dir = filepath.Join(home, dir[2:])
+		}
+		m.cancelInput()
+		return m.input("Module ID · new or existing", "", func(id string) tea.Cmd {
+			m.cancelInput()
+			return m.input("README licence · optional", "", func(licence string) tea.Cmd {
+				m.cancelInput()
+				return m.reviewPublication(cli.PublishOptions{Dir: dir, Module: id, Licence: licence})
+			})
+		})
+	})
+}
+
+func (m *Model) reviewPublication(opts cli.PublishOptions) tea.Cmd {
+	open, choices := m.open, slices.Clone(m.automationState.choices)
+	return m.run("Checking module contents", false, func(ctx context.Context) result {
+		p, err := cli.PreparePublication(ctx, open, opts, choices)
+		return result{err: err, apply: func(ui *Model) {
+			title := "Create local module "
+			if p.Updating {
+				title = "Update existing module "
+			}
+			ui.ask(title+opts.Module+"?", p.Preview, func() tea.Cmd {
+				ui.cancelPrompt()
+				return ui.run("Writing local module", true, func(ctx context.Context) result {
+					return result{err: p.Apply(ctx), apply: func(done *Model) {
+						done.automationState = automationState{}
+						done.goTo(automationScreen)
+						done.show("Module saved locally", p.Example)
+					}}
+				})
+			})
+		}}
+	})
 }
 
 func (m *Model) applyAutomation(message string, apply func(context.Context) error) tea.Cmd {

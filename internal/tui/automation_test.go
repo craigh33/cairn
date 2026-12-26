@@ -85,6 +85,101 @@ func TestAutomationExport(t *testing.T) {
 	}
 }
 
+func TestPublishModule(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[
+		{"id":"decision","kind":"note","path":"personal/memories/decision.md","scope":{},"source":{"tool":"cairn","format":"markdown"},"revision":1,"updated":"2026-01-01T00:00:00Z"},
+		{"id":"check-migrations","kind":"skill","path":"personal/skills/check-migrations","scope":{},"source":{"tool":"cairn","format":"agent-skills"},"revision":1,"updated":"2026-01-01T00:00:00Z"}
+	]}`)
+	fixture(t, home, ".cairn/personal/memories/decision.md", "Add columns before removing old ones.")
+	fixture(t, home, ".cairn/personal/skills/check-migrations/SKILL.md",
+		"---\nname: check-migrations\ndescription: Check migrations.\n---\nReview the rollback plan.")
+	const script = "skills/check-migrations/scripts/example.sh"
+	fixture(t, home, ".cairn/personal/"+script, "# Script for review only")
+	s.complete(s.model.Init())
+	s.model.Update(tea.WindowSizeMsg{Width: 128, Height: 45})
+	s.press('b')
+	s.press(tea.KeyDown)
+	s.show("› m   Export → Publish module")
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.show("All projects")
+	s.show("› [ ] personal · Portable memory · decision")
+	s.show("[ ] personal · Portable skill · check-migrations")
+	s.press(' ')
+	s.press(tea.KeyDown)
+	s.press(' ')
+	s.show("› [x]")
+	dir := filepath.Join(home, "team")
+	for _, action := range []string{"cancel", "change", "save"} {
+		s.press(tea.KeyEnter)
+		s.show("Local catalogue directory")
+		s.model.Update(tea.PasteMsg{Content: "~/team"})
+		s.press(tea.KeyEnter)
+		s.show("Module ID")
+		s.model.Update(tea.PasteMsg{Content: "onboarding"})
+		s.press(tea.KeyEnter)
+		s.show("README licence")
+		s.model.Update(tea.PasteMsg{Content: "Team use"})
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Create local module onboarding?")
+		s.show("All projects")
+		s.show("Add columns before removing old ones.")
+		s.show("Team use")
+		s.show("Review the rollback plan.")
+		s.show("Script for review only")
+		s.show("› Cancel")
+		switch action {
+		case "cancel":
+			s.press(tea.KeyEnter)
+		case "change":
+			fixture(t, home, ".cairn/personal/"+script, "# Script for review only · revised")
+			s.complete(s.press('y'))
+		case "save":
+			s.show("revised")
+			s.complete(s.press('y'))
+			s.show("Module saved locally")
+			s.show("commit the module before subscribing")
+			s.show("Run from")
+			s.show("cairn source add")
+			continue
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatal("wrote without current approval", err)
+		}
+	}
+	for _, path := range []string{"cairn.json", "memories/decision.md", script} {
+		if _, err := os.Stat(filepath.Join(dir, "modules/onboarding", path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPublishEmptyModule(t *testing.T) {
+	s, home := fresh(t)
+	s.complete(s.model.Init())
+	s.press('b')
+	for _, title := range []string{"Create local module tools?", "Update existing module tools?"} {
+		s.complete(s.press('m'))
+		s.show("No local entries")
+		s.press(tea.KeyDown)
+		s.press(' ')
+		s.press(tea.KeyEnter)
+		for _, value := range []string{"team", "tools"} {
+			s.model.Update(tea.PasteMsg{Content: value})
+			s.press(tea.KeyEnter)
+		}
+		s.complete(s.press(tea.KeyEnter))
+		s.show(title)
+		s.complete(s.press('y'))
+		s.show("Module saved locally")
+		s.press(tea.KeyEsc)
+	}
+	if _, err := os.Stat(filepath.Join(home, "team/modules/tools/cairn.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAutomationBackup(t *testing.T) {
 	s, home := fresh(t)
 	s.complete(s.model.Init())
@@ -131,6 +226,7 @@ func TestBackupAddress(t *testing.T) {
 		t.Fatal("cancel saved a destination", err)
 	}
 
+	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.press(tea.KeyEnter)
@@ -336,4 +432,15 @@ func TestExportSelection(t *testing.T) {
 	s.show("[x] personal · note")
 	s.show("[ ] personal · Private copy")
 	s.show("[x] Portable settings")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('m'))
+	s.show("[ ] personal · Private memory")
+	s.show("[ ] personal · Portable memory")
+	s.press(' ')
+	s.press(tea.KeyDown)
+	s.press(' ')
+	s.show("[ ] personal · Portable memory")
+	s.show("[x] personal · Private memory")
+	s.press('x')
+	s.show("[ ] personal · Private memory")
 }

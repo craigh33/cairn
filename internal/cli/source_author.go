@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/agentskills"
+	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
@@ -28,6 +30,145 @@ type sourceAuthor struct {
 	memory, skills, notes, bundles, files, remove   []string
 	repo, ref, subdir, author, licence, description string
 	repair, json                                    bool
+}
+
+// PublishChoices lists eligible local entries without selecting any of them.
+func PublishChoices(ctx context.Context, open OpenStore) ([]ExportChoice, error) {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return nil, err
+	}
+	cfg := prefs.Config
+	manifest, _, err := dotfiles.Load(filesystem.NewPlan(cfg.Root))
+	if err != nil {
+		return nil, err
+	}
+	choices := make([]ExportChoice, 0, len(manifest.Entries))
+	kinds := map[models.Kind]string{
+		models.Note: "memory", models.Bundle: "skill",
+		models.Guidance: "", models.Conditional: "",
+	}
+	add := func(e models.Entry, source string) {
+		kind := kinds[e.Kind]
+		if kind == "" || e.Expiry != nil || service.Sensitive(models.File{Data: []byte(strings.Join(e.Tags, "\n"))}) {
+			return
+		}
+		scope := e.Scope.Prefix()
+		if len(e.Tags) > 0 {
+			scope += fmt.Sprintf(" · %q", e.Tags)
+		}
+		choices = append(choices, ExportChoice{
+			Label:    fmt.Sprintf("%s · %s %s · %s · r%d", scope, source, kind, e.ID, e.Revision),
+			EntryID:  e.ID,
+			Explicit: source == "Private",
+			kind:     e.Kind,
+		})
+	}
+	for _, entry := range manifest.Entries {
+		add(entry, "Portable")
+	}
+	if open != nil {
+		cfg.ReadOnly = true
+		db, openErr := open(ctx, cfg)
+		if openErr != nil {
+			return nil, openErr
+		}
+		defer db.DB.Close()
+		notes, readErr := db.ListAll(ctx)
+		if readErr != nil {
+			return nil, readErr
+		}
+		copies := (Workspace{Root: cfg.Root}).PortableCopies(ctx, notes)
+		for _, note := range notes {
+			if copies[note.ID] != CopyCurrent && note.Source.Tool != "obsidian" {
+				add(note.Entry, "Private")
+			}
+		}
+	}
+	slices.SortFunc(choices, func(a, b ExportChoice) int { return strings.Compare(a.Label, b.Label) })
+	return choices, ctx.Err()
+}
+
+// PublishOptions identifies the catalogue, module and optional README terms.
+type PublishOptions struct {
+	Dir, Module, Licence string
+}
+
+// Publication binds a local review and README example to one set of inputs.
+type Publication struct {
+	Preview, Example string
+	Updating         bool
+	author           sourceAuthor
+	open             OpenStore
+	dir              string
+}
+
+// PreparePublication reviews the selected local memories and complete skills without writing.
+func PreparePublication(
+	ctx context.Context,
+	open OpenStore,
+	opts PublishOptions,
+	choices []ExportChoice,
+) (Publication, error) {
+	o := sourceAuthor{module: opts.Module, licence: opts.Licence}
+	for _, c := range choices {
+		if !c.Selected {
+			continue
+		}
+		switch {
+		case c.kind == models.Bundle:
+			o.skills = append(o.skills, c.EntryID)
+		case c.kind == models.Note && c.Explicit:
+			o.notes = append(o.notes, c.EntryID)
+		case c.kind == models.Note:
+			o.memory = append(o.memory, c.EntryID)
+		default:
+			return Publication{}, errors.New("select a local memory or skill")
+		}
+	}
+	draft, items, err := o.prepare(ctx, opts.Dir, open)
+	if err != nil {
+		return Publication{}, err
+	}
+	defer draft.Close()
+	var b, example strings.Builder
+	fmt.Fprintf(
+		&b,
+		"Local directory %q\nLicence %q (README only)\n",
+		draft.Directory,
+		cmp.Or(o.licence, "unspecified"),
+	)
+	fmt.Fprintf(
+		&b,
+		"Selected %d of %d · Settings, subscriptions, caches and grants stay local.\n",
+		len(items),
+		len(choices),
+	)
+	example.WriteString("Saved locally. In a Git repository, review and commit the module before subscribing.\n\n")
+	fmt.Fprintf(&example, "README example · Run from %q\n", draft.Directory)
+	if err = o.snippet(&example, []authorInventory{inventoryOf(draft.Module)}); err != nil {
+		return Publication{}, err
+	}
+	o.describe(&b, draft, items)
+	o.approval = draft.Code
+	return Publication{
+		Preview:  b.String(),
+		Example:  example.String(),
+		Updating: draft.Updating,
+		author:   o,
+		open:     open,
+		dir:      opts.Dir,
+	}, nil
+}
+
+// Apply rereads the selected inputs and requires the exact reviewed destination.
+func (p Publication) Apply(ctx context.Context) error {
+	draft, _, err := p.author.prepare(ctx, p.dir, p.open)
+	if err != nil {
+		return err
+	}
+	defer draft.Close()
+	return draft.Apply(ctx, p.author.approval)
 }
 
 func sourceAuthorCommands(open OpenStore) []*cobra.Command {
@@ -78,19 +219,49 @@ func sourceAuthorCommands(open OpenStore) []*cobra.Command {
 	return []*cobra.Command{create, verify}
 }
 
-func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, out io.Writer) error {
-	if o.module == "" || o.project != "" && !models.ValidName(o.project) {
-		return errors.New("provide --module ID and a valid project if needed")
+func (o sourceAuthor) prepare(
+	ctx context.Context,
+	dir string,
+	open OpenStore,
+) (modules.Draft, []models.Artifact, error) {
+	if dir == "" || o.module == "" || o.project != "" && !models.ValidName(o.project) {
+		return modules.Draft{}, nil, errors.New("provide a directory, module ID and a valid project if needed")
 	}
-	items, err := o.selection(ctx, open)
+	if strings.HasPrefix(dir, "~") {
+		return modules.Draft{}, nil, errors.New("use an absolute path or a directory relative to the current folder")
+	}
+	prefs, err := config.ReadSettings("")
 	if err != nil {
-		return err
+		return modules.Draft{}, nil, err
+	}
+	target, err := config.ResolvePath(dir)
+	if err != nil {
+		return modules.Draft{}, nil, err
+	}
+	if err = backup.CheckExportPath(prefs, target); err != nil {
+		return modules.Draft{}, nil, err
+	}
+	items, err := o.selection(ctx, open, prefs.Config)
+	if err != nil {
+		return modules.Draft{}, nil, err
 	}
 	if slices.ContainsFunc(items, func(item models.Artifact) bool { return item.Expiry != nil }) {
-		return errors.New("a published module cannot verify a private memory expiry")
+		return modules.Draft{}, nil, errors.New("a published module cannot verify a private memory expiry")
 	}
-	p := modules.Publication{Dir: dir, ID: o.module, Name: o.name, Entries: items, Remove: o.remove, Repair: o.repair}
+	p := modules.Publication{
+		Dir:     target,
+		ID:      o.module,
+		Name:    o.name,
+		Entries: items,
+		Remove:  o.remove,
+		Repair:  o.repair,
+	}
 	draft, err := p.Prepare(ctx)
+	return draft, items, err
+}
+
+func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, out io.Writer) error {
+	draft, items, err := o.prepare(ctx, dir, open)
 	if err != nil {
 		return err
 	}
@@ -110,16 +281,24 @@ func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, o
 		}{draft.Module.ID, draft.Code, o.approval != "", len(draft.Module.Entries), o.remove})
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Module %q · %s/cairn.json · cairn.modules.json\n", draft.Module.Name, draft.Module.Path)
 	if o.approval != "" {
 		_, err = fmt.Fprintf(
 			out,
-			"%sSaved locally. Review with cairn source check %q before committing.\n",
-			b.String(),
+			"Module %q · %s/cairn.json · cairn.modules.json\nSaved locally. Review with cairn source check %q before committing.\n",
+			draft.Module.Name,
+			draft.Module.Path,
 			dir,
 		)
 		return err
 	}
+	o.describe(&b, draft, items)
+	fmt.Fprintf(&b, "Preview only. Repeat with --approve %s\n", draft.Code)
+	_, err = io.WriteString(out, b.String())
+	return err
+}
+
+func (o sourceAuthor) describe(b *strings.Builder, draft modules.Draft, items []models.Artifact) {
+	fmt.Fprintf(b, "Module %q · %s/cairn.json · cairn.modules.json\n", draft.Module.Name, draft.Module.Path)
 	b.WriteString(
 		"Review all text, scripts, attribution and redistribution rights. Git readers can see the whole repository and its history.\n",
 	)
@@ -134,21 +313,18 @@ func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, o
 		i := slices.IndexFunc(draft.Module.Entries, func(a models.Artifact) bool { return a.ID == old.ID })
 		switch {
 		case i < 0:
-			describeSource(&b, label, old)
+			describeSource(b, label, old)
 		case draft.Module.Entries[i].Revision == old.Revision:
 			continue
 		case o.repair && !slices.ContainsFunc(items, func(item models.Artifact) bool { return item.ID == old.ID }):
-			fmt.Fprintf(&b, "Recorded %s r%d\n", old.ID, old.Revision)
+			fmt.Fprintf(b, "Recorded %s r%d\n", old.ID, old.Revision)
 		default:
-			describeSource(&b, label, old)
+			describeSource(b, label, old)
 		}
 	}
 	for _, item := range draft.Module.Entries {
-		describeSource(&b, "Proposed", item)
+		describeSource(b, "Proposed", item)
 	}
-	fmt.Fprintf(&b, "Preview only. Repeat with --approve %s\n", draft.Code)
-	_, err = io.WriteString(out, b.String())
-	return err
 }
 
 func describeSource(b *strings.Builder, label string, item models.Artifact) {
@@ -169,12 +345,17 @@ func describeSource(b *strings.Builder, label string, item models.Artifact) {
 	if origin := item.Extensions["cairn.module"]; origin != "" {
 		fmt.Fprintf(b, "Detached from %q. Confirm permission to redistribute.\n", origin)
 	}
+	for _, key := range slices.Sorted(maps.Keys(item.Extensions)) {
+		if key != "cairn.module" && key != "cairn.content" {
+			fmt.Fprintf(b, "  %q = %q\n", key, item.Extensions[key])
+		}
+	}
 	for _, f := range item.Files {
 		fmt.Fprintf(b, "  %s · executable %t\n  %q\n", f.Path, f.Executable, f.Data)
 	}
 }
 
-func (o sourceAuthor) selection(ctx context.Context, open OpenStore) ([]models.Artifact, error) {
+func (o sourceAuthor) selection(ctx context.Context, open OpenStore, cfg config.Config) ([]models.Artifact, error) {
 	var items []models.Artifact
 	for _, file := range o.files {
 		id, name, explicit := strings.Cut(file, "=")
@@ -202,20 +383,19 @@ func (o sourceAuthor) selection(ctx context.Context, open OpenStore) ([]models.A
 	if len(o.notes)+len(o.skills)+len(o.memory) == 0 {
 		return items, nil
 	}
-	more, err := o.library(ctx, open)
+	more, err := o.library(ctx, open, cfg)
 	if err != nil {
 		return nil, err
 	}
 	return append(items, more...), nil
 }
 
-func (o sourceAuthor) library(ctx context.Context, open OpenStore) ([]models.Artifact, error) {
+func (o sourceAuthor) library(ctx context.Context, open OpenStore, cfg config.Config) ([]models.Artifact, error) {
 	var items []models.Artifact
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, err
-	}
 	if len(o.notes) > 0 {
+		if open == nil {
+			return nil, errors.New("select a private database for private memories")
+		}
 		cfg.ReadOnly = true
 		db, openErr := open(ctx, cfg)
 		if openErr != nil {
