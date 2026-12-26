@@ -114,6 +114,12 @@ func (m *Model) agentTitle() string {
 
 func (m *Model) agentFooter() string {
 	const actions = "↑↓ Move  Enter Open  Esc Back"
+	if m.page == agentsPage || m.page == agentPage {
+		if m.width < narrow {
+			return "Enter Open  r Refresh  Esc Back"
+		}
+		return "↑↓ Move  Enter Open  r Refresh delivery  Esc Back"
+	}
 	if m.width < narrow || m.page == agentItems && !strings.HasPrefix(m.agents.title, "Memories for ") {
 		return actions
 	}
@@ -151,7 +157,7 @@ func (m *Model) agentRows() []row {
 		case a.Connected && a.Paused:
 			hint = "Memory delivery paused · " + skills
 		case a.Hook:
-			hint = fmt.Sprintf("%d available · %s", len(a.Available), skills)
+			hint = fmt.Sprintf("%d available · %d sent · %s", len(a.Available), a.Sent, skills)
 		case a.Connected:
 			hint = "Check startup hook · " + skills
 		case len(a.Skills) > 0:
@@ -166,7 +172,7 @@ func (m *Model) agentRows() []row {
 	if len(rows) < 2 {
 		return rows
 	}
-	return append(rows, row{
+	rows = append(rows, row{
 		section: "Across agents", label: "Compare", hint: "Memories and skills",
 		open: func() tea.Cmd {
 			if c := &m.agents.comparison; c.From != "" {
@@ -174,7 +180,14 @@ func (m *Model) agentRows() []row {
 			}
 			return m.compareAgents(m.agents.all[0].Tool, m.agents.all[1].Tool)
 		},
-	})
+	}, row{label: "Manage sharing", hint: "Choose startup recipients", open: m.openSync})
+	if len(m.receivers) > 0 {
+		rows = append(rows, row{
+			label: "Stop sharing", hint: "All agents · Keep imports and existing copies",
+			open: func() tea.Cmd { return m.reviewSync(nil) },
+		})
+	}
+	return rows
 }
 
 func (m *Model) agentMenu() []row {
@@ -200,7 +213,7 @@ func (m *Model) agentMenu() []row {
 		{
 			section: "Across all modules",
 			label:   available,
-			hint:    fmt.Sprintf("%d available", len(a.Available)),
+			hint:    fmt.Sprintf("%d available · %d sent", len(a.Available), a.Sent),
 			open:    list(available, a.Available),
 		},
 		{label: agentExcluded, hint: memoryCount(len(a.Excluded)), open: list(agentExcluded, a.Excluded)},
@@ -314,8 +327,12 @@ func (m *Model) agentContents() []row {
 	}
 	for _, item := range m.agents.memories {
 		hint := item.Module + " · " + scopeLabel(item.Note.Scope)
-		if m.agents.title == agentExcluded {
+		switch {
+		case m.agents.title == agentExcluded:
 			hint = item.Reason
+		case strings.HasPrefix(m.agents.title, "Memories for "):
+			status, _ := a.DeliveryEvidence(item)
+			hint = status + " · " + hint
 		}
 		rows = append(rows, row{label: memoryTitle(item.Note), hint: hint, open: func() tea.Cmd {
 			n := item.Note
@@ -329,7 +346,7 @@ func (m *Model) agentContents() []row {
 			if item.Reason != "" {
 				detail += agentName(a.Tool) + " · " + item.Reason + " · " + memoryAction(item.MemoryExclusion) + "\n"
 			}
-			if status := deliveryLabel(item.Delivery); status != "" {
+			if status := deliveryLabel(item.Delivery, true); status != "" {
 				detail += status + "\n"
 			}
 			m.show("Memory details", detail+"\n"+n.Content)
