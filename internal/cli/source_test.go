@@ -132,10 +132,8 @@ func TestSourceModules(t *testing.T) {
 				t.Fatal("unexpected portable changes", err)
 			}
 			sourceGit(t, received, "commit", "-am", "modules")
-			checkSourceModules(t, "initial")
-			skill := filepath.Join(home, ".claude/skills/migrate/SKILL.md")
 			accepted := sourceGit(t, dir, "show", "HEAD:modules/rules/skills/migrate/SKILL.md")
-			checkFile(t, skill, accepted)
+			checkSourceModules(t, "initial", accepted)
 
 			repo := t.TempDir()
 			sourceGit(t, repo, "init", "--bare", "--template=", "-b", "main")
@@ -147,15 +145,12 @@ func TestSourceModules(t *testing.T) {
 			sourceGit(t, dir, "add", "modules/rules/memories/other.md")
 			write(t, dir, "modules/rules/skills/migrate/SKILL.md", "invalid")
 			sourceGit(t, dir, "commit", "-am", "update note with a broken skill")
-			checkSourceModules(t, "refresh")
-			checkFile(t, skill, accepted)
-			checkSourceModules(t, "repeat")
-			checkFile(t, skill, accepted)
+			checkSourceModules(t, "refresh", accepted)
+			checkSourceModules(t, "repeat", accepted)
 			if err = os.Rename(dir, dir+"-offline"); err != nil {
 				t.Fatal(err)
 			}
-			checkSourceModules(t, "offline")
-			checkFile(t, skill, accepted)
+			checkSourceModules(t, "offline", accepted)
 			if !strings.Contains(execute(t, testStore, 0, "repo", "push", "--dry-run"), "No changes") ||
 				sourceGit(t, received, "status", "--porcelain") != "" {
 				t.Fatal("refresh dirtied subscriber files")
@@ -172,8 +167,15 @@ func TestSourceModules(t *testing.T) {
 	}
 }
 
-func checkSourceModules(t *testing.T, step string) {
+func checkSourceModules(t *testing.T, step, accepted string) {
 	t.Helper()
+	var raw string
+	if step != "initial" {
+		raw = execute(t, testStore, 0, "sync", "--json")
+	}
+	skill := filepath.Join(os.Getenv("HOME"), ".claude/skills/migrate")
+	checkFile(t, filepath.Join(skill, "SKILL.md"), accepted)
+	checkFile(t, filepath.Join(skill, "notes.md"), "Read me")
 	if step == "initial" {
 		session := sourceSession(t)
 		for _, note := range []string{"Add columns first", "Local setup uses Garden", "Local memory"} {
@@ -183,7 +185,6 @@ func checkSourceModules(t *testing.T, step string) {
 		}
 		return
 	}
-	raw := execute(t, testStore, 0, "sync", "--json")
 	var report cli.SyncReport
 	if json.Unmarshal([]byte(raw), &report) != nil || (report.ModuleErrors > 0) != (step == "offline") {
 		t.Fatal("unexpected fetch result", raw)
