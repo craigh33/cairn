@@ -75,6 +75,20 @@ Cairn checks ownership and file digests before updating or withdrawing a bundle.
 
 The [loopback check](../providers/check_recall.py) with `--modules-only` observed Claude Code 2.1.352 advertise a reviewed skill, read updated decisions and withdraw the skill in a fresh session after offline disable. Codex 0.179.0 received the permitted subset without that skill. Disposable filesystem tests cover all five provider paths. Discovery in other clients and model adherence remain unverified.
 
+## Check a subscriber restore
+
+Run the [subscriber walkthrough](../../internal/cli/source_test.go) from the repository root with Git on your path. It creates temporary homes and local Git remotes. SQLite runs by default. To run both stores, set `CAIRN_TEST_POSTGRES` to a [disposable database](../../CONTRIBUTING.md) with permission to create schemas.
+
+```sh
+go test -count=1 -v -run '^TestSourceModules$' ./internal/cli
+```
+
+1. Check first recall. The subscriber gets one local memory and two selected decisions. Only the subscription declaration changes in the portable checkout.
+2. Refresh twice, then take the source offline. The updated decision stays available once per session. A new entry appears in `cairn module list --json` under `pending` and stays out of search and startup. The last approved skill survives a broken replacement. The backup has no changes.
+3. Compare a [new config, backup restore and clean clone](../backup.md). Local search works offline. A disabled module stays off. Approving the source alone or the agent alone cannot install a skill. After both approvals, check the permitted decision revision and the reviewed skill files.
+
+These checks exercise startup responses and installed files. Client discovery and model behaviour need separate checks.
+
 ## Optional pull request check
 
 Use a Cairn release that includes the source commands. This job validates the checkout without persisting Git credentials or publishing files.
