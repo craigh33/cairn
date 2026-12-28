@@ -39,11 +39,7 @@ func homebrew(t *testing.T, name string) timer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(bin, data, 0o700); err != nil {
+	if err := os.Link(exe, bin); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(keg, opt); err != nil {
