@@ -45,7 +45,11 @@ func Register(ctx context.Context, enabled bool) error {
 	}
 	// Use Homebrew’s formula link so the timer survives removal of the old keg.
 	resolved, err := filepath.EvalSymlinks(bin)
-	if err != nil {
+	switch {
+	case !enabled && errors.Is(err, os.ErrNotExist):
+		// An upgrade can remove the running executable while the menu is open.
+		resolved = bin
+	case err != nil:
 		return errors.New("cannot resolve the installed Cairn command")
 	}
 	keg := filepath.Dir(filepath.Dir(resolved))
@@ -71,9 +75,10 @@ func Register(ctx context.Context, enabled bool) error {
 	if err = checkFiles(ctx, home, files, enabled, formula, previous); err != nil {
 		return err
 	}
-	if runtime.GOOS == darwin {
+	switch runtime.GOOS {
+	case darwin:
 		err = launchAgent(ctx, filepath.Join(home, files[0].Path), enabled)
-	} else {
+	default:
 		err = systemTimer(ctx, enabled)
 	}
 	if err != nil {
@@ -137,7 +142,6 @@ func checkFiles(
 		legacy = regexp.MustCompile(`\A` + prefix + "(?:" + previous + ")" + suffix + `\z`)
 	}
 	plan := filesystem.NewPlan(home)
-	replace := false
 	for i, f := range files {
 		raw, ok, err := plan.Read(f.Path)
 		changed := ok && !bytes.Equal(raw, f.Data)
@@ -151,8 +155,9 @@ func checkFiles(
 		if err = plan.Add(f, raw); err != nil {
 			return err
 		}
-		replace = replace || changed
 	}
+	job := files[0]
+	prior, replace := plan.Baseline(job.Path)
 	if !replace {
 		return plan.Apply("")
 	}
@@ -161,12 +166,18 @@ func checkFiles(
 		return errors.New("cannot prepare the schedule upgrade")
 	}
 	defer os.RemoveAll(backup)
-	if runtime.GOOS == darwin {
-		if err = launchAgent(ctx, filepath.Join(home, files[0].Path), false); err != nil {
-			return err
-		}
+	if err = plan.Apply(backup); err != nil || runtime.GOOS != darwin {
+		return err
 	}
-	return plan.Apply(backup)
+	if err = launchAgent(ctx, filepath.Join(home, job.Path), false); err == nil {
+		return nil
+	}
+	// Keep the on-disk job in sync with the running agent so retry reloads it.
+	restore := filesystem.NewPlan(home)
+	if e := restore.Add(models.File{Path: job.Path, Data: prior}, job.Data); e != nil {
+		return errors.Join(err, e)
+	}
+	return errors.Join(err, restore.Apply(backup))
 }
 
 func removeFiles(home string, files []models.File) error {

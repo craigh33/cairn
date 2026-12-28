@@ -55,8 +55,9 @@ func homebrew(t *testing.T, name string) timer {
 	const agent = `#!/bin/sh
 echo "$1" >> "$HOME/calls"
 case "$1" in
-  print) test ! -f "$HOME/stopped" ;;
-  bootout) : > "$HOME/stopped" ;;
+  print) test ! -s "$HOME/stopped" ;;
+  bootout) test ! -f "$HOME/busy" || exit 1; echo yes > "$HOME/stopped" ;;
+  bootstrap) : > "$HOME/stopped" ;;
 esac
 `
 	for _, command := range []string{"launchctl", "systemctl"} {
@@ -84,6 +85,7 @@ esac
 func (s timer) run(t *testing.T, path, action, wantError string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), path, "-test.run=^TestRegister$")
+	cmd.Dir = filepath.Dir(s.bin)
 	cmd.Env = []string{"CAIRN_TEST_TIMER=" + action, "HOME=" + s.home, "PATH=" + s.home}
 	if output, err := cmd.CombinedOutput(); (err == nil) != (wantError == "") ||
 		!bytes.Contains(output, []byte(wantError)) {
@@ -94,6 +96,11 @@ func (s timer) run(t *testing.T, path, action, wantError string) {
 func TestRegister(t *testing.T) {
 	t.Parallel()
 	if action := os.Getenv("CAIRN_TEST_TIMER"); action != "" && os.Getenv("HOME") == os.Getenv("PATH") {
+		if action == "disable-after-upgrade" {
+			if err := os.Remove("cairn"); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := scheduler.Register(t.Context(), action == "enable"); err != nil {
 			t.Fatal(err)
 		}
@@ -108,11 +115,69 @@ func TestRegister(t *testing.T) {
 	if raw, err := os.ReadFile(s.path); err != nil || !bytes.Equal(raw, expected[0].Data) {
 		t.Fatal("timer depends on a specific keg", err)
 	}
+	s.run(t, s.linked, "enable", "")
 	log, err := os.ReadFile(filepath.Join(s.home, "calls"))
-	if err != nil || runtime.GOOS == "darwin" && string(log) != "print\nbootout\nprint\nbootstrap\n" {
-		t.Fatal("did not reload the upgraded timer", string(log), err)
+	if err != nil || runtime.GOOS == "darwin" && string(log) != "print\nbootout\nprint\nbootstrap\nprint\n" {
+		t.Fatal("expected just one reload", string(log), err)
+	}
+}
+
+func TestRegisterWriteFailure(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" || os.Geteuid() == 0 {
+		t.Skip("needs an unprivileged LaunchAgent directory")
+	}
+	s := homebrew(t, "cairn")
+	dir := filepath.Dir(s.path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	s.run(t, s.linked, "enable", "cannot create temporary file")
+	if _, err := os.Stat(filepath.Join(s.home, "stopped")); !os.IsNotExist(err) {
+		t.Fatal("stopped the working agent before saving its replacement", err)
+	}
+}
+
+func TestRegisterRetry(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" {
+		t.Skip("LaunchAgents are macOS only")
+	}
+	s := homebrew(t, "cairn")
+	old, err := os.ReadFile(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy := filepath.Join(s.home, "busy")
+	if err := os.WriteFile(busy, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.run(t, s.linked, "enable", "cannot change the user LaunchAgent")
+	if got, err := os.ReadFile(s.path); err != nil || !bytes.Equal(got, old) {
+		t.Fatal("lost the original job after a failed unload", err)
+	}
+	if err := os.Remove(busy); err != nil {
+		t.Fatal(err)
 	}
 	s.run(t, s.linked, "enable", "")
+	log, err := os.ReadFile(filepath.Join(s.home, "calls"))
+	if err != nil || string(log) != "print\nbootout\nprint\nbootout\nprint\nbootstrap\n" {
+		t.Fatal("retry did not start the replacement", string(log), err)
+	}
+}
+
+func TestRegisterUpgrade(t *testing.T) {
+	t.Parallel()
+	s := homebrew(t, "cairn")
+	s.run(t, s.bin, "disable-after-upgrade", "")
+	if _, err := os.Stat(s.path); !os.IsNotExist(err) {
+		t.Fatal("left the job installed after the running executable disappeared", err)
+	}
 }
 
 func TestRegisterDisable(t *testing.T) {
