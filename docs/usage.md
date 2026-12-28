@@ -180,7 +180,7 @@ cairn filters codex --only-skill team/go-standards/check-migrations --apply
 cairn filters codex --clear-skills --apply
 ```
 
-For a regular refresh while Cairn is closed, see [background sync](backup.md).
+To refresh while Cairn is closed or repair a timer after a Homebrew upgrade, see [background sync](backup.md#opt-into-background-sync).
 
 ### Your local module
 
