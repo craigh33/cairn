@@ -246,6 +246,54 @@ func TestModuleSharingReview(t *testing.T) {
 	}
 }
 
+func TestModuleInclude(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	file := noteFile(t, home, "one.md", "First decision")
+	publish := []string{"source", "init", dir, "--module", "build", "--file", "one=" + file}
+	approvedSource(t, publish...)
+	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "build", "--to", "codex")
+	const id = "team/build/one"
+	approvedSource(t, "module", "correct", id, "--text", "Private correction")
+	approvedSource(t, "module", "exclude", id)
+	if got := execute(t, testStore, 0, "module", "list"); !strings.Contains(got, "Excluded · "+id) {
+		t.Fatal(got)
+	}
+	if got := execute(t, testStore, 0, "module", "list", "--json"); !strings.Contains(got, `"excluded":["one"]`) ||
+		strings.Contains(got, "Private correction") {
+		t.Fatal(got)
+	}
+	restore := []string{"module", "include", id}
+	preview := execute(t, testStore, 0, restore...)
+	if !strings.Contains(preview, "Private correction") || !strings.Contains(preview, "codex") {
+		t.Fatal(preview)
+	}
+	stale := reviewedSource(t, restore...)
+	write(t, home, "one.md", "Updated decision")
+	approvedSource(t, publish...)
+	if report := runRefresh(t); report.ModuleReview != 0 {
+		t.Fatal(report)
+	}
+	execute(t, testStore, 1, stale...)
+	if got := execute(t, testStore, 0, restore...); !strings.Contains(got, "Return this entry to review") {
+		t.Fatal(got)
+	}
+	approvedSource(t, restore...)
+	for _, open := range []cli.OpenStore{testStore, unavailable} {
+		if got := startWithStore(t, "codex", open); strings.Contains(got, id) {
+			t.Fatal("included an unreviewed change", got)
+		}
+	}
+	approvedSource(t, "module", "keep", id)
+	if got := startWithStore(t, "codex", unavailable); !strings.Contains(got, "Private correction") {
+		t.Fatal(got)
+	}
+	if got := startWithStore(t, "claude", unavailable); strings.Contains(got, id) {
+		t.Fatal("widened access", got)
+	}
+}
+
 func TestModuleReviewRevisions(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "team")

@@ -85,7 +85,7 @@ func (m *Model) rows() []row {
 		threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat,
 		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
-		pendingPage,
+		pendingPage, excludedPage,
 		moduleUpdates,
 		moduleSharing,
 		moduleSkills,
@@ -393,7 +393,7 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 			modulesPage,
 			cataloguePage, pinnedSourcesPage,
 			moduleRecipients,
-			pendingPage,
+			pendingPage, excludedPage,
 			moduleUpdates,
 			moduleSharing,
 			moduleSkills,
@@ -518,7 +518,7 @@ func (m *Model) pageFooter() string {
 		threadsPage, threadMessages,
 		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
-		pendingPage,
+		pendingPage, excludedPage,
 		moduleUpdates,
 		moduleSharing,
 		moduleSkills,
@@ -645,7 +645,7 @@ func (m *Model) title() string {
 	case modulesPage,
 		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
-		pendingPage,
+		pendingPage, excludedPage,
 		moduleUpdates,
 		moduleSharing,
 		moduleSkills,
@@ -758,7 +758,7 @@ func (m *Model) header(p palette) string {
 		scope = m.binding.Project
 	case home, agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems,
 		healthPage, healthItems, healthReview,
-		modulesPage, moduleSkills, moduleRules, providerSync:
+		modulesPage, moduleSkills, moduleRules, excludedPage, providerSync:
 		scope = allProjects
 	case choose, confirm:
 		if m.page == choose && m.source == firstRun || m.page == confirm &&
@@ -816,6 +816,7 @@ func (m *Model) View() tea.View {
 			moduleOptions,
 			threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat,
 			modulesPage,
+			excludedPage,
 			moduleUpdates,
 			moduleSharing,
 			projectConnections,

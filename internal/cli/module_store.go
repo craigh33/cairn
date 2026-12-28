@@ -299,6 +299,7 @@ type ModuleInfo struct {
 	Status          string                 `json:"status"`
 	Memories        int                    `json:"memories"`
 	Pending         []string               `json:"pending,omitempty"`
+	Excluded        []string               `json:"excluded,omitempty"`
 	ReviewRevisions bool                   `json:"review_revisions,omitempty"`
 	Providers       []string               `json:"providers,omitempty"`
 	Skills          bool                   `json:"skills,omitempty"`
@@ -319,32 +320,39 @@ func (s *subscription) info() ModuleInfo {
 	case strings.HasPrefix(s.Plugin.Ref, "refs/tags/") || isPin(s.Plugin.Ref):
 		i.Status = "pinned"
 	}
-	if s.trusted {
-		i.ReviewRevisions = s.State.ReviewRevisions
-		i.Ref = s.Plugin.Ref
-		i.CanRollback = s.State.Previous != nil
-		i.Commit = s.State.Current.Commit
-		for id, v := range s.State.Current.Entries {
-			if s.State.Excluded[id] {
-				continue
-			}
-			switch v.Kind {
-			case models.Note:
-				i.Memories++
-			case models.Bundle:
-				i.SkillCount++
-			case models.Conditional, models.Guidance:
-				continue
-			}
+	if !s.trusted {
+		return i
+	}
+	i.ReviewRevisions = s.State.ReviewRevisions
+	i.Ref = s.Plugin.Ref
+	i.CanRollback = s.State.Previous != nil
+	i.Commit = s.State.Current.Commit
+	for id, excluded := range s.State.Excluded {
+		if excluded {
+			i.Excluded = append(i.Excluded, id)
 		}
-		if len(s.State.Pending) > 0 {
-			i.PendingBase = make(map[string]models.Kind, len(s.State.Pending))
-			for id := range s.State.Pending {
-				i.Pending = append(i.Pending, id)
-				i.PendingBase[id] = s.State.Current.Entries[id].Kind
-			}
-			slices.Sort(i.Pending)
+	}
+	slices.Sort(i.Excluded)
+	for id, v := range s.State.Current.Entries {
+		if s.State.Excluded[id] {
+			continue
 		}
+		switch v.Kind {
+		case models.Note:
+			i.Memories++
+		case models.Bundle:
+			i.SkillCount++
+		case models.Conditional, models.Guidance:
+			continue
+		}
+	}
+	if len(s.State.Pending) > 0 {
+		i.PendingBase = make(map[string]models.Kind, len(s.State.Pending))
+		for id := range s.State.Pending {
+			i.Pending = append(i.Pending, id)
+			i.PendingBase[id] = s.State.Current.Entries[id].Kind
+		}
+		slices.Sort(i.Pending)
 	}
 	return i
 }
@@ -370,6 +378,9 @@ func (i ModuleInfo) Summary() string {
 		to = "private"
 	}
 	text := fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
+	if len(i.Excluded) > 0 {
+		text += fmt.Sprintf(" · %d excluded", len(i.Excluded))
+	}
 	if i.Commit != "" && i.Memories > 0 {
 		if i.ReviewRevisions {
 			return text + " · Review each memory revision"

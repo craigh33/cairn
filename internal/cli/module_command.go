@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"strings"
@@ -26,6 +28,7 @@ const (
 	pauseModule     = "pause"
 	acceptEntry     = "accept"
 	excludeEntry    = "exclude"
+	includeEntry    = "include"
 	rollbackModule  = "rollback"
 	disableModule   = "disable"
 	enableModule    = "enable"
@@ -253,43 +256,67 @@ func (c ModuleChange) sharingReview(
 }
 
 func (c ModuleChange) entryReview(sub subscription, id string) (ModuleChange, error) {
-	n, ok := sub.State.Memory(id)
-	change, pending := sub.State.Pending[id]
-	switch c.Action {
-	case keepEntry, acceptEntry:
-		if !pending {
-			return c, errors.New("no pending change for this entry")
+	if c.Action == includeEntry {
+		if !sub.Choice.Enabled || !sub.State.Excluded[id] {
+			return c, errors.New("choose an excluded entry in an enabled module")
 		}
-		base := sub.State.Current.Entries[id]
-		labels := [2]string{"New entry", "Removed upstream"}
-		for i, entry := range []models.Entry{base.Entry, change.Entry} {
-			if entry.Kind == "" {
-				continue
-			}
-			labels[i] = fmt.Sprintf(
-				"%s r%d · %s/%s · %q · targets %q · activation %q",
-				entry.Kind, entry.Revision, entry.Source.Tool, entry.Source.Format,
-				path.Join(entry.Scope.Prefix(), entry.Scope.Directory), entry.Targets, entry.Activation,
+		c.detail = ""
+		saved := sub.State.Current.Entries[id]
+		_, deferred := sub.State.ExcludedChanges[id]
+		switch {
+		case deferred, saved.Kind == models.Bundle:
+			c.detail = "Return this entry to review. Delivery and installation stay off while a change is pending.\n"
+		case saved.Kind != models.Note:
+			c.detail = "Clear this exclusion. No selected entry is available. Check the source and your selection."
+		}
+		if saved.Kind == models.Note {
+			c.detail += fmt.Sprintf(
+				"Restore saved memory r%d · %s\n%s\nApproved agents may receive this memory. Existing filters still apply.",
+				saved.Revision,
+				saved.Scope.Prefix(),
+				cmp.Or(sub.State.Overrides[id], saved.Content),
 			)
 		}
-		c.detail = fmt.Sprintf("Base · %s\n%s\nMine\n%s\nIncoming · %s\n%s",
-			labels[0], base.Content, n.Content, labels[1], change.Content)
-		for _, file := range change.Files {
-			c.detail += fmt.Sprintf("\n%s · executable %t", file.Path, file.Executable)
-		}
-	case correctModule, copyModule, excludeEntry:
+		return c, nil
+	}
+	n, ok := sub.State.Memory(id)
+	if c.Action != keepEntry && c.Action != acceptEntry {
 		if !ok {
 			return c, errors.New("expected an existing memory")
 		}
 		c.detail = n.Content
-		if c.Action == correctModule {
+		switch c.Action {
+		case excludeEntry:
+			c.detail += "\nHide this memory from search and new sessions. Restore with cairn module include " + c.Key
+		case correctModule:
 			c.detail += "\nPrivate edit\n" + c.Text + "\nThe source stays unchanged. Approved agents may receive this correction."
-		}
-		if c.Action == copyModule {
+		case copyModule:
 			c.detail += "\nCreate an independent local note eligible for sharing."
+		default:
+			return c, errors.New("expected an entry operation")
 		}
-	default:
-		return c, errors.New("expected an entry operation")
+		return c, nil
+	}
+	change, pending := sub.State.Pending[id]
+	if !pending {
+		return c, errors.New("no pending change for this entry")
+	}
+	base := sub.State.Current.Entries[id]
+	labels := [2]string{"New entry", "Removed upstream"}
+	for i, entry := range []models.Entry{base.Entry, change.Entry} {
+		if entry.Kind == "" {
+			continue
+		}
+		labels[i] = fmt.Sprintf(
+			"%s r%d · %s/%s · %q · targets %q · activation %q",
+			entry.Kind, entry.Revision, entry.Source.Tool, entry.Source.Format,
+			path.Join(entry.Scope.Prefix(), entry.Scope.Directory), entry.Targets, entry.Activation,
+		)
+	}
+	c.detail = fmt.Sprintf("Base · %s\n%s\nMine\n%s\nIncoming · %s\n%s",
+		labels[0], base.Content, n.Content, labels[1], change.Content)
+	for _, file := range change.Files {
+		c.detail += fmt.Sprintf("\n%s · executable %t", file.Path, file.Executable)
 	}
 	return c, nil
 }
@@ -362,11 +389,9 @@ func (c ModuleChange) update(s *subscription) error {
 	case acceptEntry, keepEntry:
 		return s.State.Resolve(id, c.Action == acceptEntry)
 	case excludeEntry:
-		if s.State.Excluded == nil {
-			s.State.Excluded = map[string]bool{}
-		}
-		s.State.Excluded[id] = true
-		delete(s.State.Pending, id)
+		return s.State.Exclude(id)
+	case includeEntry:
+		return s.State.Include(id)
 	}
 	return nil
 }
@@ -447,15 +472,20 @@ func moduleCommand(open OpenStore) *cobra.Command {
 			}
 			return nil
 		}
+		var text strings.Builder
 		for _, i := range items {
-			if _, err = fmt.Fprintln(out, i.Summary(), i.Commit, strings.Join(i.Pending, ", ")); err != nil {
-				return exitError(report(cmd.ErrOrStderr(), err))
+			fmt.Fprintln(&text, i.Summary(), i.Commit, strings.Join(i.Pending, ", "))
+			for _, id := range i.Excluded {
+				fmt.Fprintf(&text, "  Excluded · %s/%s\n", i.Key, id)
 			}
+		}
+		if _, err = io.WriteString(out, text.String()); err != nil {
+			return exitError(report(cmd.ErrOrStderr(), err))
 		}
 		return nil
 	}
 	group.AddCommand(list)
-	for _, action := range []string{enableModule, disableModule, removeModule, shareModule, disableSkills, pauseModule, resumeModule, rollbackModule, acceptEntry, keepEntry, excludeEntry, correctModule, copyModule, reviewRevisions, autoUpdate} {
+	for _, action := range []string{enableModule, disableModule, removeModule, shareModule, disableSkills, pauseModule, resumeModule, rollbackModule, acceptEntry, keepEntry, excludeEntry, includeEntry, correctModule, copyModule, reviewRevisions, autoUpdate} {
 		group.AddCommand(moduleAction(open, action, &jsonOut))
 	}
 	return group

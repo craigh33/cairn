@@ -56,7 +56,7 @@ func (m *Model) rememberPage(next string) {
 		moduleRules,
 		moduleOptions,
 		cataloguePage, pinnedSourcesPage,
-		pendingPage,
+		pendingPage, excludedPage,
 		projectConnections,
 		projectRecognition,
 		handoffPage, handoffDraft,

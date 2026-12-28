@@ -132,6 +132,78 @@ func TestModuleStateReselect(t *testing.T) {
 	}
 }
 
+func TestModuleStateExclude(t *testing.T) {
+	t.Parallel()
+	original := service.ModuleEntry{Entry: models.Entry{ID: "one", Kind: models.Note, Revision: 1}, Content: "First"}
+	original.Scope.Project = "garden"
+	state := service.ModuleState{
+		Current: service.ModuleVersion{Entries: map[string]service.ModuleEntry{"one": original}},
+	}
+	state.Refresh(service.ModuleVersion{}, false)
+	if err := state.Exclude("one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := state.Memory("one"); ok || len(state.Pending) != 0 || state.Resolve("one", true) == nil {
+		t.Fatal("excluded entry became available", state)
+	}
+	state.Paused = true
+	if err := state.Reselect(service.ModuleVersion{}, models.ModuleSelection{Project: "garden"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Include("one"); err != nil {
+		t.Fatal(err)
+	}
+	if change, ok := state.Pending["one"]; !ok || change.Kind != "" {
+		t.Fatal("lost pending removal", state)
+	}
+}
+
+func TestModuleStateInclude(t *testing.T) {
+	t.Parallel()
+	original := service.ModuleEntry{Entry: models.Entry{ID: "one", Kind: models.Note, Revision: 1}, Content: "First"}
+	state := service.ModuleState{
+		Current:  service.ModuleVersion{Entries: map[string]service.ModuleEntry{"one": original}},
+		Excluded: map[string]bool{"one": true},
+	}
+	next := original
+	next.Content, next.Revision = "Second", 2
+	state.Refresh(service.ModuleVersion{Entries: map[string]service.ModuleEntry{"one": next}}, false)
+	if err := state.Include("one"); err != nil {
+		t.Fatal(err)
+	}
+	note, ok := state.Memory("one")
+	if !ok || note.Content != "First" || state.Pending["one"].Content != "Second" {
+		t.Fatal("lost the accepted note or pending change", state)
+	}
+}
+
+func TestModuleStateIncludeSkill(t *testing.T) {
+	t.Parallel()
+	skill := service.ModuleEntry{Entry: models.Entry{ID: "check", Kind: models.Bundle, Revision: 1}}
+	initial := service.ModuleVersion{Entries: map[string]service.ModuleEntry{"check": skill}}
+	state := service.ModuleState{Current: initial}
+	state.Refresh(service.ModuleVersion{Entries: map[string]service.ModuleEntry{}}, false)
+	if err := state.Resolve("check", true); err != nil {
+		t.Fatal(err)
+	}
+	state.Refresh(initial, false)
+	if err := state.Resolve("check", false); err != nil {
+		t.Fatal(err)
+	}
+	if state.Previous == nil || len(state.Previous.Entries) != 0 {
+		t.Fatal("rejecting a new skill left an earlier installation available for rollback")
+	}
+	state.Current = initial
+	state.ExcludedChanges = nil
+	if err := state.Include("check"); err != nil {
+		t.Fatal(err)
+	}
+	state.Refresh(initial, false)
+	if len(state.Current.Entries) != 0 || state.Pending["check"].Kind != models.Bundle {
+		t.Fatal("installed a hidden skill without review", state)
+	}
+}
+
 func TestModuleStateSkillUpdates(t *testing.T) {
 	t.Parallel()
 	const header = "---\nname: check\ndescription: Check migrations\n"
