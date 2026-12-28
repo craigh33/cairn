@@ -116,6 +116,19 @@ func TestConnections(t *testing.T) {
 	}
 }
 
+func TestPrepareConnectionsNone(t *testing.T) {
+	privateHome(t)
+	runProject(t, 0, "sync", "--to", "none")
+	if prefs := checkSyncProviders(t); prefs.Portable.Providers != nil {
+		t.Fatal("preview completed setup")
+	}
+	runProject(t, 0, "sync", "--to", "none", "--apply")
+	prefs := checkSyncProviders(t)
+	if prefs.Portable.Providers == nil || len(prefs.Enabled()) != 0 || prefs.Portable.ImportsClaudeTopics() {
+		t.Fatal("did not remember the standalone library")
+	}
+}
+
 func TestPrepareConnections(t *testing.T) {
 	home := privateHome(t)
 	const topic = ".claude/projects/garden/memory/style.md"
