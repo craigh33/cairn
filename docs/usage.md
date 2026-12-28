@@ -220,6 +220,8 @@ If an update stops between saving a revision and approving its local copy, the a
 
 To remove a recipient, open the module’s **Sharing** page, deselect the agent and choose **Review**. Use **Skills → Stop including skills** to withdraw managed skills while keeping memory delivery. Both changes work during a database outage without contacting the source. Existing sessions may keep earlier context. Check edited skill files manually. A shared skill directory requires approval from every reader.
 
+If a skill shows **Name already in use**, check the [skill directories](architecture/catalogue.md#optional-skill-delivery) that share a reader. Cairn leaves existing copies in place and skips competing installations. Stop including skills from one module or move your personal copy, then run `cairn sync`. Approved memories continue to sync.
+
 ```sh
 cairn module share team/style --to codex
 cairn module share team/style --to none

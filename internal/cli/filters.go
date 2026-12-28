@@ -288,7 +288,7 @@ func (a *providerAccess) previewSkills(
 		}
 		defer db.DB.Close()
 	}
-	s := moduleSkills{access: *a}
+	s := moduleSkills{access: *a, preview: true}
 	s.access.Filters = map[string]service.DeliveryFilter{}
 	maps.Copy(s.access.Filters, a.Filters)
 	s.access.Filters[tool] = filter
