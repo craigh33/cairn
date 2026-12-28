@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +21,7 @@ import (
 )
 
 const (
+	darwin         = "darwin"
 	label          = "io.github.craigh33.cairn.sync"
 	timer          = "cairn-sync.timer"
 	installTimeout = 20 * time.Second
@@ -40,16 +43,42 @@ func Register(ctx context.Context, enabled bool) error {
 	if runtime.GOOS == "windows" {
 		return windowsTask(ctx, home, bin, enabled)
 	}
+	// Use Homebrew’s formula link so the timer survives removal of the old keg.
+	resolved, err := filepath.EvalSymlinks(bin)
+	switch {
+	case !enabled && errors.Is(err, os.ErrNotExist):
+		// An upgrade can remove the running executable while the menu is open.
+		resolved = bin
+	case err != nil:
+		return errors.New("cannot resolve the installed Cairn command")
+	}
+	keg := filepath.Dir(filepath.Dir(resolved))
+	formula := filepath.Base(filepath.Dir(keg))
+	cellar := filepath.Dir(filepath.Dir(keg))
+	var previous string
+	if filepath.Base(cellar) == "Cellar" && slices.Contains([]string{"cairn", "cairn-rc"}, formula) &&
+		resolved == filepath.Join(keg, "bin", "cairn") {
+		prefix := filepath.Dir(cellar)
+		bin = filepath.Join(prefix, "opt", formula, "bin", "cairn")
+		if target, e := filepath.EvalSymlinks(bin); enabled && (e != nil || target != resolved) {
+			return errors.New("check the Homebrew opt link for this formula before enabling the schedule")
+		}
+		previous = "/Cellar/" + formula + "/[0-9][a-zA-Z0-9_.+-]*/bin/cairn"
+		if linked, e := filepath.EvalSymlinks(filepath.Join(prefix, "bin", "cairn")); e == nil && linked == resolved {
+			previous += "|/bin/cairn"
+		}
+	}
 	files, err := Units(runtime.GOOS, bin)
 	if err != nil {
 		return err
 	}
-	if err = checkFiles(home, files, enabled); err != nil {
+	if err = checkFiles(ctx, home, files, enabled, formula, previous); err != nil {
 		return err
 	}
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case darwin:
 		err = launchAgent(ctx, filepath.Join(home, files[0].Path), enabled)
-	} else {
+	default:
 		err = systemTimer(ctx, enabled)
 	}
 	if err != nil {
@@ -67,7 +96,7 @@ func Units(platform, bin string) ([]models.File, error) {
 		return nil, errors.New("invalid schedule executable")
 	}
 	switch platform {
-	case "darwin":
+	case darwin:
 		var escaped bytes.Buffer
 		if err := xml.EscapeText(&escaped, []byte(bin)); err != nil {
 			return nil, err
@@ -95,20 +124,60 @@ func Units(platform, bin string) ([]models.File, error) {
 	}
 }
 
-func checkFiles(home string, files []models.File, enabled bool) error {
+func checkFiles(
+	ctx context.Context,
+	home string,
+	files []models.File,
+	enabled bool,
+	formula, previous string,
+) error {
+	var legacy *regexp.Regexp
+	if previous != "" {
+		// Only the executable path may differ from a previously generated job.
+		current := "/opt/" + formula + "/bin/cairn"
+		data := string(files[0].Data)
+		pos := strings.LastIndex(data, current)
+		prefix := regexp.QuoteMeta(data[:pos])
+		suffix := regexp.QuoteMeta(data[pos+len(current):])
+		legacy = regexp.MustCompile(`\A` + prefix + "(?:" + previous + ")" + suffix + `\z`)
+	}
 	plan := filesystem.NewPlan(home)
-	for _, f := range files {
+	for i, f := range files {
 		raw, ok, err := plan.Read(f.Path)
-		if err != nil || (ok && !bytes.Equal(raw, f.Data)) {
+		changed := ok && !bytes.Equal(raw, f.Data)
+		if err != nil || changed && (i != 0 || legacy == nil || !legacy.Match(raw)) {
 			return errors.New("custom or changed schedule file, review it before continuing")
 		}
-		if enabled && !ok {
-			if err = plan.Add(f, nil); err != nil {
-				return err
-			}
+		if !enabled {
+			files[i].Data = raw
+			continue
+		}
+		if err = plan.Add(f, raw); err != nil {
+			return err
 		}
 	}
-	return plan.Apply("")
+	job := files[0]
+	prior, replace := plan.Baseline(job.Path)
+	if !replace {
+		return plan.Apply("")
+	}
+	backup, err := os.MkdirTemp("", "cairn-timer-*")
+	if err != nil {
+		return errors.New("cannot prepare the schedule upgrade")
+	}
+	defer os.RemoveAll(backup)
+	if err = plan.Apply(backup); err != nil || runtime.GOOS != darwin {
+		return err
+	}
+	if err = launchAgent(ctx, filepath.Join(home, job.Path), false); err == nil {
+		return nil
+	}
+	// Keep the on-disk job in sync with the running agent so retry reloads it.
+	restore := filesystem.NewPlan(home)
+	if e := restore.Add(models.File{Path: job.Path, Data: prior}, job.Data); e != nil {
+		return errors.Join(err, e)
+	}
+	return errors.Join(err, restore.Apply(backup))
 }
 
 func removeFiles(home string, files []models.File) error {

@@ -211,6 +211,8 @@ cairn schedule disable
 
 Choose a whole number of minutes from `1m` through `24h`. The per-user LaunchAgent on macOS, systemd user timer on Linux or scheduled task on Windows checks once per minute while available. The timer runs the installed executable with `schedule tick`. Use persistent machine settings and noninteractive Git access because login jobs may lack your shell environment.
 
+With Homebrew, the timer follows the installed formula’s `opt` link across upgrades. If a previous timer stopped after an upgrade, run `cairn schedule enable --every 15m` with your preferred interval. This resumes the schedule and replaces a matching older Cairn job. Custom jobs stay untouched. Before switching between `cairn` and `cairn-rc`, run `cairn schedule disable` and enable it again after the switch.
+
 Status shows the last attempt, last success, pending review count and next attempt. Changes include accepted module updates and retired memories. Pending reviews include edited skills that Cairn cannot safely replace.
 
 With background sync active, **Needs retry** schedules another attempt after 1, 2, 4, 8 and then 16 minutes, capped at the selected interval. Each attempt reads the current selections and approvals. **Refresh already running** leaves the active run and its history alone.
