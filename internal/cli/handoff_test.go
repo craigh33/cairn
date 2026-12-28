@@ -197,6 +197,125 @@ func TestHandoffReview(t *testing.T) {
 	runProject(t, 0, "agent", "clear-handoff", renewed.Review)
 }
 
+func TestHandoffTarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git stub")
+	}
+	home, main := projectHome(t)
+	repo := filepath.Join(home, "linked")
+	sourceGit(t, main, "worktree", "add", "-b", "feature", repo)
+	t.Chdir(repo)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	ctx := t.Context()
+	before, err := cli.ReadHandoff(ctx, switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "wrap-up", before.Review, "Keep this step")
+	sourceGit(t, repo, "branch", "other")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", git)
+	bin := t.TempDir()
+	t.Setenv("PROBES", filepath.Join(bin, "probes"))
+	const script = `#!/bin/sh
+case "$*" in
+  *ls-files*)
+    if [ "$CHECK" = switch ]; then
+      "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1
+    elif [ "$CHECK" = grant ] || [ "$CHECK" = slow ]; then
+      : > "$PROBES.$CHECK"
+    fi ;;
+  *--absolute-git-dir*)
+    if [ "$CHECK" = grant ] && [ -f "$PROBES.grant" ]; then
+      printf x >> "$PROBES.grant"
+      if [ "$(cat "$PROBES.grant")" = xx ]; then
+        "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1
+      fi
+    elif [ "$CHECK" = slow ] && [ -f "$PROBES.slow" ]; then
+      sleep 0.35
+    fi ;;
+  *--git-common-dir*)
+    if [ "$CHECK" = reflog ] && [ "$(cat "$PROBES")" = xxx ]; then
+      "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1
+    fi ;;
+  *symbolic-ref*)
+    printf x >> "$PROBES"
+    case "$CHECK:$(cat "$PROBES")" in
+      once:x|startup:x|timeout:xx*) exec sleep 10 ;;
+      edit:xx) echo changed > task.md ;;
+      late:xxx) echo changed > task.md; exec sleep 10 ;;
+      slow:xxx) sleep 0.55 ;;
+    esac ;;
+esac
+exec "$REAL_GIT" "$@"
+`
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", bin+":"+path)
+	t.Setenv("CHECK", "once")
+	view, err := cli.ReadHandoff(ctx, switchStore)
+	if err != nil || view.Text != "Keep this step" {
+		t.Fatal("transient branch timeout", err)
+	}
+	t.Setenv("CHECK", "timeout")
+	write(t, bin, "probes", "")
+	if _, err = cli.ReadHandoff(
+		ctx,
+		switchStore,
+	); err == nil ||
+		!strings.Contains(err.Error(), "branch check timed out") {
+		t.Fatal("expected a timeout on final verification", err)
+	}
+	t.Setenv("CHECK", "startup")
+	write(t, bin, "probes", "")
+	if got := runProject(t, 0, "agent", "session-start", "codex"); strings.Contains(got, "handoff") {
+		t.Fatal("offered an unverified handoff")
+	}
+	if probes, readErr := os.ReadFile(os.Getenv("PROBES")); readErr != nil || string(probes) != "x" {
+		t.Fatal("startup retried the branch check", readErr)
+	}
+	for _, check := range []string{"edit", "late"} {
+		t.Setenv("CHECK", check)
+		write(t, bin, "probes", "")
+		runProject(t, 1, "agent", "clear-handoff", view.Review)
+		if err = os.Remove(filepath.Join(repo, "task.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		check string
+		args  []string
+	}{
+		{"switch", []string{"agent", "wrap-up", view.Review, "Wrong branch"}},
+		{"grant", []string{"agent", "clear-handoff", view.Review}},
+		{"reflog", []string{"agent", "clear-handoff", view.Review}},
+	} {
+		write(t, bin, "probes", "")
+		t.Setenv("CHECK", tc.check)
+		t.Setenv("PATH", bin+":"+path)
+		runProject(t, 1, tc.args...)
+		t.Setenv("PATH", path)
+		if sourceGit(t, repo, "branch", "--show-current") != "other" {
+			t.Fatal("expected a branch switch during", tc.check)
+		}
+		sourceGit(t, repo, "checkout", "feature")
+	}
+	saved, err := cli.ReadHandoff(ctx, switchStore)
+	if err != nil || saved.Text != view.Text || saved.Revision != view.Revision {
+		t.Fatal("changed the reviewed handoff", err)
+	}
+	t.Setenv("PATH", bin+":"+path)
+	t.Setenv("CHECK", "slow")
+	write(t, bin, "probes", "")
+	runProject(t, 0, "agent", "clear-handoff", saved.Review)
+}
+
 func TestHandoffTree(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX Git stub")

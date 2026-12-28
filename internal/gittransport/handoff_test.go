@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/gittransport"
@@ -35,6 +37,33 @@ func TestCurrentHead(t *testing.T) {
 	}
 }
 
+func TestCurrentHeadSwitch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git stub")
+	}
+	dir := checkout(t)
+	git(t, dir, "branch", "other")
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", realGit)
+	bin := t.TempDir()
+	const script = `#!/bin/sh
+case "$*" in
+  *for-each-ref*) "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1 ;;
+esac
+exec "$REAL_GIT" "$@"
+`
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if _, err = gittransport.CurrentHead(t.Context(), dir); !errors.Is(err, gittransport.ErrNoBranch) {
+		t.Fatal("accepted a branch that is no longer checked out", err)
+	}
+}
+
 func TestBranchBirth(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -44,35 +73,35 @@ func TestBranchBirth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	birth := head.BranchBirth(ctx, dir)
+	birth := head.Birth
 	if birth == "" {
 		t.Skip("no branch log creation time available")
 	}
 	git(t, dir, "checkout", "main")
 	linked := filepath.Join(t.TempDir(), "linked")
 	git(t, dir, "worktree", "add", linked, "feature/docs")
-	if head.BranchBirth(ctx, linked) != birth {
+	if other, err := gittransport.CurrentHead(ctx, linked); err != nil || other != head {
 		t.Fatal("linked worktree lost the common branch log")
 	}
 	git(t, dir, "worktree", "remove", linked)
 	git(t, dir, "checkout", "feature/docs")
 	git(t, dir, "commit", "--allow-empty", "-m", "next")
 	git(t, dir, "pack-refs", "--all")
-	if head.BranchBirth(ctx, dir) != birth {
+	if next, err := gittransport.CurrentHead(ctx, dir); err != nil || next.Birth != birth {
 		t.Fatal("lost the original branch during regular updates")
 	}
 	git(t, dir, "checkout", "main")
 	git(t, dir, "branch", "-D", "feature/docs")
 	git(t, dir, "checkout", "-b", "feature/docs")
 	recreated, err := gittransport.CurrentHead(ctx, dir)
-	if err != nil || recreated != head || recreated.BranchBirth(ctx, dir) == birth {
+	if err != nil || recreated.Ref != head.Ref || recreated.Commit != head.Commit || recreated.Birth == birth {
 		t.Fatal("missed recreation at the original commit", err)
 	}
 	log := filepath.Join(dir, ".git", "logs", "refs", "heads", "feature", "docs")
 	if err = os.WriteFile(log, []byte("partial"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if head.BranchBirth(ctx, dir) != "" {
+	if partial, err := gittransport.CurrentHead(ctx, dir); err != nil || partial.Birth != "" {
 		t.Fatal("accepted incomplete branch evidence")
 	}
 }

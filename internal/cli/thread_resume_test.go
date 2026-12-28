@@ -176,7 +176,7 @@ func TestTransferScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if head.BranchBirth(ctx, repo) == "" {
+	if head.Birth == "" {
 		t.Skip("no branch log creation time available")
 	}
 	selection := cli.ThreadResumeOptions{ID: thread.ID, To: "claude", Turns: []int{1, 4}, Anchor: 4, Question: "Next?"}
