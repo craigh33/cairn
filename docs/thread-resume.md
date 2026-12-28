@@ -61,6 +61,10 @@ Inspect the saved turns with `cairn thread show ID`. To return to Codex, choose 
 
 ## Privacy and recovery
 
-Cairn checks the project, checkout, branch, commit, agent, database and saved discussion again before use. Disconnecting invalidates existing transfer approvals, even if you reconnect the same checkout. After changes, request a fresh preview. The local terminal and anyone who can run commands as you can see a private review. Startup, ordinary memory searches and Git sync do not include it.
+Cairn checks the project, checkout, branch, commit, agent, database and saved discussion again before use. Disconnecting invalidates existing transfer approvals, even if you reconnect the same checkout.
+
+After deleting and recreating a branch, preview the copy or reply again. Where Git and the filesystem expose the creation of the branch’s reflog, Cairn rejects the previous approval even at the same commit. Without that evidence, it cannot distinguish two branches with the same name and commit.
+
+The local terminal and anyone who can run commands as you can see a private review. Startup, ordinary memory searches and Git sync do not include it.
 
 Use `cairn thread redact ID --turns 5-6` or `cairn thread delete ID` to review local removal. These actions cannot erase clipboard history, terminal scrollback, exported files, backups or copies already sent to a client.
