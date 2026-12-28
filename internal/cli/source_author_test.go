@@ -3,6 +3,7 @@ package cli_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -196,7 +197,7 @@ func TestSourceAuthorCommands(t *testing.T) {
 	runProject(t, 0, append(args, "--approve", draft.Approval)...)
 	report := runProject(t, 0, "source", "check", dir, "--repo", "acme/team")
 	if !strings.Contains(report, "memories 1 · skills 1") ||
-		!strings.Contains(report, "cairn source add acme/team --as team --module migration") ||
+		!strings.Contains(report, "cairn source add acme/team --as team --module migration\n") ||
 		strings.Contains(report, "Add columns first") {
 		t.Fatal(report)
 	}
@@ -247,7 +248,7 @@ func TestSourceCheckExample(t *testing.T) {
 	_, rest, ok := strings.Cut(report, "cairn source add ")
 	command, _, _ := strings.Cut(rest, "\n")
 	if !ok || !strings.Contains(command, "--module onboarding,go-standards,review-skills") ||
-		!strings.Contains(command, "--skills") {
+		!strings.Contains(command, "--skills") || strings.Contains(command, "--to") {
 		t.Fatal(report)
 	}
 	args := append([]string{"source", "add"}, strings.Fields(command)...)
@@ -257,5 +258,55 @@ func TestSourceCheckExample(t *testing.T) {
 	if !json.Valid([]byte(result)) || !strings.Contains(result, "decision.md") ||
 		strings.Contains(result, "sanitised") {
 		t.Fatal(result)
+	}
+}
+
+func TestSourceCheckPin(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	dir := t.TempDir()
+	if err := os.CopyFS(filepath.Join(dir, "team"), os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	sourceGit(t, dir, "init", "--template=", "-b", "main")
+	sourceGit(t, dir, "add", "team")
+	sourceGit(t, dir, "commit", "-m", "initial")
+	home := privateHome(t)
+	t.Chdir(dir)
+	ref := sourceGit(t, dir, "rev-parse", "HEAD")
+	report := execute(t, testStore, 0, "source", "check", ".", "--ref", ref, "--path", "team")
+	const add = "source add ./ --as team --module onboarding,go-standards,review-skills --ref "
+	command := add + ref + " --path team --skills"
+	if !strings.Contains(report, "cairn "+command+"\n") {
+		t.Fatal(report)
+	}
+	approvedSource(t, strings.Fields(command)...)
+	approvedSource(t, "source", "add", "./", "--as", "team", "--module", "onboarding", "--to", "codex")
+	approvedSource(t, "module", "disable-skills", "team/review-skills")
+
+	sourceGit(t, dir, "commit", "--allow-empty", "-m", "new pin")
+	ref = sourceGit(t, dir, "rev-parse", "HEAD")
+	report = execute(t, testStore, 0, "source", "check", ".", "--ref", ref, "--path", "team")
+	command = add + ref + " --path team"
+	if !strings.Contains(report, "cairn "+command+"\n") {
+		t.Fatal(report)
+	}
+	approvedSource(t, strings.Fields(command)...)
+	raw, err := os.ReadFile(filepath.Join(home, ".cairn/cairn.json"))
+	var m models.Manifest
+	if err != nil || json.Unmarshal(raw, &m) != nil || len(m.Plugins) != 1 || m.Plugins[0].Ref != ref ||
+		len(m.Plugins[0].Modules) != 3 {
+		t.Fatal(string(raw), err)
+	}
+	for _, module := range m.Plugins[0].Modules {
+		want := ""
+		if module.ID == "onboarding" {
+			want = "codex"
+		}
+		wantSkills := module.ID != "review-skills"
+		if module.Skills != wantSkills || strings.Join(module.Providers, ",") != want {
+			t.Fatal(module)
+		}
 	}
 }

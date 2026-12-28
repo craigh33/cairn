@@ -25,6 +25,10 @@ Copy the [one-note starter](../examples/source/README.md) to a separate reposito
 
 Use `cairn source check . --json` on the files you intend to publish. A passing check only describes the files checked. Inspect wording, selectors, scripts and references yourself. Commit the reviewed version, copy its full ID from `git rev-parse HEAD` and try the instructions from a fresh home before sharing. A link or badge carries no approval.
 
+Generate setup commands with `cairn source check . --repo OWNER/REPO --ref "$(git rev-parse HEAD)"` from a clean checkout. New subscriptions start private. A catalogue with a skills-only module gets separate examples for subscribing and updating a pin.
+
+For an update, list exactly the modules already subscribed under that alias. Include a skills-only module even if you stopped sharing its skills. Updating the pin keeps them disabled. Review changes to agents or skills separately.
+
 ### README template
 
 Replace the example fields and commands before publishing. Point the reviewed revision at a commit that already contains the content. A later documentation commit can name it without changing that content.

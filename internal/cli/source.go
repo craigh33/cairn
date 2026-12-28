@@ -252,10 +252,17 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 		}
 		c := p.selection(m.ID)
 		version := service.SelectModule(p.Commit, m.Entries, c)
+		eligible := len(version.Entries)
+		if p.PreviousPin != "" && !c.Skills {
+			// Verify selected IDs without restoring withdrawn skills to the subscription.
+			check := c
+			check.Skills = true
+			eligible = len(service.SelectModule(p.Commit, m.Entries, check).Entries)
+		}
 		incompletePin := isPin(plugin.Ref) &&
-			(len(m.Warnings) > 0 || len(c.Entries) > 0 && len(version.Entries) != len(c.Entries))
+			(len(m.Warnings) > 0 || len(c.Entries) > 0 && eligible != len(c.Entries))
 		switch {
-		case p.Saved[m.ID].Skills && !c.Skills && (len(version.Entries) == 0 || incompletePin):
+		case p.Saved[m.ID].Skills && !c.Skills && (eligible == 0 || incompletePin):
 			return fmt.Errorf(
 				"cannot keep this selection without skills, use cairn module disable-skills %s/%s",
 				p.Alias,
@@ -263,7 +270,7 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 			)
 		case incompletePin:
 			return errors.New("pinned source is incomplete or restricted, review its declaration")
-		case len(version.Entries) == 0:
+		case eligible == 0:
 			return fmt.Errorf("no eligible selected entries in %s (skill bundles require approval)", m.ID)
 		}
 		p.Warnings = append(p.Warnings, m.Warnings...)

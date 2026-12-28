@@ -566,29 +566,38 @@ func (o sourceAuthor) snippet(b *strings.Builder, list []authorInventory) error 
 		fmt.Fprintf(b, "%s · %q\n", field.label, field.value)
 	}
 	var ids []string
-	audience := "claude,codex"
+	skillFlag := ""
 	for _, item := range list {
-		if item.Memories+item.Skills > 0 {
-			ids = append(ids, item.ID)
+		switch {
+		case item.Memories+item.Skills == 0:
+			continue
+		case item.Memories == 0:
+			skillFlag = " --skills"
 		}
-		if item.Skills > 0 && item.Memories == 0 {
-			audience = "claude,cursor --skills"
-		}
+		ids = append(ids, item.ID)
 	}
 	if len(ids) == 0 {
 		b.WriteString("Add at least one memory or skill before sharing.\n")
 		return nil
 	}
-	fmt.Fprintf(b, "cairn source add %s --as team --module %s --to %s", repo, strings.Join(ids, ","), audience)
+	add := fmt.Sprintf("cairn source add %s --as team --module %s", repo, strings.Join(ids, ","))
 	if o.ref != "" {
-		fmt.Fprint(b, " --ref "+o.ref)
+		add += " --ref " + o.ref
 	}
 	if o.subdir != "" {
-		fmt.Fprint(b, " --path "+o.subdir)
+		add += " --path " + o.subdir
 	}
-	fmt.Fprintf(b, "\ncairn module disable team/%s\ncairn module enable team/%s\n", ids[0], ids[0])
+	fmt.Fprintln(b, add+skillFlag)
+	if skillFlag != "" && isPin(o.ref) {
+		fmt.Fprintln(b, "Update an existing pin for these modules and keep access unchanged")
+		fmt.Fprintln(b, add)
+	}
+	fmt.Fprintf(b, "cairn module disable team/%s\ncairn module enable team/%s\n", ids[0], ids[0])
 	b.WriteString(
-		"Review the preview and repeat the add command with --approve CODE. Check permissions before enabling skills. Git readers can see every file and its history. Keep private dotfiles in a different repository.\n",
+		"New subscriptions start private. Review the selection and skill permissions before repeating a command with --approve CODE.\n" +
+			"Connect agents in Agents → Manage sharing. Choose recipients in each module's Sharing menu.\n" +
+			"Skills need approval for every client that reads the installation directory.\n" +
+			"Git readers can see every file and its history. Keep private dotfiles in a different repository.\n",
 	)
 	return nil
 }
