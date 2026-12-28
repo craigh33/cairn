@@ -614,6 +614,8 @@ For a manual excerpt append `--from codex --file decision.md` to each command, s
 3. Press **Enter**. Give a local directory separate from your dotfiles, a module ID such as `onboarding` and an optional licence for the README example. Reuse an ID to update that module. Unselected entries already in it stay in place.
 4. Review the files, scripts, sources and sharing rights. Press **Esc** to cancel or **y** to write locally. For a Git repository, review the diff and commit the module before trying the subscriber command. You decide who can read the repository and when to push. Anyone with access can read every file and the Git history.
 
+The generated README example starts new subscriptions with no agents selected. Subscribers can [choose recipients per module](#follow-a-shared-module). To share an exact commit, [generate a pinned example](community.md#publish-your-own) after committing.
+
 For Markdown files, edits or removals, see [catalogue commands](architecture/catalogue.md#publish-a-decision). Removing a file leaves past commits and existing copies intact.
 
 ## Share a memory
