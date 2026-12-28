@@ -415,6 +415,38 @@ func TestSourceAdd(t *testing.T) {
 	}
 }
 
+func TestSourcePinDisabledSkills(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	dir := filepath.Join(t.TempDir(), "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	sourceGit(t, dir, "init", "--template=", "-b", "main")
+	sourceGit(t, dir, "add", ".")
+	sourceGit(t, dir, "commit", "-m", "initial")
+	before := sourceGit(t, dir, "rev-parse", "HEAD")
+	sourceGit(t, dir, "commit", "--allow-empty", "-m", "next")
+	after := sourceGit(t, dir, "rev-parse", "HEAD")
+	privateHome(t)
+	add := []string{"source", "add", dir, "--as", "team", "--module", "review-skills", "--ref"}
+	execute(t, testStore, 1, append(add, before)...)
+	approvedSource(t, append(add, before, "--skills", "--entry", "review-pr")...)
+	approvedSource(t, "module", "disable-skills", "team/review-skills")
+	var plan cli.SourcePlan
+	raw := execute(t, testStore, 0, append(add, after, "--json")...)
+	if err := json.Unmarshal([]byte(raw), &plan); err != nil || len(plan.Selected) != 1 ||
+		plan.Selected[0].Skills || plan.Selected[0].SkillCount != 0 || len(plan.Selected[0].Pending) > 0 {
+		t.Fatal(raw, err)
+	}
+	approvedSource(t, append(add, after)...)
+	write(t, dir, "modules/review-skills/cairn.json", `{"version":1,"entries":[]}`)
+	sourceGit(t, dir, "commit", "-am", "remove selected skill")
+	missing := sourceGit(t, dir, "rev-parse", "HEAD")
+	execute(t, testStore, 1, append(add, missing)...)
+}
+
 func TestSourceSelection(t *testing.T) {
 	for _, change := range []string{"narrow", "alias", "invalid"} {
 		t.Run(change, func(t *testing.T) {
