@@ -88,6 +88,52 @@ func TestRestore(t *testing.T) {
 	}
 }
 
+func TestPublishAddress(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX stand-in SSH client")
+	}
+	b := remote(t, true)
+	git(t, b.Remote, "branch", b.Branch, b.Base)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FIXTURE_REMOTE", b.Remote)
+	if err := os.WriteFile(filepath.Join(home, "ssh"), []byte(backupSSH), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.Remote = "git@example.invalid:fixture/dotfiles.git"
+	files := backup.Inventory{Files: []models.File{{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}}}
+	config := filepath.Join(home, ".gitconfig")
+	const prefix = `[url "git@example.invalid:private/"]
+`
+	const rewrite = prefix + "pushInsteadOf = git@example.invalid:fixture/\n"
+	for _, review := range []bool{false, true} {
+		b.Review = review
+		if err := os.WriteFile(config, []byte(prefix+"insteadOf = git@example.invalid:other/\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := backup.Preview(t.Context(), b, files)
+		if err != nil {
+			t.Fatal("unrelated rewrite", err)
+		}
+		_, err = backup.Publish(t.Context(), b, files, p.Approval, false, func() error {
+			return os.WriteFile(config, []byte(rewrite), 0o600)
+		})
+		if err == nil || !strings.Contains(err.Error(), "Git URL") {
+			t.Fatal("ignored a changed push destination", err)
+		}
+		if _, err = backup.Preview(t.Context(), b, files); err == nil || !strings.Contains(err.Error(), "Git URL") ||
+			strings.Contains(err.Error(), "private") {
+			t.Fatal("preview accepted a changed destination or disclosed it", err)
+		}
+	}
+	calls, err := os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil || strings.Contains(string(calls), "write") {
+		t.Fatal("attempted a push to the rewritten destination", err)
+	}
+}
+
 func TestPublishConcurrent(t *testing.T) {
 	t.Parallel()
 	b := remote(t, true)

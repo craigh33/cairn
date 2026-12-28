@@ -75,6 +75,18 @@ func TestBinding(t *testing.T) {
 	}
 }
 
+const backupSSH = `#!/bin/sh
+case "$*" in
+  *git-upload-pack*)
+    if test -n "$FIXTURE_REWRITE"; then printf '%s' "$FIXTURE_REWRITE" > "$HOME/.gitconfig"; fi
+    echo read >> "$HOME/calls"
+    exec git-upload-pack "$FIXTURE_REMOTE" ;;
+  *git-receive-pack*) echo write >> "$HOME/calls"; exit 1 ;;
+  *" -G "*) exit 0 ;;
+  *) exit 1 ;;
+esac
+`
+
 func TestReviewAddress(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX stand-in SSH client")
@@ -86,18 +98,7 @@ func TestReviewAddress(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FIXTURE_REMOTE", b.Remote)
-	const ssh = `#!/bin/sh
-case "$*" in
-  *git-upload-pack*)
-    if test -n "$FIXTURE_REWRITE"; then printf '%s' "$FIXTURE_REWRITE" > "$HOME/.gitconfig"; fi
-    echo read >> "$HOME/calls"
-    exec git-upload-pack "$FIXTURE_REMOTE" ;;
-  *git-receive-pack*) echo write >> "$HOME/calls"; exit 1 ;;
-  *" -G "*) exit 0 ;;
-  *) exit 1 ;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(home, "ssh"), []byte(ssh), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "ssh"), []byte(backupSSH), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	b.Review = true
@@ -139,24 +140,6 @@ esac
 	calls, err := os.ReadFile(filepath.Join(home, "calls"))
 	if err != nil || string(calls) != "read\nread\nread\n" {
 		t.Fatal("expected only the lookups before the rewrites", err)
-	}
-	t.Setenv("FIXTURE_REWRITE", "")
-	if err := os.WriteFile(config, []byte(prefix+"insteadOf = git@example.invalid:other/\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	p, err := backup.Preview(t.Context(), b, files)
-	if err != nil {
-		t.Fatal("unrelated rewrite", err)
-	}
-	_, err = backup.Publish(t.Context(), b, files, p.Approval, false, func() error {
-		return os.WriteFile(config, []byte(rewrite), 0o600)
-	})
-	if err == nil || !strings.Contains(err.Error(), "Git URL") {
-		t.Fatal("ignored a changed push destination", err)
-	}
-	calls, err = os.ReadFile(filepath.Join(home, "calls"))
-	if err != nil || strings.Contains(string(calls), "write") {
-		t.Fatal("attempted a push to the rewritten destination", err)
 	}
 }
 
