@@ -53,6 +53,9 @@ func (e *Exchange) Includes(ctx context.Context, commit string) bool {
 		return false
 	}
 	g := e.repo
+	if err := g.reviewAddress(ctx); err != nil {
+		return false
+	}
 	if _, err := g.git(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules",
 		"--no-auto-maintenance", "--unshallow", "--", g.address, heads+g.binding.Branch); err != nil {
 		return false
