@@ -166,6 +166,15 @@ func TestStartSync(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, ".cairn", "projects")); !os.IsNotExist(err) {
 		t.Fatal("published private import", err)
 	}
+	s.complete(s.model.Init())
+	s.show("All memories")
+	s.press('g')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Stop delivery and new copies?")
+	s.complete(s.press('y'))
+	s.show("Automatic copies off")
+	s.complete(s.model.Init())
+	s.show("All memories")
 }
 
 func TestAutoChooseBeforeSync(t *testing.T) {

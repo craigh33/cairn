@@ -194,6 +194,8 @@ cairn sync --to local
 cairn sync --to local --apply
 ```
 
+To stop automatic copies, run `cairn sync --to none --apply`. Your existing copies stay in place. Cairn remembers the choice and opens your library the next time you start it.
+
 ## Follow a shared module
 
 Open **Add source** and enter a Git repository or local folder. Select modules with **Space**. New modules start private with skills off.

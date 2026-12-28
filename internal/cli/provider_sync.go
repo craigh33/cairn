@@ -208,7 +208,7 @@ func PrepareConnections(
 	} else if was != on && !local {
 		read = on
 	}
-	if prefs.Portable.Providers == nil && len(prior) == 0 && !local && (len(tools) > 0 || topics != nil && read) {
+	if prefs.Portable.Providers == nil && !local && (len(prior) == 0 || len(tools) == 0) {
 		prefs = InitialPreferences(prefs, tools, read, topics != nil)
 	} else if topics != nil || was != on && !local {
 		prefs.Portable.ClaudeTopics = &read
