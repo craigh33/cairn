@@ -2,6 +2,9 @@ package backup_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -72,5 +75,42 @@ func TestExchange(t *testing.T) {
 	git(t, b.Remote, "update-ref", "-d", "refs/heads/"+b.Branch, child)
 	if _, err = backup.OpenExchange(ctx, b, true); err == nil {
 		t.Fatal("recreated a missing branch")
+	}
+}
+
+func TestIncludes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX stand-in SSH client")
+	}
+	b := remote(t, true)
+	next := git(t, b.Remote, "commit-tree", "main^{tree}", "-p", b.Base, "-m", "later edit")
+	git(t, b.Remote, "branch", b.Branch, next)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FIXTURE_REMOTE", b.Remote)
+	if err := os.WriteFile(filepath.Join(home, "ssh"), []byte(backupSSH), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b.Remote = "git@example.invalid:fixture/dotfiles.git"
+	config := filepath.Join(home, ".gitconfig")
+	const fetchRewrite = "[url \"git@example.invalid:private/\"]\ninsteadOf = git@example.invalid:fixture/\n"
+	x, err := backup.OpenExchange(t.Context(), b, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	before, err := os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte(fetchRewrite), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	included := x.Includes(t.Context(), x.Tips.Base)
+	after, err := os.ReadFile(filepath.Join(home, "calls"))
+	if err != nil || included || string(before) != string(after) {
+		t.Fatal("checked interrupted sync against a rewritten address", err)
 	}
 }

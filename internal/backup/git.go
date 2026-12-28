@@ -82,6 +82,8 @@ type checkout struct {
 	dir, protocol, address string
 	binding                Binding
 	reviewPush             bool
+	verifyFetch            bool
+	verifyPush             bool
 	tips                   Tips
 	base                   tree
 	checked                map[string]bool
@@ -112,6 +114,8 @@ func openCheckout(ctx context.Context, b Binding, mode checkoutMode) (*checkout,
 	case strings.HasPrefix(b.Remote, "https://"):
 		g.protocol = "https"
 	}
+	g.verifyFetch = g.protocol != localProtocol && (b.Review || mode == forPush)
+	g.verifyPush = g.verifyFetch && mode == forPush
 	dir, err := os.MkdirTemp("", "cairn-backup-*")
 	if err != nil {
 		return nil, errors.New("cannot prepare private Git workspace")
@@ -147,14 +151,14 @@ func (g *checkout) git(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func (g *checkout) reviewAddress(ctx context.Context) error {
-	if !g.binding.Review || g.protocol == localProtocol {
+	if !g.verifyFetch {
 		return nil
 	}
 	data, err := g.git(ctx, "remote", "get-url", "--all", g.address)
 	if err != nil || string(data) != g.address+"\n" {
 		return errors.New("cannot verify the backup source, check Git URL rewrites")
 	}
-	if g.reviewPush {
+	if g.verifyPush {
 		data, err = g.git(ctx, "remote", "get-url", "--push", "--all", g.address)
 		if err != nil || string(data) != g.address+"\n" {
 			return errors.New("cannot verify the reviewed destination, check Git URL rewrites and push URLs")
@@ -194,7 +198,7 @@ func (g *checkout) load(ctx context.Context, mode checkoutMode) error {
 	if _, err := g.git(ctx, "init", "--bare", "--template=", "."); err != nil {
 		return errors.New("cannot initialise a private backup workspace, check Git installation")
 	}
-	if g.binding.Review && g.protocol != localProtocol {
+	if g.verifyFetch {
 		// Git can interpret a literal URL as a remote name. Resolve the exact argument used for transfers.
 		if _, err := g.git(ctx, "config", "--local", "remote."+g.address+".url", g.address); err != nil {
 			return errors.New("cannot configure the reviewed Git remote")

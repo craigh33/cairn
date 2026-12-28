@@ -76,6 +76,8 @@ Use `config export` with `--pin` and your chosen local entries, settings and ref
 
 Choose a repository you control. Use a private one for personal material. Configure SSH or HTTPS credentials through Git. Omit tokens and passwords from the URL. Replace the example remote with your own.
 
+For backups and two-way sync, Cairn checks that Git fetches from and pushes to the configured address. If Git redirects either operation, remove the conflicting URL rule or configure the exact address, then preview again.
+
 ```sh
 cairn repo set git@example.org:me/dotfiles.git --base main --branch cairn --path .cairn
 cairn repo push --dry-run
