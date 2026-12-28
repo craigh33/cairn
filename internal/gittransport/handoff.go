@@ -20,6 +20,7 @@ import (
 // Head identifies the direct local branch and the commit it presently names.
 type Head struct {
 	Ref, Commit string
+	Birth       string `json:"-"` // Optional digest of the original branch reflog.
 }
 
 // ErrNoBranch distinguishes a detached, unborn or missing branch from unavailable Git.
@@ -39,6 +40,8 @@ func CurrentHead(ctx context.Context, dir string) (Head, error) {
 		strings.IndexFunc(ref, unicode.IsControl) >= 0 {
 		return Head{}, ErrNoBranch
 	}
+	// Resolve the reflog directory before Git confirms the active branch.
+	common, commonErr := repo.git(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	raw, err := repo.git(
 		ctx,
 		"for-each-ref",
@@ -52,18 +55,16 @@ func CurrentHead(ctx context.Context, dir string) (Head, error) {
 		fields[3] != "" || fields[4] != "*" {
 		return Head{}, ErrNoBranch
 	}
-	return Head{Ref: ref, Commit: fields[1]}, nil
+	head := Head{Ref: ref, Commit: fields[1]}
+	if commonErr == nil && filepath.IsAbs(common) {
+		head.Birth = head.branchBirth(ctx, common)
+	}
+	return head, nil
 }
 
-// BranchBirth identifies the original branch reflog across ordinary appends.
-// Missing creation evidence leaves continuity unknown. Read only the two
-// object IDs so that no author details or log messages enter the digest.
-func (h Head) BranchBirth(ctx context.Context, dir string) string {
-	if !strings.HasPrefix(h.Ref, "refs/heads/") || !objectID(h.Commit) || ctx.Err() != nil {
-		return ""
-	}
-	common, err := localRepo(dir).git(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil || !filepath.IsAbs(common) {
+// Read only the two object IDs so no author details or log messages enter the digest.
+func (h Head) branchBirth(ctx context.Context, common string) string {
+	if ctx.Err() != nil {
 		return ""
 	}
 	root, err := os.OpenRoot(common)

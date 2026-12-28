@@ -31,12 +31,12 @@ var errBranchTimeout = errors.New("branch check timed out, refresh the branch an
 
 type handoffTarget struct {
 	access, legacy string
-	receipt, birth string
+	receipt        string
 	head           gittransport.Head
 	noBranch       bool
 }
 
-func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings) (handoffTarget, error) {
+func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings, retry bool) (handoffTarget, error) {
 	grant, err := w.grantContext(ctx, prefs)
 	if err != nil {
 		return handoffTarget{}, err
@@ -52,12 +52,10 @@ func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings) (ha
 		return handoffTarget{}, err
 	}
 	var head gittransport.Head
-	var birth string
 	var headErr error
 	for _, budget := range []time.Duration{time.Second, handoffRetry} {
 		probe, cancel := context.WithTimeout(ctx, budget)
 		head, headErr = gittransport.CurrentHead(probe, w.Repo)
-		birth = head.BranchBirth(probe, w.Repo)
 		timedOut := errors.Is(probe.Err(), context.DeadlineExceeded)
 		cancel()
 		if err := ctx.Err(); err != nil {
@@ -66,7 +64,7 @@ func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings) (ha
 		if !timedOut {
 			break
 		}
-		if budget == handoffRetry {
+		if !retry || budget == handoffRetry {
 			return handoffTarget{}, errBranchTimeout
 		}
 	}
@@ -78,7 +76,6 @@ func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings) (ha
 		access:   string(grant.access),
 		legacy:   w.accessFile(),
 		receipt:  digestJSON([]any{receipt, info.ModTime().UnixNano()}),
-		birth:    birth,
 		head:     head,
 		noBranch: errors.Is(headErr, gittransport.ErrNoBranch),
 	}, nil
@@ -100,17 +97,17 @@ func (target handoffTarget) binding() string {
 
 func (target handoffTarget) review(revision int64, tree, reminders string) string {
 	token := digestJSON(
-		[]any{target.binding(), target.receipt, target.head.Commit, target.birth, revision, tree, reminders},
+		[]any{target.binding(), target.receipt, target.head.Commit, target.head.Birth, revision, tree, reminders},
 	)
 	return fmt.Sprintf("%d.%s", revision, token[:16])
 }
 
-func (target handoffTarget) check(ctx context.Context) error {
+func (target handoffTarget) check(ctx context.Context, retry bool) error {
 	prefs, w, err := reviewProjectContext(ctx)
 	if err != nil {
 		return err
 	}
-	current, err := w.handoffTarget(ctx, prefs)
+	current, err := w.handoffTarget(ctx, prefs, retry)
 	if err != nil {
 		return err
 	}
@@ -126,7 +123,7 @@ func HandoffKey(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	target, err := w.handoffTarget(ctx, prefs)
+	target, err := w.handoffTarget(ctx, prefs, true)
 	if err != nil {
 		return "", err
 	}
@@ -237,10 +234,10 @@ func (w Workspace) loadHandoff(
 func (v BranchHandoff) compare(h service.Handoff) BranchHandoff {
 	var warnings []string
 	switch {
-	case v.target.birth == "" || h.Text != "" && h.Branch == "":
+	case v.target.head.Birth == "" || h.Text != "" && h.Branch == "":
 		v.Uncertain = true
 		warnings = append(warnings, "Cannot verify whether this branch was recreated.")
-	case h.Branch != "" && h.Branch != v.target.birth:
+	case h.Branch != "" && h.Branch != v.target.head.Birth:
 		v.Stale = true
 		warnings = append(warnings, "Branch history changed. This branch name may have been reused.")
 	}
@@ -273,7 +270,7 @@ func (w Workspace) projectHandoff(
 	args []string,
 	out io.Writer,
 ) error {
-	target, err := w.handoffTarget(ctx, prefs)
+	target, err := w.handoffTarget(ctx, prefs, true)
 	if err != nil {
 		return err
 	}
@@ -288,7 +285,7 @@ func (w Workspace) projectHandoff(
 		if readErr != nil {
 			return readErr
 		}
-		if err = target.check(ctx); err != nil {
+		if err = target.check(ctx, true); err != nil {
 			return err
 		}
 		return writeJSON(out, v)
@@ -321,7 +318,7 @@ func ReadHandoff(ctx context.Context, open OpenStore) (BranchHandoff, error) {
 	if open == nil {
 		return BranchHandoff{}, errors.New("private storage unavailable")
 	}
-	target, err := w.handoffTarget(ctx, prefs)
+	target, err := w.handoffTarget(ctx, prefs, true)
 	if err != nil {
 		return BranchHandoff{}, err
 	}
@@ -349,7 +346,7 @@ func ReadHandoff(ctx context.Context, open OpenStore) (BranchHandoff, error) {
 			v.Earlier = append(v.Earlier, item)
 		}
 	}
-	if err = target.check(ctx); err != nil {
+	if err = target.check(ctx, true); err != nil {
 		return BranchHandoff{}, err
 	}
 	return v, nil
@@ -372,7 +369,7 @@ func (h EarlierHandoff) Read(ctx context.Context, open OpenStore) (string, error
 	if open == nil || h.binding == "" {
 		return "", errors.New("review the earlier handoff in the approved checkout")
 	}
-	if err = h.target.check(ctx); err != nil {
+	if err = h.target.check(ctx, true); err != nil {
 		return "", err
 	}
 	prefs.Config.ReadOnly = true
@@ -388,7 +385,7 @@ func (h EarlierHandoff) Read(ctx context.Context, open OpenStore) (string, error
 	if item.Revision != h.revision || item.Text == "" {
 		return "", errors.New("earlier handoff changed, refresh the branch")
 	}
-	if err = h.target.check(ctx); err != nil {
+	if err = h.target.check(ctx, true); err != nil {
 		return "", err
 	}
 	return item.Text, nil
@@ -408,7 +405,7 @@ func (h EarlierHandoff) Clear(ctx context.Context, open OpenStore) error {
 		return err
 	}
 	defer db.DB.Close()
-	if err = h.target.check(ctx); err != nil {
+	if err = h.target.check(ctx, true); err != nil {
 		return err
 	}
 	_, err = service.ReplaceHandoff(ctx, db, h.binding, h.revision, nil)
@@ -482,7 +479,7 @@ func (c HandoffChange) Apply(ctx context.Context, open OpenStore) (BranchHandoff
 	if err != nil {
 		return BranchHandoff{}, err
 	}
-	if err = c.target.check(ctx); err != nil {
+	if err = c.target.check(ctx, true); err != nil {
 		return BranchHandoff{}, err
 	}
 	db, err := open(ctx, prefs.Config)
@@ -502,8 +499,8 @@ func (c HandoffChange) save(
 	if c.target.noBranch {
 		return BranchHandoff{}, gittransport.ErrNoBranch
 	}
-	state := service.HandoffState{Base: c.target.head.Commit, Branch: c.target.birth}
-	if err := c.target.check(ctx); err != nil {
+	state := service.HandoffState{Base: c.target.head.Commit, Branch: c.target.head.Birth}
+	if err := c.target.check(ctx, true); err != nil {
 		return BranchHandoff{}, err
 	}
 	var pending map[string][]byte
@@ -526,13 +523,7 @@ func (c HandoffChange) save(
 		)
 	}
 	// A retry here would reuse the tree from before the timeout.
-	final, cancel := context.WithTimeoutCause(ctx, time.Second, errBranchTimeout)
-	defer cancel()
-	err := c.target.check(final)
-	if final.Err() != nil {
-		return BranchHandoff{}, context.Cause(final)
-	}
-	if err != nil {
+	if err := c.target.check(ctx, false); err != nil {
 		return BranchHandoff{}, err
 	}
 	h, err := state.Replace(ctx, db, c.target.binding(), c.revision, c.text)

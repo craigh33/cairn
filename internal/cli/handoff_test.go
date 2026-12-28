@@ -226,8 +226,8 @@ case "$*" in
   *ls-files*)
     if [ "$CHECK" = switch ]; then
       "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1
-    elif [ "$CHECK" = grant ]; then
-      : > "$PROBES.grant"
+    elif [ "$CHECK" = grant ] || [ "$CHECK" = slow ]; then
+      : > "$PROBES.$CHECK"
     fi ;;
   *--absolute-git-dir*)
     if [ "$CHECK" = grant ] && [ -f "$PROBES.grant" ]; then
@@ -235,6 +235,12 @@ case "$*" in
       if [ "$(cat "$PROBES.grant")" = xx ]; then
         "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1
       fi
+    elif [ "$CHECK" = slow ] && [ -f "$PROBES.slow" ]; then
+      sleep 0.35
+    fi ;;
+  *--git-common-dir*)
+    if [ "$CHECK" = reflog ] && [ "$(cat "$PROBES")" = xxx ]; then
+      "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1
     fi ;;
   *symbolic-ref*)
     printf x >> "$PROBES"
@@ -242,6 +248,7 @@ case "$*" in
       once:x|startup:x|timeout:xx*) exec sleep 10 ;;
       edit:xx) echo changed > task.md ;;
       late:xxx) echo changed > task.md; exec sleep 10 ;;
+      slow:xxx) sleep 0.55 ;;
     esac ;;
 esac
 exec "$REAL_GIT" "$@"
@@ -287,7 +294,9 @@ exec "$REAL_GIT" "$@"
 	}{
 		{"switch", []string{"agent", "wrap-up", view.Review, "Wrong branch"}},
 		{"grant", []string{"agent", "clear-handoff", view.Review}},
+		{"reflog", []string{"agent", "clear-handoff", view.Review}},
 	} {
+		write(t, bin, "probes", "")
 		t.Setenv("CHECK", tc.check)
 		t.Setenv("PATH", bin+":"+path)
 		runProject(t, 1, tc.args...)
@@ -301,6 +310,10 @@ exec "$REAL_GIT" "$@"
 	if err != nil || saved.Text != view.Text || saved.Revision != view.Revision {
 		t.Fatal("changed the reviewed handoff", err)
 	}
+	t.Setenv("PATH", bin+":"+path)
+	t.Setenv("CHECK", "slow")
+	write(t, bin, "probes", "")
+	runProject(t, 0, "agent", "clear-handoff", saved.Review)
 }
 
 func TestHandoffTree(t *testing.T) {

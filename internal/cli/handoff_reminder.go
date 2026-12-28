@@ -86,7 +86,7 @@ func DismissHandoffReminder(ctx context.Context, prefs config.Settings, view Bra
 	if key == "" {
 		return errors.New("checkout changed, reopen the handoff")
 	}
-	if err := view.target.check(ctx); err != nil {
+	if err := view.target.check(ctx, true); err != nil {
 		return err
 	}
 	pending, err := pendingHandoffReminders(prefs, key)

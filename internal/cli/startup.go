@@ -245,7 +245,7 @@ func (w Workspace) handoffNotice(ctx context.Context, prefs config.Settings, db 
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	target, err := w.handoffTarget(ctx, prefs)
+	target, err := w.handoffTarget(ctx, prefs, false)
 	if err != nil || target.key() == "" {
 		return ""
 	}
@@ -253,7 +253,7 @@ func (w Workspace) handoffNotice(ctx context.Context, prefs config.Settings, db 
 	if err != nil || v.Text == "" {
 		return ""
 	}
-	current, err := w.handoffTarget(ctx, prefs)
+	current, err := w.handoffTarget(ctx, prefs, false)
 	if err != nil || current != target {
 		return ""
 	}
