@@ -105,6 +105,10 @@ func TestModuleSkillCollision(t *testing.T) {
 	if r := runRefresh(t); r.SkillSkipped != 1 || !strings.Contains(r.Summary(), "Review skills") {
 		t.Fatal(r)
 	}
+	approvedSource(t, "source", "add", dir, "--module", "review", "--to", "cursor")
+	if _, err := os.Stat(filepath.Join(home, ".cursor/skills/check")); !os.IsNotExist(err) {
+		t.Fatal("shadowed a personal skill", err)
+	}
 	approvedSource(t, "module", "disable", "team/review")
 	checkFile(t, filepath.Join(home, ".claude/skills/check/notes.md"), "User owned")
 }
@@ -195,6 +199,98 @@ func TestModuleSkillDuplicate(t *testing.T) {
 	checkFile(t, notes, "Read me")
 	approvedSource(t, "source", "add", dir, "--as", "team", "--module", "one", "--skills", "--to", "")
 	checkFile(t, notes, "Other module")
+}
+
+func TestModuleSkillReaders(t *testing.T) {
+	home, _ := switchHome(t)
+	t.Setenv("KIRO_HOME", "")
+	dir := filepath.Join(home, "team")
+	bundle := filepath.Join(home, "examples/check")
+	shared := filepath.Join(home, ".claude/skills/check/notes.md")
+	other := filepath.Join(home, ".cursor/skills/check/notes.md")
+	projectSkill(t, home, "examples", "check", "")
+	approvedSource(t, "source", "init", dir, "--module", "one", "--bundle", bundle)
+	approvedSource(t, "source", "add", dir, "--module", "one", "--skills", "--to", "claude,cursor")
+	write(t, bundle, "notes.md", "Other module")
+	file := noteFile(t, home, "guide.md", "Keep this memory")
+	approvedSource(t, "source", "init", dir, "--module", "two", "--bundle", bundle, "--file", file)
+	approvedSource(t, "source", "add", dir, "--module", "two", "--skills", "--to", "cursor,kiro")
+	runProject(t, 0, "sync", "--to", "claude,cursor,kiro", "--apply")
+	if report := runRefresh(t); report.SkillSkipped != 2 || report.ModuleErrors != 0 {
+		t.Fatal(report)
+	}
+	for _, dest := range []string{other, shared} {
+		if _, err := os.Stat(dest); !os.IsNotExist(err) {
+			t.Fatal("chose an arbitrary winner", err)
+		}
+	}
+	checkFile(t, filepath.Join(home, ".kiro/skills/check/notes.md"), "Other module")
+	if !strings.Contains(portableStart(t, "cursor", `{"hook_event_name":"sessionStart"}`), "Keep this memory") {
+		t.Fatal("skill collision blocked memory delivery")
+	}
+	approvedSource(t, "module", "disable", "team/one")
+	runRefresh(t)
+	checkFile(t, other, "Other module")
+	preview := runProject(t, 0, "source", "add", dir, "--module", "one")
+	if !strings.Contains(preview, "Skip ~/.claude/skills/check · Name already in use") {
+		t.Fatal(preview)
+	}
+	approvedSource(t, "module", "enable", "team/one")
+	if report := runRefresh(t); report.SkillSkipped != 1 {
+		t.Fatal(report)
+	}
+	checkFile(t, other, "Other module")
+	if _, err := os.Stat(shared); !os.IsNotExist(err) {
+		t.Fatal("installed a competing skill", err)
+	}
+	id := models.StableID("cairn", models.Scope{}, "check")
+	runProject(t, 0, "filters", "cursor", "--only-skill", "team/two/"+id, "--apply")
+	args := []string{"filters", "cursor", "--only-skill", "team/one/" + id}
+	preview = runProject(t, 0, args...)
+	if !strings.Contains(preview, "Install or update 1 · Remove 1 · Readers claude, cursor") {
+		t.Fatal(preview)
+	}
+	checkFile(t, other, "Other module")
+	runProject(t, 0, append(args, "--apply")...)
+	checkFile(t, shared, "Read me")
+	if _, err := os.Stat(other); !os.IsNotExist(err) {
+		t.Fatal("retained the excluded skill", err)
+	}
+	write(t, home, ".claude/skills/check/notes.md", "Personal edit")
+	args = []string{"filters", "cursor", "--only-skill", "team/two/" + id}
+	if preview = runProject(t, 0, args...); !strings.Contains(preview, "Install or update 0 · Remove 0 · Blocked") {
+		t.Fatal(preview)
+	}
+	runProject(t, 1, append(args, "--apply")...)
+	checkFile(t, shared, "Personal edit")
+	if _, err := os.Stat(other); !os.IsNotExist(err) {
+		t.Fatal("shadowed an edited skill", err)
+	}
+}
+
+func TestModuleSkillRecipients(t *testing.T) {
+	home, _ := switchHome(t)
+	dir := filepath.Join(home, "team")
+	projectSkill(t, home, "examples", "check", "")
+	approvedSource(t, "source", "init", dir, "--module", "one", "--bundle", filepath.Join(home, "examples/check"))
+	runProject(t, 0, "sync", "--to", "claude,cursor", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "one", "--skills", "--to", "cursor")
+	personal := filepath.Join(home, ".cursor/skills/check/notes.md")
+	shared := filepath.Join(home, ".claude/skills/check/notes.md")
+	checkFile(t, personal, "Read me")
+	approvedSource(t, "module", "share", "team/one", "--to", "claude,cursor")
+	if _, err := os.Stat(personal); !os.IsNotExist(err) {
+		t.Fatal("kept an obsolete installation", err)
+	}
+	checkFile(t, shared, "Read me")
+	projectSkill(t, home, ".cursor/skills", "check", "")
+	write(t, home, ".cursor/skills/check/notes.md", "Personal copy")
+	if report := runRefresh(t); report.SkillSkipped != 1 {
+		t.Fatal("missed a competing copy", report)
+	}
+	checkFile(t, shared, "Read me")
+	approvedSource(t, "module", "disable", "team/one")
+	checkFile(t, personal, "Personal copy")
 }
 
 func TestModuleSkillDrift(t *testing.T) {

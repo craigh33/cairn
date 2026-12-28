@@ -668,7 +668,7 @@ func (p *SourcePlan) reviewRecipients(ctx context.Context, prefs config.Settings
 	}) {
 		return
 	}
-	s := moduleSkills{access: access}
+	s := moduleSkills{access: access, preview: true}
 	if _, err := s.load(prefs); err != nil {
 		p.SkillReview = append(p.SkillReview, "Skills unavailable · Check local skill ownership")
 		return

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -60,6 +61,7 @@ type skillChange struct {
 type moduleSkills struct {
 	home     string
 	access   providerAccess
+	preview  bool
 	receipts map[string]skillReceipt
 	wanted   map[string][]skillInstall
 	counts   skillCounts
@@ -293,6 +295,45 @@ func skillDigest(files []models.File) string {
 	return digestJSON(assets)
 }
 
+// A provider can discover the same name in more than one personal directory.
+func (s *moduleSkills) conflicts(
+	ctx context.Context,
+	root *os.Root,
+	dir string,
+	next skillReceipt,
+	installed bool,
+) bool {
+	readers := skillReaders(next.Tool)
+	for _, tool := range config.Providers() {
+		if tool == next.Tool || !slices.ContainsFunc(skillReaders(tool), func(reader string) bool {
+			return slices.Contains(readers, reader)
+		}) {
+			continue
+		}
+		other := path.Join(skillRoot(tool), path.Base(dir))
+		if !installed && slices.ContainsFunc(s.wanted[other], func(candidate skillInstall) bool {
+			return candidate.receipt.Module != next.Module || candidate.receipt.Entry != next.Entry
+		}) {
+			return true
+		}
+		if _, err := root.Lstat(other); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		prior := s.receipts[other]
+		if _, owned := s.owned(ctx, root, other, prior); !owned {
+			return true
+		}
+		// Only a preview can anticipate withdrawal. Apply must observe the removal.
+		if s.preview && len(s.wanted[other]) == 0 {
+			continue
+		}
+		if len(s.wanted[other]) == 0 || prior.Module != next.Module || prior.Entry != next.Entry {
+			return true
+		}
+	}
+	return false
+}
+
 // Inspect the same destination in previews and again under the reconciliation lock.
 func (s *moduleSkills) inspect(ctx context.Context, root *os.Root, dir string) skillChange {
 	prior, recorded := s.receipts[dir]
@@ -312,11 +353,16 @@ func (s *moduleSkills) inspect(ctx context.Context, root *os.Root, dir string) s
 			return c
 		}
 	}
-	if len(wanted) > 1 {
+	switch {
+	case len(wanted) > 1:
 		c.blocked = skillTaken
 		return c
-	}
-	if len(wanted) == 0 || len(wanted[0].files) == 0 || (len(c.previous) > 0 && prior == wanted[0].receipt) {
+	case len(wanted) == 0 || len(wanted[0].files) == 0:
+		return c
+	case s.conflicts(ctx, root, dir, wanted[0].receipt, len(c.previous) > 0 && !c.remove):
+		c.blocked = skillTaken
+		return c
+	case len(c.previous) > 0 && prior == wanted[0].receipt:
 		return c
 	}
 	c.dest = dir
@@ -348,7 +394,12 @@ func (s *moduleSkills) apply(ctx context.Context) error {
 	}
 	defer root.Close()
 	var cleanup error
-	for dir, wanted := range s.wanted {
+	// Withdraw obsolete destinations before checking names for new installations.
+	dirs := slices.SortedFunc(maps.Keys(s.wanted), func(a, b string) int {
+		return len(s.wanted[a]) - len(s.wanted[b])
+	})
+	for _, dir := range dirs {
+		wanted := s.wanted[dir]
 		if err = ctx.Err(); err != nil {
 			return err
 		}
