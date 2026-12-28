@@ -29,6 +29,7 @@ const (
 	pinnedSourcesPage = "Review sources"
 	moduleRecipients  = "Module recipients"
 	pendingPage       = "Module changes"
+	excludedPage      = "Excluded entries"
 	moduleOptions     = "Module options"
 	moduleSharing     = "Sharing"
 	moduleRules       = "Rules & instructions"
@@ -103,6 +104,8 @@ func (m *Model) moduleFooter() string {
 		if m.modules.current.Status == moduleNeedsReview && m.pos == 1 {
 			return toggle
 		}
+	case excludedPage:
+		return "↑↓ Move  Enter Review  Esc Back"
 	case moduleRecipients, moduleSharing:
 		if (m.page == moduleRecipients || !m.modules.current.Writable) && m.pos < len(config.Providers()) {
 			return "Space Pick  Enter Toggle  Esc"
@@ -121,6 +124,15 @@ func (m *Model) moduleRows() []row {
 		return m.catalogueRows()
 	case moduleRecipients, moduleSharing:
 		return m.sharingRows()
+	case excludedPage:
+		item := m.modules.current
+		var rows []row
+		for _, id := range item.Excluded {
+			rows = append(rows, row{label: "Include · " + id, open: func() tea.Cmd {
+				return m.reviewModule(cli.ModuleChange{Action: "include", Key: item.Key + "/" + id})
+			}})
+		}
+		return rows
 	case moduleUpdates, pendingPage:
 		return m.updateRows()
 	case moduleSkills, moduleRules:

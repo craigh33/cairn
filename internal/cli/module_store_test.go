@@ -74,6 +74,12 @@ func TestModules(t *testing.T) {
 	if err != nil || len(items) != 3 || items[1].PendingBase["decision"] != models.Note || items[1].CanRollback {
 		t.Fatal(items, err)
 	}
+	approvedSource(t, "module", "exclude", "team/onboarding/decision")
+	items, err = cli.Modules(ctx, prefs, testStore)
+	if err != nil || len(items) != 3 || strings.Join(items[1].Excluded, ",") != "decision" ||
+		len(items[1].Pending) != 0 || items[1].Memories != 0 || !strings.Contains(items[1].Summary(), "1 excluded") {
+		t.Fatal(items, err)
+	}
 }
 
 func interruptedRefresh(t *testing.T, postgres bool) config.Settings {

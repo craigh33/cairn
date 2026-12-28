@@ -42,6 +42,7 @@ type ModuleState struct {
 	Overrides       map[string]string      `json:",omitempty"`
 	Dormant         map[string]ModuleEntry `json:",omitempty"`
 	Excluded        map[string]bool        `json:",omitempty"`
+	ExcludedChanges map[string]ModuleEntry `json:"excluded_changes,omitempty"`
 	Paused          bool                   `json:",omitempty"`
 	ReviewRevisions bool                   `json:"review_revisions,omitempty"`
 }
@@ -101,30 +102,39 @@ func (s *ModuleState) Reselect(next ModuleVersion, selection models.ModuleSelect
 		}
 	}
 	pending := make(map[string]ModuleEntry)
-	for id, proposal := range s.Pending {
-		if selectedEntry(selection, proposal.Entry) {
-			pending[id] = proposal
-		} else if _, known := current[id]; known {
-			pending[id] = ModuleEntry{Entry: models.Entry{ID: id}}
+	excluded := make(map[string]ModuleEntry)
+	for _, proposals := range []struct{ from, to map[string]ModuleEntry }{
+		{s.Pending, pending},
+		{s.ExcludedChanges, excluded},
+	} {
+		for id, proposal := range proposals.from {
+			if selectedEntry(selection, proposal.Entry) {
+				proposals.to[id] = proposal
+			} else if _, known := current[id]; known {
+				proposals.to[id] = ModuleEntry{Entry: models.Entry{ID: id}}
+			}
 		}
 	}
 	for id, entry := range next.Entries {
 		_, known := current[id]
 		_, unresolved := pending[id]
-		if known || unresolved || s.Excluded[id] {
+		switch {
+		case known, unresolved:
 			continue
-		}
-		if s.Overrides[id] != "" {
+		case s.Overrides[id] != "":
 			base := dormant[id]
 			if !SamePortablePolicy(base.Entry, entry.Entry) {
 				return errors.New("a corrected memory changed scope, review your correction before reconnecting")
 			}
 			entry = base
 			delete(dormant, id)
+		case s.Excluded[id]:
+			continue
 		}
 		current[id] = entry
 	}
 	s.Current.Entries, s.Dormant, s.Pending, s.Previous = current, dormant, pending, nil
+	s.ExcludedChanges = excluded
 	s.Refresh(next, rewind)
 	return nil
 }
@@ -138,22 +148,19 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 	approved := maps.Clone(old.Entries)
 	pending := make(map[string]ModuleEntry)
 	for id := range old.Entries {
-		if _, ok := next.Entries[id]; !ok && !s.Excluded[id] {
+		if _, ok := next.Entries[id]; !ok {
 			if ack, kept := s.Kept[id]; !kept || ack.Kind != "" {
 				pending[id] = ModuleEntry{Entry: models.Entry{ID: id}}
 			}
 		}
 	}
 	for id, in := range next.Entries {
-		if s.Excluded[id] {
-			continue
-		}
 		prior, known := old.Entries[id]
 		if reflect.DeepEqual(prior, in) || reflect.DeepEqual(s.Kept[id], in) {
 			continue
 		}
 		_, unresolved := s.Pending[id]
-		if !known || rewind || unresolved || s.Overrides[id] != "" ||
+		if !known || rewind || unresolved || s.Excluded[id] || s.Overrides[id] != "" ||
 			(s.ReviewRevisions && in.Kind == models.Note) || !compatibleUpdate(prior, in) {
 			pending[id] = in
 			continue
@@ -164,6 +171,13 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 		s.Previous = &old
 	}
 	s.Current = ModuleVersion{Commit: next.Commit, Entries: approved}
+	s.ExcludedChanges = make(map[string]ModuleEntry)
+	for id, change := range pending {
+		if s.Excluded[id] {
+			s.ExcludedChanges[id] = change
+			delete(pending, id)
+		}
+	}
 	s.Pending = pending
 }
 
@@ -223,6 +237,55 @@ func (s *ModuleState) Correct(id, text string) error {
 	return nil
 }
 
+// Include restores a hidden entry without approving a deferred change.
+func (s *ModuleState) Include(id string) error {
+	if !s.Excluded[id] {
+		return errors.New("entry is not excluded")
+	}
+	delete(s.Excluded, id)
+	change, deferred := s.ExcludedChanges[id]
+	if saved := s.Current.Entries[id]; saved.Kind == models.Bundle {
+		// A rollback can bring back a previously accepted skill under a rejected ID.
+		s.Current.Entries = maps.Clone(s.Current.Entries)
+		delete(s.Current.Entries, id)
+		if !deferred {
+			change, deferred = saved, true
+		}
+	}
+	if deferred {
+		if s.Pending == nil {
+			s.Pending = map[string]ModuleEntry{}
+		}
+		s.Pending[id] = change
+		delete(s.ExcludedChanges, id)
+	}
+	return nil
+}
+
+// Exclude hides a saved memory or rejected proposal from search, delivery and review.
+func (s *ModuleState) Exclude(id string) error {
+	if s.Excluded[id] {
+		return errors.New("entry is already excluded")
+	}
+	entry, known := s.Current.Entries[id]
+	change, pending := s.Pending[id]
+	if known && entry.Kind != models.Note || !known && !pending {
+		return errors.New("expected an existing memory or new proposal")
+	}
+	if s.Excluded == nil {
+		s.Excluded = map[string]bool{}
+	}
+	s.Excluded[id] = true
+	if pending {
+		if s.ExcludedChanges == nil {
+			s.ExcludedChanges = map[string]ModuleEntry{}
+		}
+		s.ExcludedChanges[id] = change
+		delete(s.Pending, id)
+	}
+	return nil
+}
+
 // Resolve accepts the reviewed item or preserves a private override or exclusion.
 func (s *ModuleState) Resolve(id string, incoming bool) error {
 	changed, ok := s.Pending[id]
@@ -238,10 +301,9 @@ func (s *ModuleState) Resolve(id string, incoming bool) error {
 		delete(s.Overrides, id)
 		delete(s.Excluded, id)
 	case !known:
-		if s.Excluded == nil {
-			s.Excluded = map[string]bool{}
+		if err := s.Exclude(id); err != nil {
+			return err
 		}
-		s.Excluded[id] = true
 	case s.Overrides[id] == "":
 		if err := s.Correct(id, prior.Content); err != nil {
 			return err

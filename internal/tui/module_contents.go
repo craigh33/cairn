@@ -18,6 +18,7 @@ import (
 func (m *Model) moduleMenu() []row {
 	item := m.modules.current
 	memoryHint := memoryCount(item.Memories)
+	unavailable := item.Status == moduleDisabled || item.Status == moduleNeedsReview
 	recipients := cmp.Or(strings.Join(item.Providers, ", "), "Private")
 	if item.Writable {
 		memoryHint += fmt.Sprintf(" · %d in .cairn", item.Portable)
@@ -29,12 +30,12 @@ func (m *Model) moduleMenu() []row {
 		if item.Status == moduleOffline {
 			memoryHint = fmt.Sprintf("Offline · %d in .cairn", item.Portable)
 		}
-	} else if item.Status == moduleDisabled || item.Status == moduleNeedsReview {
+	} else if unavailable {
 		recipients = item.Status
 	}
 	rows := []row{
 		{section: "Contents", label: notes, hint: memoryHint, open: func() tea.Cmd {
-			if item.Status == moduleDisabled || item.Status == moduleNeedsReview {
+			if unavailable {
 				m.goTo(moduleUpdates)
 				m.status = "Review this source to view memories"
 				return nil
@@ -45,9 +46,17 @@ func (m *Model) moduleMenu() []row {
 	}
 	if item.Writable {
 		rows = append(rows, row{label: moduleRules, hint: "All projects and personal", open: m.openRules})
+	} else if len(item.Excluded) > 0 && !unavailable {
+		rows = append(
+			rows,
+			row{label: excludedPage, hint: countLabel(len(item.Excluded), "item"), open: func() tea.Cmd {
+				m.goTo(excludedPage)
+				return nil
+			}},
+		)
 	}
 	rows = append(rows, row{section: manageSection, label: moduleSharing, hint: recipients, open: func() tea.Cmd {
-		if item.Status == moduleDisabled || item.Status == moduleNeedsReview {
+		if unavailable {
 			m.goTo(moduleUpdates)
 			m.status = "Review this source before sharing"
 			return nil

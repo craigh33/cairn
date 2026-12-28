@@ -642,7 +642,7 @@ func (m *Model) shortcut(key string) tea.Cmd {
 	case modulesPage,
 		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
-		pendingPage,
+		pendingPage, excludedPage,
 		moduleUpdates,
 		moduleSharing,
 		moduleSkills,
@@ -801,7 +801,7 @@ func (m *Model) enter() tea.Cmd {
 		compareItems,
 		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
-		pendingPage,
+		pendingPage, excludedPage,
 		moduleUpdates,
 		moduleSharing,
 		moduleSkills,
@@ -1073,7 +1073,7 @@ func (m *Model) showShortcuts() {
 		providerSync,
 		cataloguePage, pinnedSourcesPage,
 		moduleRecipients,
-		pendingPage:
+		pendingPage, excludedPage:
 		m.show(shortcuts, m.footer()+"\n\n"+helpText)
 	}
 }

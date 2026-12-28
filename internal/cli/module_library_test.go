@@ -64,6 +64,33 @@ func TestLibraryModules(t *testing.T) {
 	}
 }
 
+func TestVerifyExcludedSkills(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	file := noteFile(t, home, "one.md", "A decision")
+	approvedSource(t, "source", "init", dir, "--module", "build", "--file", "one="+file)
+	approvedSource(t, "source", "add", dir, "--module", "build", "--skills")
+	projectSkill(t, home, "examples", "check", "")
+	approvedSource(t, "source", "init", dir, "--module", "build", "--bundle", filepath.Join(home, "examples/check"))
+	runRefresh(t)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := cli.Modules(t.Context(), prefs, testStore)
+	if err != nil || len(list) != 2 || len(list[1].Pending) != 1 {
+		t.Fatal(list, err)
+	}
+	id := "team/build/" + list[1].Pending[0]
+	approvedSource(t, "module", "keep", id)
+	approvedSource(t, "module", "include", id)
+	execute(t, testStore, 0, "module", "accept", id)
+	approvedSource(t, "module", "keep", id)
+	approvedSource(t, "module", "disable-skills", "team/build")
+	approvedSource(t, "module", "include", id)
+	execute(t, testStore, 1, "module", "accept", id)
+}
+
 func TestDetachedMemory(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "team")

@@ -286,13 +286,15 @@ func (s *subscription) verify(store string, r repository.ModuleRecord) {
 	if !s.trusted || s.Choice.Skills {
 		return
 	}
-	for id, entry := range s.State.Pending {
-		base := s.State.Current.Entries[id].Kind
-		switch {
-		case base == models.Note && entry.Kind == models.Bundle:
-			s.State.Pending[id] = service.ModuleEntry{Entry: models.Entry{ID: id}}
-		case entry.Kind == models.Bundle || entry.Kind == "" && base == models.Bundle:
-			delete(s.State.Pending, id)
+	for _, changes := range []map[string]service.ModuleEntry{s.State.Pending, s.State.ExcludedChanges} {
+		for id, entry := range changes {
+			base := s.State.Current.Entries[id].Kind
+			switch {
+			case base == models.Note && entry.Kind == models.Bundle:
+				changes[id] = service.ModuleEntry{Entry: models.Entry{ID: id}}
+			case entry.Kind == models.Bundle || entry.Kind == "" && base == models.Bundle:
+				delete(changes, id)
+			}
 		}
 	}
 	maps.DeleteFunc(s.State.Current.Entries, func(_ string, item service.ModuleEntry) bool {

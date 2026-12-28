@@ -248,8 +248,12 @@ Replace `team/style` with the key from `cairn module list`. Use the codes printe
 
 - Open a module’s **Sharing** to review its recipients. Check the effect on approved skills before applying. **Skills** shows installations and lets you review changes from the source.
 - Open **Source & updates** to inspect the revision, review pending changes, pause refresh, roll back, disable or remove a module. Pausing refresh keeps approved content available. Check for edited copies if Cairn reports manual cleanup.
-- Open a module memory and press **Enter** for actions. Corrections stay on this machine and can reach approved agents. **Exclude** hides the entry. **Copy to Local** creates an independent copy that survives removing the module.
+- Open a module memory and press **Enter** for actions. Corrections stay on this machine and can reach approved agents. **Exclude** hides the entry from search and future sessions on this machine. **Copy to Local** creates an independent copy that survives removing the module.
 - [Try a pinned example](community.md) or [publish your own catalogue](architecture/catalogue.md). To move local notes and selected references to another machine, see [backup and export](backup.md).
+
+To undo an exclusion, open the module’s **Excluded entries**, choose **Include** for the entry and review the change. In the CLI, find its full ID with `cairn module list`, preview `cairn module include team/style/decision` and repeat with `--approve CODE`.
+
+Cairn restores the saved memory and any private correction under the module’s current permissions and filters. If sync found a change or you previously rejected a new entry, open **Source & updates → Review** to resolve it before delivery or installation. An entry outside the current selection stays unavailable.
 
 ## Temporary memories
 
