@@ -37,6 +37,20 @@ type handoffTarget struct {
 }
 
 func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings) (handoffTarget, error) {
+	grant, err := w.grantContext(ctx, prefs)
+	if err != nil {
+		return handoffTarget{}, err
+	}
+	// A new approval invalidates reviews but keeps the stored handoff.
+	path := filepath.Join(prefs.PrivateDir, w.accessFile())
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return handoffTarget{}, errors.New("cannot verify project access")
+	}
+	receipt, err := filesystem.FileID(path)
+	if err != nil {
+		return handoffTarget{}, err
+	}
 	var head gittransport.Head
 	var birth string
 	var headErr error
@@ -56,19 +70,9 @@ func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings) (ha
 			return handoffTarget{}, errBranchTimeout
 		}
 	}
-	grant, err := w.grantContext(ctx, prefs)
-	if err != nil {
-		return handoffTarget{}, err
-	}
-	// A new approval invalidates reviews but keeps the stored handoff.
-	path := filepath.Join(prefs.PrivateDir, w.accessFile())
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return handoffTarget{}, errors.New("cannot verify project access")
-	}
-	receipt, err := filesystem.FileID(path)
-	if err != nil {
-		return handoffTarget{}, err
+	latest, err := os.Lstat(path)
+	if err != nil || !os.SameFile(info, latest) || !info.ModTime().Equal(latest.ModTime()) {
+		return handoffTarget{}, errors.New("project access changed, review the handoff again")
 	}
 	return handoffTarget{
 		access:   string(grant.access),

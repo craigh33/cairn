@@ -201,7 +201,10 @@ func TestHandoffTarget(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX Git stub")
 	}
-	home, repo := projectHome(t)
+	home, main := projectHome(t)
+	repo := filepath.Join(home, "linked")
+	sourceGit(t, main, "worktree", "add", "-b", "feature", repo)
+	t.Chdir(repo)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
 	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
 	ctx := t.Context()
@@ -223,6 +226,15 @@ case "$*" in
   *ls-files*)
     if [ "$CHECK" = switch ]; then
       "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1
+    elif [ "$CHECK" = grant ]; then
+      : > "$PROBES.grant"
+    fi ;;
+  *--absolute-git-dir*)
+    if [ "$CHECK" = grant ] && [ -f "$PROBES.grant" ]; then
+      printf x >> "$PROBES.grant"
+      if [ "$(cat "$PROBES.grant")" = xx ]; then
+        "$REAL_GIT" symbolic-ref HEAD refs/heads/other || exit 1
+      fi
     fi ;;
   *symbolic-ref*)
     printf x >> "$PROBES"
@@ -269,13 +281,22 @@ exec "$REAL_GIT" "$@"
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("CHECK", "switch")
-	runProject(t, 1, "agent", "wrap-up", view.Review, "Wrong branch")
-	t.Setenv("PATH", path)
-	if sourceGit(t, repo, "branch", "--show-current") != "other" {
-		t.Fatal("expected a branch switch during the worktree check")
+	for _, tc := range []struct {
+		check string
+		args  []string
+	}{
+		{"switch", []string{"agent", "wrap-up", view.Review, "Wrong branch"}},
+		{"grant", []string{"agent", "clear-handoff", view.Review}},
+	} {
+		t.Setenv("CHECK", tc.check)
+		t.Setenv("PATH", bin+":"+path)
+		runProject(t, 1, tc.args...)
+		t.Setenv("PATH", path)
+		if sourceGit(t, repo, "branch", "--show-current") != "other" {
+			t.Fatal("expected a branch switch during", tc.check)
+		}
+		sourceGit(t, repo, "checkout", "feature")
 	}
-	sourceGit(t, repo, "checkout", "main")
 	saved, err := cli.ReadHandoff(ctx, switchStore)
 	if err != nil || saved.Text != view.Text || saved.Revision != view.Revision {
 		t.Fatal("changed the reviewed handoff", err)
