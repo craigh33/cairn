@@ -69,7 +69,7 @@ func (m *Model) automationView() string {
 		case len(choices) == 0:
 			return "Publish module · No local entries\nEnter to start an empty module"
 		default:
-			b.WriteString("Publish module · Local memories and skills\n")
+			fmt.Fprintf(&b, "Publish module · ID %s\n", choices[m.pos].EntryID)
 		}
 		height--
 		rows = len(choices)
@@ -142,12 +142,14 @@ func (m *Model) automationAction(key string) tea.Cmd {
 	switch key {
 	case "e", "m":
 		publish := key == "m"
-		read := cli.ConfigChoices
-		if publish {
-			read = cli.PublishChoices
-		}
 		return m.run("Reading export choices", false, func(ctx context.Context) result {
-			choices, err := read(ctx, open)
+			var choices []cli.ExportChoice
+			var err error
+			if publish {
+				choices, err = cli.PublishChoices(ctx, open, memoryTitle)
+			} else {
+				choices, err = cli.ConfigChoices(ctx, open)
+			}
 			return result{err: err, apply: func(ui *Model) {
 				ui.automationState = automationState{choices: choices, publish: publish}
 				ui.pos = 0

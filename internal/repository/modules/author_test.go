@@ -86,6 +86,34 @@ func TestPublication(t *testing.T) {
 	}
 }
 
+func TestPublicationRevisions(t *testing.T) {
+	t.Parallel()
+	dir := fixture(t)
+	before, err := modules.Check(t.Context(), dir)
+	if err != nil || len(before.Modules) != 3 || len(before.Modules[1].Entries) != 2 {
+		t.Fatal(before, err)
+	}
+	module := before.Modules[1]
+	p := modules.Publication{Dir: dir, ID: module.ID, Entries: module.Entries[:1]}
+	publish(t, p)
+	after, err := modules.Check(t.Context(), dir)
+	if err != nil || len(after.Modules) != 3 || len(after.Modules[1].Entries) != 2 {
+		t.Fatal(after, err)
+	}
+	for i, old := range module.Entries {
+		got := after.Modules[1].Entries[i]
+		if got.ID != old.ID || got.Revision != old.Revision || !got.Updated.Equal(old.Updated) {
+			t.Fatal("changed an untouched entry", got.ID, got.Revision, got.Updated)
+		}
+	}
+	replace(t, filepath.Join(dir, module.Path, module.Entries[0].Path), "Add", "Create")
+	p.Entries = nil
+	if draft, issue := p.Prepare(t.Context()); issue == nil {
+		draft.Close()
+		t.Fatal("missed manual edit")
+	}
+}
+
 func TestDraftApply(t *testing.T) {
 	t.Parallel()
 	dir := fixture(t)
