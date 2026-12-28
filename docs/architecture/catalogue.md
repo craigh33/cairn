@@ -20,7 +20,8 @@ The first command previews the proposed paths, contents, origins and restriction
 
 * Omit content flags to create an empty module. Change `--module` to add a sibling.
 * Use `--file [ID=]PATH` for Markdown, `--bundle DIR` for a complete skill and `--project NAME` to scope these inputs. Select individual portable entries with `--memory ID` or `--skill ID`. Select private notes explicitly with `--private ID`.
-* Keep the same entry ID on edits. For a hand-edited file, preview `cairn source init ./team --module go-standards --repair`. A generated manifest tracks content changes in `extensions["cairn.content"]`. Repair updates the changed revision after review. Use `--remove ID` for an explicit removal.
+* Keep the same entry ID on edits. For a hand-edited file, preview `cairn source init ./team --module go-standards --repair`. Repair updates the changed revision after review. Adding a missing `extensions["cairn.content"]` checksum preserves the revision and timestamp of an unchanged entry.
+* Use `--remove ID` to remove an entry. Replacing a skill also removes files missing from the new bundle. Review each `Remove file` path before approving. The `--json` preview reports the count in `removed_file_count` when files will be removed.
 * `cairn source check . --json` reads the working tree, including uncommitted changes. It exits unsuccessfully on errors and reports problems without printing note bodies. Use `--path catalogues/team` to check a subdirectory and `--ref v1` to include a ref in the example.
 
 ## Subscribe

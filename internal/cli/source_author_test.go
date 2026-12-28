@@ -18,15 +18,20 @@ func TestPublishChoices(t *testing.T) {
 	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Private cedar"))[0]
 	runProject(t, 0, "memory", "push", id)
 	ctx := t.Context()
-	choices, err := cli.PublishChoices(ctx, testStore)
+	title := func(n models.Memory) string { return n.Content }
+	choices, err := cli.PublishChoices(ctx, testStore, title)
 	if err != nil || len(choices) != 1 || choices[0].EntryID != id ||
-		!strings.Contains(choices[0].Label, "projects/garden · Portable memory") || choices[0].Selected {
+		!strings.Contains(
+			choices[0].Label,
+			"projects/garden · Portable memory · Private cedar",
+		) || choices[0].Selected {
 		t.Fatal(choices, err)
 	}
 	runProject(t, 0, "memory", "update", "--revision", "1", id, "Private willow")
-	choices, err = cli.PublishChoices(ctx, testStore)
+	choices, err = cli.PublishChoices(ctx, testStore, title)
 	if err != nil || len(choices) != 2 || choices[0].Selected || choices[0].Explicit ||
-		!choices[1].Explicit || choices[1].Selected || !strings.Contains(choices[1].Label, "Private memory") {
+		!strings.Contains(choices[0].Label, "Private cedar") || !choices[1].Explicit || choices[1].Selected ||
+		!strings.Contains(choices[1].Label, "Private memory · Private willow") {
 		t.Fatal(choices, err)
 	}
 	choices[1].Selected = true
@@ -46,6 +51,11 @@ func TestPublishChoices(t *testing.T) {
 	choices[0].Selected = true
 	if _, err = cli.PreparePublication(ctx, testStore, opts, choices); err == nil {
 		t.Fatal("accepted two revisions")
+	}
+	write(t, home, ".cairn/projects/garden/notes/"+id+".md", "Cedar\npassword=synthetic-private-value")
+	choices, err = cli.PublishChoices(ctx, nil, title)
+	if err != nil || len(choices) != 1 || !strings.Contains(choices[0].Label, "Portable memory · "+id) {
+		t.Fatal("exposed a sensitive note in the picker", err)
 	}
 }
 
@@ -69,7 +79,7 @@ func TestPreparePublication(t *testing.T) {
 	}
 	write(t, home, manifest, string(data))
 	ctx := t.Context()
-	choices, err := cli.PublishChoices(ctx, nil)
+	choices, err := cli.PublishChoices(ctx, nil, nil)
 	if err != nil || len(choices) != 1 || !strings.Contains(choices[0].Label, "timber") {
 		t.Fatal(choices, err)
 	}
@@ -126,7 +136,7 @@ func TestPublicationApply(t *testing.T) {
 	t.Chdir(home)
 	ctx := t.Context()
 	runProject(t, 0, "memory", "add", "Private cedar")
-	choices, err := cli.PublishChoices(ctx, testStore)
+	choices, err := cli.PublishChoices(ctx, testStore, nil)
 	if err != nil || len(choices) != 1 {
 		t.Fatal(choices, err)
 	}
@@ -235,6 +245,46 @@ func TestPublish(t *testing.T) {
 	if !strings.Contains(replace, "Retry only once") || !strings.Contains(replace, "Check the old behaviour") {
 		t.Fatal(replace)
 	}
+}
+
+func TestPublishRemovals(t *testing.T) {
+	home, _ := switchHome(t)
+	dir := filepath.Join(home, "team")
+	file := noteFile(t, home, "checks.md", "Check uploads")
+	projectSkill(t, home, "exports", "review", "")
+	bundle := filepath.Join(home, "exports/review")
+	write(t, bundle, "guide.md", "Old guide")
+	args := []string{"source", "init", dir, "--module", "team", "--bundle", bundle}
+	approvedSource(t, append(args, "--file", "checks="+file)...)
+	if err := os.Remove(filepath.Join(bundle, "guide.md")); err != nil {
+		t.Fatal(err)
+	}
+	args = append(args, "--remove", "checks")
+	const memory = "modules/team/memories/checks.md"
+	const asset = "modules/team/skills/review/guide.md"
+	preview := runProject(t, 0, args...)
+	if !strings.Contains(preview, "Remove file "+memory+"\nRemove file "+asset+"\n") ||
+		!strings.Contains(preview, "Old guide") {
+		t.Fatal(preview)
+	}
+	redacted := runProject(t, 0, append(args, "--json")...)
+	var report struct {
+		RemovedFileCount int `json:"removed_file_count"`
+	}
+	if json.Unmarshal([]byte(redacted), &report) != nil || report.RemovedFileCount != 2 ||
+		strings.Contains(redacted, "guide") {
+		t.Fatal(redacted)
+	}
+	checkFile(t, filepath.Join(dir, memory), "Check uploads")
+	checkFile(t, filepath.Join(dir, asset), "Old guide")
+	approvedSource(t, args...)
+	for _, name := range []string{memory, asset} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatal(name, err)
+		}
+	}
+	checkFile(t, filepath.Join(dir, "modules/team/skills/review/notes.md"), "Read me")
+	runProject(t, 0, "source", "check", dir)
 }
 
 func TestSourceCheckExample(t *testing.T) {

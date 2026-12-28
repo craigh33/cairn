@@ -51,6 +51,7 @@ type Draft struct {
 	Module       Module
 	Directory    string
 	Previous     []models.Artifact
+	RemovedPaths []string
 	Updating     bool
 	Code         string
 	plan         *filesystem.Plan
@@ -268,8 +269,9 @@ func (d *Draft) stage(prior []byte) error {
 	if err := manifest.Validate(); err != nil {
 		return err
 	}
-	for _, f := range oldFiles {
-		d.deleted = append(d.deleted, f)
+	d.RemovedPaths = slices.Sorted(maps.Keys(oldFiles))
+	for _, name := range d.RemovedPaths {
+		d.deleted = append(d.deleted, oldFiles[name])
 	}
 	return stageJSON(d.plan, path.Join(d.Module.Path, manifestFile), manifest, prior)
 }
@@ -329,6 +331,11 @@ func revision(item, old models.Artifact, known, repair bool) (models.Artifact, e
 		sum := contentDigest(old.Files)
 		if recorded := old.Extensions[contentKey]; recorded != "" && sum != recorded && !repair {
 			return item, errors.New("hand-edited module, preview --repair before updating")
+		} else if recorded == "" {
+			extensions := make(map[string]string, len(old.Extensions)+1)
+			maps.Copy(extensions, old.Extensions)
+			extensions[contentKey] = sum
+			old.Extensions = extensions
 		}
 		if service.SamePortablePolicy(old.Entry, item.Entry) && slices.Equal(old.Tags, item.Tags) &&
 			sum == item.Extensions[contentKey] {

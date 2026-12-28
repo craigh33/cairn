@@ -610,9 +610,9 @@ For a manual excerpt append `--from codex --file decision.md` to each command, s
 ## Publish a module
 
 1. From Overview, press **b** for **Backup & automation**, then **m** for **Export → Publish module**. **New config** creates a personal configuration instead.
-2. Press **Space** to select individual local memories and complete skills. Nothing starts selected. Leave the list unchecked to start an empty module.
+2. Press **Space** to select individual local memories and complete skills. The heading shows the highlighted entry’s ID so you can tell similar titles apart. Nothing starts selected. Leave the list unchecked to start an empty module.
 3. Press **Enter**. Give a local directory separate from your dotfiles, a module ID such as `onboarding` and an optional licence for the README example. Reuse an ID to update that module. Unselected entries already in it stay in place.
-4. Review the files, scripts, sources and sharing rights. Press **Esc** to cancel or **y** to write locally. For a Git repository, review the diff and commit the module before trying the subscriber command. You decide who can read the repository and when to push. Anyone with access can read every file and the Git history.
+4. Review the files, scripts, sources and sharing rights. Check each **Remove file** line when replacing a skill. Press **Esc** to cancel or **y** to write locally. For a Git repository, review the diff and commit the module before trying the subscriber command. You decide who can read the repository and when to push. Anyone with access can read every file and the Git history.
 
 The generated README example starts new subscriptions with no agents selected. Subscribers can [choose recipients per module](#follow-a-shared-module). To share an exact commit, [generate a pinned example](community.md#publish-your-own) after committing.
 

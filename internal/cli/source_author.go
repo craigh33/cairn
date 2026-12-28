@@ -32,40 +32,24 @@ type sourceAuthor struct {
 	repair, json                                    bool
 }
 
-// PublishChoices lists eligible local entries without selecting any of them.
-func PublishChoices(ctx context.Context, open OpenStore) ([]ExportChoice, error) {
+// PublishChoices lists unchecked local entries, optionally showing short memory titles.
+func PublishChoices(ctx context.Context, open OpenStore, title func(models.Memory) string) ([]ExportChoice, error) {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return nil, err
 	}
 	cfg := prefs.Config
-	manifest, _, err := dotfiles.Load(filesystem.NewPlan(cfg.Root))
+	plan := filesystem.NewPlan(cfg.Root)
+	manifest, _, err := dotfiles.Load(plan)
 	if err != nil {
 		return nil, err
 	}
-	choices := make([]ExportChoice, 0, len(manifest.Entries))
-	kinds := map[models.Kind]string{
-		models.Note: "memory", models.Bundle: "skill",
-		models.Guidance: "", models.Conditional: "",
-	}
-	add := func(e models.Entry, source string) {
-		kind := kinds[e.Kind]
-		if kind == "" || e.Expiry != nil || service.Sensitive(models.File{Data: []byte(strings.Join(e.Tags, "\n"))}) {
-			return
-		}
-		scope := e.Scope.Prefix()
-		if len(e.Tags) > 0 {
-			scope += fmt.Sprintf(" · %q", e.Tags)
-		}
-		choices = append(choices, ExportChoice{
-			Label:    fmt.Sprintf("%s · %s %s · %s · r%d", scope, source, kind, e.ID, e.Revision),
-			EntryID:  e.ID,
-			Explicit: source == "Private",
-			kind:     e.Kind,
-		})
-	}
+	picker := publishPicker{plan: plan, title: title, choices: make([]ExportChoice, 0, len(manifest.Entries))}
 	for _, entry := range manifest.Entries {
-		add(entry, "Portable")
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		picker.add(entry, "Portable", "")
 	}
 	if open != nil {
 		cfg.ReadOnly = true
@@ -81,12 +65,51 @@ func PublishChoices(ctx context.Context, open OpenStore) ([]ExportChoice, error)
 		copies := (Workspace{Root: cfg.Root}).PortableCopies(ctx, notes)
 		for _, note := range notes {
 			if copies[note.ID] != CopyCurrent && note.Source.Tool != "obsidian" {
-				add(note.Entry, "Private")
+				picker.add(note.Entry, "Private", note.Content)
 			}
 		}
 	}
-	slices.SortFunc(choices, func(a, b ExportChoice) int { return strings.Compare(a.Label, b.Label) })
-	return choices, ctx.Err()
+	slices.SortFunc(picker.choices, func(a, b ExportChoice) int { return strings.Compare(a.Label, b.Label) })
+	return picker.choices, ctx.Err()
+}
+
+type publishPicker struct {
+	plan    *filesystem.Plan
+	title   func(models.Memory) string
+	choices []ExportChoice
+}
+
+func (p *publishPicker) add(e models.Entry, source, content string) {
+	kind := map[models.Kind]string{
+		models.Note: "memory", models.Bundle: "skill",
+		models.Guidance: "", models.Conditional: "",
+	}[e.Kind]
+	if kind == "" || e.Expiry != nil || service.Sensitive(models.File{Data: []byte(strings.Join(e.Tags, "\n"))}) {
+		return
+	}
+	scope, name := e.Scope.Prefix(), e.ID
+	if p.title != nil && source == "Portable" && e.Kind == models.Note &&
+		(strings.HasPrefix(e.Path, scope+"/notes/") || strings.HasPrefix(e.Path, scope+"/memories/")) {
+		const maxPreview = 256 << 10
+		if data, ok, err := p.plan.ReadLimit(e.Path, maxPreview); err == nil && ok {
+			content = string(data)
+		}
+	}
+	if p.title != nil && content != "" && !service.Sensitive(models.File{Path: e.Path, Data: []byte(content)}) {
+		line, _, _ := strings.Cut(strings.TrimSpace(p.title(models.Memory{Entry: e, Content: content})), "\n")
+		if line != "" && !service.Sensitive(models.File{Data: []byte(line)}) {
+			name = fmt.Sprintf("%.80s · %s", line, e.ID)
+		}
+	}
+	if len(e.Tags) > 0 {
+		scope += fmt.Sprintf(" · %q", e.Tags)
+	}
+	p.choices = append(p.choices, ExportChoice{
+		Label:    fmt.Sprintf("%s · %s %s · %s · r%d", scope, source, kind, name, e.Revision),
+		EntryID:  e.ID,
+		Explicit: source == "Private",
+		kind:     e.Kind,
+	})
 }
 
 // PublishOptions identifies the catalogue, module and optional README terms.
@@ -273,12 +296,13 @@ func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, o
 	}
 	if o.json {
 		return writeJSON(out, struct {
-			Module   string   `json:"module"`
-			Approval string   `json:"approval"`
-			Applied  bool     `json:"applied"`
-			Count    int      `json:"count"`
-			Removed  []string `json:"removed,omitempty"`
-		}{draft.Module.ID, draft.Code, o.approval != "", len(draft.Module.Entries), o.remove})
+			Module           string   `json:"module"`
+			Approval         string   `json:"approval"`
+			Applied          bool     `json:"applied"`
+			Count            int      `json:"count"`
+			Removed          []string `json:"removed,omitempty"`
+			RemovedFileCount int      `json:"removed_file_count,omitempty"`
+		}{draft.Module.ID, draft.Code, o.approval != "", len(draft.Module.Entries), o.remove, len(draft.RemovedPaths)})
 	}
 	var b strings.Builder
 	if o.approval != "" {
@@ -302,6 +326,9 @@ func (o sourceAuthor) describe(b *strings.Builder, draft modules.Draft, items []
 	b.WriteString(
 		"Review all text, scripts, attribution and redistribution rights. Git readers can see the whole repository and its history.\n",
 	)
+	for _, name := range draft.RemovedPaths {
+		fmt.Fprintf(b, "Remove file %s\n", name)
+	}
 	label := "Previous"
 	if o.repair {
 		label = "On disk"
