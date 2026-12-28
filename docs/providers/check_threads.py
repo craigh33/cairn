@@ -108,9 +108,16 @@ def check(binary, base, env, databases):
     assert raw == preview["payload"] and preview["bytes"] == len(raw.encode())
     assert preview["omitted"] == [3, 4] and "ROLLBACK_ONLY" in raw and "open question" in raw
     assert all(word not in raw for word in ("HELD_BACK", "INSTRUCTION_DECOY", "SENSITIVE_FIXTURE"))
-    first.git("switch", "-c", "feature")
+    reply = ("thread", "reply", key, "--from", "claude", "--anchor", "5", "--retry", "one", "--pair")
+    pair = json.dumps({"question": question, "answer": "Start with the oldest reader."})
+    pending = first.read(*reply, text=pair)
+    first.git("-c", "core.logAllRefUpdates=false", "switch", "-c", "feature")
     first.run(*approved, text=question, refused=True)
+    first.run(*reply, "--approve", pending["approval"], text=pair, refused=True)
+    feature = first.read(*step, text=question)
+    assert first.run(*step, "--approve", feature["approval"], text=question) == raw
     first.git("switch", "main")
+    assert first.run(*approved, text=question) == raw
     first.run("agent", "disconnect")
     first.run(*approved, text=question, refused=True)
     first.run("setup", "codex:startup", "claude:startup", "--apply")
@@ -118,8 +125,6 @@ def check(binary, base, env, databases):
     assert len(first.read("thread", "show", key)["turns"]) == 5
     print("Reviewed paste, cancellation, exact copy, invalid branch and revoked access passed.", flush=True)
 
-    reply = ("thread", "reply", key, "--from", "claude", "--anchor", "5", "--retry", "one", "--pair")
-    pair = json.dumps({"question": question, "answer": "Start with the oldest reader."})
     assert first.review(*reply, text=pair)["added"] == 2
     assert first.review(*reply, text=pair)["added"] == 0
     first.run(*approved, text=question, refused=True)

@@ -72,6 +72,8 @@ In **Local → Discussions**, press **/** to find a title or phrase in this proj
 
 Choose **Continue with an agent** and select the agent, format and follow-up question. **Review and copy** previews exactly which turns will go to the clipboard. Paste them into a fresh session yourself. Use **Paste answer** and **Review and save reply** to add the visible response under the last selected turn. [Terminal commands](thread-resume.md) are available if the clipboard is blocked. See the [client checks and limitations](providers/conversations.md).
 
+If you delete and recreate the branch, review the copy or reply again even if the commit is unchanged.
+
 ### CLI equivalents
 
 Run `cairn thread list` to find the ID. Supply searches and new titles on standard input. For changes, stop after the review to cancel or repeat with `--approve CODE` and the same input. Add `--json` for scripts.

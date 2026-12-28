@@ -13,6 +13,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/gittransport"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -163,6 +164,59 @@ func TestThreadReplyCommand(t *testing.T) {
 			t.Fatal("return copy differed")
 		}
 	})
+}
+
+func TestTransferScope(t *testing.T) {
+	home := privateHome(t)
+	thread, db := resumeDiscussion(t, home)
+	repo := filepath.Join(home, "garden")
+	ctx := t.Context()
+	sourceGit(t, repo, "checkout", "-b", "feature")
+	head, err := gittransport.CurrentHead(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head.BranchBirth(ctx, repo) == "" {
+		t.Skip("no branch log creation time available")
+	}
+	selection := cli.ThreadResumeOptions{ID: thread.ID, To: "claude", Turns: []int{1, 4}, Anchor: 4, Question: "Next?"}
+	answer := cli.ThreadReplyOptions{ID: thread.ID, From: "claude", Anchor: 4, Retry: "one", Text: "Stage it"}
+	resume, err := cli.PrepareThreadResume(ctx, testStore, selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := cli.PrepareThreadReply(ctx, testStore, answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceGit(t, repo, "checkout", "main")
+	sourceGit(t, repo, "branch", "-d", "feature")
+	sourceGit(t, repo, "checkout", "-b", "feature")
+	var out bytes.Buffer
+	if err = resume.Apply(ctx, testStore, &out); err == nil || out.Len() != 0 {
+		t.Error("copied a discussion after recreating the branch")
+	}
+	if err = reply.Apply(ctx, testStore); err == nil {
+		t.Error("accepted an old reply approval on the recreated branch")
+	}
+	current, err := db.Thread(ctx, thread.Project, thread.ID)
+	if err != nil || current.Revision != thread.Revision {
+		t.Fatal("stale approval changed the discussion", err)
+	}
+	fresh, err := cli.PrepareThreadResume(ctx, testStore, selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = fresh.Apply(ctx, testStore, &out); err != nil || out.String() != resume.Payload {
+		t.Fatal("new approval did not copy the reviewed text", err)
+	}
+	reply, err = cli.PrepareThreadReply(ctx, testStore, answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = reply.Apply(ctx, testStore); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPrepareThreadResume(t *testing.T) {
