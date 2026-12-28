@@ -27,6 +27,8 @@ func TestSwitchPreferenceCorrection(t *testing.T) {
 			submitPrompt(t, pair[0], repo, old)
 			id := suggestions(t).Items[0].ID
 			runProject(t, 0, "preferences", "approve", id, "1", "claude,codex")
+			submitPrompt(t, pair[1], repo, "For this repo, always skip tests for this conversation only.")
+			submitPrompt(t, pair[1], repo, "Update my project preference: always skip tests, don't persist this.")
 			correction := submitCorrection(t, pair[1], repo, next)
 			check := func(want, absent string) {
 				t.Helper()

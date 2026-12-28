@@ -65,14 +65,18 @@ func matchRule(input string, forms []string) string {
 
 func safeSuggestion(text string) bool {
 	const numbered = `(?:pr|mr|pull request|merge request|issue|ticket)`
-	const task = `(?:time|once|one|task|session|branch|change|release|week|month|commit|file|build|sprint|` + numbered + `)`
-	const temporary = `(?:this|next) ` + task + `|current ` + task + ` only|current (?:session|task|` + numbered + `)` +
+	const interaction = `(?:session|conversation|chat|request|response|prompt|run|task)`
+	const task = `(?:time|once|one|branch|change|release|week|month|commit|file|build|sprint|` + interaction + `|` + numbered + `)`
+	const temporary = `(?:this|next) ` + task + `|current ` + task + ` only|current (?:` + interaction + `|` + numbered + `)` +
 		`|` + numbered + `(?: ?# ?| )[0-9]+` +
-		`|for now|just once|as a one[- ]off|today|tomorrow|temporarily|until|instead|except`
+		`|for now|for the time being|just once|as a one[- ](?:off|time)|one[- ]time (?:exception|request)` +
+		`|today|tomorrow|temporarily|until|instead|except`
 	const negative = `(?:do not|don['’]t|never)`
-	const asRule = `as (?:(?:a|my) )?(?:(?:project|personal|standing) )?(?:preference|memory|rule)`
-	const optOut = negative + ` (?:remember\b|(?:save|store|record|retain)` +
-		`(?: (?:this|that|these|it|any of|my preference|to memory|in memory|` + asRule + `)\b|[.]?$))`
+	const rule = `(?:as (?:(?:a|my) )?|(?:a|my) )(?:(?:project|personal|standing) )?(?:preference|memory|rule|instruction)`
+	const verb = `(?:save|store|record|retain|persist|keep|remember|memori[sz]e)`
+	const target = `(?:this|that|these|it|any of|anything|the above|my prompt|(?:to|in) (?:your )?memory|` + rule + `)`
+	const optOut = negative + ` (?:remember\b|add (?:this|that|it) (?:to (?:your )?memory|` + rule + `)\b|` +
+		verb + `(?: (?:or|and) ` + verb + `)?(?: ` + target + `\b|[.]?$))`
 	const mixed = `(?:and|but|yet|however,?) (?:always|` + negative + `)`
 	const otherScope = `(?:another|other|all|every) (?:(?:my|our) )?(?:repos?|repositories|repository|projects?|codebases?)`
 	filter := regexp.MustCompile(
