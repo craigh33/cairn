@@ -556,3 +556,49 @@ func TestModuleCommand(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestModuleSharingCursor(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(home)
+	const recipients = "claude,cursor"
+	runProject(t, 0, "sync", "--to", recipients, "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "go-standards", "--skills", "--to", recipients)
+	shared := filepath.Join(home, ".claude/skills/check-migrations/SKILL.md")
+	standalone := filepath.Join(home, ".cursor/skills/check-migrations/SKILL.md")
+	before, err := os.ReadFile(shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"module", "share", "team/go-standards", "--to", "cursor"}
+	review := execute(t, unavailable, 0, args...)
+	_, code, ok := strings.Cut(review, "--approve ")
+	if !ok || !strings.Contains(review, "cairn sync") {
+		t.Fatal(review)
+	}
+	if out := execute(
+		t,
+		unavailable,
+		0,
+		append(args, "--approve", strings.TrimSpace(code))...); !strings.Contains(
+		out,
+		"cairn sync",
+	) {
+		t.Fatal(out)
+	}
+	for _, path := range []string{shared, standalone} {
+		if _, err = os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("unexpected offline installation", path)
+		}
+	}
+	runProject(t, 0, "sync")
+	if got, readErr := os.ReadFile(standalone); readErr != nil || string(got) != string(before) {
+		t.Fatal("missing replacement", readErr)
+	}
+	if _, err = os.Stat(shared); !os.IsNotExist(err) {
+		t.Fatal("restored shared skill")
+	}
+}
