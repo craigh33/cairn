@@ -1,6 +1,7 @@
 package backup_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/gittransport"
@@ -54,6 +56,46 @@ func TestPublish(t *testing.T) {
 	same, err := backup.Publish(ctx, b, files, again.Approval, false, nil)
 	if err != nil || first != same {
 		t.Fatal("duplicated commit", err)
+	}
+}
+
+func TestPublishPreferencePath(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	b := remote(t, true)
+	note := models.Entry{
+		ID:       "plan",
+		Kind:     models.Note,
+		Scope:    models.Scope{Project: "garden"},
+		Source:   models.Origin{Tool: "cairn", Format: "markdown"},
+		Path:     "projects/garden/preferences.toml",
+		Revision: 1,
+		Updated:  time.Now().UTC(),
+	}
+	raw, err := json.MarshalIndent(models.Manifest{Version: 1, Entries: []models.Entry{note}}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := backup.Inventory{Files: []models.File{
+		{Path: note.Path, Data: []byte("Ordinary note")},
+		{Path: "cairn.json", Data: append(raw, '\n')},
+	}}
+	p, err := backup.Preview(ctx, b, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = backup.Publish(ctx, b, files, p.Approval, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	restored, tip, err := backup.Restore(ctx, b, b.Branch)
+	if err != nil || restored.Digest() != files.Digest() {
+		t.Fatal("changed the manifest note during restore", err)
+	}
+	if p, err = backup.Preview(ctx, b, restored); err != nil || !p.Empty() {
+		t.Fatal("changed the manifest note on repeat backup", p, err)
+	}
+	if next, pushErr := backup.Publish(ctx, b, restored, p.Approval, false, nil); pushErr != nil || next != tip {
+		t.Fatal("duplicated the restored backup", pushErr)
 	}
 }
 
