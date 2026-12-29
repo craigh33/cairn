@@ -486,6 +486,10 @@ func authorBundle(ctx context.Context, dir, project string) (models.Artifact, er
 	if err := checkNotePath(dir); err != nil {
 		return models.Artifact{}, err
 	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return models.Artifact{}, errors.New("cannot resolve the selected skill directory")
+	}
 	root, err := os.OpenRoot(filepath.Dir(dir))
 	if err != nil {
 		return models.Artifact{}, errors.New("select a local skill directory")
