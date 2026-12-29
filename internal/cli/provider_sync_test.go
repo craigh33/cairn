@@ -98,6 +98,59 @@ func TestProviderSyncPaths(t *testing.T) {
 	}
 }
 
+func TestProviderSyncIncomingPaths(t *testing.T) {
+	other := privateHome(t)
+	file := noteFile(t, other, "Choice.md", "Portable choice")
+	incoming := save(t, "--from", "codex", "--file", file).IDs[0]
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+
+	home := privateHome(t)
+	file = noteFile(t, home, "choice.md", "Private choice")
+	local := save(t, "--from", "claude", "--file", file).IDs[0]
+	control := noteFile(t, home, "project/choice.md", "Independent note")
+	save(t, "--from", "claude", "--project", "garden", "--file", control)
+	t.Setenv("CAIRN_ROOT", filepath.Join(other, ".cairn"))
+	preview := runProject(t, 0, "sync", "--to", "codex")
+	for _, want := range []string{local, incoming, "1 selected", "1 to copy", "2 skipped", "--keep-duplicates"} {
+		if !strings.Contains(preview, want) {
+			t.Fatalf("missing %q in %s", want, preview)
+		}
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	got := portableStart(t, "codex", startEvent)
+	if !strings.Contains(got, "Independent note") || strings.Contains(got, "Private choice") ||
+		strings.Contains(got, "Portable choice") {
+		t.Fatal("unexpected initial delivery", got)
+	}
+	t.Run("update", func(t *testing.T) {
+		t.Setenv("HOME", other)
+		t.Setenv("USERPROFILE", other)
+		runProject(t, 0, "memory", "update", "--revision", "1", incoming, "Updated choice")
+		runProject(t, 0, "sync")
+	})
+	preview = runProject(t, 0, "sync", "--to", "codex")
+	if strings.Count(preview, incoming) != 1 || strings.Count(preview, local) != 1 ||
+		!strings.Contains(preview, "2 skipped") {
+		t.Fatal("counted an incoming revision twice", preview)
+	}
+	renamed := filepath.Join(home, "different.md")
+	if err := os.Rename(file, renamed); err != nil {
+		t.Fatal(err)
+	}
+	saved := save(t, "--from", "claude", "--file", renamed, "--keep-duplicates")
+	if saved.Saved != 1 || saved.IDs[0] == local || privateVersion(t, saved.IDs[0]).Content != "Private choice" {
+		t.Fatal("did not preserve the renamed note")
+	}
+	approvedSource(t, "memory", "retire", local)
+	runProject(t, 0, "sync")
+	got = portableStart(t, "codex", startEvent)
+	for _, want := range []string{"Independent note", "Private choice", "Updated choice"} {
+		if !strings.Contains(got, want) {
+			t.Fatal("missing note after recovery", want, got)
+		}
+	}
+}
+
 func TestProviderSyncPreview(t *testing.T) {
 	home := privateHome(t)
 	preview := runProject(t, 0, "sync", "--to", "codex")

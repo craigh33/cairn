@@ -317,8 +317,7 @@ func reviewedCopies(ctx context.Context, prefs config.Settings, db *repository.N
 	if err := check.compareSources(ctx, prefs, true); err != nil {
 		return PortableSync{}, err
 	}
-	copies, err := PreparePortableSync(ctx, prefs, db, check.Conflicts)
-	copies.incoming = check.incoming
+	copies, err := PreparePortableSync(ctx, prefs, db, check.Conflicts, check.incoming...)
 	copies.Skipped += check.Skipped
 	return copies, err
 }
@@ -456,7 +455,9 @@ func (p *ProviderPlan) Summary() string {
 	}
 	if len(p.portable.collisions) > 0 {
 		fmt.Fprintf(&b, "Skipped notes that share a portable path · %s\n"+
-			"Review each with cairn memory show ID. Rename and reimport one source file, verify the copy, then retire the superseded ID.\n",
+			"After sync, review with cairn memory show ID. Rename one source file and reimport with --keep-duplicates "+
+			"using the original provider and scope. "+
+			"Verify the new copy before retiring the old ID.\n",
 			strings.Join(p.portable.collisions, ", "),
 		)
 	}
