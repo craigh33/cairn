@@ -84,6 +84,9 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 	if err = p.event(ctx, prefs); err != nil {
 		return err
 	}
+	if p.incoming != nil && p.Condition.At == "" {
+		p.Elsewhere = "Use the reviewed portable revision. Other machines keep their own approvals."
+	}
 	a, raw, err := readAccess(prefs)
 	if err != nil || a.Store != "" && a.Store != store {
 		return errors.New("review memory sync access first")
@@ -103,8 +106,38 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 	return ctx.Err()
 }
 
+// Match the portable generation only for the reviewed change to the same note.
+// Text conflicts still need their own review.
+func (p *ExpiryPlan) matchingExpiry(root string) *models.Memory {
+	incoming, err := dotfiles.SelectedNote(filesystem.NewPlan(root), p.ID)
+	if err != nil || reflect.DeepEqual(incoming.Expiry, p.note.Expiry) {
+		return nil
+	}
+	local := p.note.Entry
+	local.Revision, local.Updated, local.Expiry = incoming.Revision, incoming.Updated, incoming.Expiry
+	if !reflect.DeepEqual(local, incoming.Entry) {
+		return nil
+	}
+	if p.Condition.SameDeadline(incoming.Expiry) {
+		return &incoming
+	}
+	if incoming.Revision <= p.Revision || incoming.Content != p.note.Content {
+		return nil
+	}
+	var event models.Expiry
+	if incoming.Expiry != nil {
+		event = *incoming.Expiry
+		event.Generation = ""
+	}
+	if event != p.Condition {
+		return nil
+	}
+	return &incoming
+}
+
 func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 	e := p.Condition
+	p.incoming = p.matchingExpiry(prefs.Config.Root)
 	p.Status.Reason = "Permanent"
 	p.Elsewhere = "Other machines still require their own access approvals."
 	switch {
@@ -118,20 +151,10 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 		if e.Due(time.Now()) {
 			p.Status = ExpiryStatus{Expired: true, Withheld: true, Reason: "Archive immediately"}
 		}
-		incoming, err := dotfiles.SelectedNote(filesystem.NewPlan(prefs.Config.Root), p.ID)
-		if err != nil || incoming.Expiry == nil || reflect.DeepEqual(incoming.Expiry, p.note.Expiry) {
-			return nil
-		}
-		requested, requestErr := time.Parse(time.RFC3339Nano, e.At)
-		published, publishErr := time.Parse(time.RFC3339Nano, incoming.Expiry.At)
-		local := p.note.Entry
-		local.Revision, local.Updated, local.Expiry = incoming.Revision, incoming.Updated, incoming.Expiry
-		if requestErr == nil && publishErr == nil && requested.Equal(published) &&
-			reflect.DeepEqual(local, incoming.Entry) {
-			p.incoming = &incoming
+		if p.incoming != nil {
 			p.Elsewhere = "Use the reviewed portable deadline. Keep the local text."
 			prefs.Config.ReadOnly = true
-			p.Status = MemoryExpiries(ctx, prefs, []models.Memory{incoming})[p.ID]
+			p.Status = MemoryExpiries(ctx, prefs, []models.Memory{*p.incoming})[p.ID]
 		}
 		return nil
 	}
@@ -147,20 +170,24 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 		return errors.New("check the associated Git checkout and both branch names")
 	}
 	p.Elsewhere = "The Git names travel with this note. Delivery on another machine waits for a reviewed checkout."
-	if p.note.Expiry == nil {
-		return nil
+	n := p.note
+	if p.incoming != nil {
+		n = *p.incoming
+	} else if n.Expiry != nil {
+		e.Generation = n.Expiry.Generation
+		p.CheckoutOnly = e == *n.Expiry
 	}
-	e.Generation = p.note.Expiry.Generation
-	p.CheckoutOnly = e == *p.note.Expiry
-	if !p.CheckoutOnly {
+	if p.incoming == nil && !p.CheckoutOnly {
 		return nil
 	}
 	plan := filesystem.NewPlan(prefs.PrivateDir)
-	base := expiryPath(p.note)
+	base := expiryPath(n)
 	if _, ended, readErr := plan.ReadLimit(base+".ended", setupFileLimit); readErr != nil || ended {
 		return errors.New("cannot rebind this expiry, choose a new condition or make the memory permanent")
 	}
-	p.Elsewhere = "Review this checkout only. The portable expiry and other machines stay unchanged."
+	if p.CheckoutOnly {
+		p.Elsewhere = "Review this checkout only. The portable expiry and other machines stay unchanged."
+	}
 	p.previous, _, err = plan.ReadLimit(base+".json", setupFileLimit)
 	return err
 }

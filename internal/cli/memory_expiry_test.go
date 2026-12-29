@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -314,5 +315,68 @@ func TestExpiryPlanEarlierDeadline(t *testing.T) {
 	if strings.Contains(runProject(t, 0, "agent", "search", "Temporary"), "Temporary path") ||
 		!strings.Contains(runProject(t, 0, "memory", "archive"), "Temporary path") {
 		t.Fatal("earlier portable expiry did not stop project recall")
+	}
+}
+
+func TestExpiryPlanShared(t *testing.T) {
+	path := os.Getenv("PATH")
+	checkout := func(t *testing.T, root string) string {
+		t.Helper()
+		home, repo := switchHome(t)
+		t.Setenv("CAIRN_ROOT", root)
+		t.Setenv("PATH", path)
+		write(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
+		sourceGit(t, repo, "init", "--template=")
+		sourceGit(t, repo, "commit", "-q", "--allow-empty", "-m", "start")
+		sourceGit(t, repo, "checkout", "-b", "topic")
+		sourceGit(t, repo, "commit", "-q", "--allow-empty", "-m", "topic")
+		sourceGit(t, repo, "branch", "other")
+		runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")
+		return filepath.Join(home, ".cairn")
+	}
+	for _, tc := range []struct {
+		name        string
+		first, next []string
+	}{
+		{"release", []string{"--release", "v1"}, []string{"--release", "v2"}},
+		{"branch", []string{"--branch", "topic", "--target", "main"}, []string{"--branch", "other", "--target", "main"}},
+		{"permanent", []string{"--at", "2098-01-01T00:00:00Z"}, []string{"--reactivate"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := checkout(t, "")
+			id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Temporary path"))[0]
+			runProject(t, 0, "sync", "--to", "codex", "--apply")
+			first := append([]string{"memory", "expiry", id}, tc.first...)
+			next := append([]string{"memory", "expiry", id}, tc.next...)
+			approvedSource(t, first...)
+			stale := reviewedSource(t, next...)
+			var incoming models.Memory
+			t.Run("publisher", func(t *testing.T) {
+				checkout(t, root)
+				runProject(t, 0, "sync", "--to", "local", "--apply")
+				if tc.name != "permanent" {
+					approvedSource(t, first...)
+				}
+				approvedSource(t, next...)
+				incoming = privateVersion(t, id)
+			})
+			runProject(t, 1, stale...)
+			runRefresh(t)
+			if startWithStore(t, "codex", switchStore) != "{}" {
+				t.Fatal("delivered before review")
+			}
+			approvedSource(t, next...)
+			for range 2 {
+				if r := runRefresh(t); len(r.Conflicts) != 0 {
+					t.Fatal("conflict after approval")
+				}
+				n := privateVersion(t, id)
+				if !reflect.DeepEqual(n.Expiry, incoming.Expiry) || n.Revision != incoming.Revision ||
+					!n.Updated.Equal(incoming.Updated) ||
+					!strings.Contains(startWithStore(t, "codex", unavailable), n.Content) {
+					t.Fatal("approved revision not delivered")
+				}
+			}
+		})
 	}
 }
