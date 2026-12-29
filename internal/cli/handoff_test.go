@@ -386,6 +386,56 @@ exec "$REAL_GIT" "$@"
 	}
 }
 
+func TestHandoffSubmodule(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	view, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "wrap-up", view.Review, "Run checks")
+	lib := filepath.Join(home, "library")
+	sourceGit(t, home, "init", "--template=", "-b", "main", lib)
+	write(t, lib, "hello.txt", "hello")
+	sourceGit(t, lib, "add", "hello.txt")
+	sourceGit(t, lib, "commit", "-m", "source")
+	sourceGit(t, repo, "-c", "protocol.file.allow=always", "submodule", "add", lib, "deps")
+	sourceGit(t, repo, "add", ".")
+	sourceGit(t, repo, "commit", "-m", "dependency")
+	if got := sourceGit(t, repo, "status", "--porcelain"); got != "" {
+		t.Fatal(got)
+	}
+	view, err = cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || view.Review == "" || view.Text != "Run checks" {
+		t.Fatal(view, err)
+	}
+	runProject(t, 0, "agent", "wrap-up", view.Review, "Check dependency")
+	view, err = cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || view.Stale || view.Review == "" {
+		t.Fatal(view, err)
+	}
+	write(t, repo, "deps/hello.txt", "other")
+	runProject(t, 1, "agent", "clear-handoff", view.Review)
+	sourceGit(t, repo, "-C", "deps", "restore", "hello.txt")
+	sourceGit(t, repo, "submodule", "deinit", "--", "deps")
+	empty, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || empty.Review == "" || empty.Review == view.Review || empty.Text != "Check dependency" {
+		t.Fatal(empty, err)
+	}
+	write(t, repo, "deps/extra", "local file")
+	blocked, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || !strings.Contains(blocked.Warning, "submodule \"deps\"") ||
+		blocked.Review != "" || blocked.CanSave || blocked.Text != empty.Text {
+		t.Fatal(blocked, err)
+	}
+	runProject(t, 1, "agent", "clear-handoff", empty.Review)
+	if err = os.Remove(filepath.Join(repo, "deps", "extra")); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "clear-handoff", empty.Review)
+}
+
 func TestHandoffTree(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX Git stub")

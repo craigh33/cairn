@@ -110,43 +110,174 @@ func TestWorktree(t *testing.T) {
 	t.Parallel()
 	dir := checkout(t)
 	ctx := t.Context()
-	original := gittransport.Worktree(ctx, dir)
-	if original == "" {
-		t.Fatal("empty checkout unavailable")
+	original, err := gittransport.Worktree(ctx, dir)
+	if err != nil || original == "" {
+		t.Fatal("empty checkout unavailable", err)
 	}
 	path := filepath.Join(dir, "name with spaces")
 	if err := os.WriteFile(path, []byte("one"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	untracked := gittransport.Worktree(ctx, dir)
+	untracked, err := gittransport.Worktree(ctx, dir)
+	if err != nil || untracked == original {
+		t.Fatal("missed untracked file", err)
+	}
 	git(t, dir, "add", "--", "name with spaces")
-	staged := gittransport.Worktree(ctx, dir)
-	if untracked == "" || staged == "" || untracked == original || staged == untracked {
-		t.Fatal("missed index changes")
+	staged, err := gittransport.Worktree(ctx, dir)
+	if err != nil || staged == untracked {
+		t.Fatal("missed index changes", err)
 	}
 	if err := os.WriteFile(path, []byte("two"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	first := gittransport.Worktree(ctx, dir)
+	first, err := gittransport.Worktree(ctx, dir)
+	if err != nil || first == staged {
+		t.Fatal("missed unstaged edit", err)
+	}
 	if err := os.WriteFile(path, []byte("six"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	second := gittransport.Worktree(ctx, dir)
-	again := gittransport.Worktree(ctx, dir)
-	if first == "" || second == "" || again == "" {
-		t.Fatal("dirty worktree unavailable")
+	second, err := gittransport.Worktree(ctx, dir)
+	if err != nil || first == second {
+		t.Fatal("missed changed contents", err)
 	}
-	if first == staged || first == second {
-		t.Fatal("missed changed contents")
-	}
-	if second != again {
-		t.Fatal("unchanged contents produced different digests")
+	if again, err := gittransport.Worktree(ctx, dir); err != nil || second != again {
+		t.Fatal("unchanged contents produced different digests", err)
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if deleted := gittransport.Worktree(ctx, dir); deleted == "" || deleted == original || deleted == second {
-		t.Fatal("missed deletion")
+	if deleted, err := gittransport.Worktree(ctx, dir); err != nil || deleted == original || deleted == second {
+		t.Fatal("missed deletion", err)
+	}
+}
+
+func TestWorktreeSubmodule(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir := checkout(t)
+	lib := checkout(t)
+	git(t, dir, "submodule", "add", lib, "vendor/lib")
+	git(t, dir, "commit", "-m", "dependency")
+	sub := filepath.Join(dir, "vendor", "lib")
+	clean, err := gittransport.Worktree(ctx, dir)
+	if err != nil || clean == "" {
+		t.Fatal("clean submodule unavailable", err)
+	}
+	path := filepath.Join(sub, "note.txt")
+	if err := os.WriteFile(path, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	untracked, err := gittransport.Worktree(ctx, dir)
+	if err != nil || untracked == clean {
+		t.Fatal("missed untracked submodule file", err)
+	}
+	git(t, sub, "add", "note.txt")
+	staged, err := gittransport.Worktree(ctx, dir)
+	if err != nil || staged == untracked {
+		t.Fatal("missed submodule index changes", err)
+	}
+	if err := os.WriteFile(path, []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := gittransport.Worktree(ctx, dir)
+	if err != nil || first == staged {
+		t.Fatal("missed unstaged submodule edit", err)
+	}
+	if err := os.WriteFile(path, []byte("six"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second, err := gittransport.Worktree(ctx, dir)
+	if err != nil || second == first {
+		t.Fatal("missed changes within a dirty submodule", err)
+	}
+	git(t, sub, "restore", "--staged", "note.txt")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	git(t, sub, "-c", "user.name=fixture", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-m", "next")
+	if next, err := gittransport.Worktree(ctx, dir); err != nil || next == clean {
+		t.Fatal("missed submodule HEAD change", err)
+	}
+}
+
+func TestWorktreeSubmodulePath(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	dir := checkout(t)
+	git(t, dir, "update-index", "--add", "--cacheinfo", "160000", git(t, dir, "rev-parse", "HEAD"), "deps")
+	if missing, err := gittransport.Worktree(ctx, dir); err != nil || missing == "" {
+		t.Fatal("absent submodule unavailable", err)
+	}
+	if err := os.Symlink(checkout(t), filepath.Join(dir, "deps")); err != nil {
+		t.Skip("requires symlinks")
+	}
+	if hash, err := gittransport.Worktree(ctx, dir); err == nil || hash != "" {
+		t.Fatal("followed a submodule symlink")
+	}
+}
+
+func TestWorktreeByteLimit(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	for _, name := range []string{"data", "deleted", "empty"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, dir, "add", "data", "deleted")
+	git(t, dir, "update-index", "--add", "--cacheinfo", "160000", git(t, dir, "rev-parse", "HEAD"), "deps")
+	if err := os.Remove(filepath.Join(dir, "deleted")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(filepath.Join(dir, "data"), 16<<20); err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := gittransport.Worktree(t.Context(), dir); err != nil || hash == "" {
+		t.Fatal("unavailable at the exact byte limit", err)
+	}
+	if err := os.Truncate(filepath.Join(dir, "empty"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := gittransport.Worktree(t.Context(), dir); err == nil || hash != "" {
+		t.Fatal("accepted a byte over the limit")
+	}
+}
+
+func TestWorktreeSubmoduleLimits(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	git(t, dir, "submodule", "add", checkout(t), "deps")
+	sub := filepath.Join(dir, "deps")
+	git(t, sub, "config", "core.fsmonitor", "touch executed")
+	git(t, sub, "config", "filter.synthetic.clean", "touch executed")
+	if err := os.WriteFile(
+		filepath.Join(sub, ".gitattributes"),
+		[]byte("*.txt filter=synthetic\n"),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{dir, sub} {
+		path := filepath.Join(root, "file.txt")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(path, 8<<20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hash, err := gittransport.Worktree(t.Context(), dir); err == nil || hash != "" {
+		t.Fatal("reset the worktree byte limit inside a submodule")
+	}
+	if err := os.Remove(filepath.Join(dir, "file.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := gittransport.Worktree(t.Context(), dir); err != nil || hash == "" {
+		t.Fatal("submodule within the shared byte limit unavailable", err)
+	}
+	if _, err := os.Stat(filepath.Join(sub, "executed")); !os.IsNotExist(err) {
+		t.Fatal("ran a submodule command")
 	}
 }
 
@@ -161,26 +292,26 @@ func TestWorktreeSafety(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if hash := gittransport.Worktree(ctx, dir); len(hash) != 64 {
-		t.Fatal("unavailable worktree")
+	if hash, err := gittransport.Worktree(ctx, dir); err != nil || len(hash) != 64 {
+		t.Fatal("unavailable worktree", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "executed")); !os.IsNotExist(err) {
 		t.Fatal("ran external command")
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if gittransport.Worktree(canceled, dir) != "" {
+	if hash, err := gittransport.Worktree(canceled, dir); !errors.Is(err, context.Canceled) || hash != "" {
 		t.Fatal("compared after cancellation")
 	}
 	expired, stop := context.WithTimeout(ctx, 0)
 	defer stop()
-	if gittransport.Worktree(expired, dir) != "" {
+	if hash, err := gittransport.Worktree(expired, dir); !errors.Is(err, context.DeadlineExceeded) || hash != "" {
 		t.Fatal("compared after deadline")
 	}
 	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "outside")); err != nil {
 		t.Skip("requires symlinks")
 	}
-	if gittransport.Worktree(ctx, dir) != "" {
+	if hash, err := gittransport.Worktree(ctx, dir); err == nil || hash != "" {
 		t.Fatal("accepted an escaping symlink")
 	}
 }
