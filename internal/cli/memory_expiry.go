@@ -81,6 +81,11 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 	if p.Condition == (models.Expiry{}) && n.Expiry == nil {
 		return errors.New("this memory is already permanent")
 	}
+	if incoming, readErr := dotfiles.SelectedNote(filesystem.NewPlan(prefs.Config.Root), p.ID); readErr == nil {
+		if err = p.matchingExpiry(incoming); err != nil {
+			return err
+		}
+	}
 	if err = p.event(ctx, prefs); err != nil {
 		return err
 	}
@@ -105,9 +110,8 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 
 // Match the portable generation only for the reviewed change to the same note.
 // Text conflicts still need their own review.
-func (p *ExpiryPlan) matchingExpiry(root string) *models.Memory {
-	incoming, err := dotfiles.SelectedNote(filesystem.NewPlan(root), p.ID)
-	if err != nil || reflect.DeepEqual(incoming.Expiry, p.note.Expiry) {
+func (p *ExpiryPlan) matchingExpiry(incoming models.Memory) error {
+	if incoming.Revision <= p.Revision || reflect.DeepEqual(incoming.Expiry, p.note.Expiry) {
 		return nil
 	}
 	local := p.note.Entry
@@ -116,9 +120,7 @@ func (p *ExpiryPlan) matchingExpiry(root string) *models.Memory {
 		return nil
 	}
 	if p.Condition.SameDeadline(incoming.Expiry) {
-		return &incoming
-	}
-	if incoming.Revision <= p.Revision || incoming.Content != p.note.Content {
+		p.incoming = &incoming
 		return nil
 	}
 	var event models.Expiry
@@ -129,12 +131,17 @@ func (p *ExpiryPlan) matchingExpiry(root string) *models.Memory {
 	if event != p.Condition {
 		return nil
 	}
-	return &incoming
+	if incoming.Content != p.note.Content {
+		return errors.New(
+			"incoming text and expiry both changed, publish the expiry separately with the original text, then sync and review again",
+		)
+	}
+	p.incoming = &incoming
+	return nil
 }
 
 func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 	e := p.Condition
-	p.incoming = p.matchingExpiry(prefs.Config.Root)
 	p.Status.Reason = "Permanent"
 	p.Elsewhere = "Other machines still require their own access approvals."
 	switch {

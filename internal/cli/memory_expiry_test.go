@@ -335,6 +335,34 @@ func TestExpiryPlanShared(t *testing.T) {
 		runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")
 		return filepath.Join(home, ".cairn")
 	}
+	t.Run("changed text and generation", func(t *testing.T) {
+		root := checkout(t, "")
+		id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Temporary path"))[0]
+		runProject(t, 0, "sync", "--to", "codex", "--apply")
+		first := []string{"memory", "expiry", id, "--release", "v1"}
+		approvedSource(t, first...)
+		before := privateVersion(t, id)
+		t.Run("publisher", func(t *testing.T) {
+			checkout(t, root)
+			runProject(t, 0, "sync", "--to", "local", "--apply")
+			approvedSource(t, first...)
+			approvedSource(t, "memory", "expiry", id, "--release", "v2")
+			approvedSource(t, first...)
+			runProject(t, 0, "memory", "update", "--revision", "4", id, "Changed path")
+		})
+		runRefresh(t)
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = cli.PrepareExpiry(t.Context(), prefs, switchStore, id, 0, models.Expiry{Release: "v1"})
+		if err == nil || !strings.Contains(err.Error(), "publish the expiry separately") {
+			t.Fatal("expected recovery instructions for the blocked revision", err)
+		}
+		if !reflect.DeepEqual(before, privateVersion(t, id)) || startWithStore(t, "codex", switchStore) != "{}" {
+			t.Fatal("changed or delivered a blocked revision")
+		}
+	})
 	for _, tc := range []struct {
 		name        string
 		first, next []string
