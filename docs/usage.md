@@ -449,7 +449,7 @@ In [Switch agent](#switch-agents), enable capture (**c**) for the agent you’re
 
 Try “When you open a PR for this project, include the test commands and their results.” Cairn saves a private suggestion. Open Cairn or press **r** on Overview to refresh the count.
 
-Cairn looks for a single standing instruction. It skips requests such as “for PR #433 only” or “don’t remember this”. Capture uses English wording patterns. In **Switch agent**, approve startup alone to stop checking that agent’s prompts in this checkout.
+Cairn looks for a single standing instruction. It skips temporary requests such as “for this conversation only” and opt-outs such as “don’t save my prompt”. Capture uses English wording patterns and can miss other phrasing. In **Switch agent**, approve startup alone to stop checking that agent’s prompts in this checkout.
 
 1. Press **v**, select the suggestion and press **r** to choose recipients. Include the original agent if it should receive future corrections.
 2. Toggle agents with **Space**, review with **Enter** and confirm with **y**. This replaces the recipient list. Hosted agents can receive the rule. Codex can treat it as a developer instruction.
