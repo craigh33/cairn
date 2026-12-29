@@ -169,21 +169,22 @@ func hookInstalled(tool string) bool {
 
 // ProviderPlan publishes portable copies before activating machine-local startup hooks.
 type ProviderPlan struct {
-	initial    *config.Settings
-	providers  []string
-	prefs      config.Settings
-	hooks      *filesystem.Plan
-	withdrawal bool
-	dotfiles   bool
-	requested  []string
-	access     providerAccess
-	filters    map[string]service.DeliveryFilter
-	modules    []ModuleMemory
-	database   string
-	portable   PortableSync
-	expiries   map[string]ExpiryStatus
-	storage    string
-	prior      []byte
+	initial     *config.Settings
+	providers   []string
+	prefs       config.Settings
+	hooks       *filesystem.Plan
+	withdrawal  bool
+	offlineStop bool
+	dotfiles    bool
+	requested   []string
+	access      providerAccess
+	filters     map[string]service.DeliveryFilter
+	modules     []ModuleMemory
+	database    string
+	portable    PortableSync
+	expiries    map[string]ExpiryStatus
+	storage     string
+	prior       []byte
 }
 
 // InitialPreferences seeds a new provider list without reactivating past checkout approvals.
@@ -666,14 +667,24 @@ func reconcileAfterApproval(ctx context.Context, prefs config.Settings, open Ope
 }
 
 func (p *ProviderPlan) apply(ctx context.Context, open OpenStore) error {
-	if p.storage == "" {
-		return errors.New("library not initialized, refresh before applying")
-	}
 	lock, err := filesystem.Lock(ctx, p.prefs.PrivateDir, deliveryLock)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
+	if p.offlineStop {
+		access := p.access
+		access.Local, access.Providers = false, nil
+		access.restrict()
+		return access.save(p.prefs, p.prior)
+	}
+	return p.applyBound(ctx, open)
+}
+
+func (p *ProviderPlan) applyBound(ctx context.Context, open OpenStore) error {
+	if p.storage == "" {
+		return errors.New("library not initialized, refresh before applying")
+	}
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return err
@@ -971,9 +982,49 @@ func (a *providerAccess) publish(
 	return nil
 }
 
+func planDestinations(ctx context.Context, open OpenStore, tools []string, topics *bool) (ProviderPlan, error) {
+	prefs, err := config.ReadSettings("")
+	if len(tools) == 0 && topics == nil {
+		if _, rootErr := filesystem.DirectoryID(prefs.Config.Root); err != nil || rootErr != nil {
+			return planOfflineStop(ctx, prefs, open, err)
+		}
+	}
+	if err != nil {
+		return ProviderPlan{}, err
+	}
+	return PrepareConnections(ctx, prefs, open, tools, topics)
+}
+
+// Only an existing machine approval can be withdrawn without the checkout.
+func planOfflineStop(
+	ctx context.Context,
+	prefs config.Settings,
+	open OpenStore,
+	settingsErr error,
+) (ProviderPlan, error) {
+	local, err := config.LocalProfile()
+	if err != nil {
+		return ProviderPlan{}, err
+	}
+	if err = checkPrivateState(local.PrivateDir); err != nil {
+		return ProviderPlan{}, err
+	}
+	access, raw, err := savedAccess(local)
+	if err != nil {
+		return ProviderPlan{}, err
+	}
+	if raw != nil {
+		return ProviderPlan{prefs: local, access: access, prior: raw, withdrawal: true, offlineStop: true}, nil
+	}
+	if settingsErr != nil {
+		return ProviderPlan{}, settingsErr
+	}
+	// A first run still needs to record the initial portable preferences.
+	return PrepareConnections(ctx, prefs, open, nil, nil)
+}
+
 func syncDestinations(
 	cmd *cobra.Command,
-	prefs config.Settings,
 	open OpenStore,
 	to string,
 	topics, apply, jsonOut bool,
@@ -990,7 +1041,7 @@ func syncDestinations(
 		source = &topics
 	}
 	ctx, out := cmd.Context(), cmd.OutOrStdout()
-	p, err := PrepareConnections(ctx, prefs, open, tools, source)
+	p, err := planDestinations(ctx, open, tools, source)
 	if err != nil {
 		return err
 	}

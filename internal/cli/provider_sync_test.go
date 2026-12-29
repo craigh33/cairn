@@ -651,3 +651,44 @@ func TestLocalSync(t *testing.T) {
 	runProject(t, 0, "sync")
 	checkFile(t, path, "Updated decision")
 }
+
+func TestProviderSyncMissingCheckout(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "memory", "add", "Local note")
+	runProject(t, 0, "filters", "codex", "--source", "claude", "--apply")
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	root := filepath.Join(home, ".cairn")
+	before := startWithStore(t, "codex", switchStore)
+	if !strings.Contains(before, "Local note") {
+		t.Fatal(before)
+	}
+	for _, apply := range []bool{false, true} {
+		if err := os.Rename(root, root+".offline"); err != nil {
+			t.Fatal(err)
+		}
+		runProject(t, 1, "sync", "--to", "claude", "--apply")
+		runProject(t, 1, "sync", "--to", "none", "--claude-topics", "--apply")
+		preview := execute(t, unavailable, 0, "sync", "--to", "none")
+		if !strings.Contains(preview, "Stop delivery to codex") {
+			t.Fatal(preview)
+		}
+		if apply {
+			runProject(t, 0, "sync", "--to", "none", "--apply")
+		}
+		if _, err := os.Stat(root); !os.IsNotExist(err) {
+			t.Fatal("recreated the missing checkout")
+		}
+		if err := os.Rename(root+".offline", root); err != nil {
+			t.Fatal(err)
+		}
+		got := startWithStore(t, "codex", switchStore)
+		if !apply && got != before || apply && got != "{}" {
+			t.Fatal("unexpected delivery", got)
+		}
+	}
+	prefs := checkSyncProviders(t)
+	_, filters, _ := cli.SyncSettings(prefs)
+	if filters["codex"].Allows("claude", "", "") {
+		t.Fatal("lost saved filter")
+	}
+}

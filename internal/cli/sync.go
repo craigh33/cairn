@@ -517,15 +517,15 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 		Short: "Refresh portable notes and selected providers across all projects",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			prefs, err := config.ReadSettings("")
-			if err != nil {
-				return exitError(report(diagnostics, err))
-			}
 			if cmd.Flags().Changed("to") || apply || cmd.Flags().Changed("claude-topics") {
-				if err = syncDestinations(cmd, prefs, open, to, topics, apply, jsonOut); err != nil {
+				if err := syncDestinations(cmd, open, to, topics, apply, jsonOut); err != nil {
 					return exitError(report(diagnostics, err))
 				}
 				return nil
+			}
+			prefs, err := config.ReadSettings("")
+			if err != nil {
+				return exitError(report(diagnostics, err))
 			}
 			if prefs.Portable.Providers == nil && !ProviderSyncEnabled(prefs) {
 				_, err = fmt.Fprintln(
