@@ -149,7 +149,7 @@ func (r *refresh) compareFile(ctx context.Context, prefs config.Settings, file R
 		return err
 	}
 	switch {
-	case r.paths[n.Path] != "" && r.paths[n.Path] != n.ID:
+	case r.paths.Conflicts(n.Entry):
 		c.Reason, c.Blocked = "path belongs to another memory", true
 	case local.ID == "" && h.Agreement.Deleted > 0:
 		// Explicitly reselecting an excerpt can restore even the original

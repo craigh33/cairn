@@ -61,6 +61,12 @@ func (c *VaultChange) movedSelection(name string) config.Vault {
 	}
 	delete(v.Bindings, c.Path)
 	v.Bindings[name] = c.ID
+	v.Relinks = maps.Clone(v.Relinks)
+	if v.Relinks == nil {
+		v.Relinks = map[string]string{}
+	}
+	delete(v.Relinks, vaultRelinkKey(v, c.Path))
+	v.Relinks[vaultRelinkKey(v, name)] = c.ID
 	v.Repository = ""
 	return v
 }
