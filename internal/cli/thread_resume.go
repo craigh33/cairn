@@ -32,6 +32,17 @@ func transferScope(ctx context.Context, tool string) (config.Config, threadScope
 	if err != nil {
 		return config.Config{}, threadScope{}, err
 	}
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	head, err := gittransport.CurrentHead(probe, w.Repo)
+	if probe.Err() != nil {
+		return config.Config{}, threadScope{}, errors.New("could not verify the current branch")
+	}
+	if err != nil {
+		return config.Config{}, threadScope{}, errors.New(
+			"check out a local branch with a commit before continuing a discussion",
+		)
+	}
 	err = w.checkGrantContext(ctx, prefs)
 	if err != nil {
 		return config.Config{}, threadScope{}, err
@@ -45,17 +56,6 @@ func transferScope(ctx context.Context, tool string) (config.Config, threadScope
 	receipt, err := filesystem.FileID(path)
 	if err != nil {
 		return config.Config{}, threadScope{}, err
-	}
-	probe, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	head, err := gittransport.CurrentHead(probe, w.Repo)
-	if probe.Err() != nil {
-		return config.Config{}, threadScope{}, errors.New("could not verify the current branch")
-	}
-	if err != nil {
-		return config.Config{}, threadScope{}, errors.New(
-			"check out a local branch with a commit before continuing a discussion",
-		)
 	}
 	scope.access = digestJSON([]any{scope.access, scope.checkout, receipt, info.ModTime().UnixNano(), head.Birth})
 	scope.head = head

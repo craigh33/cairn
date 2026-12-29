@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -70,6 +71,11 @@ func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings, ret
 		if !retry || budget == handoffRetry {
 			return handoffTarget{}, errBranchTimeout
 		}
+	}
+	generation, found, err := filesystem.NewPlan(prefs.PrivateDir).
+		ReadLimit("checkouts/"+grant.checkout+".generation", setupFileLimit)
+	if err != nil || found != (grant.generation != nil) || !bytes.Equal(generation, grant.generation) {
+		return handoffTarget{}, errors.New("project access changed, review the handoff again")
 	}
 	latest, err := os.Lstat(path)
 	if err != nil || !os.SameFile(info, latest) || !info.ModTime().Equal(latest.ModTime()) {

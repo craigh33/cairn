@@ -219,7 +219,7 @@ func (p ProjectSetup) Disconnect() error {
 	if !p.Granted || !reflect.DeepEqual(p, projectSetup(prefs, w)) {
 		return errors.New("project or access changed, review again")
 	}
-	return w.disconnect(prefs)
+	return w.disconnect(context.Background(), prefs)
 }
 
 func (p ProjectSetup) startupAgents() []string {

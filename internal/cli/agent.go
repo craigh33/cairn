@@ -200,18 +200,19 @@ func runAgent(
 	if action == "portable" {
 		return portableSession(ctx, args[0], input, out, open)
 	}
-	if (action == sessionStart || action == capture) && args[0] == antigravityTool {
+	hook := action == sessionStart || action == capture
+	if hook && args[0] == antigravityTool {
 		return antigravityHook(ctx, action, input, out, diagnostics, open)
 	}
 	prefs, w, err := reviewProjectContext(ctx)
+	if action == "disconnect" && w.Repo != "" {
+		return w.disconnect(ctx, prefs)
+	}
 	if err != nil {
-		if action == sessionStart || action == capture {
+		if hook {
 			return nil
 		}
 		return err
-	}
-	if action == "disconnect" {
-		return w.disconnect(prefs)
 	}
 	if action == capture {
 		return w.capturePrompt(ctx, prefs, args[0], input, out, open)
@@ -256,8 +257,17 @@ func runAgent(
 	return err
 }
 
-func (w Workspace) disconnect(prefs config.Settings) error {
-	grant, err := w.grant(prefs)
+func (w Workspace) disconnect(ctx context.Context, prefs config.Settings) error {
+	if err := checkPrivateState(prefs.PrivateDir); err != nil {
+		return err
+	}
+	// A new binding may pause the last approved label. The hint selects
+	// the receipt to verify, never an additional grant.
+	hint := w.checkoutHint(prefs)
+	if hint.Project != "" && hint.Project != w.Project && w.checkGrantContext(ctx, prefs) != nil {
+		w.Project = hint.Project
+	}
+	grant, err := w.grantContext(ctx, prefs)
 	if err != nil {
 		return err
 	}

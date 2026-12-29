@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -216,6 +218,54 @@ func TestTransferScope(t *testing.T) {
 	}
 	if err = reply.Apply(ctx, testStore); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTransferScopeDisconnect(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git stub")
+	}
+	home := privateHome(t)
+	thread, _ := resumeDiscussion(t, home)
+	ctx := t.Context()
+	selection := cli.ThreadResumeOptions{ID: thread.ID, To: "claude", Turns: []int{1, 4}, Anchor: 4, Question: "Next?"}
+	var out bytes.Buffer
+	execute(t, testStore, 0, "agent", "disconnect")
+	execute(t, testStore, 0, "setup", "claude:memory", "--project", "garden", "--apply")
+	plan, issue := cli.PrepareThreadResume(ctx, testStore, selection)
+	if issue != nil {
+		t.Fatal(issue)
+	}
+	generations, issue := filepath.Glob(
+		filepath.Join(home, ".local", "state", "cairn", "checkouts", "*.generation"),
+	)
+	if issue != nil || len(generations) != 1 {
+		t.Fatal("missing checkout generation", issue)
+	}
+	git, issue := exec.LookPath("git")
+	if issue != nil {
+		t.Fatal(issue)
+	}
+	bin := t.TempDir()
+	t.Setenv("PROBES", filepath.Join(bin, "probes"))
+	t.Setenv("GENERATION", generations[0])
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	const script = `#!/bin/sh
+case "$*" in
+  *symbolic-ref*)
+    printf x >> "$PROBES"
+    if [ "$(cat "$PROBES")" = xx ]; then
+      printf %s 82803252-a721-47d2-b857-60291f5a9df7 > "$GENERATION"
+    fi ;;
+esac
+exec "$REAL_GIT" "$@"
+`
+	if issue = os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); issue != nil {
+		t.Fatal(issue)
+	}
+	if issue = plan.Apply(ctx, testStore, &out); issue == nil || out.Len() != 0 {
+		t.Error("copied a discussion after disconnect")
 	}
 }
 

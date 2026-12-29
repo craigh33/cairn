@@ -166,6 +166,11 @@ func TestDisconnectLabels(t *testing.T) {
 	if setup := projectStatus(t); !setup.Access || setup.Agents[0].Startup || setup.Agents[1].Startup {
 		t.Fatal("reconnected with old startup approvals")
 	}
+	approvedSource(t, "project", "bind", "orchard")
+	requireGrantOff(t, repo)
+	runProject(t, 0, "agent", "disconnect")
+	approvedSource(t, "project", "bind", "garden")
+	requireGrantOff(t, repo)
 	t.Chdir(other)
 	runProject(t, 0, "settings", "set", "project", "garden="+other)
 	if !projectStatus(t).Access {
