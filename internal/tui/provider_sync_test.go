@@ -7,6 +7,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
 )
 
 func TestProviderSync(t *testing.T) {
@@ -95,4 +98,30 @@ func TestProviderSyncRestore(t *testing.T) {
 	s.press('g')
 	s.show("[✓] codex")
 	s.show("[ ] claude")
+}
+
+func TestReviewSync(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press('g')
+	s.show("[✓] codex")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, err := cli.PrepareConnections(t.Context(), prefs, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stop.Apply(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("connections changed")
+	s.press(tea.KeyEsc)
+	s.press('g')
+	s.show("[ ] codex")
 }

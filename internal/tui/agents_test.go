@@ -1,12 +1,14 @@
 package tui_test
 
 import (
+	"slices"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestOpenAgents(t *testing.T) {
@@ -223,4 +225,63 @@ func TestRefreshAgent(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.show("Codex · Project excluded")
 	s.show("Agents → Codex → Memory filters")
+}
+
+func TestRefreshAgentSharing(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Local first")
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	for range 3 {
+		s.press(tea.KeyDown)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	topics := false
+	plan, err := cli.PrepareConnections(t.Context(), prefs, nil, []string{"claude"}, &topics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = plan.Apply(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	current, err := cli.ProviderFilters(prefs, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := service.DeliveryFilter{OnlyProjects: []string{"garden"}}
+	if err = current.Apply(t.Context(), prefs, nil, filter); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('r'))
+	s.press(tea.KeyEnter)
+	s.show("Only projects garden")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.show("Codex · Disconnected")
+	s.press(tea.KeyEsc)
+	for range len(config.Providers()) {
+		s.press(tea.KeyDown)
+	}
+	s.show("› Manage sharing")
+	s.press(tea.KeyEnter)
+	s.show("[ ] codex")
+	s.show("[ ] Import Claude topics")
+	s.show("Only projects garden")
+	for range slices.Index(config.Providers(), "cursor") {
+		s.press(tea.KeyDown)
+	}
+	s.press(' ')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Sync to claude, cursor")
+	s.complete(s.press('y'))
+	if got := cli.SyncProviders(prefs); !slices.Equal(got, []string{"claude", "cursor"}) {
+		t.Fatal(got)
+	}
 }

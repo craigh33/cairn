@@ -80,6 +80,53 @@ func TestAutoPortableAndNative(t *testing.T) {
 	}
 }
 
+func TestSyncClaudeFilters(t *testing.T) {
+	home, _ := switchHome(t)
+	projects := filepath.Join(home, ".claude", "projects")
+	write(t, projects, "-garden/memory/topic.md", "Garden topic")
+	dir := filepath.Join(projects, "-orchard", "memory")
+	write(t, dir, "MEMORY.md", "Orchard index")
+	runProject(t, 0, "sync", "--to", "codex", "--claude-topics", "--apply")
+	prefs := checkSyncProviders(t, "codex")
+	items, err := cli.FilterCandidates(t.Context(), prefs, switchStore, "codex")
+	if err != nil || len(items) != 2 {
+		t.Fatal(items, err)
+	}
+	var project, entry string
+	before := startWithStore(t, "codex", switchStore)
+	for _, item := range items {
+		if !strings.Contains(before, item.Note.Content) {
+			t.Fatal("missing Claude note")
+		}
+		switch item.Note.Content {
+		case "Garden topic":
+			project = item.Note.Scope.Project
+		case "Orchard index":
+			entry = item.Note.ID
+		}
+	}
+	runProject(t, 0, "filters", "codex", "--project", project, "--entry", entry, "--apply")
+	write(t, home, ".claude/settings.json", `{"autoMemoryDirectory":"~/.claude/projects/-garden/MEMORY"}`)
+	index, alias := filepath.Join(dir, "MEMORY.md"), filepath.Join(dir, "memory.md")
+	if err := os.Link(index, alias); os.IsExist(err) {
+		if err = os.Rename(index, alias); err != nil {
+			t.Fatal(err)
+		}
+	} else if err != nil {
+		t.Skip("hard links unavailable")
+	}
+	result := runRefresh(t)
+	for _, open := range []cli.OpenStore{switchStore, unavailable} {
+		got := startWithStore(t, "codex", open)
+		if strings.Contains(got, "Garden topic") || strings.Contains(got, "Orchard index") {
+			t.Fatal("excluded Claude memory returned")
+		}
+	}
+	if result.New != 0 || result.ClaudeTopics != 2 {
+		t.Fatal(result)
+	}
+}
+
 func TestSyncAfterLibraryMove(t *testing.T) {
 	home, _ := switchHome(t)
 	root, moved := filepath.Join(home, ".cairn"), filepath.Join(home, "moved")

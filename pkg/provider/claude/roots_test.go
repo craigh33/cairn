@@ -44,6 +44,22 @@ func TestMemoryRoots(t *testing.T) {
 		!slices.Equal(roots, []string{first, second}) {
 		t.Fatal("duplicate project override", roots, skips, err)
 	}
+	alias := filepath.Join(config, "projects", "other", "MEMORY")
+	if err := os.MkdirAll(alias, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, config, "settings.json", `{"autoMemoryDirectory":"~/.claude/projects/other/MEMORY"}`)
+	want := []string{first, second}
+	if original, err := os.Stat(second); err != nil {
+		t.Fatal(err)
+	} else if info, err := os.Stat(alias); err != nil {
+		t.Fatal(err)
+	} else if !os.SameFile(original, info) {
+		want = append(want, alias)
+	}
+	if roots, skips, err := p.MemoryRoots(t.Context(), home); err != nil || skips != 0 || !slices.Equal(roots, want) {
+		t.Fatal(roots, skips, err)
+	}
 }
 
 func TestUnsafeMemoryOverride(t *testing.T) {
