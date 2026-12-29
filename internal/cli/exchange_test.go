@@ -230,3 +230,29 @@ func TestEquivalentPortableRevision(t *testing.T) {
 		})
 	}
 }
+
+func TestNoteExchangePaths(t *testing.T) {
+	other := privateHome(t)
+	file := noteFile(t, other, "choice.md", "Incoming choice")
+	incoming := save(t, "--from", "claude", "--file", file).IDs[0]
+	independent := save(t, "--from", "codex", "--file", noteFile(t, other, "work.md", "Project")).IDs[0]
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+
+	home := privateHome(t)
+	local := save(t, "--from", "codex", "--file", noteFile(t, home, "Choice.md", "Local choice")).IDs[0]
+	t.Setenv("CAIRN_ROOT", filepath.Join(other, ".cairn"))
+	runProject(t, 1, "memory", "pull", incoming)
+	runProject(t, 1, "memory", "push", local)
+	if r := runRefresh(t); r.New != 1 || len(r.Conflicts) != 1 || r.Conflicts[0] != incoming {
+		t.Fatal(r)
+	}
+	if c := pendingMemory(t); !c.Blocked || c.ID != incoming {
+		t.Fatal("expected a blocked path conflict")
+	}
+	runProject(t, 1, "memory", "show", incoming)
+	runProject(t, 0, "memory", "pull", independent)
+	if privateVersion(t, local).Content != "Local choice" || privateVersion(t, independent).Content != "Project" {
+		t.Fatal("changed a private note or lost an independent transfer")
+	}
+	runProject(t, 0, "memory", "backup", filepath.Join(home, "backup"))
+}

@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -54,7 +55,7 @@ func TestPortablePullScope(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			t.Parallel()
 			ctx, db, root := t.Context(), open(t, driver), t.TempDir()
-			scope := models.Scope{Project: uuid.NewString(), Directory: "src"}
+			scope := models.Scope{Project: "garden-" + uuid.NewString(), Directory: "src"}
 			n, err := service.NewMemories(db).Add(ctx, scope, "local")
 			if err != nil {
 				t.Fatal(err)
@@ -63,6 +64,11 @@ func TestPortablePullScope(t *testing.T) {
 			samePath.ID, samePath.Scope.Directory = uuid.NewString(), "docs"
 			if db.PullPortable(ctx, root, samePath, "") == nil {
 				t.Fatal("accepted another ID at the same portable path")
+			}
+			samePath.Scope.Project = strings.ToUpper(scope.Project)
+			samePath.Path = strings.Replace(n.Path, scope.Project, samePath.Scope.Project, 1)
+			if db.PullPortable(ctx, root, samePath, "") == nil {
+				t.Fatal("accepted an alias under a different project spelling")
 			}
 			sameID := n
 			sameID.Scope, sameID.Path = models.Scope{}, "personal/notes/alpha.md"

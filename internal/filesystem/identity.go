@@ -6,11 +6,33 @@ import (
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 // PortablePathKey compares destinations across checkouts without changing their stored spelling.
 func PortablePathKey(name string) string {
 	return strings.ToLower(norm.NFC.String(name))
+}
+
+// PortablePaths tracks the ID that owns each portable filename.
+// An empty ID marks an ambiguous path in an existing library.
+type PortablePaths map[string]string
+
+// Reserve records an entry without letting a later alias replace the first owner.
+func (p PortablePaths) Reserve(e models.Entry) {
+	key := PortablePathKey(e.Path)
+	if id, ok := p[key]; ok && id != e.ID {
+		p[key] = ""
+		return
+	}
+	p[key] = e.ID
+}
+
+// Conflicts reports whether another ID claims this destination.
+func (p PortablePaths) Conflicts(e models.Entry) bool {
+	id, ok := p[PortablePathKey(e.Path)]
+	return ok && id != e.ID
 }
 
 // DirectoryID returns a machine-local directory identity for approval digests

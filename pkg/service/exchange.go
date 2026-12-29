@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -52,11 +53,12 @@ func ComparePull(note models.Memory, notes []models.Memory, prior Agreement, bas
 	if _, err := Fingerprint(note); err != nil {
 		return Comparison{}, err
 	}
+	key := filesystem.PortablePathKey(note.Path)
 	var local models.Memory
 	for _, current := range notes {
 		if current.ID == note.ID {
 			local = current
-		} else if current.Path == note.Path {
+		} else if filesystem.PortablePathKey(current.Path) == key {
 			return Comparison{}, errors.New("path belongs to another memory")
 		}
 	}
