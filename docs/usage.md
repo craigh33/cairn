@@ -8,7 +8,7 @@ Cairn keeps a searchable history of decisions you want to reuse. Start with a ph
 
 Check `cairn --version`. This guide follows `main`. If you use 0.1.0, see the [versioned guide](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md). Install via [Homebrew](releases/homebrew.md#install) or [verify a manual download](releases/README.md#choose-a-download).
 
-**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database and matching library](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database to schema 11 for private discussions. Earlier versions cannot open the upgraded database.
+**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database and matching library](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database to schema 12 for faster deletion checks. Earlier versions cannot open the upgraded database.
 
 ### Try a release candidate
 

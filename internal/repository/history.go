@@ -105,6 +105,11 @@ func (s *Notes) CommitComparison(ctx context.Context, h History, c service.Compa
 		if err != nil {
 			return err
 		}
+		if h.Channel == PortableSource && h.Version == 0 && c.Local.ID == "" {
+			if err = checkDeletion(ctx, tx, h.ID, h.Agreement.Deleted); err != nil {
+				return err
+			}
+		}
 		if h.Channel == PortableSource {
 			hash, e := service.Fingerprint(c.Incoming)
 			if e != nil {
@@ -114,6 +119,22 @@ func (s *Notes) CommitComparison(ctx context.Context, h History, c service.Compa
 		}
 		return nil
 	})
+}
+
+const deletionHistory = `SELECT deleted FROM cairn_memory_history WHERE id=$1 AND deleted>0
+	UNION ALL SELECT 1 FROM cairn_note_baselines WHERE id=$1`
+
+// Check after claiming the ID so another source cannot delete it between review and insertion.
+func checkDeletion(ctx context.Context, tx *sql.Tx, id string, expected int64) error {
+	const query = "SELECT COALESCE(MAX(deleted),0) FROM (" + deletionHistory + ") d"
+	var revision int64
+	if err := tx.QueryRowContext(ctx, query, id).Scan(&revision); err != nil {
+		return failure(ctx)
+	}
+	if revision != expected {
+		return errors.New("private memory changed, review again")
+	}
+	return nil
 }
 
 func checkLocal(ctx context.Context, tx *sql.Tx, id string, n models.Memory) error {
@@ -166,15 +187,16 @@ func (s *Notes) PortableDeletions(ctx context.Context, id string) (map[string]Po
 	if s.empty {
 		return deleted, ctx.Err()
 	}
-	// Older databases retained only the baseline after deletion. Check for
-	// a live note globally, even when startup loaded just one project.
+	// The deletion belongs to the ID across all sources. Only portable
+	// acknowledgements can suppress review of an identical portable copy.
 	const query = `SELECT d.id,d.accepted,d.deleted FROM (
-   SELECT id,accepted,deleted FROM cairn_memory_history WHERE channel=$1 AND deleted>0
+   SELECT id,CASE WHEN channel=$1 THEN accepted ELSE '' END AS accepted,deleted
+   FROM cairn_memory_history WHERE deleted>0
    UNION ALL
-   SELECT b.id,b.digest,1 FROM cairn_note_baselines b
+   SELECT b.id,CASE WHEN v.id IS NULL THEN b.digest ELSE '' END,1 FROM cairn_note_baselines b
+   LEFT JOIN cairn_note_baselines v ON v.checkout=b.checkout AND v.id='source/' || b.id
    WHERE b.checkout NOT LIKE $2 AND b.id NOT LIKE 'source/%'
    AND NOT EXISTS (SELECT 1 FROM cairn_memory_history h WHERE h.channel=$1 AND h.checkout=b.checkout AND h.id=b.id)
-   AND NOT EXISTS (SELECT 1 FROM cairn_note_baselines v WHERE v.checkout=b.checkout AND v.id='source/' || b.id)
  ) d WHERE ($3='' OR d.id=$3) AND NOT EXISTS (SELECT 1 FROM cairn_notes n WHERE n.id=d.id)`
 	rows, err := s.DB.QueryContext(ctx, query, PortableSource, reviewPrefix+"%", id)
 	if err != nil {
@@ -189,7 +211,9 @@ func (s *Notes) PortableDeletions(ctx context.Context, id string) (map[string]Po
 		}
 		d := deleted[noteID]
 		d.Revision = max(d.Revision, revision)
-		d.Fingerprints = append(d.Fingerprints, digest)
+		if digest != "" {
+			d.Fingerprints = append(d.Fingerprints, digest)
+		}
 		deleted[noteID] = d
 	}
 	if rows.Err() != nil {
