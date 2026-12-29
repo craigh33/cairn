@@ -33,6 +33,7 @@ type SyncReport struct {
 	SkillSkipped     int      `json:"skills_skipped,omitempty"`
 	HookReview       int      `json:"hooks_to_review,omitempty"`
 	ModuleErrors     int      `json:"module_errors,omitempty"`
+	ModuleWarnings   int      `json:"module_warnings,omitempty"`
 	Modules          int      `json:"modules,omitempty"`
 	ModuleReview     int      `json:"module_review,omitempty"`
 	VaultConflicts   int      `json:"vault_conflicts,omitempty"`
@@ -60,6 +61,9 @@ func (r SyncReport) Summary() string {
 	hint := ""
 	if r.Modules+r.ModuleReview+r.ModuleErrors > 0 {
 		hint = fmt.Sprintf(" · %d modules · %d need review · %d unavailable", r.Modules, r.ModuleReview, r.ModuleErrors)
+	}
+	if r.ModuleWarnings > 0 {
+		hint += fmt.Sprintf(" · Module validation warnings %d · cairn source check DIRECTORY", r.ModuleWarnings)
 	}
 	if r.HookReview > 0 {
 		hint += fmt.Sprintf(" · Review startup hooks in Agents · %d missing or changed", r.HookReview)

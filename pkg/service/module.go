@@ -28,8 +28,11 @@ type ModuleEntry struct {
 
 // ModuleVersion contains the last accepted items, independent of pending changes.
 type ModuleVersion struct {
-	Commit  string                 `json:"commit"`
-	Entries map[string]ModuleEntry `json:"entries"`
+	Commit            string                 `json:"commit"`
+	Entries           map[string]ModuleEntry `json:"entries"`
+	Incomplete        bool                   `json:"incomplete,omitempty"`
+	Rejected          map[string]bool        `json:"rejected,omitempty"`
+	ReviewAfterRepair map[string]bool        `json:"review_after_repair,omitempty"`
 }
 
 // ModuleState keeps local edits, pending decisions and one rollback point private.
@@ -52,14 +55,28 @@ type ModuleState struct {
 // bundle never disqualifies another entry in the same module.
 func SelectModule(commit string, entries []models.Artifact, selection models.ModuleSelection) ModuleVersion {
 	v := ModuleVersion{Commit: commit, Entries: make(map[string]ModuleEntry)}
+	// Explicit skill IDs stay in the declaration after skills are withdrawn.
+	declared := selection
+	declared.Skills = true
+	withdrawn := 0
 	for _, a := range entries {
-		if !selectedEntry(selection, a.Entry) {
+		if a.ID != "" && !selectedEntry(declared, a.Entry) {
+			continue
+		}
+		if !selection.Skills && a.Kind == models.Bundle {
+			withdrawn++
 			continue
 		}
 		if item, ok := moduleEntry(a); ok {
 			v.Entries[item.ID] = item
+			continue
 		}
+		if v.Rejected == nil {
+			v.Rejected = make(map[string]bool)
+		}
+		v.Rejected[a.ID] = true
 	}
+	v.Incomplete = len(v.Entries) == 0 || len(v.Entries)+withdrawn < len(selection.Entries)
 	return v
 }
 
@@ -154,11 +171,16 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 	old := s.Current
 	approved := maps.Clone(old.Entries)
 	pending := make(map[string]ModuleEntry)
-	for id := range old.Entries {
-		if _, ok := next.Entries[id]; !ok {
-			if ack, kept := s.Kept[id]; !kept || ack.Kind != "" {
-				pending[id] = ModuleEntry{Entry: models.Entry{ID: id}}
-			}
+	next.ReviewAfterRepair = make(map[string]bool)
+	for id, prior := range old.Entries {
+		_, found := next.Entries[id]
+		ack, kept := s.Kept[id]
+		if next.Rejected[id] || next.Rejected[""] {
+			_, unresolved := s.Pending[id]
+			next.ReviewAfterRepair[id] = prior.Kind == models.Bundle || rewind || unresolved ||
+				old.ReviewAfterRepair[id]
+		} else if !found && (!kept || ack.Kind != "") {
+			pending[id] = ModuleEntry{Entry: models.Entry{ID: id}}
 		}
 	}
 	for id, in := range next.Entries {
@@ -167,8 +189,8 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 			continue
 		}
 		_, unresolved := s.Pending[id]
-		if !known || rewind || unresolved || s.Excluded[id] || s.Overrides[id] != "" ||
-			(s.ReviewRevisions && in.Kind == models.Note) || !compatibleUpdate(prior, in) {
+		if !known || rewind || unresolved || old.ReviewAfterRepair[id] ||
+			s.Excluded[id] || s.Overrides[id] != "" || !s.compatibleUpdate(prior, in) {
 			pending[id] = in
 			continue
 		}
@@ -177,7 +199,8 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 	if !reflect.DeepEqual(approved, old.Entries) {
 		s.Previous = &old
 	}
-	s.Current = ModuleVersion{Commit: next.Commit, Entries: approved}
+	s.Current = next
+	s.Current.Entries = approved
 	s.ExcludedChanges = make(map[string]ModuleEntry)
 	for id, change := range pending {
 		if s.Excluded[id] {
@@ -188,12 +211,12 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 	s.Pending = pending
 }
 
-func compatibleUpdate(old, in ModuleEntry) bool {
+func (s *ModuleState) compatibleUpdate(old, in ModuleEntry) bool {
 	if !SamePortablePolicy(old.Entry, in.Entry) || in.Revision <= old.Revision {
 		return false
 	}
 	if in.Kind == models.Note {
-		return true
+		return !s.ReviewRevisions
 	}
 	if in.Kind != models.Bundle || len(old.Files) != len(in.Files) {
 		return false
