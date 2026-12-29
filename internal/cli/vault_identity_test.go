@@ -200,15 +200,21 @@ func TestBindRestoredDeletion(t *testing.T) {
 	if err != nil || strings.Contains(string(profile), "Archive.md") || strings.Contains(string(profile), dir) {
 		t.Fatal("retained a folder or path after disconnect", err)
 	}
+	write(t, dir, reviewPath, "replacement")
 	runProject(t, 0, "vault", "connect", dir, "--apply")
-	if r := runRefresh(t); r.VaultConflicts != 1 || r.New != 0 || len(vaultRecords(t)) != 0 {
+	got := vaultRecords(t)
+	if len(got) != 1 || got[0].Content != "replacement" || got[0].ID == n.ID {
+		t.Fatal("reused the deleted identity")
+	}
+	if r := runRefresh(t); r.VaultConflicts != 1 || r.New != 0 || len(vaultRecords(t)) != 1 {
 		t.Fatal("restored a deleted private copy", r)
 	}
 	if out := runProject(t, 0, "vault", "review", n.ID); !strings.Contains(out, "private copy absent") {
 		t.Fatal(out)
 	}
 	runProject(t, 0, reviewArgs(t, n.ID, cli.KeepVault)...)
-	if got := vaultRecords(t); len(got) != 1 || got[0].ID != n.ID {
-		t.Fatal("explicit restore changed the ID")
+	if len(vaultRecords(t)) != 2 || privateVersion(t, n.ID).Content != "first" ||
+		privateVersion(t, got[0].ID).Content != "replacement" {
+		t.Fatal("explicit restore changed an identity")
 	}
 }

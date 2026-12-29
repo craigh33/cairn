@@ -60,14 +60,46 @@ func bindRestored(
 		if err := p.matchRestored(ctx, db, byPath[f.Path], f); err != nil {
 			return err
 		}
-		// A relink keeps its ID, even when the original path is reused.
-		n := vaultMemory(*v, f)
-		for byID[n.ID] != "" && byID[n.ID] != f.Path {
+	}
+	return allocateVaultIDs(ctx, db, *v, files, byID)
+}
+
+// Reserve reviewed moves before assigning replacements, even when a deleted
+// private copy is absent from the current selection.
+func allocateVaultIDs(
+	ctx context.Context,
+	db *repository.Notes,
+	v config.Vault,
+	files []models.File,
+	byID map[string]string,
+) error {
+	for name, id := range v.Bindings {
+		byID[id] = name
+	}
+	for _, id := range v.Relinks {
+		if _, present := byID[id]; present {
+			continue
+		}
+		base, err := db.Baseline(ctx, vaultRoot(v), id)
+		if err != nil {
+			return err
+		}
+		if base != "" {
+			byID[id] = ""
+		}
+	}
+	for _, f := range files {
+		if v.Bindings[f.Path] != "" {
+			continue
+		}
+		n := vaultMemory(v, f)
+		for owner, ok := byID[n.ID]; ok && owner != f.Path; owner, ok = byID[n.ID] {
 			n.ID = models.StableID(obsidian.Tool, n.Scope, "replacement\x00"+n.ID)
 			v.Bindings[f.Path] = n.ID
 		}
+		byID[n.ID] = f.Path
 	}
-	return checkUniqueIDs(*v, files)
+	return checkUniqueIDs(v, files)
 }
 
 func checkUniqueIDs(v config.Vault, files []models.File) error {
