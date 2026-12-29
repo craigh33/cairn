@@ -66,7 +66,7 @@ Open Cairn in a Git checkout. Choose **Local → Discussions → Import a discus
 In **Local → Discussions**, press **/** to find a title or phrase in this project. **Enter** opens the discussion at the first match. Each message shows who spoke, the source and any parent or unresolved question. Press **Enter** to read the full message, then **Enter** for actions. **Read parent** follows a reply back to its source. **Esc** returns to the previous view. Use **Space** to select several turns.
 
 - **Mark as open question** keeps a decision visible for follow-up. Choose **Resolve question** once you have an answer.
-- **Review decision as memory** shows the exact turn, a link back to it and the effect of saving. Only confirmation creates a separate project memory. It can then sync like other project memories.
+- **Review decision as memory** shows the exact turn, a link back to it and the effect of saving. Confirming saves that turn as a project memory and syncs it immediately if your settings allow it. Other turns stay private. If the save succeeds but sync fails, retry with `cairn sync`.
 - **Export selected turns** makes an independent excerpt when you omit messages. It keeps the original turn IDs and removes links to missing parents. **Export whole discussion** preserves the original discussion ID and revision for recovery. Choose a new private JSON file outside repositories, agent profiles, the library and private state.
 - **Redact selected turns** replaces text with a placeholder. **Delete whole discussion** removes it from search and invalidates pending reviews. [Earlier copies and database backups](architecture/storage.md#private-discussions) can retain text. Previously promoted memories have their own lifecycle.
 

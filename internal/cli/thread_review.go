@@ -414,7 +414,15 @@ func (p *ThreadPlan) Apply(ctx context.Context, open OpenStore) error {
 	}
 	defer db.DB.Close()
 	db.ThreadCheckout = fresh.checkout
-	return fresh.write(ctx, db)
+	if err = fresh.write(ctx, db); err != nil {
+		return err
+	}
+	if fresh.request.Action == threadPromote {
+		if err = SyncAfterSave(ctx, prefs.Config, db); err != nil {
+			return fmt.Errorf("decision saved locally, retry cairn sync: %w", err)
+		}
+	}
+	return nil
 }
 
 func (p *ThreadPlan) write(ctx context.Context, db *repository.Notes) error {

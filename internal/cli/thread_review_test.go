@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -238,6 +239,52 @@ func TestPrepareDecision(t *testing.T) {
 			t.Fatal("removed independent decision", err)
 		}
 	})
+}
+
+func TestThreadPlanApply(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		thread, db := resumeDiscussion(t, home)
+		execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+		approvedSource(t, "thread", "promote", thread.ID, "--turns", "3")
+		notes, err := db.ListAll(t.Context())
+		if err != nil || len(notes) != 1 {
+			t.Fatal("expected a single decision", err)
+		}
+		checkFile(t, filepath.Join(home, ".cairn", notes[0].Path), thread.Turns[2].Text)
+		got := startWithStore(t, "codex", testStore)
+		if !strings.Contains(got, "add_column()") || strings.Contains(got, "Leave this out") ||
+			strings.Contains(got, "Replace directly") || strings.Contains(got, "roll back") {
+			t.Fatal("unexpected startup context", got)
+		}
+	})
+}
+
+func TestThreadPlanRetry(t *testing.T) {
+	home := privateHome(t)
+	thread, db := resumeDiscussion(t, home)
+	execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+	args := reviewedSource(t, "thread", "promote", thread.ID, "--turns", "3")
+	manifest := filepath.Join(home, ".cairn", "cairn.json")
+	before, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, ".cairn/cairn.json", "{")
+	var out, diag bytes.Buffer
+	cmd := cli.Command("test", &out, &diag, testStore, nil)
+	cmd.SetArgs(args)
+	code := cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag)
+	if code != 1 || !strings.Contains(diag.String(), "saved locally, retry cairn sync") {
+		t.Fatal("missing sync recovery instructions", code, diag.String())
+	}
+	if notes, e := db.ListAll(t.Context()); e != nil || len(notes) != 1 {
+		t.Fatal("decision was not saved", e)
+	}
+	write(t, home, ".cairn/cairn.json", string(before))
+	execute(t, testStore, 0, "sync")
+	if got := startWithStore(t, "codex", testStore); !strings.Contains(got, "add_column()") {
+		t.Fatal("missing decision after sync", got)
+	}
 }
 
 func TestMarkTurns(t *testing.T) {
