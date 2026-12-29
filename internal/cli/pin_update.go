@@ -30,10 +30,15 @@ func (p *SourcePlan) updatePin(l *moduleLibrary, prior, next models.Plugin) erro
 	}
 	for _, choice := range prior.Modules {
 		existing := l.find(prior.ID + "/" + choice.ID)
+		if existing != nil && existing.trusted && !existing.resuming &&
+			!strings.EqualFold(existing.State.Current.Commit, prior.Ref) {
+			return errors.New(
+				"resume the configured pin with cairn module resume " + existing.key() + " before updating",
+			)
+		}
 		if existing == nil || existing.State.Paused ||
 			existing.Grant.Folder != p.folder || !slices.Contains(opts.Modules, choice.ID) ||
-			!existing.resuming && (!existing.trusted || !strings.EqualFold(existing.State.Current.Commit, prior.Ref) ||
-				len(existing.State.Pending) > 0) {
+			!existing.resuming && (!existing.trusted || len(existing.State.Pending) > 0) {
 			return errors.New(
 				"resolve pending changes and verify every subscribed module and folder before updating a pin",
 			)

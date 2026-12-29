@@ -216,7 +216,11 @@ Replace the example repository and identifiers with your own. Repeat a reviewed 
 
 When you repeat `source add`, each existing module keeps its recipients, skills setting, project and entry filters unless you specify a change. Use `--to ''` for private search or `--project ''` or `--entry ''` to clear the corresponding filter. Use `--skills=false` to keep only eligible memories. For a skills-only module or a pin that explicitly selects skill IDs, use `cairn module disable-skills ALIAS/MODULE`.
 
+While paused, use `cairn module share team/style --to codex` to change recipients at the saved revision. Resume before selecting entries from another revision. Rolling back pauses refresh and preserves pending reviews. If you rolled back a pin, `cairn module list` shows both revisions. Preview `cairn module resume team/style` and approve it to return to the configured pin before advancing it.
+
 Downloaded content stays private. Only the [module references](architecture/manifest.md#subscriptions-in-v2) travel in the portable manifest. A restored machine waits for approval before fetching or delivering them. The next startup can use the last verified revision even if the Git host is offline.
+
+When a verified catalogue drops a module, Cairn withholds its memories from new sessions and removes unchanged managed skills. Check edited files manually. Review each removal in **Source & updates** or use `cairn module accept team/style/decision`. Use `cairn module keep team/style/decision` to keep sharing that memory. Skills cannot be kept this way. Use `cairn module remove team/style` to stop following the module.
 
 If an update stops between saving a revision and approving its local copy, the affected module stays out of startup. Run `cairn sync` to retry. Cairn verifies the saved revision and keeps any restrictions you added while offline. Unchanged modules remain available.
 
