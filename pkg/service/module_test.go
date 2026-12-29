@@ -93,6 +93,7 @@ func TestModuleStateResolve(t *testing.T) {
 	update := service.ModuleVersion{Commit: "rewritten", Entries: map[string]service.ModuleEntry{"note": next}}
 	state.Refresh(update, true)
 	state.Refresh(service.ModuleVersion{Rejected: map[string]bool{"note": true}}, false)
+	state.Refresh(service.ModuleVersion{Rejected: map[string]bool{"": true}}, false)
 	if len(state.Pending) != 0 || state.Current.Entries["note"].Content != "text" {
 		t.Fatal("rejected note available for approval")
 	}

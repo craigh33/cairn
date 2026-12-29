@@ -28,10 +28,11 @@ type ModuleEntry struct {
 
 // ModuleVersion contains the last accepted items, independent of pending changes.
 type ModuleVersion struct {
-	Commit     string                 `json:"commit"`
-	Entries    map[string]ModuleEntry `json:"entries"`
-	Incomplete bool                   `json:"incomplete,omitempty"`
-	Rejected   map[string]bool        `json:"rejected,omitempty"`
+	Commit            string                 `json:"commit"`
+	Entries           map[string]ModuleEntry `json:"entries"`
+	Incomplete        bool                   `json:"incomplete,omitempty"`
+	Rejected          map[string]bool        `json:"rejected,omitempty"`
+	ReviewAfterRepair map[string]bool        `json:"review_after_repair,omitempty"`
 }
 
 // ModuleState keeps local edits, pending decisions and one rollback point private.
@@ -170,10 +171,15 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 	old := s.Current
 	approved := maps.Clone(old.Entries)
 	pending := make(map[string]ModuleEntry)
-	for id := range old.Entries {
+	next.ReviewAfterRepair = make(map[string]bool)
+	for id, prior := range old.Entries {
 		_, found := next.Entries[id]
 		ack, kept := s.Kept[id]
-		if !found && !next.Rejected[id] && !next.Rejected[""] && (!kept || ack.Kind != "") {
+		if next.Rejected[id] || next.Rejected[""] {
+			_, unresolved := s.Pending[id]
+			next.ReviewAfterRepair[id] = prior.Kind == models.Bundle || rewind || unresolved ||
+				old.ReviewAfterRepair[id]
+		} else if !found && (!kept || ack.Kind != "") {
 			pending[id] = ModuleEntry{Entry: models.Entry{ID: id}}
 		}
 	}
@@ -183,10 +189,8 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 			continue
 		}
 		_, unresolved := s.Pending[id]
-		repaired := old.Rejected[id] || old.Rejected[""]
-		if !known || rewind || unresolved || repaired ||
-			s.Excluded[id] || s.Overrides[id] != "" ||
-			(s.ReviewRevisions && in.Kind == models.Note) || !compatibleUpdate(prior, in) {
+		if !known || rewind || unresolved || old.ReviewAfterRepair[id] ||
+			s.Excluded[id] || s.Overrides[id] != "" || !s.compatibleUpdate(prior, in) {
 			pending[id] = in
 			continue
 		}
@@ -207,12 +211,12 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 	s.Pending = pending
 }
 
-func compatibleUpdate(old, in ModuleEntry) bool {
+func (s *ModuleState) compatibleUpdate(old, in ModuleEntry) bool {
 	if !SamePortablePolicy(old.Entry, in.Entry) || in.Revision <= old.Revision {
 		return false
 	}
 	if in.Kind == models.Note {
-		return true
+		return !s.ReviewRevisions
 	}
 	if in.Kind != models.Bundle || len(old.Files) != len(in.Files) {
 		return false
