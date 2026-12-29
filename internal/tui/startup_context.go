@@ -11,12 +11,17 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
 )
 
 func (m *Model) previewStartup(change func(*cli.StartupLimit)) tea.Cmd {
-	prefs, open, tool := m.prefs, m.open, m.agents.current.Tool
+	open, tool := m.open, m.agents.current.Tool
 	return m.run("Measuring startup context", false, func(ctx context.Context) result {
-		p, err := cli.PreviewStartup(ctx, prefs, open, tool, change)
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			return result{err: err}
+		}
+		p, err := cli.PreviewStartup(ctx, prefs, open, tool, change, memoryTitle)
 		return result{err: err, apply: func(ui *Model) {
 			if change == nil {
 				ui.agents.title = agentContext
@@ -68,10 +73,6 @@ func (m *Model) startupRows() []row {
 			return m.previewStartup(func(l *cli.StartupLimit) { *l = cli.StartupLimit{} })
 		}},
 	}
-	titles := make(map[string]string, len(p.Records))
-	for _, item := range m.agents.current.Available {
-		titles[item.Note.ID] = memoryTitle(item.Note)
-	}
 	for i, item := range p.Records {
 		section := ""
 		if i == 0 {
@@ -84,7 +85,7 @@ func (m *Model) startupRows() []row {
 		if item.Deferred {
 			hint = "Deferred · " + hint
 		}
-		title := cmp.Or(titles[item.ID], item.ID)
+		title := cmp.Or(item.Title, item.ID)
 		if item.Priority > 0 {
 			title = fmt.Sprintf("%d. %s", item.Priority, title)
 		}

@@ -124,6 +124,8 @@ Open **Agents**, select a connected agent and choose **Startup context**. The fi
 
 Use `cairn agent context codex` to preview without recording delivery. Try `cairn agent context codex --bytes 8000 --first ID,ID` with the IDs shown in the preview. Add `--apply` to save on this machine or use `--clear --apply` to reset. Add `--json` for IDs, revisions and byte counts without memory text.
 
+Saving an online preview also removes deleted and superseded revisions from the offline copy for all agents. Deferred or filtered notes remain available to other eligible agents. A preview alone leaves the offline copy unchanged.
+
 The count includes the client wrapper, escaping and newlines. After priorities, Cairn tries the remaining eligible memories in ID order. When a whole record will not fit, Cairn defers it and tries the next one. A deferred memory remains searchable with the same permissions. **Deferred** in a memory’s details refers to the last startup. The preview shows what would fit now.
 
 Clients may shorten a response. [Codex](https://learn.chatgpt.com/docs/hooks#large-hook-output) defaults to about 2,500 visible tokens per hook and [Claude Code](https://code.claude.com/docs/en/hooks) may preview strings over 10,000 characters. Neither count maps directly to bytes.
