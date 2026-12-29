@@ -386,6 +386,41 @@ exec "$REAL_GIT" "$@"
 	}
 }
 
+func TestHandoffSymlink(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	write(t, repo, "one", "first")
+	write(t, repo, "two", "second")
+	name := filepath.Join(repo, "guide")
+	if err := os.Symlink("one", name); err != nil {
+		t.Skip("requires symlinks")
+	}
+	sourceGit(t, repo, "add", "one", "two", "guide")
+	sourceGit(t, repo, "commit", "-m", "guide")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	view, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || view.Review == "" {
+		t.Fatal(view.Warning, err)
+	}
+	runProject(t, 0, "agent", "wrap-up", view.Review, "Check the guide")
+	view, err = cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || view.Review == "" || view.Stale {
+		t.Fatal(view.Warning, err)
+	}
+	if err = os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink("two", name); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 1, "agent", "clear-handoff", view.Review)
+	next, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || next.Review == "" || !next.Stale || next.Text != "Check the guide" {
+		t.Fatal(next.Warning, err)
+	}
+	runProject(t, 0, "agent", "clear-handoff", next.Review)
+}
+
 func TestHandoffSubmodule(t *testing.T) {
 	home, repo := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
