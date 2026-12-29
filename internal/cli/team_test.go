@@ -177,7 +177,8 @@ func TestTeamPlanInstall(t *testing.T) {
 	write(t, repo, teamFile, "My local guidance")
 	runProject(t, 1, approval...)
 	override := runProject(t, 0, args...)
-	if !strings.Contains(override, "-My local guidance") || !strings.Contains(override, "Local override") {
+	if !strings.Contains(override, "-My local guidance") || !strings.Contains(override, "Local override") ||
+		strings.Contains(override, "team remove") {
 		t.Fatal(override)
 	}
 	approvedSource(t, "team", "keep", "design/"+item.ID, "--from", first)
@@ -215,19 +216,26 @@ func TestTeamRequestSelection(t *testing.T) {
 	runProject(t, 0, "switch", "codex", "--on-start", "--project", "garden", "--apply")
 	scope := models.Scope{Project: "garden"}
 	first, second := filepath.Join(home, "design"), filepath.Join(home, "writers")
-	item, err := claude.Rule(teamFile, scope, []byte(teamText))
+	const design = "---\npaths: ['manual/**', 'docs/**']\n---\nUse a checklist.\n"
+	const writers = "---\npaths: ['docs/**', 'manual/**']\n---\nUse a table.\n"
+	item, err := claude.Rule(teamFile, scope, []byte(design))
 	if err != nil {
 		t.Fatal(err)
 	}
 	other, err := claude.Rule(
 		".claude/rules/style.md",
 		scope,
-		[]byte(strings.Replace(teamText, "checklist", "table", 1)),
+		[]byte(writers),
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for root, doc := range map[string]models.Artifact{first: item, second: other} {
+	third := filepath.Join(home, "guides")
+	subset, err := claude.Rule(".claude/rules/guide.md", scope, []byte(teamText))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for root, doc := range map[string]models.Artifact{first: item, second: other, third: subset} {
 		plan := filesystem.NewPlan(root)
 		if err = dotfiles.Import(plan, []models.Artifact{doc}); err != nil {
 			t.Fatal(err)
@@ -236,17 +244,32 @@ func TestTeamRequestSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	args := []string{"team", "accept", "design/" + item.ID, "--from", first, "--from", second, "--to", "claude"}
+	args := []string{
+		"team",
+		"accept",
+		"design/" + item.ID,
+		"--from",
+		first,
+		"--from",
+		second,
+		"--from",
+		third,
+		"--to",
+		"claude",
+	}
 	view := runProject(t, 0, args...)
-	if !strings.Contains(view, "writers/"+other.ID) || !strings.Contains(view, "-Use a table.") {
+	if !strings.Contains(view, "writers/"+other.ID) || !strings.Contains(view, "-Use a table.") ||
+		strings.Contains(view, "guides/"+subset.ID) {
 		t.Fatal(view)
 	}
 	approval := reviewedSource(t, args...)
-	write(t, second, other.Path, strings.Replace(teamText, "checklist", "diagram", 1))
+	write(t, second, other.Path, strings.Replace(writers, "table", "diagram", 1))
 	runProject(t, 1, approval...)
 	if _, err = os.Stat(filepath.Join(repo, teamFile)); !os.IsNotExist(err) {
 		t.Fatal("stale comparison wrote project guidance")
 	}
+	approvedSource(t, args...)
+	checkFile(t, filepath.Join(repo, teamFile), design)
 }
 
 func TestTeamPlanApply(t *testing.T) {
@@ -294,6 +317,48 @@ func TestTeamPlanApply(t *testing.T) {
 	if data, e := os.ReadFile(name); e != nil || string(data) != changed {
 		t.Fatal("missing approved update", e)
 	}
+}
+
+func TestTeamPlanInstallEdited(t *testing.T) {
+	home, repo := switchHome(t)
+	runProject(t, 0, "switch", "codex", "--on-start", "--project", "garden", "--apply")
+	item := markdown.Document(
+		"claude",
+		"CLAUDE.md",
+		models.Scope{Project: "garden"},
+		models.Guidance,
+		[]byte("First version"),
+	)
+	source := filepath.Join(home, "design")
+	plan := filesystem.NewPlan(source)
+	if err := dotfiles.Import(plan, []models.Artifact{item}); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Apply(""); err != nil {
+		t.Fatal(err)
+	}
+	accept := []string{"team", "accept", "design/" + item.ID, "--from", source, "--to", "claude"}
+	approvedSource(t, accept...)
+	write(t, repo, "CLAUDE.md", "Local edit")
+	write(t, source, item.Path, "New version")
+	name, saved := filepath.Join(repo, "CLAUDE.md"), filepath.Join(home, "saved.md")
+	checkBlocked := func() {
+		t.Helper()
+		view := runProject(t, 0, accept...)
+		if !strings.Contains(view, "cairn team remove FILE --to claude") || strings.Contains(view, "--approve") {
+			t.Fatal(view)
+		}
+	}
+	checkBlocked()
+	checkFile(t, name, "Local edit")
+	if err := os.Rename(name, saved); err != nil {
+		t.Fatal(err)
+	}
+	checkBlocked()
+	approvedSource(t, "team", "remove", "CLAUDE.md", "--to", "claude")
+	approvedSource(t, accept...)
+	checkFile(t, name, "New version")
+	checkFile(t, saved, "Local edit")
 }
 
 func TestTeamPlanWithdraw(t *testing.T) {
