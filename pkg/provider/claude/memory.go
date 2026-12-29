@@ -33,9 +33,10 @@ func (p Provider) SyncTopics(ctx context.Context, project string) ([]models.Arti
 }
 
 type topicScan struct {
-	items    []models.Artifact
-	warnings []string
-	skipped  int
+	indexInfo fs.FileInfo
+	items     []models.Artifact
+	warnings  []string
+	skipped   int
 }
 
 func (p Provider) topics(ctx context.Context, project string, automatic bool) (topicScan, error) {
@@ -72,16 +73,16 @@ func (p Provider) topics(ctx context.Context, project string, automatic bool) (t
 		if entry.IsDir() || name == indexFile || !strings.HasSuffix(name, ".md") {
 			continue
 		}
-		data, err := readTopic(root, name, automatic)
-		if err != nil {
-			if !automatic {
-				return topicScan{}, err
-			}
+		data, err := scan.readTopic(root, name, automatic)
+		switch {
+		case err != nil && !automatic:
+			return topicScan{}, err
+		case err != nil:
 			scan.skipped++
-			continue
+		case data != nil:
+			scan.items = append(scan.items, mapper.Topic(name, scope, data, links[name]))
+			delete(links, name)
 		}
-		scan.items = append(scan.items, mapper.Topic(name, scope, data, links[name]))
-		delete(links, name)
 	}
 	if len(links) > 0 {
 		scan.warnings = append(scan.warnings, "Missing topics referenced by MEMORY.md.")
@@ -90,12 +91,12 @@ func (p Provider) topics(ctx context.Context, project string, automatic bool) (t
 }
 
 func (s *topicScan) index(root *os.Root, scope models.Scope, automatic bool) (map[string]bool, error) {
-	data, err := readTopic(root, indexFile, automatic)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	data, err := s.readTopic(root, indexFile, automatic)
+	if errors.Is(err, fs.ErrNotExist) {
 		s.warnings = append(s.warnings, "No MEMORY.md index.")
 		return map[string]bool{}, nil
-	case err != nil:
+	}
+	if err != nil {
 		if !automatic {
 			return nil, err
 		}
@@ -129,7 +130,7 @@ func indexHasText(data []byte) bool {
 	return false
 }
 
-func readTopic(root *os.Root, name string, automatic bool) ([]byte, error) {
+func (s *topicScan) readTopic(root *os.Root, name string, automatic bool) ([]byte, error) {
 	if !models.ValidPath(name) || !utf8.ValidString(name) {
 		return nil, errors.New("invalid topic name")
 	}
@@ -139,6 +140,11 @@ func readTopic(root *os.Root, name string, automatic bool) ([]byte, error) {
 	}
 	if err != nil {
 		return nil, errors.New("unreadable topic")
+	}
+	if name == indexFile {
+		s.indexInfo = info
+	} else if s.indexInfo != nil && os.SameFile(info, s.indexInfo) {
+		return nil, nil
 	}
 	if info.Mode()&fs.ModeSymlink != 0 {
 		return nil, errors.New("refusing linked memory topic")

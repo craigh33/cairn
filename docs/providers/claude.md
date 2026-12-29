@@ -66,6 +66,10 @@ To [suggest a project preference](../usage.md#project-preferences), choose a pla
 
 On launch and during `cairn sync`, Cairn enumerates immediate `projects/<key>/memory` directories under the enabled Claude profile and a safe personal `autoMemoryDirectory`. It reads top-level Markdown topics up to 1 MiB each. An index with standalone prose is kept as a note. An index containing only headings and links is used for link metadata. Cairn never follows index links. Unreadable, linked, malformed or potentially sensitive inputs are skipped independently. Repository settings cannot redirect this scan. A custom location or a project with an encoded key gets a stable scope without guessing an absolute repository path.
 
+If the override points to an existing project memory directory, the project keeps its original scope. Other names for the same `MEMORY.md` file also keep the index identity. Project and entry exclusions still apply. Distinct files on a case-sensitive volume remain separate.
+
+If an earlier version already imported a second copy, check its project and recipients in Memories. Exclude the extra ID from sharing or [retire that copy](../usage.md#retire-a-memory) after reviewing any local edits.
+
 The separate project scan below remains available for explicit selection and nonstandard locations. To share a memory as an authored Claude rule, [review the provider diff](../usage.md#share-a-memory). No action writes to Claude auto memory.
 
 [Auto memory](https://code.claude.com/docs/en/memory#how-it-works) normally
