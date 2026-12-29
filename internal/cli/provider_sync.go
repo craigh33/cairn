@@ -318,9 +318,15 @@ func reviewedCopies(ctx context.Context, prefs config.Settings, db *repository.N
 		return PortableSync{}, err
 	}
 	copies, err := PreparePortableSync(ctx, prefs, db, check.Conflicts)
+	if err != nil {
+		return PortableSync{}, err
+	}
+	for _, conflict := range check.comparisons.pending {
+		copies.withheld[conflict.ID] = errors.New(conflict.Reason)
+	}
 	copies.incoming = check.incoming
 	copies.Skipped += check.Skipped
-	return copies, err
+	return copies, nil
 }
 
 func (p *ProviderPlan) prepareHooks() error {
@@ -789,12 +795,15 @@ func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes,
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		// A separate inspection database does not publish to the active library.
-		if active, loadErr := config.Load(); loadErr == nil && cfg != active {
+		if active, loadErr := config.Load(); loadErr == nil && cfg != active && len(saved) == 0 {
 			return ctx.Err()
 		}
 		return err
 	}
 	if cfg != prefs.Config {
+		if len(saved) > 0 {
+			return errors.New("sync settings changed, check the active library and database")
+		}
 		return ctx.Err()
 	}
 	access, prior, err := readAccess(prefs)
@@ -813,10 +822,8 @@ func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes,
 			continue
 		}
 		if access.Local && portableCandidate(note) || len(access.recipients(ModuleMemory{Note: note})) > 0 {
-			return fmt.Errorf(
-				"review %s and move any conflicting file to a safe location outside the library first",
-				note.Path,
-			)
+			cause := cmp.Or(batch.withheld[note.ID], errors.New("check for conflicting edits"))
+			return fmt.Errorf("review %s: %w", note.Path, cause)
 		}
 	}
 	return nil

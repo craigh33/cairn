@@ -296,14 +296,19 @@ func TestThreadPlanApply(t *testing.T) {
 }
 
 func TestThreadPlanRetry(t *testing.T) {
-	for _, file := range []string{"cairn.json", "settings.toml"} {
+	const profile = ".local/state/cairn/profile.toml"
+	for _, file := range []string{".cairn/cairn.json", ".cairn/settings.toml", profile} {
 		home := privateHome(t)
 		thread, db := resumeDiscussion(t, home)
 		execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
 		args := reviewedSource(t, "thread", "promote", thread.ID, "--turns", "3")
-		before, err := os.ReadFile(filepath.Join(home, ".cairn", file))
+		before, err := os.ReadFile(filepath.Join(home, file))
 		if err != nil {
 			t.Fatal(err)
+		}
+		replacement := "{"
+		if file == profile {
+			replacement = "version=1\nroot='" + filepath.ToSlash(home) + "/.cairn/.'\n"
 		}
 		open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 			store, err := testStore(ctx, cfg)
@@ -313,7 +318,7 @@ func TestThreadPlanRetry(t *testing.T) {
 			store.BeforeWrite = func(context.Context, ...string) (repository.WriteGuard, error) {
 				// Break publication after the decision commits.
 				return repository.WriteGuard{Release: func() {
-					write(t, home, ".cairn/"+file, "{")
+					write(t, home, file, replacement)
 				}}, nil
 			}
 			return store, nil
@@ -328,7 +333,7 @@ func TestThreadPlanRetry(t *testing.T) {
 		if notes, e := db.ListAll(t.Context()); e != nil || len(notes) != 1 {
 			t.Fatal("decision was not saved", e)
 		}
-		write(t, home, ".cairn/"+file, string(before))
+		write(t, home, file, string(before))
 		execute(t, testStore, 0, "sync")
 		if got := startWithStore(t, "codex", testStore); !strings.Contains(got, "add_column()") {
 			t.Fatal("missing decision after sync", got)

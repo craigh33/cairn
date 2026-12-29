@@ -90,7 +90,9 @@ func NewNoteBatch(plan *filesystem.Plan) (*NoteBatch, error) {
 func (b *NoteBatch) Add(note models.Memory, baseline string) (bool, error) {
 	// Only an explicit, single-note push may adopt an identical untracked file.
 	if _, found := b.ids[note.ID]; !found && b.plan.Exists(note.Path) {
-		return false, errors.New("untracked file at portable note path")
+		return false, errors.New(
+			"untracked file at portable note path, move it to a safe location outside the library first",
+		)
 	}
 	return b.push(note, baseline)
 }

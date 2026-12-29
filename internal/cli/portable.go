@@ -29,6 +29,7 @@ type PortableSync struct {
 	plan      *filesystem.Plan
 	batch     *dotfiles.NoteBatch
 	selected  []portableSelection
+	withheld  map[string]error
 	retired   []models.Retirement
 }
 
@@ -61,6 +62,7 @@ func PreparePortableSync(
 		return PortableSync{}, err
 	}
 	blocked := portableExclusions(notes, conflicts)
+	p.withheld = make(map[string]error)
 	for _, n := range notes {
 		if blocked[n.ID] || !portableCandidate(n) {
 			continue
@@ -76,6 +78,7 @@ func PreparePortableSync(
 		changed, err := p.batch.Add(n, baseline)
 		if err != nil {
 			// An unsafe destination should not prevent independent copies.
+			p.withheld[n.ID] = err
 			continue
 		}
 		if changed {
