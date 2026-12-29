@@ -278,7 +278,8 @@ func checkRollbackPending(t *testing.T, decision string) {
 	runProject(t, 0, "config", "export", t.TempDir(), "--pin-for-sharing", "--module", key, "--apply")
 }
 
-func TestRefreshModulesRollbackRepair(t *testing.T) {
+func rollbackRepairSource(t *testing.T) string {
+	t.Helper()
 	home := privateHome(t)
 	dir := filepath.Join(home, "team")
 	first := noteFile(t, home, "one.md", "First")
@@ -301,16 +302,45 @@ func TestRefreshModulesRollbackRepair(t *testing.T) {
 	write(t, home, "two.md", "Second update")
 	approvedSource(t, publish...)
 	runRefresh(t)
+	return dir
+}
+
+func TestRefreshModulesRollbackRepair(t *testing.T) {
 	const path = "modules/tools/memories/one.md"
-	write(t, dir, path, "Unpublished")
-	runRefresh(t)
-	approvedSource(t, "module", "accept", "team/tools/second")
-	write(t, dir, path, "First update")
-	runRefresh(t)
-	approvedSource(t, "module", "rollback", "team/tools")
-	if list := runProject(t, 0, "module", "list"); !strings.Contains(list, "1 pending") {
-		t.Error("overlapping pending decisions", list)
-	}
+	t.Run("repaired before rollback", func(t *testing.T) {
+		dir := rollbackRepairSource(t)
+		write(t, dir, path, "Unpublished")
+		runRefresh(t)
+		approvedSource(t, "module", "accept", "team/tools/second")
+		write(t, dir, path, "First update")
+		runRefresh(t)
+		approvedSource(t, "module", "rollback", "team/tools")
+		if list := runProject(t, 0, "module", "list"); !strings.Contains(list, "1 pending") {
+			t.Error("overlapping pending decisions", list)
+		}
+		checkRepairApproval(t)
+	})
+	t.Run("invalid during rollback", func(t *testing.T) {
+		dir := rollbackRepairSource(t)
+		approvedSource(t, "module", "accept", "team/tools/second")
+		write(t, dir, path, "Unpublished")
+		runRefresh(t)
+		approvedSource(t, "module", "rollback", "team/tools")
+		if got := startWithStore(t, "codex", unavailable); strings.Contains(got, "First") {
+			t.Fatal("rollback released a revision awaiting repair", got)
+		}
+		approvedSource(t, "module", "resume", "team/tools")
+		write(t, dir, path, "First update")
+		runRefresh(t)
+		if got := startWithStore(t, "codex", unavailable); strings.Contains(got, "First") {
+			t.Fatal("repair bypassed review", got)
+		}
+		checkRepairApproval(t)
+	})
+}
+
+func checkRepairApproval(t *testing.T) {
+	t.Helper()
 	approvedSource(t, "module", "accept", "team/tools/first")
 	if got := startWithStore(t, "codex", unavailable); !strings.Contains(got, "First update") {
 		t.Fatal("accepted revision still withheld", got)

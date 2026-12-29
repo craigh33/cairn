@@ -171,6 +171,17 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 // commit has advanced. Rolling it back cannot claim that commit for export.
 func (s *subscription) rollbackSnapshot() service.ModuleVersion {
 	previous := *s.State.Previous
+	// Rolling back another entry cannot approve a revision awaiting repair.
+	if len(s.State.Current.ReviewAfterRepair) > 0 {
+		markers := make(map[string]bool)
+		maps.Copy(markers, previous.ReviewAfterRepair)
+		for id, pending := range s.State.Current.ReviewAfterRepair {
+			if pending {
+				markers[id] = true
+			}
+		}
+		previous.ReviewAfterRepair = markers
+	}
 	if !s.State.Current.LocalSnapshot && previous.Commit == s.State.Current.Commit &&
 		!reflect.DeepEqual(previous.Entries, s.State.Current.Entries) {
 		previous.LocalSnapshot = true
