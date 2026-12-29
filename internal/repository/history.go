@@ -18,6 +18,40 @@ type History struct {
 	Channel, Root, ID string
 	Version           int64
 	Agreement         service.Agreement
+	Topic             string
+}
+
+const claudeSource = "claude"
+
+type storedAgreement struct {
+	*service.Agreement
+
+	Topic string `json:"topic,omitempty"`
+}
+
+// Keep the original topic spelling for filesystem alias checks, even after
+// removing the private text and revision history.
+func deleteHistory(ctx context.Context, tx *sql.Tx, id string, revision int64) error {
+	var raw string
+	err := tx.QueryRowContext(ctx, `SELECT payload FROM cairn_memory_history
+		WHERE channel='claude' AND id=$1 AND deleted=0 LIMIT 1`, id).Scan(&raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return failure(ctx)
+	}
+	var prior service.Agreement
+	if err == nil && json.Unmarshal([]byte(raw), &prior) != nil {
+		return errors.New("invalid private memory history")
+	}
+	deleted, err := json.Marshal(storedAgreement{Topic: prior.Base.Extensions["native.path"]})
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE cairn_memory_history SET version=version+1,deleted=$1,
+		payload=CASE WHEN channel!='claude' THEN '{}' WHEN deleted>0 THEN payload ELSE $3 END
+		WHERE id=$2`, revision, id, string(deleted)); err != nil {
+		return failure(ctx)
+	}
+	return nil
 }
 
 // ReviewedFilePrefix marks sources that require an explicit file selection.
@@ -100,8 +134,13 @@ func (s *Notes) readHistories(ctx context.Context, query string, args ...any) ([
 		); err != nil {
 			return nil, failure(ctx)
 		}
-		if json.Unmarshal([]byte(raw), &h.Agreement) != nil {
+		stored := storedAgreement{Agreement: &h.Agreement}
+		if json.Unmarshal([]byte(raw), &stored) != nil {
 			return nil, errors.New("invalid private memory history")
+		}
+		h.Topic = stored.Topic
+		if h.Channel == claudeSource && h.Agreement.Deleted == 0 {
+			h.Topic = h.Agreement.Base.Extensions["native.path"]
 		}
 		result = append(result, h)
 	}
@@ -119,7 +158,7 @@ func (s *Notes) CommitComparison(ctx context.Context, h History, c service.Compa
 		ids = []string{c.Change.Memory.ID}
 	}
 	return s.write(ctx, ids, func(tx *sql.Tx) error {
-		if err := writeHistory(ctx, tx, h, c.Next); err != nil {
+		if err := writeHistory(ctx, tx, h, c); err != nil {
 			return err
 		}
 		var err error
@@ -131,7 +170,7 @@ func (s *Notes) CommitComparison(ctx context.Context, h History, c service.Compa
 		if err != nil {
 			return err
 		}
-		if h.Channel == PortableSource && h.Version == 0 && c.Local.ID == "" {
+		if (h.Channel == PortableSource || h.Channel == claudeSource) && h.Version == 0 && c.Local.ID == "" {
 			if err = checkDeletion(ctx, tx, h.ID, h.Agreement.Deleted); err != nil {
 				return err
 			}
@@ -176,8 +215,13 @@ func checkLocal(ctx context.Context, tx *sql.Tx, id string, n models.Memory) err
 	return nil
 }
 
-func writeHistory(ctx context.Context, tx *sql.Tx, h History, next service.Agreement) error {
-	raw, err := json.Marshal(next)
+func writeHistory(ctx context.Context, tx *sql.Tx, h History, c service.Comparison) error {
+	next := c.Next
+	stored := storedAgreement{Agreement: &next}
+	if h.Channel == claudeSource && next.Deleted > 0 {
+		stored = storedAgreement{Topic: c.Incoming.Extensions["native.path"]}
+	}
+	raw, err := json.Marshal(stored)
 	if err != nil {
 		return errors.New("invalid agreement")
 	}

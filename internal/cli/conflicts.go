@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -26,24 +27,37 @@ const (
 type sourceKey struct{ channel, root, id string }
 
 type comparisonSet struct {
-	preview bool
-	history map[sourceKey]repository.History
-	deleted map[string]repository.PortableDeletion
-	retired map[string]repository.Retirement
-	seen    map[sourceKey]bool
-	pending []MemoryConflict
-	cfg     config.Config
+	preview       bool
+	history       map[sourceKey]repository.History
+	deleted       map[string]repository.PortableDeletion
+	topics        map[string][]repository.History
+	removedTopics map[string]service.Agreement
+	retired       map[string]repository.Retirement
+	seen          map[sourceKey]bool
+	pending       []MemoryConflict
+	cfg           config.Config
 }
 
 func newComparisons(history []repository.History, preview bool, prefs config.Settings) *comparisonSet {
 	set := &comparisonSet{
-		preview: preview,
-		history: map[sourceKey]repository.History{},
-		seen:    map[sourceKey]bool{},
-		cfg:     prefs.Config,
+		preview:       preview,
+		history:       map[sourceKey]repository.History{},
+		topics:        map[string][]repository.History{},
+		removedTopics: map[string]service.Agreement{},
+		seen:          map[sourceKey]bool{},
+		cfg:           prefs.Config,
 	}
 	for _, h := range history {
 		set.history[sourceKey{h.Channel, h.Root, h.ID}] = h
+		if h.Channel == claudeTool {
+			if h.Topic != "" {
+				key := filesystem.PortablePathKey(h.Topic)
+				set.topics[key] = append(set.topics[key], h)
+			}
+			if h.Agreement.Deleted > set.removedTopics[h.ID].Deleted {
+				set.removedTopics[h.ID] = h.Agreement
+			}
+		}
 	}
 	return set
 }
@@ -133,6 +147,12 @@ func (r *refresh) sourceHistory(
 		return h, "", nil
 	}
 	h := repository.History{Channel: key.channel, Root: key.root, ID: key.id}
+	// A moved profile can supply a known deleted topic under a new root.
+	// Never carry a live agreement's authority to an unfamiliar directory.
+	if key.channel == claudeTool && r.byID[key.id].ID == "" && set.removedTopics[key.id].Deleted > 0 {
+		h.Agreement = set.removedTopics[key.id]
+		return h, "", nil
+	}
 	if key.channel != repository.PortableSource || r.byID[key.id].ID != "" {
 		legacy, err := r.db.Baseline(ctx, key.root, key.id)
 		return h, legacy, err
