@@ -80,6 +80,15 @@ func TestExpiryPlanCommandRecall(t *testing.T) {
 	id := strings.Fields(runProject(t, 0, "memory", "add", "Maple"))[0]
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
 	runProject(t, 0, "skill", "enable", "codex", "--apply")
+	past := runProject(t, 0, "memory", "expiry", id, "--at", "2020-01-01T00:00:00Z")
+	if strings.Contains(past, "codex") || !strings.Contains(past, "Archive immediately") {
+		t.Fatal(past)
+	}
+	future := runProject(t, 0, "memory", "expiry", id, "--at", "2100-01-01T00:00:00Z")
+	if !strings.Contains(future, "Startup delivery · codex") ||
+		!strings.Contains(future, "Explicit command recall · codex") {
+		t.Fatal(future)
+	}
 	approvedSource(t, "memory", "expiry", id, "--at", "2020-01-01T00:00:00Z")
 	write(t, home, ".codex/hooks.json", "{}")
 	reactivate := []string{"memory", "expiry", id, "--reactivate"}

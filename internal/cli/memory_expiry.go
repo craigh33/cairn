@@ -89,6 +89,16 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 	if err != nil || a.Store != "" && a.Store != store {
 		return errors.New("review memory sync access first")
 	}
+	access := p.reviewRecipients(prefs, a)
+	p.Code = digestJSON([]any{cmdExpiry, store, prefs.StorageID(), n, p, p.incoming, p.binding, p.previous, raw, access})[:16]
+	return ctx.Err()
+}
+
+func (p *ExpiryPlan) reviewRecipients(prefs config.Settings, a providerAccess) ProjectSetup {
+	if p.Status.Withheld {
+		return ProjectSetup{}
+	}
+	n := p.note
 	p.Recipients, p.CommandRecipients = a.recipients(ModuleMemory{Note: n})
 	var access ProjectSetup
 	if p.Project != "" && prefs.Machine.Project == p.Project && eligibleMemory(n, models.Scope{Project: p.Project}) {
@@ -100,8 +110,7 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 			p.ProjectRecipients = append(p.ProjectRecipients, agent.Tool)
 		}
 	}
-	p.Code = digestJSON([]any{cmdExpiry, store, prefs.StorageID(), n, p, p.incoming, p.binding, p.previous, raw, access})[:16]
-	return ctx.Err()
+	return access
 }
 
 func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
