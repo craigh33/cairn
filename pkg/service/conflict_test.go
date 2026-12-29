@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -106,39 +107,32 @@ func TestResolveMemory(t *testing.T) {
 	local.Expiry = &models.Expiry{At: "2036-03-01T00:00:00Z", Generation: "longer"}
 	c := service.Comparison{Local: local, Incoming: incoming, Reason: "both changed"}
 	merged := "combined"
-	for name, text := range map[string]*string{"merge": &merged, "mine": nil} {
+	same := c
+	same.Local.Content = incoming.Content
+	same.Local.Tags = []string{"private"}
+	same.Incoming.Tags = []string{"portable"}
+	for name, tc := range map[string]struct {
+		comparison service.Comparison
+		text       *string
+		want       string
+	}{
+		"merge":     {c, &merged, merged},
+		"mine":      {c, nil, local.Content},
+		"same text": {same, nil, same.Local.Content},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			resolved, err := c.ResolveMemory(text)
+			resolved, err := tc.comparison.ResolveMemory(tc.text)
 			if err != nil || resolved.Change == nil {
 				t.Fatal(err)
 			}
 			got := resolved.Change.Memory
-			want := local.Content
-			if text != nil {
-				want = *text
-			}
-			if got.Revision != 6 || got.Content != want || got.Expiry == nil || *got.Expiry != *incoming.Expiry {
-				t.Fatal("text decision lost the deadline or reused a source revision")
+			if got.Revision != 6 || got.Content != tc.want || got.Expiry == nil || *got.Expiry != *incoming.Expiry ||
+				!slices.Equal(got.Tags, tc.comparison.Local.Tags) {
+				t.Fatal("text decision lost metadata or reused a source revision")
 			}
 		})
 	}
-	t.Run("same text", func(t *testing.T) {
-		t.Parallel()
-		same := c
-		same.Local.Content = incoming.Content
-		same.Local.Tags = []string{"private"}
-		same.Incoming.Tags = []string{"portable"}
-		resolved, err := same.ResolveMemory(nil)
-		if err != nil || resolved.Change == nil {
-			t.Fatal(err)
-		}
-		got := resolved.Change.Memory
-		if len(got.Tags) != 1 || got.Tags[0] != "private" || got.Revision != 6 ||
-			got.Expiry == nil || *got.Expiry != *incoming.Expiry {
-			t.Fatal("keep mine changed the tags or lost the incoming deadline")
-		}
-	})
 	t.Run("restore", func(t *testing.T) {
 		t.Parallel()
 		deleted := service.Comparison{
