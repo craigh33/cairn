@@ -167,8 +167,8 @@ func sourceFingerprint(n models.Memory) (string, error) {
 	return Fingerprint(n)
 }
 
-// ResolveMemory accepts a source version privately. Nil text keeps the
-// current record (including a deletion). A private merge remains a local edit.
+// ResolveMemory accepts a source version privately. Nil keeps the local text
+// or deletion. A text decision cannot discard a tighter incoming expiry.
 func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 	if c.Reason == "" || c.Blocked {
 		return c, errors.New("review the source and scope first")
@@ -178,27 +178,36 @@ func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 		return c, err
 	}
 	c.Next = Agreement{Base: c.Incoming, Accepted: key}
-	if text == nil {
+	mine := text == nil
+	if mine {
 		if c.Local.ID == "" {
 			c.Next.Base = models.Memory{}
 			c.Next.Deleted = max(1, c.History.Deleted)
+			return c, nil
 		}
-		return c, nil
+		if reflect.DeepEqual(c.Local.Expiry, c.Incoming.Expiry) && c.Local.Revision > c.Incoming.Revision {
+			return c, nil
+		}
+		text = &c.Local.Content
 	}
 	if strings.TrimSpace(*text) == "" || strings.ContainsRune(*text, 0) {
 		return c, errors.New("provide a nonempty text memory")
 	}
 	n := c.Incoming
-	if *text != n.Content && c.Local.ID != "" {
+	if (mine || *text != n.Content) && c.Local.ID != "" {
 		n = c.Local
+		n.Expiry = c.Incoming.Expiry
 	}
-	n.Content = *text
 	revision := max(c.Local.Revision, c.History.Deleted)
-	if revision == math.MaxInt64 {
-		return c, errors.New("memory revision limit reached")
+	if *text != c.Incoming.Content || n.Revision <= revision {
+		revision = max(revision, c.Incoming.Revision)
+		if revision == math.MaxInt64 {
+			return c, errors.New("memory revision limit reached")
+		}
+		n.Content = *text
+		n.Revision = revision + 1
+		n.Updated = time.Now().UTC()
 	}
-	n.Revision = max(revision+1, c.Incoming.Revision)
-	n.Updated = time.Now().UTC()
 	if _, err = Fingerprint(n); err != nil {
 		return c, err
 	}

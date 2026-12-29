@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -28,7 +29,8 @@ func reviewScope(scope models.Scope) string {
 // agreed text. Fall back to full details if a version is missing or unsafe.
 func (m MemoryConflict) Diff() string {
 	c := m.comparison
-	if c.Blocked || c.History.Base.ID == "" || c.Local.ID == "" || c.Incoming.ID == "" {
+	if c.Blocked || c.History.Base.ID == "" || c.Local.ID == "" || c.Incoming.ID == "" ||
+		!reflect.DeepEqual(c.Local.Expiry, c.Incoming.Expiry) {
 		return m.Details()
 	}
 	base := strings.Split(c.History.Base.Content, "\n")
