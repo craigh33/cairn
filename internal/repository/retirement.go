@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"path"
 	"slices"
 
 	"github.com/craigh33/cairn/pkg/models"
@@ -157,6 +159,9 @@ type retirementChange struct {
 // ErrDeletedMemory means the backup overlaps a deletion recorded in this database.
 var ErrDeletedMemory = errors.New("backup contains a locally deleted note")
 
+// ErrRestorePath indicates that two distinct notes would share a portable destination.
+var ErrRestorePath = errors.New("backup note path conflicts with another note")
+
 // RestoreMemories applies a backup atomically without reviving deleted or retired identities.
 func (s *Notes) RestoreMemories(ctx context.Context, changes []service.Change, markers []models.Retirement) error {
 	retired, err := s.Retirements(ctx)
@@ -211,6 +216,10 @@ func restoreMemories(
 	if len(changes) == 0 {
 		return nil
 	}
+	// Concurrent restores can claim the same path under unrelated IDs.
+	if _, err := tx.ExecContext(ctx, "UPDATE cairn_identity SET id=id"); err != nil {
+		return failure(ctx)
+	}
 	restored := make(map[string]bool, len(changes))
 	for _, change := range changes {
 		if err := saveOne(ctx, tx, change, ""); err != nil {
@@ -236,6 +245,40 @@ func restoreMemories(
 	}
 	if rows.Err() != nil {
 		return failure(ctx)
+	}
+	return checkRestorePaths(ctx, tx, restored)
+}
+
+func checkRestorePaths(ctx context.Context, tx *sql.Tx, restored map[string]bool) error {
+	rows, err := tx.QueryContext(ctx, "SELECT payload FROM cairn_notes")
+	if err != nil {
+		return failure(ctx)
+	}
+	defer rows.Close()
+	owners := make(map[string]string)
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&raw); err != nil {
+			return failure(ctx)
+		}
+		n, issue := decode(raw)
+		if issue != nil {
+			return issue
+		}
+		if id := owners[n.Path]; id != "" && (restored[id] || restored[n.ID]) {
+			return fmt.Errorf("%w (%s, %s)", ErrRestorePath, id, n.ID)
+		}
+		owners[n.Path] = n.ID
+	}
+	if rows.Err() != nil {
+		return failure(ctx)
+	}
+	for name, id := range owners {
+		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+			if other := owners[parent]; other != "" && (restored[id] || restored[other]) {
+				return fmt.Errorf("%w (%s, %s)", ErrRestorePath, other, id)
+			}
+		}
 	}
 	return nil
 }

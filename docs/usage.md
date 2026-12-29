@@ -719,7 +719,7 @@ Without `--project`, list, search and backup select personal notes. Use `cairn m
 
 Each backup covers one exact scope. For notes restricted to `docs`, run `cairn memory backup --project demo --directory docs ./docs-backup` separately. Check the reported note and retirement counts. Restoring preserves the directory restriction.
 
-If the database records a local deletion for a note in the backup, Cairn rejects the whole restore. Inspect the backup in a new database with `cairn memory restore --driver sqlite --database ./review.sqlite ./demo-backup`, then run `cairn memory list --driver sqlite --database ./review.sqlite --project demo`.
+If the database records a local deletion or another note owns the same portable path, Cairn rejects the whole restore. Inspect the backup in a new database with `cairn memory restore --driver sqlite --database ./review.sqlite ./demo-backup`, then run `cairn memory list --driver sqlite --database ./review.sqlite --project demo`.
 
 ## Preferences that travel with you
 
