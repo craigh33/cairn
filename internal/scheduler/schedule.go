@@ -177,20 +177,6 @@ func (p *Plan) Apply(
 	switch p.action {
 	case "status":
 		return nil
-	case enable:
-		err = register(ctx, true)
-		if errors.Is(err, errAgentInactive) {
-			p.next.Enabled, p.next.NeedsRepair, p.next.Next = false, true, time.Time{}
-			return errors.Join(err, p.save(ctx))
-		}
-		if err != nil {
-			return err
-		}
-	case disable:
-		if err = p.save(ctx); err != nil {
-			return err
-		}
-		return register(ctx, false)
 	case tick:
 		if !p.next.Enabled || p.next.Paused || now().Before(p.next.Next) {
 			return nil
@@ -204,7 +190,7 @@ func (p *Plan) Apply(
 			return runErr
 		}
 		p.next.record(result, runErr, now())
-		if err = p.save(ctx); err != nil {
+		if err = p.save(ctx, nil); err != nil {
 			return err
 		}
 		if runErr != nil {
@@ -212,7 +198,7 @@ func (p *Plan) Apply(
 		}
 		return nil
 	}
-	return p.save(ctx)
+	return p.save(ctx, register)
 }
 
 func (s *state) record(r Result, err error, now time.Time) {
@@ -233,15 +219,34 @@ func (s *state) record(r Result, err error, now time.Time) {
 	}
 }
 
-func (p *Plan) save(ctx context.Context) error {
-	data, err := json.Marshal(p.next)
-	if err != nil {
-		return errors.New("cannot encode schedule")
-	}
+func (p *Plan) save(ctx context.Context, register func(context.Context, bool) error) error {
 	lock, err := filesystem.Lock(ctx, p.dir, "schedule.lock")
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	return filesystem.ReplacePrivate(p.dir, filename, data, p.before)
+	var activation error
+	if p.action == enable {
+		raw, _, readErr := filesystem.NewPlan(p.dir).Read(filename)
+		if readErr != nil || !bytes.Equal(raw, p.before) {
+			return errors.New("schedule changed, review again")
+		}
+		activation = register(ctx, true)
+		if errors.Is(activation, errAgentInactive) {
+			p.next.Enabled, p.next.NeedsRepair, p.next.Next = false, true, time.Time{}
+		} else if activation != nil {
+			return activation
+		}
+	}
+	data, err := json.Marshal(p.next)
+	if err != nil {
+		return errors.New("cannot encode schedule")
+	}
+	if err = filesystem.ReplacePrivate(p.dir, filename, data, p.before); err != nil {
+		return errors.Join(activation, err)
+	}
+	if p.action == disable {
+		return register(ctx, false)
+	}
+	return activation
 }
