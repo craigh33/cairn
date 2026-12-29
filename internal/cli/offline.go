@@ -65,17 +65,20 @@ func DeliveryStatus(prefs config.Settings) (time.Time, bool) {
 
 // An independent inspection database does not depend on the active library.
 // Keep aliases under the same delivery guard as the configured database.
-func deliverySettings(writer config.Config) (config.Settings, error) {
+func deliverySettings(cfg config.Config) (config.Settings, error) {
 	active, err := config.Load()
-	if err != nil || active.Driver != writer.Driver {
+	if err != nil || active.Driver != cfg.Driver {
 		return config.Settings{}, err
 	}
-	if active.Driver == config.SQLite && active.Database != writer.Database {
+	if active.Driver == config.SQLite && active.Database != cfg.Database {
 		current, err := os.Stat(filepath.Clean(active.Database))
 		if errors.Is(err, os.ErrNotExist) {
 			return config.Settings{}, nil
 		}
-		target, statErr := os.Stat(filepath.Clean(writer.Database))
+		target, statErr := os.Stat(filepath.Clean(cfg.Database))
+		if cfg.ReadOnly && errors.Is(statErr, os.ErrNotExist) {
+			return config.Settings{}, nil
+		}
 		if err != nil || statErr != nil {
 			return config.Settings{}, errors.New("cannot identify the SQLite database")
 		}

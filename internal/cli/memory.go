@@ -317,15 +317,21 @@ func (o *options) list(ctx context.Context, command string, db *repository.Notes
 	if err != nil {
 		return err
 	}
-	prefs, err := config.ReadSettings("")
+	prefs, err := deliverySettings(o.cfg)
+	if err != nil {
+		return err
+	}
+	var external []ModuleMemory
+	if prefs.PrivateDir == "" {
+		prefs, err = config.LocalProfile()
+		prefs.Config = o.cfg
+	} else {
+		external, err = LibraryModules(ctx, prefs, db)
+	}
 	if err != nil {
 		return err
 	}
 	notes = activeMemories(ctx, prefs, notes)
-	external, err := LibraryModules(ctx, prefs, db)
-	if err != nil {
-		return err
-	}
 	for _, item := range external {
 		if item.Note.Expiry == nil && item.Note.Scope == o.scope &&
 			strings.Contains(strings.ToLower(item.Note.Content), strings.ToLower(query)) {
