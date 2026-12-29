@@ -138,12 +138,37 @@ func TestInitialSyncReceiveOnly(t *testing.T) {
 	s.show("[ ] Import Claude topics")
 }
 
+func TestStartSyncPrivate(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyRight)
+	s.press(tea.KeyRight)
+	s.show("› Private")
+	setup := s.press(tea.KeyEnter)
+	s.show("› Private")
+	s.complete(setup)
+	s.show("Private only")
+	prefs, err := config.ReadSettings("")
+	if err != nil || cli.ProviderSyncEnabled(prefs) {
+		t.Fatal("private setup enabled sync", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex/hooks.json")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Codex hook", err)
+	}
+}
+
 func TestStartSync(t *testing.T) {
 	s, home := firstSession(t)
 	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
 	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Private decision")
 	s.complete(s.model.Init())
 	s.show("[✓] Import Claude topics")
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyRight)
+	s.press(tea.KeyRight)
+	s.show("› Private")
 	var diagnostics strings.Builder
 	cmd := cli.Command(
 		"test",
@@ -161,8 +186,11 @@ func TestStartSync(t *testing.T) {
 	if err := cmd.ExecuteContext(t.Context()); err != nil {
 		t.Fatal(err, diagnostics.String())
 	}
-	s.complete(s.press('p'))
+	s.complete(s.press(tea.KeyEnter))
 	s.show("sync settings changed")
+	s.show("› Private")
+	s.press(tea.KeyLeft)
+	s.show("› Apply")
 	if _, err := os.Stat(filepath.Join(home, ".cairn", "projects")); !os.IsNotExist(err) {
 		t.Fatal("published private import", err)
 	}
