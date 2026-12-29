@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -289,6 +290,12 @@ func TestRefreshAgentSharing(t *testing.T) {
 }
 
 func TestAgentMenuOfflineCommand(t *testing.T) {
+	t.Run("verified", func(t *testing.T) { checkOfflineCommand(t, false) })
+	t.Run("edited", func(t *testing.T) { checkOfflineCommand(t, true) })
+}
+
+func checkOfflineCommand(t *testing.T, edited bool) {
+	t.Helper()
 	s, home := firstSession(t)
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
@@ -318,6 +325,20 @@ func TestAgentMenuOfflineCommand(t *testing.T) {
 	s.complete(s.press(tea.KeyEsc))
 	s.show("Codex · Disconnected")
 	s.press(tea.KeyPgDown)
+	if edited {
+		fixture(t, home, ".codex/skills/cairn/SKILL.md", "Local edit")
+		s.show("› Remove command files")
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Keep these files and review manually")
+		s.complete(s.press('y'))
+		s.show("command access revoked")
+		s.press(tea.KeyPgDown)
+		view := s.model.View().Content
+		if strings.Contains(view, "Disable saved command") || strings.Contains(view, "Remove command files") {
+			t.Fatal("revoked command actions still visible", view)
+		}
+		return
+	}
 	s.press(tea.KeyUp)
 	s.show("› Disable saved command")
 	s.press(tea.KeyEnter)

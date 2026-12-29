@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -371,13 +372,15 @@ func (m *Model) reviewCommand(s syncOptions, action string) tea.Cmd {
 						enabled, write := cli.CommandSkillStatus(prefs, s.provider)
 						return result{apply: func(next *Model) {
 							next.selection.enabled, next.selection.write = enabled, write
-							if err != nil {
+							if err == nil || errors.Is(err, cli.ErrCommandCleanup) {
+								next.afterCommandRevocation(s, true)
+								next.status = "Command removed"
+							} else {
 								next.cancelPrompt()
-								next.status = err.Error()
-								return
 							}
-							next.afterCommandRevocation(s, true)
-							next.status = "Command removed"
+							if err != nil {
+								next.status = err.Error()
+							}
 						}}
 					})
 				})
