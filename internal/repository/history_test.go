@@ -20,6 +20,34 @@ func TestAgreementTransaction(t *testing.T) {
 	}
 }
 
+func TestCommitComparison(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), open(t, driver)
+			n, err := service.NewMemories(db).Add(ctx, models.Scope{Project: uuid.NewString()}, "initial")
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := repository.History{Channel: repository.PortableSource, Root: t.TempDir(), ID: n.ID}
+			c, err := service.CompareMemory(n, models.Memory{}, h.Agreement, "")
+			if err != nil || c.Change == nil {
+				t.Fatal(err)
+			}
+			if err = db.Delete(ctx, n.ID, n.Revision); err != nil {
+				t.Fatal(err)
+			}
+			if db.CommitComparison(ctx, h, c) == nil {
+				t.Fatal("new checkout ignored a concurrent deletion")
+			}
+			if _, err = db.Get(ctx, n.ID); err == nil {
+				t.Fatal("stale comparison restored the note")
+			}
+		})
+	}
+}
+
 func TestPortablePullScope(t *testing.T) {
 	t.Parallel()
 	for _, driver := range []string{"sqlite", "postgres"} {
@@ -116,17 +144,22 @@ func checkPortableDeletions(t *testing.T, db *repository.Notes) {
 	if err = db.ConfirmVaultAgreement(ctx, t.TempDir(), n); err != nil {
 		t.Fatal(err)
 	}
+	n, err = service.NewMemories(db).Update(ctx, n.ID, n.Revision, "edited")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err = db.Delete(ctx, n.ID, n.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if deleted, e := db.PortableDeletions(ctx, n.ID); e != nil || len(deleted) != 0 {
-		t.Fatal("vault baseline counted as a portable deletion", e)
+	deleted, err := db.PortableDeletions(ctx, n.ID)
+	if err != nil || deleted[n.ID].Revision != n.Revision || len(deleted[n.ID].Fingerprints) != 0 {
+		t.Fatal("expected a local deletion without the vault fingerprint", err)
 	}
 	if err = db.RecordBaseline(ctx, t.TempDir(), n); err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := db.PortableDeletions(ctx, "")
-	if err != nil || deleted[n.ID].Revision != 1 || len(deleted[n.ID].Fingerprints) != 1 {
+	deleted, err = db.PortableDeletions(ctx, "")
+	if err != nil || deleted[n.ID].Revision != n.Revision || len(deleted[n.ID].Fingerprints) != 1 {
 		t.Fatal("expected one legacy portable fingerprint", err)
 	}
 	if err = db.Save(ctx, []service.Change{{Memory: n}}); err != nil {
