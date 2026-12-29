@@ -53,6 +53,19 @@ func (e Expiry) Due(now time.Time) bool {
 	return err == nil && !now.Before(end)
 }
 
+// SameDeadline compares absolute instants without granting a new expiry generation.
+func (e *Expiry) SameDeadline(other *Expiry) bool {
+	if e == nil || other == nil {
+		return false
+	}
+	a, err := time.Parse(time.RFC3339Nano, e.At)
+	if err != nil {
+		return false
+	}
+	b, err := time.Parse(time.RFC3339Nano, other.At)
+	return err == nil && a.Equal(b)
+}
+
 // Allows reports whether an incoming condition keeps this restriction or
 // shortens its absolute deadline. A nil condition would remove the restriction.
 func (e Expiry) Allows(incoming *Expiry) bool {

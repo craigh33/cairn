@@ -460,7 +460,7 @@ func (j *gitReceipt) applyDeadlines(
 		before, oldErr := service.Fingerprint(old)
 		after, nextErr := service.Fingerprint(next)
 		if err != nil || oldErr != nil || nextErr != nil || before != review.Before || after != review.After ||
-			next.Expiry == nil || next.Expiry.At != old.Expiry.At {
+			!old.Expiry.SameDeadline(next.Expiry) {
 			continue
 		}
 		// A clock correction must not reactivate a deadline already observed here.

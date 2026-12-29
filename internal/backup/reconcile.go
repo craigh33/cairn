@@ -396,8 +396,7 @@ func (i syncItem) resolve(r syncItem, choice string) (syncItem, bool, error) {
 	}
 	local := *i.entry
 	// Keep the published generation so other machines can accept the reviewed revision.
-	if local.Expiry != nil && r.entry.Expiry != nil && local.Expiry.Generation != "" &&
-		r.entry.Expiry.Generation != "" && local.Expiry.At != "" && local.Expiry.At == r.entry.Expiry.At {
+	if local.Expiry.SameDeadline(r.entry.Expiry) && local.Expiry.Generation != "" && r.entry.Expiry.Generation != "" {
 		local.Expiry = r.entry.Expiry
 	}
 	if !service.SamePortablePolicy(local, *r.entry) {

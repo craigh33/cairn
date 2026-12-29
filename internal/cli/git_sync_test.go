@@ -141,7 +141,7 @@ func TestGitSyncExpiry(t *testing.T) {
 	t.Chdir(home)
 	for _, id := range []string{a, b} {
 		runProject(t, 0, "memory", "update", "--revision", "1", id, "Home "+id)
-		approvedSource(t, "memory", "expiry", id, "--at", deadline)
+		approvedSource(t, "memory", "expiry", id, "--at", "2099-04-28T19:59:00+01:00")
 	}
 	old := privateVersion(t, b)
 	key, err := json.Marshal([]any{old.ID, old.Scope, old.Source, old.Expiry})
