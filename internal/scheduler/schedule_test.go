@@ -140,11 +140,24 @@ func TestScheduleLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	timer := func(context.Context, bool) error { return nil }
+	registered := false
+	timer := func(context.Context, bool) error {
+		registered = true
+		if second, issue := filesystem.TryLock(dir, "schedule.lock"); !errors.Is(issue, filesystem.ErrLocked) {
+			if second != nil {
+				_ = second.Close()
+			}
+			t.Fatal("timer change outside the schedule lock", issue)
+		}
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	if err = p.Apply(ctx, timer, nil, time.Now); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("status publication did not wait for the reservation", err)
+	}
+	if registered {
+		t.Fatal("changed the timer before acquiring the lock")
 	}
 	if err = lock.Close(); err != nil {
 		t.Fatal(err)
