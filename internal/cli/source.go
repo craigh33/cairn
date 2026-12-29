@@ -251,17 +251,16 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 			continue
 		}
 		c := p.selection(m.ID)
-		version := service.SelectModule(p.Commit, m.Entries, c)
-		version.Rejected = m.Rejected
-		eligible := len(version.Entries)
-		if p.PreviousPin != "" && !c.Skills {
+		version := m.Select(p.Commit, c)
+		checked := version
+		if p.PreviousPin != "" && !c.Skills && len(version.Entries) == 0 {
 			// Verify selected IDs without restoring withdrawn skills to the subscription.
 			check := c
 			check.Skills = true
-			eligible = len(service.SelectModule(p.Commit, m.Entries, check).Entries)
+			checked = m.Select(p.Commit, check)
 		}
-		incompletePin := isPin(plugin.Ref) &&
-			(len(m.Warnings) > 0 || len(c.Entries) > 0 && eligible != len(c.Entries))
+		eligible := len(checked.Entries)
+		incompletePin := isPin(plugin.Ref) && (len(checked.Rejected) > 0 || checked.Incomplete)
 		switch {
 		case p.Saved[m.ID].Skills && !c.Skills && (eligible == 0 || incompletePin):
 			return fmt.Errorf(

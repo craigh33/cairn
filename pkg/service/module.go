@@ -54,15 +54,28 @@ type ModuleState struct {
 // bundle never disqualifies another entry in the same module.
 func SelectModule(commit string, entries []models.Artifact, selection models.ModuleSelection) ModuleVersion {
 	v := ModuleVersion{Commit: commit, Entries: make(map[string]ModuleEntry)}
+	// Explicit skill IDs stay in the declaration after skills are withdrawn.
+	declared := selection
+	declared.Skills = true
+	withdrawn := 0
 	for _, a := range entries {
-		if !selectedEntry(selection, a.Entry) {
+		if a.ID != "" && !selectedEntry(declared, a.Entry) {
+			continue
+		}
+		if !selection.Skills && a.Kind == models.Bundle {
+			withdrawn++
 			continue
 		}
 		if item, ok := moduleEntry(a); ok {
 			v.Entries[item.ID] = item
+			continue
 		}
+		if v.Rejected == nil {
+			v.Rejected = make(map[string]bool)
+		}
+		v.Rejected[a.ID] = true
 	}
-	v.Incomplete = len(v.Entries) == 0 || len(v.Entries) < len(selection.Entries)
+	v.Incomplete = len(v.Entries) == 0 || len(v.Entries)+withdrawn < len(selection.Entries)
 	return v
 }
 
@@ -170,8 +183,8 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 			continue
 		}
 		_, unresolved := s.Pending[id]
-		repairedSkill := in.Kind == models.Bundle && (old.Rejected[id] || old.Rejected[""])
-		if !known || rewind || unresolved || repairedSkill ||
+		repaired := old.Rejected[id] || old.Rejected[""]
+		if !known || rewind || unresolved || repaired ||
 			s.Excluded[id] || s.Overrides[id] != "" ||
 			(s.ReviewRevisions && in.Kind == models.Note) || !compatibleUpdate(prior, in) {
 			pending[id] = in

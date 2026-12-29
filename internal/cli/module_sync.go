@@ -9,7 +9,6 @@ import (
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/modules"
-	"github.com/craigh33/cairn/pkg/service"
 )
 
 func isPin(ref string) bool {
@@ -138,8 +137,7 @@ func (l *moduleLibrary) update(
 		}
 		prior := s.State.Current
 		// A sibling's new commit must not invalidate this module's approved copy.
-		next := service.SelectModule(prior.Commit, item.Entries, s.Choice)
-		next.Rejected = item.Rejected
+		next := item.Select(prior.Commit, s.Choice)
 		s.State.Refresh(next, snapshot.Ref != "" && !snapshot.IsAncestor(prior.Commit))
 		s.State.Removed = !found
 		r.ModuleReview += len(s.State.Pending)

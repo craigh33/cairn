@@ -292,14 +292,7 @@ func (l *moduleLibrary) acceptedPins(choice ExportOptions) (map[string]string, e
 			isPin(s.Plugin.Ref) && !strings.EqualFold(s.Plugin.Ref, current.Commit) {
 			continue
 		}
-		eligible := 0
-		for _, entry := range current.Entries {
-			if entry.Kind != models.Bundle || s.Choice.Skills {
-				eligible++
-			}
-		}
-		if s.State.Removed || current.Incomplete || len(current.Rejected) > 0 || eligible == 0 ||
-			eligible < len(s.Choice.Entries) {
+		if s.State.Removed || current.Incomplete || len(current.Rejected) > 0 || len(current.Entries) == 0 {
 			return nil, fmt.Errorf(
 				"cannot pin %s at this revision, select available entries with cairn source add or export without this module",
 				s.key(),
