@@ -182,6 +182,44 @@ func TestSyncClaudeCustomDirectory(t *testing.T) {
 	}
 }
 
+func TestSyncClaudeAliases(t *testing.T) {
+	home, _ := switchHome(t)
+	old, current := filepath.Join(home, "old"), filepath.Join(home, "current")
+	write(t, old, "memory/topic.md", "Original")
+	write(t, home, ".claude/settings.json", `{"autoMemoryDirectory":"~/old/memory"}`)
+	if report := runRefresh(t); report.New != 1 {
+		t.Fatal(report)
+	}
+	if err := os.Rename(old, current); err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, ".claude/settings.json", `{"autoMemoryDirectory":"~/current/memory"}`)
+	if report := runRefresh(t); report.New != 1 {
+		t.Fatal(report)
+	}
+	project := "claude-custom-" + models.StableID("claude", models.Scope{}, filepath.Join(current, "memory"))[:8]
+	runProject(t, 0, "switch", "codex", "--on-start", "--project", project, "--apply")
+	// Reproduce two legacy root spellings even on case-sensitive volumes.
+	if err := os.Symlink(current, old); err != nil {
+		t.Skip("directory links unavailable")
+	}
+	write(t, current, "memory/topic.md", "Changed")
+	if report := runRefresh(t); report.ClaudeTopics != 0 || report.Updated != 0 {
+		t.Fatal(report)
+	}
+	runProject(t, 0, "agent", "session-start", "codex")
+	if got := runProject(t, 0, "memory", "list", "--project", project); !strings.Contains(got, "Original") {
+		t.Fatal("startup refreshed an ambiguous source", got)
+	}
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "session-start", "codex")
+	if got := runProject(t, 0, "memory", "list", "--project", project); !strings.Contains(got, "Changed") {
+		t.Fatal("startup did not resume after resolving the ambiguity", got)
+	}
+}
+
 func TestSyncAfterLibraryMove(t *testing.T) {
 	home, _ := switchHome(t)
 	root, moved := filepath.Join(home, ".cairn"), filepath.Join(home, "moved")

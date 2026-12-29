@@ -341,11 +341,10 @@ func (r *refresh) claude(ctx context.Context) error {
 		r.Skipped++
 		return ctx.Err()
 	}
-	prior := make(map[string]bool)
-	for key, history := range r.comparisons.history {
-		if key.channel == claudeTool {
-			prior[key.root] = prior[key.root] || history.Agreement.Deleted == 0
-		}
+	// Another project may have imported this directory under a second name.
+	prior, err := r.db.SourceRoots(ctx, claudeTool)
+	if err != nil {
+		return err
 	}
 	if r.workspace.Project != "" {
 		w := r.workspace
