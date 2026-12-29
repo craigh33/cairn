@@ -704,6 +704,8 @@ Press **s** on Overview, then **o**. Choose a folder such as `~/Notes/Work/Decis
 
 The database receives complete Markdown, including properties. **x** on Overview includes [vault changes](providers/obsidian.md#review-changes-at-the-end-of-the-day). Choosing **Local** there can write to the vault. See [Obsidian setup and recovery](providers/obsidian.md) for CLI previews, publication and disconnect.
 
+When you move a note, [relink its missing path](providers/obsidian.md#review-changes-at-the-end-of-the-day) to keep its ID. You can then select a new note at the old path.
+
 ## Update providers from Cairn
 
 1. Press **a** on Overview to **Adopt configuration** from personal files and the bound project or nearest Git repository. **n** shows discovery details. All files start selected. Inspect with **Enter**, toggle individual files with **Space** or press **s** for skills only. Check the selected count, review with **r** and save with **y**. Adoption records the source as the first destination.

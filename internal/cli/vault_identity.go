@@ -40,9 +40,11 @@ func bindRestored(
 	v := &p.next
 	v.Bindings = map[string]string{}
 	byPath := map[string][]models.Memory{}
+	byID := map[string]string{}
 	for _, n := range current {
 		if n.Source.Tool == obsidian.Tool && n.Source.Format != "snapshot" {
 			byPath[n.Extensions[nativePath]] = append(byPath[n.Extensions[nativePath]], n)
+			byID[n.ID] = n.Extensions[nativePath]
 		}
 	}
 	for _, f := range files {
@@ -53,6 +55,12 @@ func bindRestored(
 		}
 		if err := p.matchRestored(ctx, db, byPath[f.Path], f); err != nil {
 			return err
+		}
+		// A relink keeps its ID, even when the original path is reused.
+		n := vaultMemory(*v, f)
+		for byID[n.ID] != "" && byID[n.ID] != f.Path {
+			n.ID = models.StableID(obsidian.Tool, n.Scope, "replacement\x00"+n.ID)
+			v.Bindings[f.Path] = n.ID
 		}
 	}
 	return checkUniqueIDs(*v, files)
@@ -93,7 +101,7 @@ func (p VaultPlan) matchRestored(
 		if err != nil {
 			return err
 		}
-		if base == "" && n.Content == normal.Content {
+		if base == "" {
 			base, err = db.Baseline(ctx, vaultRoot(v), n.ID)
 			if err != nil {
 				return err
