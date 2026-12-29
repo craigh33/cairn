@@ -26,7 +26,9 @@ func checkThreadUpgrade(t *testing.T, driver, dsn string) {
 	defer db.Close()
 	for _, statement := range []string{
 		"DROP TABLE cairn_threads",
-		"DELETE FROM cairn_schema WHERE version=11",
+		"DROP INDEX cairn_memory_history_deleted_id",
+		"DROP INDEX cairn_note_baselines_id",
+		"DELETE FROM cairn_schema WHERE version>=11",
 		"INSERT INTO cairn_handoffs (binding,revision,summary) VALUES ('garden',1,'Keep this handoff')",
 	} {
 		if _, err = db.ExecContext(ctx, statement); err != nil {
@@ -56,6 +58,14 @@ func checkThreadUpgrade(t *testing.T, driver, dsn string) {
 		t.Fatal(err)
 	}
 	defer upgraded.Close()
+	indexes := "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('cairn_memory_history_deleted_id','cairn_note_baselines_id')"
+	if driver == "pgx" {
+		indexes = "SELECT COUNT(*) FROM pg_indexes WHERE schemaname=current_schema() AND indexname IN ('cairn_memory_history_deleted_id','cairn_note_baselines_id')"
+	}
+	var found int
+	if err = upgraded.QueryRowContext(ctx, indexes).Scan(&found); err != nil || found != 2 {
+		t.Fatal("missing deletion indexes", found, err)
+	}
 	var after, summary string
 	const state = "SELECT id,summary,(SELECT COUNT(*) FROM cairn_threads) FROM cairn_identity CROSS JOIN cairn_handoffs WHERE binding='garden'"
 	var count int
@@ -99,7 +109,7 @@ func TestMigrationFailureRollsBackVersion(t *testing.T) {
 	defer recovered.Close()
 	if err := recovered.QueryRowContext(ctx, "SELECT MAX(version) FROM cairn_schema").
 		Scan(&count); err != nil ||
-		count != 11 {
+		count != 12 {
 		t.Fatalf("version %d: %v", count, err)
 	}
 }

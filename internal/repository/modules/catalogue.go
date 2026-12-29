@@ -61,6 +61,12 @@ type Module struct {
 	Path     string            `json:"path"`
 	Entries  []models.Artifact `json:"entries,omitempty"`
 	Warnings []string          `json:"warnings,omitempty"`
+	Rejected []models.Artifact `json:"-"`
+}
+
+// Select applies the same subscription filters to verified entries and rejected declarations.
+func (m Module) Select(commit string, choice models.ModuleSelection) service.ModuleVersion {
+	return service.SelectModule(commit, slices.Concat(m.Entries, m.Rejected), choice)
 }
 
 type catalogue struct {
@@ -310,28 +316,34 @@ func (r *reader) readModule(mod *Module) {
 		return
 	}
 	ids, paths := map[string]bool{}, map[string]string{manifestFile: ""}
+	mod.Rejected = []models.Artifact{}
 	for i, raw := range manifest.Entries {
 		if r.ctx.Err() != nil {
 			return
 		}
 		entry, valid := contentEntry(raw)
 		if !valid {
+			// Without a reliable ID, missing entries cannot be confirmed as removals.
+			mod.Rejected = append(mod.Rejected, models.Artifact{})
 			mod.Warnings = append(mod.Warnings, fmt.Sprintf("%s: review invalid or sensitive entry %d", name, i+1))
 			continue
 		}
 		key := strings.ToLower(entry.ID)
 		if ids[key] || !reserve(paths, entry.Path) {
 			mod.Entries = nil
+			mod.Rejected = nil
 			mod.Warnings = []string{name + ": resolve duplicate IDs or overlapping entry paths"}
 			return
 		}
 		ids[key] = true
 		item, readErr := r.entry(mod.Path, entry)
 		if readErr != nil {
+			mod.Rejected = append(mod.Rejected, models.Artifact{Entry: entry})
 			mod.Warnings = append(mod.Warnings, entry.Path+": "+readErr.Error())
 			continue
 		}
 		if !r.author && !checkDigest(&item) {
+			mod.Rejected = append(mod.Rejected, models.Artifact{Entry: entry})
 			mod.Warnings = append(mod.Warnings, entry.Path+": stale revision, review source init --repair")
 			continue
 		}

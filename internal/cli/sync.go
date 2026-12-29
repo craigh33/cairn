@@ -33,6 +33,7 @@ type SyncReport struct {
 	SkillSkipped     int      `json:"skills_skipped,omitempty"`
 	HookReview       int      `json:"hooks_to_review,omitempty"`
 	ModuleErrors     int      `json:"module_errors,omitempty"`
+	ModuleWarnings   int      `json:"module_warnings,omitempty"`
 	Modules          int      `json:"modules,omitempty"`
 	ModuleReview     int      `json:"module_review,omitempty"`
 	VaultConflicts   int      `json:"vault_conflicts,omitempty"`
@@ -60,6 +61,9 @@ func (r SyncReport) Summary() string {
 	hint := ""
 	if r.Modules+r.ModuleReview+r.ModuleErrors > 0 {
 		hint = fmt.Sprintf(" · %d modules · %d need review · %d unavailable", r.Modules, r.ModuleReview, r.ModuleErrors)
+	}
+	if r.ModuleWarnings > 0 {
+		hint += fmt.Sprintf(" · Module validation warnings %d · cairn source check DIRECTORY", r.ModuleWarnings)
 	}
 	if r.HookReview > 0 {
 		hint += fmt.Sprintf(" · Review startup hooks in Agents · %d missing or changed", r.HookReview)
@@ -344,6 +348,11 @@ func (r *refresh) claude(ctx context.Context) error {
 		r.Skipped++
 		return ctx.Err()
 	}
+	// Another project may have imported this directory under a second name.
+	prior, err := r.db.SourceRoots(ctx, claudeTool)
+	if err != nil {
+		return err
+	}
 	if r.workspace.Project != "" {
 		w := r.workspace
 		w.Tool = claudeTool
@@ -355,11 +364,7 @@ func (r *refresh) claude(ctx context.Context) error {
 		if dir == "" {
 			return ctx.Err()
 		}
-		if topicProject(configDir, dir) != r.workspace.Project {
-			r.Skipped++
-			return ctx.Err()
-		}
-		return r.topics(ctx, dir, r.workspace.Project)
+		return r.topics(ctx, configDir, dir, prior)
 	}
 	roots, skipped, err := claude.New("").WithConfigDir(configDir).MemoryRoots(ctx, home)
 	r.Skipped += skipped
@@ -375,14 +380,48 @@ func (r *refresh) claude(ctx context.Context) error {
 			r.Skipped++
 			continue
 		}
-		if err = r.topics(ctx, dir, topicProject(configDir, dir)); err != nil {
+		if err = r.topics(ctx, configDir, dir, prior); err != nil {
 			return err
 		}
 	}
 	return ctx.Err()
 }
 
-func (r *refresh) topics(ctx context.Context, dir, project string) error {
+const customClaudeProject = "claude-custom-"
+
+func (r *refresh) topics(ctx context.Context, configDir, dir string, prior map[string]bool) error {
+	source := dir
+	project := topicProject(configDir, dir)
+	if strings.HasPrefix(project, customClaudeProject) {
+		current, err := os.Lstat(filepath.Clean(dir))
+		if err != nil {
+			r.Skipped++
+			return ctx.Err()
+		}
+		// Reuse the original spelling for identity only. Always read the configured directory.
+		matches := make(map[bool][]string)
+		for root, live := range prior {
+			previous, statErr := os.Lstat(root)
+			if statErr == nil && os.SameFile(previous, current) {
+				matches[live] = append(matches[live], root)
+			}
+		}
+		// Older versions could import both aliases. Withhold them until one is retired.
+		switch {
+		case len(matches[true]) == 1:
+			source = matches[true][0]
+		case len(matches[true]) > 1 || len(matches[false]) > 1:
+			r.Skipped++
+			return ctx.Err()
+		case len(matches[false]) == 1:
+			source = matches[false][0]
+		}
+		project = topicProject(configDir, source)
+	}
+	if r.workspace.Project != "" && project != r.workspace.Project {
+		r.Skipped++
+		return ctx.Err()
+	}
 	items, bad, err := claude.New(dir).SyncTopics(ctx, project)
 	r.Skipped += bad
 	if err != nil {
@@ -395,7 +434,7 @@ func (r *refresh) topics(ctx context.Context, dir, project string) error {
 			continue
 		}
 		note := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
-		if err = r.observe(ctx, claudeTool, dir, note); err != nil {
+		if err = r.observe(ctx, claudeTool, source, note); err != nil {
 			return err
 		}
 		r.ClaudeTopics++
@@ -408,7 +447,7 @@ func (r *refresh) topics(ctx context.Context, dir, project string) error {
 func topicProject(configDir, dir string) string {
 	key := filepath.Base(filepath.Dir(dir))
 	if filepath.Join(configDir, "projects", key, "memory") != dir {
-		return "claude-custom-" + models.StableID(claudeTool, models.Scope{}, dir)[:8]
+		return customClaudeProject + models.StableID(claudeTool, models.Scope{}, dir)[:8]
 	}
 	label := key[strings.LastIndex(key, "-")+1:]
 	if !models.ValidName(label) || len(label) > 64 {
