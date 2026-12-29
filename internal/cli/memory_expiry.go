@@ -84,9 +84,6 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 	if err = p.event(ctx, prefs); err != nil {
 		return err
 	}
-	if p.incoming != nil && p.Condition.At == "" {
-		p.Elsewhere = "Use the reviewed portable revision. Other machines keep their own approvals."
-	}
 	a, raw, err := readAccess(prefs)
 	if err != nil || a.Store != "" && a.Store != store {
 		return errors.New("review memory sync access first")
@@ -142,6 +139,9 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 	p.Elsewhere = "Other machines still require their own access approvals."
 	switch {
 	case e == (models.Expiry{}):
+		if p.incoming != nil {
+			p.Elsewhere = "Use the reviewed permanent revision. Other machines keep their own approvals."
+		}
 		return nil
 	case !e.Valid(p.Project) || service.Sensitive(models.File{Data: []byte(e.Release + " " + e.Branch + " " + e.Target)}):
 		return errors.New("choose one RFC3339 instant with zone, project release tag, or source and target branch")
@@ -173,6 +173,7 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 	n := p.note
 	if p.incoming != nil {
 		n = *p.incoming
+		p.Elsewhere = "Use the reviewed portable revision and bind this checkout only."
 	} else if n.Expiry != nil {
 		e.Generation = n.Expiry.Generation
 		p.CheckoutOnly = e == *n.Expiry
