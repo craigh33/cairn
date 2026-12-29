@@ -116,11 +116,11 @@ func (s Memories) PrepareImport(
 	if err := ctx.Err(); err != nil {
 		return PrivateImport{}, err
 	}
-	selected, err := Select(items, ids)
+	selected, err := SelectSources(items, ids)
 	if err != nil {
 		return PrivateImport{}, err
 	}
-	if err = checkSelection(items, selected, ids); err != nil {
+	if err = checkSelection(items, selected); err != nil {
 		return PrivateImport{}, err
 	}
 	p := PrivateImport{scope: scope}
@@ -139,14 +139,15 @@ func (s Memories) PrepareImport(
 	return p, nil
 }
 
-// Select coalesces matching portable paths. A private note must also retain its identity.
-func checkSelection(items, selected []models.Artifact, ids []string) error {
-	wanted := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		wanted[id] = true
-	}
-	if len(wanted) != len(selected) {
-		return errors.New("multiple note identities share a destination")
+func checkSelection(items, selected []models.Artifact) error {
+	wanted := make(map[string]bool, len(selected))
+	paths := make(map[string]string, len(selected))
+	for _, item := range selected {
+		if other, found := paths[item.Path]; found {
+			return fmt.Errorf("%w between %s and %s, rename one source file and reimport", errNotePath, other, item.ID)
+		}
+		paths[item.Path] = item.ID
+		wanted[item.ID] = true
 	}
 	for _, item := range items {
 		if pending, ok := wanted[item.ID]; ok {
@@ -216,11 +217,16 @@ var (
 // A matching ID returns the stored fingerprint for the write-time check.
 // Native readers have no database clock, so compare against the stored revision.
 func (idx noteIndex) baseline(note models.Memory) (string, error) {
-	if id, ok := idx.paths[filesystem.PortablePathKey(note.Path)]; ok && id != note.ID {
-		return "", fmt.Errorf("%w between %s and %s, rename the incoming file and reimport", errNotePath, id, note.ID)
-	}
 	old, ok := idx.byID[note.ID]
 	if !ok {
+		if id, found := idx.paths[filesystem.PortablePathKey(note.Path)]; found {
+			return "", fmt.Errorf(
+				"%w between %s and %s, rename the incoming file and reimport",
+				errNotePath,
+				id,
+				note.ID,
+			)
+		}
 		return "", nil
 	}
 	note.Revision, note.Updated = old.Revision, old.Updated
@@ -276,6 +282,7 @@ func (s Memories) compareImport(ctx context.Context, p PrivateImport) (noteCompa
 			result.unchanged[note.ID] = baseline
 			d.Action, d.Reason = PortableUnchanged, "already in private memories"
 		default:
+			idx.paths[filesystem.PortablePathKey(note.Path)] = note.ID
 			d.Action, d.Reason = PortableNew, "new private note"
 			if idx.duplicate(note) {
 				d.Action, d.Reason = PortableDuplicate, "same text and restrictions in this scope or selection"

@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -165,6 +167,44 @@ func TestPrepareImportPaths(t *testing.T) {
 				t.Fatal("expected a conflict with the stored note", err)
 			}
 		})
+	}
+}
+
+func TestPrepareImportStoredPaths(t *testing.T) {
+	t.Parallel()
+	db := &savingImportStore{}
+	svc := service.NewMemories(db)
+	ctx, scope := t.Context(), models.Scope{}
+	items := []models.Artifact{noteCandidate("Choice"), noteCandidate("choice"), noteCandidate("control")}
+	items[0].ID, items[1].ID = "first", "second"
+	for _, item := range items[:2] {
+		item.Revision, item.Updated = 1, time.Now().UTC()
+		db.notes = append(db.notes, models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)})
+	}
+	items[2].Files[0].Data = []byte("Independent note")
+	for _, ids := range [][]string{{"first", "second"}, {"second", "first"}} {
+		states, err := svc.InspectNotes(ctx, scope, items)
+		if err != nil || states["first"] != service.NoteUnchanged || states["second"] != service.NoteUnchanged {
+			t.Fatal("inspection depends on stored order", states, err)
+		}
+		plan, err := svc.PrepareImport(ctx, scope, items, ids)
+		if err != nil || plan.Unchanged() != 2 || len(plan.Notes()) != 0 {
+			t.Fatal("unchanged aliases blocked", err)
+		}
+		plan, err = svc.PrepareImport(ctx, scope, items, append(ids, "control"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = svc.ApplyImport(ctx, plan); err != nil || len(db.saved) != 1 || db.saved[0].Memory.ID != "control" {
+			t.Fatal("unexpected selection", err)
+		}
+		slices.Reverse(db.notes)
+	}
+	items[0].Files[0].Data = []byte("changed")
+	_, err := svc.PrepareImport(ctx, scope, items, []string{"first", "second", "control"})
+	blocked, ok := errors.AsType[*service.PrivateImportConflictError](err)
+	if !ok || blocked.Status("first") != service.NoteConflict || blocked.Status("second") != service.NoteUnchanged {
+		t.Fatal("missed an edit to a stored alias", err)
 	}
 }
 
