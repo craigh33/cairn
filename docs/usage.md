@@ -23,7 +23,7 @@ brew install craigh33/cairn/cairn-rc
 
 1. On a new machine, [restore your trusted library](#restore-on-another-machine) first. Run `cairn` from any directory. With a saved provider list, [refresh starts immediately](#automatic-memory-sync).
 2. If prompted, check the suggested providers. **Space** toggles each one. Press **c** to limit the highlighted agent before connecting. Leave all unchecked for a standalone library. **Enter** previews the supported directions. With no agents selected, it starts a standalone library.
-3. Review [automatic sync to providers](#sync-to-your-providers). Choose **Apply** to connect, **Private** to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
+3. Review [automatic sync to providers](#sync-to-your-providers). Choose **Apply** to connect, **Private** (or press **p**) to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
 4. Leave the project blank for personal notes. **Settings → Project** sets a project for new memories and file imports. You can browse all projects from Overview.
 
 Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. **Esc** returns one step or cancels a preview. On confirmation screens, scroll with **↑ ↓**, choose with **← →** and press **Enter**. **Cancel** starts selected. **?** shows help and **q** quits.
@@ -38,7 +38,7 @@ Overview lists **Local** and each external module with its source. Opening a mod
 
 | Task | From Overview |
 | --- | --- |
-| Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review and choose **Apply**. |
+| Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review sharing and choose **Apply**. If sharing changes, Cairn keeps your draft open. Press **Ctrl+S** to review again. |
 | Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
 | Edit or remove a note | Open the memory, then press **Enter** for actions. Choose **Remove on this machine** or [**Retire from my library**](#retire-a-memory). Expand identical sources before changing one copy. |
 | Compare or restore a version | Open a memory in **Memories → Enter → History**. Choose an earlier version to compare or restore. |
@@ -283,7 +283,7 @@ Repeat the selected change with `--approve CODE` from the preview. Dates use the
 
 Reviewing the same Git condition in a new checkout saves evidence on this machine only. The portable revision stays unchanged. If a newer synced revision shortens a deadline and there are no local edits, Cairn accepts the earlier date. Extending or removing the deadline requires review.
 
-Once Cairn observes expiry, the memory leaves normal search, recall and startup on that machine. Restoring a backup retains the condition. Existing conversations, source files and previously exported copies stay in place.
+Once Cairn observes expiry, the memory leaves normal search, recall and startup on that machine. If a note expires while the list is open, its details show the expiry without offering actions. Open **Local → Archive** to review it. Restoring a backup retains the condition. Existing conversations, source files and previously exported copies stay in place.
 
 ## Automatic memory sync
 
