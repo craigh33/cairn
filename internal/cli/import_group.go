@@ -32,7 +32,11 @@ func (w Workspace) GroupImport(
 	source string,
 	topics bool,
 ) (ImportGroup, error) {
-	selected, err := service.Select(items, ids)
+	selectItems := service.Select
+	if source != "" {
+		selectItems = service.SelectSources
+	}
+	selected, err := selectItems(items, ids)
 	if err != nil {
 		return ImportGroup{}, err
 	}
@@ -100,7 +104,7 @@ func (g ImportGroup) current(ctx context.Context) (config.Settings, error) {
 		return prefs, err
 	}
 	if err == nil {
-		items, err = service.Select(items, g.ids)
+		items, err = service.SelectSources(items, g.ids)
 	}
 	if err != nil || !reflect.DeepEqual(g.items, items) {
 		return config.Settings{}, errors.New("source changed, scan again")
