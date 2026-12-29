@@ -29,6 +29,7 @@ type SyncReport struct {
 	GitOutgoing      int      `json:"git_outgoing,omitempty"`
 	Coalesced        bool     `json:"coalesced,omitempty"`
 	SkillCleanup     bool     `json:"skill_cleanup,omitempty"`
+	SkillRemoved     int      `json:"skills_removed,omitempty"`
 	SkillSkipped     int      `json:"skills_skipped,omitempty"`
 	HookReview       int      `json:"hooks_to_review,omitempty"`
 	ModuleErrors     int      `json:"module_errors,omitempty"`
@@ -62,6 +63,9 @@ func (r SyncReport) Summary() string {
 	}
 	if r.HookReview > 0 {
 		hint += fmt.Sprintf(" · Review startup hooks in Agents · %d missing or changed", r.HookReview)
+	}
+	if r.SkillRemoved > 0 {
+		hint += fmt.Sprintf(" · Managed skills removed %d", r.SkillRemoved)
 	}
 	if r.SkillCleanup {
 		hint += " · " + ErrSkillCleanup.Error()
@@ -181,6 +185,7 @@ func syncMemories(
 	if err == nil && publish {
 		err = publishMemories(ctx, prefs, db, &report)
 		skills, issue := reconcileModuleSkills(ctx, prefs, db)
+		report.SkillRemoved = skills.removed
 		report.SkillSkipped = skills.skipped + skills.blocked
 		report.Skipped += report.SkillSkipped
 		report.ModuleReview += skills.blocked

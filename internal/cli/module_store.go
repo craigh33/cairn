@@ -296,6 +296,8 @@ type ModuleInfo struct {
 	Automatic       bool                   `json:"automatic,omitempty"`
 	Key             string                 `json:"key"`
 	Commit          string                 `json:"commit,omitempty"`
+	ConfiguredPin   string                 `json:"configured_pin,omitempty"`
+	Removed         bool                   `json:"removed,omitempty"`
 	Status          string                 `json:"status"`
 	Memories        int                    `json:"memories"`
 	Pending         []string               `json:"pending,omitempty"`
@@ -308,12 +310,15 @@ type ModuleInfo struct {
 
 func (s *subscription) info() ModuleInfo {
 	i := ModuleInfo{Key: s.key(), Status: "enabled", Providers: s.Choice.Providers, Skills: s.Choice.Skills}
+	if s.trusted && isPin(s.Plugin.Ref) && !strings.EqualFold(s.State.Current.Commit, s.Plugin.Ref) {
+		i.ConfiguredPin = s.Plugin.Ref
+	}
 	switch {
 	case !s.Choice.Enabled:
 		i.Status = "disabled"
 	case !s.trusted:
 		i.Status = "review source"
-	case s.State.Paused:
+	case s.State.Paused || i.ConfiguredPin != "":
 		i.Status = "paused"
 	case len(s.State.Pending) > 0:
 		i.Status = "needs review"
@@ -327,6 +332,7 @@ func (s *subscription) info() ModuleInfo {
 	i.Ref = s.Plugin.Ref
 	i.CanRollback = s.State.Previous != nil
 	i.Commit = s.State.Current.Commit
+	i.Removed = s.State.Removed
 	for id, excluded := range s.State.Excluded {
 		if excluded {
 			i.Excluded = append(i.Excluded, id)
@@ -378,6 +384,12 @@ func (i ModuleInfo) Summary() string {
 		to = "private"
 	}
 	text := fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
+	if i.Removed {
+		text += " · Removed upstream"
+	}
+	if i.ConfiguredPin != "" {
+		text += " · Local rollback · Configured pin " + i.ConfiguredPin
+	}
 	if len(i.Excluded) > 0 {
 		text += fmt.Sprintf(" · %d excluded", len(i.Excluded))
 	}
