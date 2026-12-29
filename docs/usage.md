@@ -329,6 +329,8 @@ Save just the decision in a separate Markdown file outside generated memory dire
 4. Select with **Space** and press **r** to review. Selections hidden by the filter still count. Cairn skips repeated text only when the scope and sharing restrictions match. Press **d** to include duplicates or toggle back.
 5. Press **y** to confirm or **Esc** to revise. Cairn highlights the first saved note in **Memories**. An unchanged or fully skipped selection writes nothing. With provider sync enabled, eligible imports also go to your dotfiles and selected providers.
 
+To see the saved notes for one provider, highlight it in **Import files** and press **n**. Editing, sharing or deleting a note keeps that provider and scope selected. Open **All memories** to include connected modules.
+
 Cairn hides suspected secrets and blocks invalid topics. Fix or redact the original and press **s** in the results to rescan. This clears the selection and filter. For an unreadable file, check permissions and reopen it with **f**. Automatic refresh leaves manual excerpts alone.
 
 For a partial Claude Code scan, open **Scan details** to review skipped items. You can import the readable files. After fixing a problem, choose **Retry scan**. Cairn rechecks the selection and keeps only unchanged, eligible files selected. File scans run separately from memory sync.

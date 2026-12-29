@@ -233,6 +233,7 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 		var list []models.Memory
 		if tool != "" {
 			list, err = db.ListBySource(ctx, note.Scope, tool)
+			db = nil
 		} else {
 			list, err = db.ListAll(ctx)
 		}
