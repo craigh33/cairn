@@ -113,7 +113,7 @@ type refresh struct {
 	db        *repository.Notes
 	incoming  []models.Memory
 	byID      map[string]models.Memory
-	paths     map[string]string
+	paths     filesystem.PortablePaths
 }
 
 // SyncMemories prepares a fresh library and refreshes all supported sources.
@@ -277,10 +277,10 @@ func newRefresh(db *repository.Notes, current []models.Memory, w Workspace) refr
 	r := refresh{db: db, workspace: w}
 
 	r.byID = make(map[string]models.Memory, len(current))
-	r.paths = make(map[string]string, len(current))
+	r.paths = make(filesystem.PortablePaths, len(current))
 	for _, n := range current {
 		r.byID[n.ID] = n
-		r.paths[n.Path] = n.ID
+		r.paths.Reserve(n.Entry)
 	}
 	return r
 }
@@ -298,7 +298,7 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 			return err
 		}
 	}
-	if err = r.applyRetirements(ctx, manifest.Retired); err != nil {
+	if err = r.prepareManifest(ctx, manifest); err != nil {
 		return err
 	}
 	for _, entry := range manifest.Entries {
@@ -323,6 +323,25 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		return ctx.Err()
 	}
 	return reconcileRetirements(ctx, prefs, r.db, manifest, r.comparisons.retired, false)
+}
+
+func (r *refresh) prepareManifest(ctx context.Context, manifest models.Manifest) error {
+	before := len(r.byID)
+	if err := r.applyRetirements(ctx, manifest.Retired); err != nil {
+		return err
+	}
+	if len(r.byID) != before {
+		// Removing one alias can leave a single unambiguous owner.
+		clear(r.paths)
+		for _, n := range r.byID {
+			r.paths.Reserve(n.Entry)
+		}
+	}
+	// Reserve the whole manifest before importing either side of an alias.
+	for _, entry := range manifest.Entries {
+		r.paths.Reserve(entry)
+	}
+	return nil
 }
 
 func (r *refresh) initialise(plan *filesystem.Plan, prefs config.Settings) error {
@@ -457,7 +476,7 @@ func topicProject(configDir, dir string) string {
 }
 
 func (r *refresh) acceptVault(ctx context.Context, root string, note models.Memory) error {
-	if id := r.paths[note.Path]; id != "" && id != note.ID {
+	if r.paths.Conflicts(note.Entry) {
 		r.Conflicts = append(r.Conflicts, note.ID)
 		return nil
 	}
@@ -480,7 +499,7 @@ func (r *refresh) acceptVault(ctx context.Context, root string, note models.Memo
 			return err
 		}
 		r.byID[note.ID] = change.Memory
-		r.paths[note.Path] = note.ID
+		r.paths.Reserve(note.Entry)
 		if change.Expected == 0 {
 			r.New++
 		} else {
