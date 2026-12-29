@@ -32,6 +32,9 @@ func TestRepoBackup(t *testing.T) {
 	id := strings.Fields(runProject(t, 0, "memory", "add", "Remember cedar"))[0]
 	runProject(t, 0, "memory", "push", id)
 	note := privateVersion(t, id)
+	const preference = "projects/garden/preferences.toml"
+	const rule = "version = 1\nproject = 'garden'\n\n[[rules]]\nsource = 'codex'\ntext = 'Check formatting'\n"
+	write(t, home, ".cairn/"+preference, rule)
 	runProject(t, 1, "repo", "set", remote, "--branch", "main")
 	runProject(t, 1, "repo", "set", "https://fake:SECRET@example.org/repo")
 	runProject(t, 0, "repo", "set", remote, "--branch", "working")
@@ -42,7 +45,8 @@ func TestRepoBackup(t *testing.T) {
 		&p,
 	); err != nil || p.Approval == "" || p.Route != "direct" || p.Source != "~/.cairn" ||
 		strings.Contains(preview, home) || strings.Contains(preview, remote) ||
-		strings.Contains(preview, note.Content) {
+		strings.Contains(preview, note.Content) || !strings.Contains(preview, preference) ||
+		!strings.Contains(preview, "inactive") || strings.Contains(preview, "Check formatting") {
 		t.Fatal(preview, err)
 	}
 	runProject(t, 1, "repo", "push", "--approve", "wrong")
@@ -66,7 +70,8 @@ func TestRepoBackup(t *testing.T) {
 		t.Fatal("invalid restore preview", err)
 	}
 	summary := runProject(t, 0, "repo", "restore", target)
-	if !strings.Contains(summary, "--apply --commit "+revision.Commit) {
+	if !strings.Contains(summary, "--apply --commit "+revision.Commit) || !strings.Contains(summary, preference) ||
+		strings.Contains(summary, "Check formatting") {
 		t.Fatal(summary)
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
@@ -89,10 +94,9 @@ func TestRepoBackup(t *testing.T) {
 	}
 	runProject(t, 0, "repo", "restore", target, "--apply", "--commit", revision.Commit)
 	checkFile(t, filepath.Join(target, note.Path), note.Content)
+	checkFile(t, filepath.Join(target, preference), rule)
 	checkFile(t, filepath.Join(target, privateVersion(t, second).Path), "Remember fir")
-	if _, err := os.Stat(filepath.Join(target, "repo.json")); !os.IsNotExist(err) {
-		t.Fatal("restored a private binding")
-	}
+	requireNoSetupFiles(t, target, "repo.json")
 }
 
 const repoSSH = `#!/bin/sh

@@ -43,7 +43,7 @@ func (o transfer) privateCommand(
 	if o.file != "" && len(ids) == 0 && len(items) == 1 {
 		ids = []string{items[0].ID}
 	}
-	selected, err := service.Select(items, ids)
+	selected, err := service.SelectSources(items, ids)
 	if err != nil {
 		return report(diagnostics, err)
 	}
@@ -93,7 +93,7 @@ func (o transfer) checkSelectedSource(ctx context.Context, selected []models.Art
 	if err != nil {
 		return err
 	}
-	current, err := service.Select(items, ids)
+	current, err := service.SelectSources(items, ids)
 	if err != nil || !reflect.DeepEqual(selected, current) {
 		return errors.New("source changed, review the selection again")
 	}

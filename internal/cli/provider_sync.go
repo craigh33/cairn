@@ -63,13 +63,9 @@ func syncStorage(prefs config.Settings) (string, error) {
 }
 
 func readAccess(prefs config.Settings) (providerAccess, []byte, error) {
-	data, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(providerFile)
-	if err != nil || !found {
+	access, data, err := savedAccess(prefs)
+	if err != nil || data == nil {
 		return providerAccess{}, nil, err
-	}
-	var access providerAccess
-	if json.Unmarshal(data, &access) != nil {
-		return providerAccess{}, nil, errors.New("cannot read local memory sync settings")
 	}
 	key, err := syncStorage(prefs)
 	if err != nil || key != access.Storage {
@@ -80,6 +76,19 @@ func readAccess(prefs config.Settings) (providerAccess, []byte, error) {
 		if file != access.File {
 			return providerAccess{}, data, nil
 		}
+	}
+	return access, data, nil
+}
+
+// Only a complete withdrawal can use saved settings without verifying the store.
+func savedAccess(prefs config.Settings) (providerAccess, []byte, error) {
+	data, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(providerFile)
+	if err != nil || !found {
+		return providerAccess{}, nil, err
+	}
+	var access providerAccess
+	if json.Unmarshal(data, &access) != nil {
+		return providerAccess{}, nil, errors.New("cannot read local memory sync settings")
 	}
 	if uuid.Validate(access.Generation) != nil {
 		return providerAccess{}, nil, errors.New("invalid local memory approval")
@@ -317,10 +326,15 @@ func reviewedCopies(ctx context.Context, prefs config.Settings, db *repository.N
 	if err := check.compareSources(ctx, prefs, true); err != nil {
 		return PortableSync{}, err
 	}
-	copies, err := PreparePortableSync(ctx, prefs, db, check.Conflicts)
-	copies.incoming = check.incoming
+	copies, err := PreparePortableSync(ctx, prefs, db, check.Conflicts, check.incoming...)
 	copies.Skipped += check.Skipped
-	return copies, err
+	if err != nil {
+		return PortableSync{}, err
+	}
+	for _, conflict := range check.comparisons.pending {
+		copies.withheld[conflict.ID] = errors.New(conflict.Reason)
+	}
+	return copies, nil
 }
 
 func (p *ProviderPlan) prepareHooks() error {
@@ -454,10 +468,17 @@ func (p *ProviderPlan) Summary() string {
 	if len(p.portable.retired) > 0 {
 		fmt.Fprintf(&b, "Copy retirement records to .cairn without note text · %d\n", len(p.portable.retired))
 	}
+	if len(p.portable.collisions) > 0 {
+		fmt.Fprintf(&b, "Skipped notes that share a portable path · %s\n"+
+			"After sync, review with cairn memory show ID. Rename one source file and reimport with --keep-duplicates "+
+			"using the original provider and scope. "+
+			"Verify the new copy before retiring the old ID.\n",
+			strings.Join(p.portable.collisions, ", "),
+		)
+	}
 	if p.dotfiles {
-		items := p.candidates()
 		local := 0
-		for _, item := range items {
+		for _, item := range p.candidates() {
 			if item.Module == "" {
 				local++
 			}
@@ -661,24 +682,30 @@ func (p *ProviderPlan) apply(ctx context.Context, open OpenStore) error {
 	if err != nil {
 		return err
 	}
-	prior, raw, err := readAccess(prefs)
+	read := readAccess
+	stop := p.withdrawal && len(p.providers) == 0
+	if stop {
+		read = savedAccess
+	}
+	prior, raw, err := read(prefs)
 	if err != nil {
 		return err
 	}
-	if key != p.storage || !bytes.Equal(p.prior, raw) || prefs.StorageID() != p.prefs.StorageID() ||
+	if key != p.storage || !bytes.Equal(p.prior, raw) || (!stop && prior.Storage != p.access.Storage) ||
+		prefs.StorageID() != p.prefs.StorageID() ||
 		prefs.Portable.ImportsClaudeTopics() != p.prefs.Portable.ImportsClaudeTopics() ||
 		!slices.Equal(prefs.Enabled(), p.prefs.Enabled()) {
 		return errors.New("memory settings changed, review again")
 	}
 	if p.withdrawal {
-		p.access.Local = false
-		p.access.Storage = key
-		p.access.Providers = p.providers
-		if p.access.Generation == "" {
-			p.access.Generation = uuid.NewString()
+		prior.Local = false
+		prior.Storage = cmp.Or(prior.Storage, key)
+		prior.Providers = p.providers
+		if prior.Generation == "" {
+			prior.Generation = uuid.NewString()
 		}
-		p.access.restrict()
-		return p.access.save(prefs, raw)
+		prior.restrict()
+		return prior.save(prefs, raw)
 	}
 	// Remove old recipients before attempting a new installation.
 	keep := p.retained()
@@ -784,9 +811,20 @@ func publishMemories(ctx context.Context, prefs config.Settings, db *repository.
 }
 
 // SyncAfterSave updates portable copies immediately when the local user has opted in.
-func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes) error {
+// Pass saved memories to report an eligible copy withheld from the approved destinations.
+func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes, saved ...models.Memory) error {
 	prefs, err := config.ReadSettings("")
-	if err != nil || cfg != prefs.Config {
+	if err != nil {
+		// A separate inspection database does not publish to the active library.
+		if active, loadErr := config.Load(); loadErr == nil && cfg != active && len(saved) == 0 {
+			return ctx.Err()
+		}
+		return err
+	}
+	if cfg != prefs.Config {
+		if len(saved) > 0 {
+			return errors.New("sync settings changed, check the active library and database")
+		}
 		return ctx.Err()
 	}
 	access, prior, err := readAccess(prefs)
@@ -797,7 +835,21 @@ func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes)
 	if err != nil {
 		return err
 	}
-	return access.publish(ctx, prefs, db, &SyncReport{}, batch, prior)
+	if err = access.publish(ctx, prefs, db, &SyncReport{}, batch, prior); err != nil {
+		return err
+	}
+	for _, note := range saved {
+		if slices.ContainsFunc(batch.selected, func(s portableSelection) bool { return s.id == note.ID }) {
+			continue
+		}
+		if portableCandidate(note) && (access.Local || slices.ContainsFunc(access.Providers, func(tool string) bool {
+			return access.allows(tool, ModuleMemory{Note: note})
+		})) {
+			cause := cmp.Or(batch.withheld[note.ID], errors.New("check for conflicting edits"))
+			return fmt.Errorf("review %s: %w", note.Path, cause)
+		}
+	}
+	return nil
 }
 
 func (a *providerAccess) publish(

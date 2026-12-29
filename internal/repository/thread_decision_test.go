@@ -63,3 +63,38 @@ func TestSaveThreadDecision(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckThreadDecision(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), open(t, driver)
+			thread, err := service.ParseTranscript(
+				[]byte("Title: Trial\n1 agent: Keep old reads"),
+				uuid.NewString(),
+				"claude",
+				"first",
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = db.SaveThread(ctx, thread, 0); err != nil {
+				t.Fatal(err)
+			}
+			note, err := service.NewMemories(db).Add(ctx, models.Scope{Project: thread.Project}, thread.Turns[0].Text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = db.Delete(ctx, note.ID, note.Revision); err != nil {
+				t.Fatal(err)
+			}
+			if db.CheckThreadDecision(ctx, note.ID) == nil || db.SaveThreadDecision(ctx, thread, 1, note) == nil {
+				t.Fatal("accepted a deleted decision")
+			}
+			if _, err = db.Get(ctx, note.ID); err == nil {
+				t.Fatal("deleted decision survived rollback")
+			}
+		})
+	}
+}

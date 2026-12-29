@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+
 	"github.com/craigh33/cairn/db/migrations"
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
@@ -136,6 +139,43 @@ func TestMemoryReadsPreserveLegacyStore(t *testing.T) {
 }
 
 func TestMemoryRestore(t *testing.T) {
+	t.Run("retirement", func(t *testing.T) {
+		home, _ := switchHome(t)
+		root := filepath.Join(home, ".cairn")
+		id := strings.Fields(runProject(t, 0, "memory", "add", "Old decision"))[0]
+		runProject(t, 0, "memory", "add", "--project", "garden", "Control")
+		runProject(t, 0, "sync", "--to", "codex", "--apply")
+		backup := filepath.Join(home, "backup")
+		t.Run("retire elsewhere", func(t *testing.T) {
+			t.Chdir(privateHome(t))
+			runProject(t, 0, "memory", "pull", "--root", root, id)
+			approvedSource(t, "memory", "retire", id)
+			runProject(t, 0, "memory", "backup", backup)
+		})
+		path := filepath.Join(root, "personal", "notes", id+".md")
+		runProject(t, 0, "memory", "restore", "--database", filepath.Join(home, "inspect.sqlite"), backup)
+		checkFile(t, path, "Old decision")
+		runProject(t, 0, "memory", "show", id)
+		prefs := checkSyncProviders(t, "codex")
+		t.Chdir(home)
+		relative, err := filepath.Rel(home, prefs.Config.Database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runProject(t, 0, "memory", "restore", "--database", relative, backup)
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("managed copy remained after restore", err)
+		}
+		runProject(t, 0, "memory", "add", "Later decision")
+		dest := filepath.Join(home, "export")
+		runProject(t, 0, "config", "export", dest, "--all", "--apply")
+		var m models.Manifest
+		raw, err := os.ReadFile(filepath.Join(dest, "cairn.json"))
+		if err != nil || json.Unmarshal(raw, &m) != nil || len(m.Retired) != 1 || m.Retired[0].ID != id ||
+			len(m.Entries) != 2 {
+			t.Fatal("export missed the retirement or unrelated notes", err)
+		}
+	})
 	historyDrivers(t, func(t *testing.T, home string) {
 		id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Earlier choice"))[0]
 		execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
@@ -157,6 +197,76 @@ func TestMemoryRestore(t *testing.T) {
 			if got := startWithStore(t, "codex", open); got != "{}" {
 				t.Fatal("delivered a deleted note", got)
 			}
+		}
+	})
+}
+
+func TestMemoryRestoreInspection(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(execute(t, testStore, 0, "memory", "add", "For inspection"))[0]
+	backup := filepath.Join(home, "backup")
+	execute(t, testStore, 0, "memory", "backup", backup)
+	for _, broken := range []string{"settings.toml", "memory-sync.json"} {
+		t.Run(broken, func(t *testing.T) {
+			next := privateHome(t)
+			execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+			prefs, err := config.ReadSettings("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := prefs.PrivateDir
+			if broken == "settings.toml" {
+				dir = prefs.Config.Root
+			}
+			write(t, dir, broken, "invalid")
+			execute(t, testStore, 1, "memory", "restore", backup)
+			t.Chdir(next)
+			alias, err := filepath.Rel(next, prefs.Config.Database)
+			if err != nil {
+				t.Fatal(err)
+			}
+			execute(t, testStore, 1, "memory", "restore", "--database", alias, backup)
+			execute(t, testStore, 0, "memory", "restore", "--database", "inspect.sqlite", backup)
+			execute(t, testStore, 0, "memory", "show", "--database", "inspect.sqlite", id)
+			execute(t, testStore, 1, "memory", "show", id)
+		})
+	}
+}
+
+func TestMemoryRestoreRetirements(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Retired elsewhere"))[0]
+	approvedSource(t, "memory", "retire", id)
+	backup := filepath.Join(home, "backup")
+	execute(t, testStore, 0, "memory", "backup", backup)
+	historyDrivers(t, func(t *testing.T, next string) {
+		execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+		args := []string{"memory", "restore"}
+		if os.Getenv("CAIRN_DRIVER") == "postgres" {
+			conn, err := sql.Open("pgx", os.Getenv("CAIRN_DATABASE"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			var schema string
+			if err = conn.QueryRowContext(t.Context(), "SELECT current_schema()").Scan(&schema); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := pgx.ParseConfig(os.Getenv("CAIRN_TEST_POSTGRES"))
+			if err != nil {
+				t.Fatal("invalid test connection")
+			}
+			cfg.RuntimeParams["search_path"] = schema
+			alias := stdlib.RegisterConnConfig(cfg)
+			defer stdlib.UnregisterConnConfig(alias)
+			args = append(args, "--database", alias)
+		}
+		execute(t, testStore, 0, append(args, backup)...)
+		var manifest models.Manifest
+		raw, err := os.ReadFile(filepath.Join(next, ".cairn", "cairn.json"))
+		if err != nil || json.Unmarshal(raw, &manifest) != nil || len(manifest.Retired) != 1 ||
+			manifest.Retired[0].ID != id {
+			t.Fatal("missing retirement in approved library", err)
 		}
 	})
 }
@@ -200,6 +310,50 @@ func TestMemoryBackup(t *testing.T) {
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
 	if got := startWithStore(t, "codex", testStore); got != "{}" {
 		t.Fatal("shared a directory note", got)
+	}
+}
+
+func TestMemoryReadsInspection(t *testing.T) {
+	backup := filepath.Join(privateHome(t), "backup")
+	future := strings.Fields(execute(t, testStore, 0, "memory", "add", "Current decision"))[0]
+	expired := strings.Fields(execute(t, testStore, 0, "memory", "add", "Old decision"))[0]
+	approvedSource(t, "memory", "expiry", future, "--at", "2099-06-01T00:00:00Z")
+	approvedSource(t, "memory", "expiry", expired, "--at", "2020-06-01T00:00:00Z")
+	execute(t, testStore, 0, "memory", "backup", backup)
+
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	approvedSource(t, "source", "add", dir, "--module", "onboarding")
+	const key = "team/onboarding/decision"
+	execute(t, testStore, 0, "memory", "show", key)
+	t.Chdir(home)
+	execute(t, testStore, 0, "memory", "restore", "--database", "inspect.sqlite", backup)
+	execute(t, testStore, 0, "memory", "show", "--database", "inspect.sqlite", expired)
+	execute(t, testStore, 1, "memory", "show", "--database", "inspect.sqlite", key)
+	if got := execute(t, testStore, 0, "memory", "list", "--database", "missing.sqlite", "--json"); got != "[]\n" {
+		t.Fatal(got)
+	}
+
+	write(t, home, ".cairn/settings.toml", "invalid")
+	alias := filepath.Join(".local", "state", "cairn", "cairn.sqlite")
+	execute(t, testStore, 1, "memory", "list", "--database", alias)
+	execute(t, testStore, 1, "memory", "search", "--database", alias, "decision")
+	for _, args := range [][]string{
+		{"memory", "list", "--database", "inspect.sqlite"},
+		{"memory", "search", "--database", "inspect.sqlite", "decision"},
+	} {
+		t.Run(args[1], func(t *testing.T) {
+			if got := execute(t, testStore, 0, args...); got != future+"  r2  Current decision\n" {
+				t.Fatal(got)
+			}
+		})
+	}
+	files, err := filepath.Glob(filepath.Join(filepath.Dir(alias), "expiry", "*.ended"))
+	if err != nil || len(files) > 0 {
+		t.Fatal("inspection changed active expiry state", files, err)
 	}
 }
 

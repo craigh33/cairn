@@ -22,14 +22,16 @@ import (
 type PortableSync struct {
 	Notes            []models.Memory
 	Changed, Skipped int
+	withheld         map[string]error
 
-	incoming  []models.Memory
-	root      string
-	directory os.FileInfo
-	plan      *filesystem.Plan
-	batch     *dotfiles.NoteBatch
-	selected  []portableSelection
-	retired   []models.Retirement
+	incoming   []models.Memory
+	root       string
+	directory  os.FileInfo
+	plan       *filesystem.Plan
+	batch      *dotfiles.NoteBatch
+	selected   []portableSelection
+	retired    []models.Retirement
+	collisions []string
 }
 
 type portableSelection struct {
@@ -38,11 +40,13 @@ type portableSelection struct {
 
 // PreparePortableSync stages safe private revisions against one portable manifest.
 // Conflicts are the IDs excluded by the preceding private refresh.
+// Incoming notes reserve their destinations during preview without staging writes.
 func PreparePortableSync(
 	ctx context.Context,
 	prefs config.Settings,
 	db *repository.Notes,
 	conflicts []string,
+	incoming ...models.Memory,
 ) (PortableSync, error) {
 	root := prefs.Config.Root
 	if err := profile().CheckPath(root); err != nil {
@@ -52,7 +56,12 @@ func PreparePortableSync(
 	if err != nil && !os.IsNotExist(err) {
 		return PortableSync{}, errors.New("cannot inspect portable checkout")
 	}
-	p := PortableSync{root: root, directory: dir, plan: filesystem.NewPlan(root)}
+	p := PortableSync{
+		root:      root,
+		directory: dir,
+		plan:      filesystem.NewPlan(root),
+		withheld:  make(map[string]error),
+	}
 	if p.batch, err = dotfiles.NewNoteBatch(p.plan); err != nil {
 		return PortableSync{}, err
 	}
@@ -60,7 +69,7 @@ func PreparePortableSync(
 	if err != nil {
 		return PortableSync{}, err
 	}
-	blocked := portableExclusions(notes, conflicts)
+	blocked := portableExclusions(&p, notes, incoming, conflicts)
 	for _, n := range notes {
 		if blocked[n.ID] || !portableCandidate(n) {
 			continue
@@ -76,6 +85,7 @@ func PreparePortableSync(
 		changed, err := p.batch.Add(n, baseline)
 		if err != nil {
 			// An unsafe destination should not prevent independent copies.
+			p.withheld[n.ID] = err
 			continue
 		}
 		if changed {
@@ -84,7 +94,7 @@ func PreparePortableSync(
 		p.Notes = append(p.Notes, n)
 		p.selected = append(p.selected, portableSelection{n.ID, digest, baseline})
 	}
-	p.Skipped = len(notes) - len(p.Notes)
+	p.Skipped += len(notes) - len(p.Notes)
 	if p.retired, err = p.reviewRetirements(ctx, db, false); err != nil {
 		return PortableSync{}, err
 	}
@@ -124,17 +134,34 @@ func (p PortableSync) reviewRetirements(
 	return p.retired, nil
 }
 
-func portableExclusions(notes []models.Memory, conflicts []string) map[string]bool {
+func portableExclusions(p *PortableSync, notes, incoming []models.Memory, conflicts []string) map[string]bool {
 	blocked := make(map[string]bool, len(conflicts))
 	for _, id := range conflicts {
 		blocked[id] = true
 	}
 	paths := make(map[string]string, len(notes))
-	for _, n := range notes {
-		if other, ok := paths[n.Path]; ok {
-			blocked[n.ID], blocked[other] = true, true
+	counted := make(map[string]bool, len(notes))
+	for i, group := range [][]models.Memory{notes, incoming} {
+		for _, n := range group {
+			if _, seen := counted[n.ID]; seen {
+				continue
+			}
+			counted[n.ID] = i == 0
+			key := filesystem.PortablePathKey(n.Path)
+			if other, ok := paths[key]; ok {
+				blocked[n.ID], blocked[other] = true, true
+				p.collisions = append(p.collisions, other+" and "+n.ID)
+			}
+			paths[key] = n.ID
 		}
-		paths[n.Path] = n.ID
+	}
+	for _, n := range incoming {
+		if !blocked[n.ID] {
+			p.incoming = append(p.incoming, n)
+		} else if !counted[n.ID] {
+			p.Skipped++
+			counted[n.ID] = true
+		}
 	}
 	return blocked
 }

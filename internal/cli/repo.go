@@ -136,6 +136,7 @@ type RepoPush struct {
 	Branch       string         `json:"branch"`
 	Folder       string         `json:"folder"`
 	Repositories []string       `json:"repositories,omitempty"`
+	Disclosure   string         `json:"disclosure,omitempty"`
 	PullRequest  *github.Review `json:"pull_request,omitempty"`
 	prior        []byte
 	binding      backup.Binding
@@ -187,6 +188,7 @@ func prepareRepoPush(ctx context.Context, base, branch string) (RepoPush, error)
 		p.Source = "~/.cairn"
 	}
 	p.Remote, p.Folder, p.Repositories = b.Remote, b.Folder, files.Repositories
+	p.Disclosure = files.Disclosure
 	p.Base, p.Branch = p.binding.Base, p.binding.Branch
 	return p, nil
 }
@@ -258,6 +260,9 @@ func (p *RepoPush) Summary() string {
 		p.Branch,
 		p.Folder,
 	)
+	if p.Disclosure != "" {
+		fmt.Fprintln(&out, p.Disclosure)
+	}
 	for _, repo := range p.Repositories {
 		fmt.Fprintf(&out, "Repository reference · %s\n", repo)
 	}
