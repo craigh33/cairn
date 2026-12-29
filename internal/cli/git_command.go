@@ -157,6 +157,9 @@ func manageGitSync(cmd *cobra.Command, open OpenStore, jsonOut bool) error {
 		if len(s.Pending) > 0 {
 			msg += " · cairn repo sync review · " + strings.Join(s.Pending, ", ")
 		}
+		if len(s.PathConflicts) > 0 {
+			msg += " · path conflict · " + strings.Join(s.PathConflicts, ", ")
+		}
 	}
 	_, err = fmt.Fprintln(out, msg)
 	return err

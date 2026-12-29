@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"path"
 	"slices"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -157,6 +160,9 @@ type retirementChange struct {
 // ErrDeletedMemory means the backup overlaps a deletion recorded in this database.
 var ErrDeletedMemory = errors.New("backup contains a locally deleted note")
 
+// ErrRestorePath indicates that two distinct notes would share a portable destination.
+var ErrRestorePath = errors.New("backup note path conflicts with another note")
+
 // RestoreMemories applies a backup atomically without reviving deleted or retired identities.
 func (s *Notes) RestoreMemories(ctx context.Context, changes []service.Change, markers []models.Retirement) error {
 	retired, err := s.Retirements(ctx)
@@ -211,6 +217,10 @@ func restoreMemories(
 	if len(changes) == 0 {
 		return nil
 	}
+	// Concurrent restores can claim the same path under unrelated IDs.
+	if _, err := tx.ExecContext(ctx, "UPDATE cairn_identity SET id=id"); err != nil {
+		return failure(ctx)
+	}
 	restored := make(map[string]bool, len(changes))
 	for _, change := range changes {
 		if err := saveOne(ctx, tx, change, ""); err != nil {
@@ -236,6 +246,44 @@ func restoreMemories(
 	}
 	if rows.Err() != nil {
 		return failure(ctx)
+	}
+	return checkRestorePaths(ctx, tx, restored)
+}
+
+func checkRestorePaths(ctx context.Context, tx *sql.Tx, restored map[string]bool) error {
+	rows, err := tx.QueryContext(ctx, "SELECT payload FROM cairn_notes")
+	if err != nil {
+		return failure(ctx)
+	}
+	defer rows.Close()
+	type owner struct{ id, path string }
+	owners := make(map[string]owner)
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&raw); err != nil {
+			return failure(ctx)
+		}
+		n, issue := decode(raw)
+		if issue != nil {
+			return issue
+		}
+		// Distinct spellings within one backup already passed the physical file check.
+		key := filesystem.PortablePathKey(n.Path)
+		if prior, ok := owners[key]; ok &&
+			(restored[prior.id] != restored[n.ID] || restored[n.ID] && prior.path == n.Path) {
+			return fmt.Errorf("%w (%s, %s)", ErrRestorePath, prior.id, n.ID)
+		}
+		owners[key] = owner{n.ID, n.Path}
+	}
+	if rows.Err() != nil {
+		return failure(ctx)
+	}
+	for name, note := range owners {
+		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+			if other, ok := owners[parent]; ok && restored[note.id] != restored[other.id] {
+				return fmt.Errorf("%w (%s, %s)", ErrRestorePath, other.id, note.id)
+			}
+		}
 	}
 	return nil
 }

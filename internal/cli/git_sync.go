@@ -19,23 +19,26 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
 // GitPlan is the review of one portable exchange. Private paths stay out of JSON.
 type GitPlan struct {
-	Binding     backup.Binding `json:"-"`
-	Destination string         `json:"destination"`
-	Branch      string         `json:"branch"`
-	Folder      string         `json:"folder"`
-	Incoming    []string       `json:"incoming,omitempty"`
-	Outgoing    []string       `json:"outgoing,omitempty"`
-	Pending     []string       `json:"pending,omitempty"`
-	Items       []string       `json:"items,omitempty"`
-	Modules     []string       `json:"changed_modules,omitempty"`
-	Recipients  []string       `json:"recipients,omitempty"`
-	Effects     []string       `json:"settings_effects,omitempty"`
-	Code        string         `json:"approval"`
+	Binding       backup.Binding `json:"-"`
+	Destination   string         `json:"destination"`
+	Branch        string         `json:"branch"`
+	Folder        string         `json:"folder"`
+	Incoming      []string       `json:"incoming,omitempty"`
+	Outgoing      []string       `json:"outgoing,omitempty"`
+	Pending       []string       `json:"pending,omitempty"`
+	PathConflicts []string       `json:"path_conflicts,omitempty"`
+	Items         []string       `json:"items,omitempty"`
+	Modules       []string       `json:"changed_modules,omitempty"`
+	Recipients    []string       `json:"recipients,omitempty"`
+	Effects       []string       `json:"settings_effects,omitempty"`
+	Code          string         `json:"approval"`
 
 	review        bool
 	initial       bool
@@ -72,11 +75,22 @@ func (p *GitPlan) Summary() string {
 			strings.Join(p.Modules, ", "),
 		)
 	}
-	if len(p.Pending) > 0 {
+	if len(p.PathConflicts) > 0 {
+		fmt.Fprintf(
+			&out,
+			"\nPath conflict · %s\nMove or retire an entry to free its path. Both copies stay in place.",
+			strings.Join(p.PathConflicts, ", "),
+		)
+	}
+	if len(p.Pending) > len(p.PathConflicts) {
+		conflicts := slices.DeleteFunc(
+			slices.Clone(p.Pending),
+			func(key string) bool { return slices.Contains(p.PathConflicts, key) },
+		)
 		fmt.Fprintf(
 			&out,
 			"\nKeep both pending · %s\nUse cairn repo sync review --local KEY or --remote KEY to choose a side.",
-			strings.Join(p.Pending, ", "),
+			strings.Join(conflicts, ", "),
 		)
 	}
 	for _, item := range p.Items {
@@ -222,6 +236,7 @@ func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repos
 		return err
 	}
 	p.Incoming, p.Outgoing, p.Pending = m.Incoming, m.Outgoing, m.Pending
+	p.PathConflicts = m.PathConflicts
 	install, err := state.prepareInstall(prefs, local, m.Local)
 	if err != nil {
 		return err
@@ -238,6 +253,12 @@ func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repos
 	if p.review {
 		approved := p.Code
 		p.describe(state.Binding, local, x, access.Providers, prefs.Portable)
+		if len(m.Deadlines) > 0 {
+			p.Effects = append(
+				p.Effects,
+				"Matching dates keep the published expiry identifier. Expired notes stay archived.",
+			)
+		}
 		p.Modules = slices.Sorted(maps.Keys(install.grants))
 		p.Code = digestJSON([]any{
 			"git-sync", state, prior, raw, install.grants, install.Removals(),
@@ -337,8 +358,13 @@ func (s *gitState) commit(
 	retry := s.Journal != nil
 	cleanup := len(install.grants) > 0 || retry && s.Journal.Modules
 	s.Paused, s.Pending = false, m.Pending
+	s.PathConflicts = m.PathConflicts
 	removals := install.Removals()
 	if len(m.Incoming) > 0 || commit != x.Tips.Head || len(removals) > 0 {
+		if retry && len(s.Journal.Deadlines) > 0 {
+			maps.Copy(s.Journal.Deadlines, m.Deadlines)
+			m.Deadlines = s.Journal.Deadlines
+		}
 		s.Journal = &gitReceipt{
 			Removals:  removals,
 			Before:    x.Tips,
@@ -348,6 +374,7 @@ func (s *gitState) commit(
 			Remote:    m.Remote.Digest(),
 			Outgoing:  m.Outgoing,
 			Agreement: m.Agreement,
+			Deadlines: m.Deadlines,
 		}
 		prior, err = s.save(ctx, prefs, prior)
 		if err != nil {
@@ -368,7 +395,7 @@ func (s *gitState) commit(
 		})
 	}
 	if len(m.Incoming) > 0 || retry {
-		err = errors.Join(err, refreshGitLibrary(ctx, prefs, db, report))
+		err = errors.Join(err, s.Journal.refreshGitLibrary(ctx, prefs, db, report))
 	}
 	if err != nil {
 		return err
@@ -378,7 +405,12 @@ func (s *gitState) commit(
 	return err
 }
 
-func refreshGitLibrary(ctx context.Context, prefs config.Settings, db *repository.Notes, prior *SyncReport) error {
+func (j *gitReceipt) refreshGitLibrary(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	prior *SyncReport,
+) error {
 	current, err := config.ReadSettings("")
 	if err != nil || current.Config != prefs.Config {
 		return errors.New("local library changed, run cairn sync")
@@ -386,6 +418,11 @@ func refreshGitLibrary(ctx context.Context, prefs config.Settings, db *repositor
 	notes, err := db.ListAll(ctx)
 	if err != nil {
 		return err
+	}
+	if len(j.Deadlines) > 0 {
+		if err = j.applyDeadlines(ctx, current, db, notes); err != nil {
+			return err
+		}
 	}
 	report, err := refreshNotes(ctx, current, db, notes, Workspace{})
 	if err != nil {
@@ -403,4 +440,50 @@ func refreshGitLibrary(ctx context.Context, prefs config.Settings, db *repositor
 		prior.Skipped = prior.SkillSkipped + report.Skipped
 	}
 	return err
+}
+
+func (j *gitReceipt) applyDeadlines(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	notes []models.Memory,
+) error {
+	plan := filesystem.NewPlan(prefs.Config.Root)
+	private := filesystem.NewPlan(prefs.PrivateDir)
+	var changes []service.Change
+	for i, old := range notes {
+		review, ok := j.Deadlines[old.ID]
+		if !ok || old.Expiry == nil || old.Expiry.At == "" {
+			continue
+		}
+		next, err := dotfiles.SelectedNote(plan, old.ID)
+		before, oldErr := service.Fingerprint(old)
+		after, nextErr := service.Fingerprint(next)
+		if err != nil || oldErr != nil || nextErr != nil || before != review.Before || after != review.After ||
+			next.Expiry == nil || next.Expiry.At != old.Expiry.At {
+			continue
+		}
+		// A clock correction must not reactivate a deadline already observed here.
+		status := MemoryExpiries(ctx, prefs, []models.Memory{old})[old.ID]
+		if status.Unresolved {
+			return errors.New("cannot verify private expiry state, retry Git sync")
+		}
+		if status.Expired && !MemoryExpiries(ctx, prefs, []models.Memory{next})[next.ID].Expired {
+			if err = private.Add(
+				models.File{Path: expiryPath(next) + ".ended", Data: []byte("expired\n")},
+				nil,
+			); err != nil {
+				return err
+			}
+		}
+		changes = append(changes, service.Change{Memory: next, Expected: old.Revision})
+		notes[i] = next
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	if err := private.Apply(""); err != nil {
+		return err
+	}
+	return db.Save(ctx, changes)
 }

@@ -22,36 +22,39 @@ const (
 
 // GitStatus describes the local opt-in without probing the repository or store.
 type GitStatus struct {
-	Enabled bool           `json:"enabled"`
-	Paused  bool           `json:"paused"`
-	Binding backup.Binding `json:"-"`
-	Pending []string       `json:"pending,omitempty"`
-	Retry   bool           `json:"retry,omitempty"`
+	Enabled       bool           `json:"enabled"`
+	Paused        bool           `json:"paused"`
+	Binding       backup.Binding `json:"-"`
+	Pending       []string       `json:"pending,omitempty"`
+	PathConflicts []string       `json:"path_conflicts,omitempty"`
+	Retry         bool           `json:"retry,omitempty"`
 }
 
 type gitState struct {
-	Binding    backup.Binding    `json:"binding"`
-	Storage    string            `json:"storage"`
-	Store      string            `json:"store"`
-	DatabaseID string            `json:"database_id,omitempty"`
-	RemoteID   string            `json:"remote_id,omitempty"`
-	Paused     bool              `json:"paused,omitempty"`
-	Head       string            `json:"head,omitempty"`
-	Agreement  map[string]string `json:"agreement,omitempty"`
-	Pending    []string          `json:"pending,omitempty"`
-	Journal    *gitReceipt       `json:"journal,omitempty"`
+	Binding       backup.Binding    `json:"binding"`
+	Storage       string            `json:"storage"`
+	Store         string            `json:"store"`
+	DatabaseID    string            `json:"database_id,omitempty"`
+	RemoteID      string            `json:"remote_id,omitempty"`
+	Paused        bool              `json:"paused,omitempty"`
+	Head          string            `json:"head,omitempty"`
+	Agreement     map[string]string `json:"agreement,omitempty"`
+	Pending       []string          `json:"pending,omitempty"`
+	PathConflicts []string          `json:"path_conflicts,omitempty"`
+	Journal       *gitReceipt       `json:"journal,omitempty"`
 }
 
 // Record keys and fingerprints. A successful push may have been interrupted before acknowledgement.
 type gitReceipt struct {
-	Removals  map[string]string `json:"removals,omitempty"`
-	Modules   bool              `json:"modules,omitempty"`
-	Before    backup.Tips       `json:"before"`
-	Remote    string            `json:"remote"`
-	Commit    string            `json:"commit"`
-	Local     string            `json:"local"`
-	Outgoing  []string          `json:"outgoing,omitempty"`
-	Agreement map[string]string `json:"agreement,omitempty"`
+	Removals  map[string]string                `json:"removals,omitempty"`
+	Modules   bool                             `json:"modules,omitempty"`
+	Before    backup.Tips                      `json:"before"`
+	Remote    string                           `json:"remote"`
+	Commit    string                           `json:"commit"`
+	Local     string                           `json:"local"`
+	Outgoing  []string                         `json:"outgoing,omitempty"`
+	Agreement map[string]string                `json:"agreement,omitempty"`
+	Deadlines map[string]backup.DeadlineChange `json:"deadlines,omitempty"`
 }
 
 func readGitState(prefs config.Settings) (gitState, []byte, error) {
@@ -72,11 +75,12 @@ func readGitState(prefs config.Settings) (gitState, []byte, error) {
 
 func (s *gitState) status() GitStatus {
 	return GitStatus{
-		Binding: s.Binding,
-		Enabled: s.Binding.Remote != "",
-		Paused:  s.Paused,
-		Pending: s.Pending,
-		Retry:   s.Journal != nil,
+		Binding:       s.Binding,
+		Enabled:       s.Binding.Remote != "",
+		Paused:        s.Paused,
+		Pending:       s.Pending,
+		PathConflicts: s.PathConflicts,
+		Retry:         s.Journal != nil,
 	}
 }
 
@@ -271,11 +275,13 @@ func (s *gitState) reconcile(
 	// Replay a rejected publication only if both resulting inventories exactly match the approved transaction.
 	if !p.review && j != nil && j.Before == x.Tips && j.Local == local.Digest() {
 		retry := backup.Merge{
-			Local:     local,
-			Remote:    x.Remote,
-			Agreement: j.Agreement,
-			Outgoing:  j.Outgoing,
-			Pending:   s.Pending,
+			Local:         local,
+			Remote:        x.Remote,
+			Agreement:     j.Agreement,
+			Outgoing:      j.Outgoing,
+			Pending:       s.Pending,
+			PathConflicts: s.PathConflicts,
+			Deadlines:     j.Deadlines,
 		}
 		if retry.Replay(s.Agreement) == nil && retry.Remote.Digest() == j.Remote {
 			return retry, nil
