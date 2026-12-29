@@ -120,8 +120,13 @@ func Build(ctx context.Context, prefs config.Settings, choice Selection, extra [
 	return out, ctx.Err()
 }
 
-func entryPaths(entries []models.Entry) map[string]int {
+func entryPaths(entries []models.Entry, roots map[string]string) map[string]int {
 	paths := make(map[string]int)
+	for key := range roots {
+		for name := key; name != "."; name = path.Dir(name) {
+			paths[name]++
+		}
+	}
 	for _, entry := range entries {
 		for name := strings.ToLower(entry.Path); name != "."; name = path.Dir(name) {
 			paths[name]++
@@ -140,7 +145,7 @@ func (out *Inventory) selectEntries(
 	for _, id := range s.Entries {
 		wanted[id] = true
 	}
-	paths := entryPaths(entries)
+	paths := entryPaths(entries, nil)
 	selected := make([]models.Entry, 0, len(entries))
 	all := s.All || s.Local
 	for _, entry := range entries {

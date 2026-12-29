@@ -436,7 +436,7 @@ func ownership(raw []byte, files, roots map[string]string) (map[string]bool, err
 	if !json.Valid(raw) || dec.Decode(&m) != nil || m.Validate() != nil {
 		return nil, errors.New("invalid backup manifest")
 	}
-	paths := entryPaths(m.Entries)
+	paths := entryPaths(m.Entries, roots)
 	roots[manifestName], roots[config.PreferencesFile] = manifestName, config.PreferencesFile
 	bundles := make(map[string]bool)
 	for _, entry := range m.Entries {
