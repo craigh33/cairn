@@ -371,3 +371,73 @@ func TestSyncClaudeProfileMove(t *testing.T) {
 		t.Fatal("wrong revision after review")
 	}
 }
+
+func TestSyncClaudePortableDeletion(t *testing.T) {
+	home, _ := switchHome(t)
+	write(t, home, topicFixture, "Portable copy")
+	runProject(t, 0, "sync", "--to", "local", "--claude-topics", "--apply")
+	scope := models.Scope{Project: "hill-" + models.StableID("claude", models.Scope{}, "-example-hill")[:8]}
+	id := models.StableID("claude", scope, "memory/plan.md")
+	root := filepath.Join(home, ".cairn")
+	next, _ := switchHome(t)
+	runProject(t, 0, "memory", "pull", "--root", root, id)
+	runProject(t, 0, "memory", "delete", "--revision", "1", id)
+	write(t, next, topicFixture, "Portable copy")
+	runProject(t, 0, "sync", "--to", "codex", "--claude-topics", "--apply")
+	runProject(t, 1, "memory", "show", id)
+	if got := startWithStore(t, "codex", switchStore); got != "{}" {
+		t.Fatal("recreated a deleted portable note", got)
+	}
+}
+
+func TestSyncClaudeLinkedAlias(t *testing.T) {
+	home, _ := switchHome(t)
+	write(t, home, topicFixture, "First")
+	file := filepath.Join(home, topicFixture)
+	alias := filepath.Join(filepath.Dir(file), "Plan.md")
+	write(t, filepath.Dir(file), "MEMORY.md", "- [plan](plan.md)")
+	runRefresh(t)
+	if _, err := os.Stat(alias); os.IsNotExist(err) {
+		if err = os.Link(file, alias); err != nil {
+			t.Skip("requires hard links")
+		}
+	} else if err = os.Rename(file, alias); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Dir(file), "Plan.md", "Edited")
+	if r := runRefresh(t); r.Updated != 1 || r.ClaudeTopics != 1 || len(r.Conflicts) > 0 {
+		t.Fatal(r)
+	}
+	scope := models.Scope{Project: "hill-" + models.StableID("claude", models.Scope{}, "-example-hill")[:8]}
+	id := models.StableID("claude", scope, "memory/plan.md")
+	if n := privateVersion(t, id); n.Extensions["claude.index"] != "linked" || n.Content != "Edited" {
+		t.Fatal("lost indexed topic identity")
+	}
+}
+
+func TestSyncClaudeAcknowledgedDeletion(t *testing.T) {
+	home, _ := switchHome(t)
+	write(t, home, topicFixture, "First")
+	runRefresh(t)
+	scope := models.Scope{Project: "hill-" + models.StableID("claude", models.Scope{}, "-example-hill")[:8]}
+	id := models.StableID("claude", scope, "memory/plan.md")
+	runProject(t, 0, "memory", "delete", "--revision", "1", id)
+	second := filepath.Join(home, "second")
+	t.Setenv("CLAUDE_CONFIG_DIR", second)
+	const name = "projects/-example-hill/memory/plan.md"
+	write(t, second, name, "Second")
+	m := pendingMemory(t)
+	runProject(t, 0, approvalArgs(t, m.Key, "--keep", "mine")...)
+	third := filepath.Join(home, "third")
+	t.Setenv("CLAUDE_CONFIG_DIR", third)
+	for _, body := range []string{"First", "Second"} {
+		write(t, third, name, body)
+		if r := runRefresh(t); r.ClaudeTopics != 1 || r.Unchanged != 1 || len(r.Conflicts) != 0 {
+			t.Fatal("lost an acknowledged deletion", r)
+		}
+	}
+	write(t, third, name, "Third")
+	if pendingMemory(t).Reason != "deleted locally" {
+		t.Fatal("accepted unknown content")
+	}
+}

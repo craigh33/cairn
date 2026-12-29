@@ -457,8 +457,11 @@ func (set *comparisonSet) topicName(dir string, item models.Artifact) string {
 	}
 	// Older local deletions dropped the filename. A matching ID still
 	// identifies an originally lower-case topic.
-	if id := models.StableID(claudeTool, item.Scope, key); id != item.ID && set.removedTopics[id].Deleted > 0 {
-		prior[filepath.Join(dir, filepath.Base(key))] = false
+	if id := models.StableID(claudeTool, item.Scope, key); id != item.ID && set.removedTopics[id].Revision > 0 {
+		path := filepath.Join(dir, filepath.Base(key))
+		if _, known := prior[path]; !known {
+			prior[path] = false
+		}
 	}
 	alias := claudeAlias(filepath.Join(dir, name), prior)
 	if alias == "" {
@@ -488,6 +491,10 @@ func (r *refresh) topics(ctx context.Context, configDir, dir string, prior map[s
 		r.Skipped++
 		return ctx.Err()
 	}
+	return r.observeTopics(ctx, dir, source, items)
+}
+
+func (r *refresh) observeTopics(ctx context.Context, dir, source string, items []models.Artifact) error {
 	for _, item := range items {
 		if service.Sensitive(item.Files[0]) {
 			r.Skipped++
@@ -501,8 +508,11 @@ func (r *refresh) topics(ctx context.Context, configDir, dir string, prior map[s
 		if name != item.Files[0].Path {
 			item = mapper.Topic(name, item.Scope, item.Files[0].Data, item.Extensions["claude.index"] == "linked")
 		}
+		if r.comparisons.seen[sourceKey{claudeTool, source, item.ID}] {
+			continue
+		}
 		note := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
-		if err = r.observe(ctx, claudeTool, source, note); err != nil {
+		if err := r.observe(ctx, claudeTool, source, note); err != nil {
 			return err
 		}
 		r.ClaudeTopics++

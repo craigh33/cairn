@@ -31,7 +31,7 @@ type comparisonSet struct {
 	history       map[sourceKey]repository.History
 	deleted       map[string]repository.PortableDeletion
 	topics        map[string][]repository.History
-	removedTopics map[string]service.Agreement
+	removedTopics map[string]repository.PortableDeletion
 	retired       map[string]repository.Retirement
 	seen          map[sourceKey]bool
 	pending       []MemoryConflict
@@ -43,23 +43,37 @@ func newComparisons(history []repository.History, preview bool, prefs config.Set
 		preview:       preview,
 		history:       map[sourceKey]repository.History{},
 		topics:        map[string][]repository.History{},
-		removedTopics: map[string]service.Agreement{},
+		removedTopics: map[string]repository.PortableDeletion{},
 		seen:          map[sourceKey]bool{},
 		cfg:           prefs.Config,
 	}
 	for _, h := range history {
 		set.history[sourceKey{h.Channel, h.Root, h.ID}] = h
-		if h.Channel == claudeTool {
-			if h.Topic != "" {
-				key := filesystem.PortablePathKey(h.Topic)
-				set.topics[key] = append(set.topics[key], h)
-			}
-			if h.Agreement.Deleted > set.removedTopics[h.ID].Deleted {
-				set.removedTopics[h.ID] = h.Agreement
-			}
+		if h.Channel == claudeTool && h.Topic != "" {
+			key := filesystem.PortablePathKey(h.Topic)
+			set.topics[key] = append(set.topics[key], h)
+		}
+		if h.Agreement.Deleted > 0 {
+			set.recordDeletion(h)
 		}
 	}
 	return set
+}
+
+// A deletion belongs to the ID, but only Claude observations acknowledge
+// native text. Multiple profiles may have acknowledged different versions.
+func (set *comparisonSet) recordDeletion(h repository.History) {
+	d := set.removedTopics[h.ID]
+	if h.Agreement.Deleted < d.Revision {
+		return
+	}
+	if h.Agreement.Deleted > d.Revision {
+		d = repository.PortableDeletion{Revision: h.Agreement.Deleted}
+	}
+	if h.Channel == claudeTool && h.Agreement.Accepted != "" {
+		d.Fingerprints = append(d.Fingerprints, h.Agreement.Accepted)
+	}
+	set.removedTopics[h.ID] = d
 }
 
 func (r *refresh) observe(ctx context.Context, channel, root string, n models.Memory) error {
@@ -147,11 +161,10 @@ func (r *refresh) sourceHistory(
 		return h, "", nil
 	}
 	h := repository.History{Channel: key.channel, Root: key.root, ID: key.id}
-	// A moved profile can supply a known deleted topic under a new root.
-	// Never carry a live agreement's authority to an unfamiliar directory.
-	if key.channel == claudeTool && r.byID[key.id].ID == "" && set.removedTopics[key.id].Deleted > 0 {
-		h.Agreement = set.removedTopics[key.id]
-		return h, "", nil
+	if key.channel == claudeTool && r.byID[key.id].ID == "" {
+		if d := set.removedTopics[key.id]; d.Revision > 0 {
+			return deletedHistory(h, n, d)
+		}
 	}
 	if key.channel != repository.PortableSource || r.byID[key.id].ID != "" {
 		legacy, err := r.db.Baseline(ctx, key.root, key.id)
@@ -170,7 +183,15 @@ func (r *refresh) sourceHistory(
 	if !ok {
 		return h, "", nil
 	}
-	hash, err := service.Fingerprint(n)
+	return deletedHistory(h, n, d)
+}
+
+func deletedHistory(
+	h repository.History,
+	n models.Memory,
+	d repository.PortableDeletion,
+) (repository.History, string, error) {
+	hash, err := service.SourceFingerprint(n)
 	if err != nil {
 		return h, "", err
 	}
