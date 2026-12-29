@@ -97,11 +97,12 @@ func TestExportProjects(t *testing.T) {
 	}
 }
 
+const exportedRule = "version=1\nproject='garden'\n[[rules]]\nsource='cursor'\ntext='Check formatting'\n"
+
 func TestExportPreferences(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	const name = "projects/garden/preferences.toml"
-	const rule = "version=1\nproject='garden'\n[[rules]]\nsource='cursor'\ntext='Check formatting'\n"
 	file := filepath.Join(root, name)
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
@@ -109,18 +110,22 @@ func TestExportPreferences(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "cairn.json"), []byte(`{"version":1,"entries":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(file, []byte(rule+"# Private comment"), 0o600); err != nil {
+	if err := os.WriteFile(file, []byte(exportedRule+"# Private comment"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	prefs := config.Settings{Config: config.Config{Root: root}}
 	out, err := backup.Build(t.Context(), prefs, backup.Selection{All: true}, nil)
-	if err != nil || len(out.Files) != 2 || out.Files[0].Path != name || !strings.Contains(out.Summary(), "inactive") ||
-		!strings.Contains(out.Summary(), name) || strings.Contains(out.Summary(), "Check formatting") ||
-		!bytes.Contains(
-			out.Files[0].Data,
-			[]byte("Check formatting"),
-		) || bytes.Contains(out.Files[0].Data, []byte("Private comment")) {
+	if err != nil || len(out.Files) != 2 || out.Files[0].Path != name {
 		t.Fatal(out, err)
+	}
+	summary := out.Summary()
+	if !strings.Contains(summary, "inactive") || !strings.Contains(summary, name) ||
+		strings.Contains(summary, "Check formatting") {
+		t.Fatal(summary)
+	}
+	if data := out.Files[0].Data; !bytes.Contains(data, []byte("Check formatting")) ||
+		bytes.Contains(data, []byte("Private comment")) {
+		t.Fatal("unexpected preference content")
 	}
 	for _, selection := range []backup.Selection{{}, {Settings: true}, {Local: true}} {
 		partial, issue := backup.Build(t.Context(), prefs, selection, nil)
@@ -128,11 +133,26 @@ func TestExportPreferences(t *testing.T) {
 			t.Fatal(partial, issue)
 		}
 	}
-	for _, invalid := range []string{rule + "targets=['codex']", strings.Replace(rule, "garden", "cedar", 1), strings.Repeat(" ", 65537)} {
-		if err = os.WriteFile(file, []byte(invalid), 0o600); err != nil {
+}
+
+func TestExportInvalidPreferences(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	prefs := config.Settings{Config: config.Config{Root: root}}
+	file := filepath.Join(root, "projects", "garden", "preferences.toml")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "cairn.json"), []byte(`{"version":1,"entries":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{
+		exportedRule + "targets=['codex']", strings.Replace(exportedRule, "garden", "cedar", 1), strings.Repeat(" ", 65537),
+	} {
+		if err := os.WriteFile(file, []byte(invalid), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = backup.Build(t.Context(), prefs, backup.Selection{All: true}, nil); err == nil {
+		if _, err := backup.Build(t.Context(), prefs, backup.Selection{All: true}, nil); err == nil {
 			t.Fatal("copied an invalid preference file")
 		}
 	}
