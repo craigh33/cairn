@@ -91,10 +91,12 @@ func (p VaultPlan) matchRestored(
 			return nil
 		}
 	}
+	var match string
 	for _, n := range candidates {
 		v.Bindings[f.Path] = n.ID
-		if !sameVaultOrigin(n, vaultMemory(v, f)) {
-			delete(v.Bindings, f.Path)
+		expected := vaultMemory(v, f)
+		delete(v.Bindings, f.Path)
+		if !sameVaultOrigin(n, expected) {
 			continue
 		}
 		base, err := db.Baseline(ctx, p.prefs.Config.Root, n.ID)
@@ -108,13 +110,15 @@ func (p VaultPlan) matchRestored(
 			}
 		}
 		if base == "" {
-			delete(v.Bindings, f.Path)
 			continue
 		}
-		if len(candidates) > 1 {
+		if match != "" {
 			return errors.New("ambiguous restored Obsidian notes, review private copies before connecting")
 		}
-		return nil
+		match = n.ID
+	}
+	if match != "" {
+		v.Bindings[f.Path] = match
 	}
 	return nil
 }
