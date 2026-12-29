@@ -708,7 +708,7 @@ Press **s** on Overview, then **o**. Choose a folder such as `~/Notes/Work/Decis
 
 The database receives complete Markdown, including properties. **x** on Overview includes [vault changes](providers/obsidian.md#review-changes-at-the-end-of-the-day). Choosing **Local** there can write to the vault. See [Obsidian setup and recovery](providers/obsidian.md) for CLI previews, publication and disconnect.
 
-When you move a note, [relink its missing path](providers/obsidian.md#review-changes-at-the-end-of-the-day) to keep its ID. You can then select a new note at the old path.
+When you move a note, [relink its missing path](providers/obsidian.md#review-changes-at-the-end-of-the-day) to keep its ID. You can then select a new note at the old path. Reconnecting the same vault preserves reviewed moves and leaves deleted copies pending until you choose to restore them.
 
 ## Update providers from Cairn
 

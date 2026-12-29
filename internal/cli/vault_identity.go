@@ -23,6 +23,10 @@ func vaultMemory(v config.Vault, f models.File) models.Memory {
 	return n
 }
 
+func vaultRelinkKey(v config.Vault, name string) string {
+	return models.StableID(obsidian.Tool, models.Scope{Project: v.Project}, v.Storage+"\x00"+v.Folder+"\x00"+name)
+}
+
 func sameVaultOrigin(n, expected models.Memory) bool {
 	return n.Source == expected.Source && n.Scope == expected.Scope && n.Path == expected.Path &&
 		n.Extensions[nativePath] == expected.Extensions[nativePath] && slices.Equal(n.Targets, expected.Targets)
@@ -85,11 +89,22 @@ func (p VaultPlan) matchRestored(
 	f models.File,
 ) error {
 	v := p.next
-	normal := vaultMemory(v, f)
-	for _, n := range candidates {
-		if n.ID == normal.ID {
+	// A reviewed move takes precedence over a previous occupant of the path.
+	// Require the vault agreement in this database, even after local deletion.
+	if id := v.Relinks[vaultRelinkKey(v, f.Path)]; id != "" {
+		base, err := db.Baseline(ctx, vaultRoot(v), id)
+		if err != nil {
+			return err
+		}
+		if base != "" {
+			v.Bindings[f.Path] = id
 			return nil
 		}
+	}
+	// Ordinary notes need no binding. With multiple candidates the derived
+	// ID alone cannot tell us which copy a user previously relinked.
+	if len(candidates) == 1 && candidates[0].ID == vaultMemory(v, f).ID {
+		return nil
 	}
 	var match string
 	for _, n := range candidates {
@@ -99,15 +114,9 @@ func (p VaultPlan) matchRestored(
 		if !sameVaultOrigin(n, expected) {
 			continue
 		}
-		base, err := db.Baseline(ctx, p.prefs.Config.Root, n.ID)
+		base, err := p.restoredAgreement(ctx, db, n.ID)
 		if err != nil {
 			return err
-		}
-		if base == "" {
-			base, err = db.Baseline(ctx, vaultRoot(v), n.ID)
-			if err != nil {
-				return err
-			}
 		}
 		if base == "" {
 			continue
@@ -121,6 +130,14 @@ func (p VaultPlan) matchRestored(
 		v.Bindings[f.Path] = match
 	}
 	return nil
+}
+
+func (p VaultPlan) restoredAgreement(ctx context.Context, db *repository.Notes, id string) (string, error) {
+	base, err := db.Baseline(ctx, p.prefs.Config.Root, id)
+	if err != nil || base != "" {
+		return base, err
+	}
+	return db.Baseline(ctx, vaultRoot(p.next), id)
 }
 
 // An unchanged portable export must not keep conflicting after a vault edit.
