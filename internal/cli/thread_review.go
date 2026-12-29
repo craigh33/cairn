@@ -187,6 +187,15 @@ func (a ThreadAction) Review(ctx context.Context, open OpenStore) (ThreadPlan, e
 	if err = p.prepare(w, prefs); err != nil {
 		return ThreadPlan{}, err
 	}
+	if a.Action == threadPromote {
+		if err = db.CheckThreadDecision(ctx, p.note.ID); err != nil {
+			return ThreadPlan{}, err
+		}
+		if err = checkRetirement(prefs.Config.Root, p.note.ID); err != nil {
+			return ThreadPlan{}, err
+		}
+		p.Approval = digestJSON([]any{p.Approval, p.note.ID})
+	}
 	return p, ctx.Err()
 }
 

@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -241,6 +244,38 @@ func TestPrepareDecision(t *testing.T) {
 	})
 }
 
+func TestThreadActionReview(t *testing.T) {
+	for _, action := range []string{"delete", "edit", "retire"} {
+		t.Run(action, func(t *testing.T) {
+			historyDrivers(t, func(t *testing.T, home string) {
+				thread, db := resumeDiscussion(t, home)
+				promote := []string{"thread", "promote", thread.ID, "--turns", "3"}
+				approved := reviewedSource(t, promote...)
+				execute(t, testStore, 0, approved...)
+				notes, err := db.ListAll(t.Context())
+				if err != nil || len(notes) != 1 {
+					t.Fatal("missing promoted decision", err)
+				}
+				id := notes[0].ID
+				switch action {
+				case "delete":
+					execute(t, testStore, 0, "memory", "delete", "--revision", "1", id)
+				case "edit":
+					execute(t, testStore, 0, "memory", "update", "--revision", "1", id, "New decision")
+					execute(t, testStore, 0, "memory", "delete", "--revision", "2", id)
+				case "retire":
+					approvedSource(t, "memory", "retire", id)
+				}
+				execute(t, testStore, 1, promote...)
+				execute(t, testStore, 1, approved...)
+				if notes, err = db.ListAll(t.Context()); err != nil || len(notes) != 0 {
+					t.Fatal("restored a removed decision", err)
+				}
+			})
+		})
+	}
+}
+
 func TestThreadPlanApply(t *testing.T) {
 	historyDrivers(t, func(t *testing.T, home string) {
 		thread, db := resumeDiscussion(t, home)
@@ -269,9 +304,21 @@ func TestThreadPlanRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, home, ".cairn/cairn.json", "{")
+	open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		store, err := testStore(ctx, cfg)
+		if err != nil || cfg.ReadOnly {
+			return store, err
+		}
+		store.BeforeWrite = func(context.Context, ...string) (repository.WriteGuard, error) {
+			// Break publication after the decision commits and before sync reads the manifest.
+			return repository.WriteGuard{Release: func() {
+				write(t, home, ".cairn/cairn.json", "{")
+			}}, nil
+		}
+		return store, nil
+	}
 	var out, diag bytes.Buffer
-	cmd := cli.Command("test", &out, &diag, testStore, nil)
+	cmd := cli.Command("test", &out, &diag, open, nil)
 	cmd.SetArgs(args)
 	code := cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag)
 	if code != 1 || !strings.Contains(diag.String(), "saved locally, retry cairn sync") {
