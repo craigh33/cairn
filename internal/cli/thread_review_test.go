@@ -344,11 +344,14 @@ func TestThreadPlanRetry(t *testing.T) {
 func TestThreadPlanConflict(t *testing.T) {
 	for _, tc := range []struct {
 		target, onlyProject string
+		missingHook         bool
 		want                int
 	}{
-		{"codex", "", 1},
-		{"local", "", 1},
-		{"codex", "other", 0},
+		{"codex", "", false, 1},
+		{"codex", "", true, 1},
+		{"local", "", false, 1},
+		{"codex", "other", false, 0},
+		{"codex", "other", true, 0},
 	} {
 		home := privateHome(t)
 		thread, db := resumeDiscussion(t, home)
@@ -357,6 +360,14 @@ func TestThreadPlanConflict(t *testing.T) {
 			execute(t, testStore, 0, "filters", tc.target, "--only-project", tc.onlyProject, "--apply")
 		}
 		args := reviewedSource(t, "thread", "promote", thread.ID, "--turns", "3")
+		if tc.missingHook {
+			if err := os.Rename(
+				filepath.Join(home, ".codex/hooks.json"),
+				filepath.Join(home, "hooks.json"),
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
 		open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 			store, err := testStore(ctx, cfg)
 			if err != nil || cfg.ReadOnly {

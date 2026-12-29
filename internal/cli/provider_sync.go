@@ -821,7 +821,9 @@ func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes,
 		if slices.ContainsFunc(batch.selected, func(s portableSelection) bool { return s.id == note.ID }) {
 			continue
 		}
-		if access.Local && portableCandidate(note) || len(access.recipients(ModuleMemory{Note: note})) > 0 {
+		if portableCandidate(note) && (access.Local || slices.ContainsFunc(access.Providers, func(tool string) bool {
+			return access.allows(tool, ModuleMemory{Note: note})
+		})) {
 			cause := cmp.Or(batch.withheld[note.ID], errors.New("check for conflicting edits"))
 			return fmt.Errorf("review %s: %w", note.Path, cause)
 		}
