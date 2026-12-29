@@ -78,9 +78,6 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 		return errors.New("run cairn sync before setting an expiry")
 	}
 	p.note, p.Revision, p.Project = n, n.Revision, n.Scope.Project
-	if p.Condition == (models.Expiry{}) && n.Expiry == nil {
-		return errors.New("this memory is already permanent")
-	}
 	if incoming, readErr := dotfiles.SelectedNote(filesystem.NewPlan(prefs.Config.Root), p.ID); readErr == nil {
 		if err = p.matchingExpiry(incoming); err != nil {
 			return err
@@ -146,6 +143,9 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 	p.Elsewhere = "Other machines still require their own access approvals."
 	switch {
 	case e == (models.Expiry{}):
+		if p.note.Expiry == nil {
+			return errors.New("this memory is already permanent")
+		}
 		if p.incoming != nil {
 			p.Elsewhere = "Use the reviewed permanent revision. Other machines keep their own approvals."
 		}
