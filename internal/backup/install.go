@@ -153,7 +153,7 @@ func (p *Installation) Check(ctx context.Context, installed bool) error {
 	if err != nil {
 		return err
 	}
-	current, err := Build(ctx, prefs, Selection{All: true}, nil)
+	current, err := Build(ctx, prefs, Selection{All: true, Sync: true}, nil)
 	if err != nil {
 		return err
 	}

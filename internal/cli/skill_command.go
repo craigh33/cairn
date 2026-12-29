@@ -276,7 +276,7 @@ func (a *providerAccess) remember(
 		}
 		return reservation, nil
 	}
-	result, err := rememberDecision(ctx, db, tool, models.Scope{Project: project}, text)
+	result, err := rememberDecision(ctx, db, prefs.Config.Root, tool, models.Scope{Project: project}, text)
 	if err != nil {
 		return err
 	}
@@ -291,7 +291,7 @@ func (a *providerAccess) remember(
 func rememberDecision(
 	ctx context.Context,
 	db *repository.Notes,
-	tool string,
+	root, tool string,
 	scope models.Scope,
 	text string,
 ) (agentResult, error) {
@@ -299,14 +299,19 @@ func rememberDecision(
 	key := strings.ToLower(strings.Join(strings.Fields(text), " "))
 	id := models.StableID("command", scope, key)
 	result := agentResult{Project: scope.Project, Status: "already recorded", Notes: []agentNote{}}
+	markers, err := KnownRetirements(ctx, db, root)
+	if err != nil {
+		return result, err
+	}
 	previous, err := db.SourceHistories(ctx, channel, id)
 	if err != nil {
 		return result, err
 	}
+	if _, retired := markers[id]; retired || len(previous) > 0 && previous[0].Agreement.Deleted > 0 {
+		result.Status = "previously deleted"
+		return result, nil
+	}
 	if len(previous) > 0 {
-		if previous[0].Agreement.Deleted > 0 {
-			result.Status = "previously deleted"
-		}
 		return result, nil
 	}
 	notes, err := db.List(ctx, scope)

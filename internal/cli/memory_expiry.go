@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/provider/obsidian"
 	"github.com/craigh33/cairn/pkg/service"
@@ -33,6 +35,7 @@ type ExpiryPlan struct {
 	Code         string        `json:"approval,omitempty"`
 
 	note     models.Memory
+	incoming *models.Memory
 	binding  expiryBinding
 	previous []byte
 }
@@ -75,6 +78,9 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 		return errors.New("run cairn sync before setting an expiry")
 	}
 	p.note, p.Revision, p.Project = n, n.Revision, n.Scope.Project
+	if p.Condition == (models.Expiry{}) && n.Expiry == nil {
+		return errors.New("this memory is already permanent")
+	}
 	if err = p.event(ctx, prefs); err != nil {
 		return err
 	}
@@ -93,7 +99,7 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 			p.Recipients = append(p.Recipients, agent.Tool)
 		}
 	}
-	p.Code = digestJSON([]any{cmdExpiry, store, prefs.StorageID(), n, p, p.binding, p.previous, raw, access})[:16]
+	p.Code = digestJSON([]any{cmdExpiry, store, prefs.StorageID(), n, p, p.incoming, p.binding, p.previous, raw, access})[:16]
 	return ctx.Err()
 }
 
@@ -103,9 +109,7 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 	p.Elsewhere = "Other machines still require their own access approvals."
 	switch {
 	case e == (models.Expiry{}):
-		if p.note.Expiry == nil {
-			return errors.New("this memory is already permanent")
-		}
+		return nil
 	case !e.Valid(p.Project) || service.Sensitive(models.File{Data: []byte(e.Release + " " + e.Branch + " " + e.Target)}):
 		return errors.New("choose one RFC3339 instant with zone, project release tag, or source and target branch")
 	case e.At != "":
@@ -114,25 +118,40 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 		if e.Due(time.Now()) {
 			p.Status = ExpiryStatus{Expired: true, Withheld: true, Reason: "Archive immediately"}
 		}
-	default:
-		storage, err := expiryStorage(prefs)
-		if err != nil || prefs.Machine.Project != p.Project || prefs.Machine.Repository == "" {
-			return errors.New("associate this project with its checkout first")
-		}
-		p.binding = expiryBinding{Repository: prefs.Machine.Repository, Storage: storage}
-		probe, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		p.Status = p.binding.observe(probe, prefs, p.Project, e)
-		if p.binding.Pin.Checkout == "" || e.Branch != "" && p.Status.Unresolved {
-			return errors.New("check the associated Git checkout and both branch names")
-		}
-		p.Elsewhere = "The Git names travel with this note. Delivery on another machine waits for a reviewed checkout."
-		if p.note.Expiry == nil {
+		incoming, err := dotfiles.SelectedNote(filesystem.NewPlan(prefs.Config.Root), p.ID)
+		if err != nil || incoming.Expiry == nil || reflect.DeepEqual(incoming.Expiry, p.note.Expiry) {
 			return nil
 		}
-		e.Generation = p.note.Expiry.Generation
-		p.CheckoutOnly = e == *p.note.Expiry
+		requested, requestErr := time.Parse(time.RFC3339Nano, e.At)
+		published, publishErr := time.Parse(time.RFC3339Nano, incoming.Expiry.At)
+		local := p.note.Entry
+		local.Revision, local.Updated, local.Expiry = incoming.Revision, incoming.Updated, incoming.Expiry
+		if requestErr == nil && publishErr == nil && requested.Equal(published) &&
+			reflect.DeepEqual(local, incoming.Entry) {
+			p.incoming = &incoming
+			p.Elsewhere = "Use the reviewed portable deadline. Keep the local text."
+			prefs.Config.ReadOnly = true
+			p.Status = MemoryExpiries(ctx, prefs, []models.Memory{incoming})[p.ID]
+		}
+		return nil
 	}
+	storage, err := expiryStorage(prefs)
+	if err != nil || prefs.Machine.Project != p.Project || prefs.Machine.Repository == "" {
+		return errors.New("associate this project with its checkout first")
+	}
+	p.binding = expiryBinding{Repository: prefs.Machine.Repository, Storage: storage}
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	p.Status = p.binding.observe(probe, prefs, p.Project, e)
+	if p.binding.Pin.Checkout == "" || e.Branch != "" && p.Status.Unresolved {
+		return errors.New("check the associated Git checkout and both branch names")
+	}
+	p.Elsewhere = "The Git names travel with this note. Delivery on another machine waits for a reviewed checkout."
+	if p.note.Expiry == nil {
+		return nil
+	}
+	e.Generation = p.note.Expiry.Generation
+	p.CheckoutOnly = e == *p.note.Expiry
 	if !p.CheckoutOnly {
 		return nil
 	}
@@ -142,7 +161,6 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 		return errors.New("cannot rebind this expiry, choose a new condition or make the memory permanent")
 	}
 	p.Elsewhere = "Review this checkout only. The portable expiry and other machines stay unchanged."
-	var err error
 	p.previous, _, err = plan.ReadLimit(base+".json", setupFileLimit)
 	return err
 }
@@ -191,9 +209,12 @@ func (p *ExpiryPlan) Apply(ctx context.Context, open OpenStore) error {
 		return errors.New("memory, access or local Git evidence changed, review again")
 	}
 	n := fresh.note
-	if fresh.Condition == (models.Expiry{}) {
+	switch {
+	case fresh.Condition == (models.Expiry{}):
 		n.Expiry = nil
-	} else if !fresh.CheckoutOnly {
+	case fresh.incoming != nil:
+		n.Expiry = fresh.incoming.Expiry
+	case !fresh.CheckoutOnly:
 		fresh.Condition.Generation = uuid.NewString()
 		n.Expiry = &fresh.Condition
 	}
@@ -206,8 +227,12 @@ func (p *ExpiryPlan) Apply(ctx context.Context, open OpenStore) error {
 		return errors.New("cannot confirm expiry, review again")
 	}
 	if !fresh.CheckoutOnly {
-		n.Revision++
-		n.Updated = time.Now().UTC()
+		if src := fresh.incoming; src != nil && src.Content == n.Content && src.Revision > n.Revision {
+			n = *src
+		} else {
+			n.Revision++
+			n.Updated = time.Now().UTC()
+		}
 		if err = db.Save(ctx, []service.Change{{Memory: n, Expected: fresh.Revision}}); err != nil {
 			return err
 		}

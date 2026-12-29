@@ -9,6 +9,19 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+func TestSelectSources(t *testing.T) {
+	t.Parallel()
+	items := []models.Artifact{noteCandidate("Choice"), noteCandidate("choice")}
+	ids := []string{"Choice", "choice"}
+	selected, err := service.SelectSources(items, ids)
+	if err != nil || len(selected) != 2 {
+		t.Fatal("lost a source before comparing private notes", err)
+	}
+	if _, err = service.Select(items, ids); err == nil {
+		t.Fatal("accepted aliased destinations for portable writes")
+	}
+}
+
 func TestImportDecision(t *testing.T) {
 	t.Parallel()
 	scope := models.Scope{Project: "garden"}

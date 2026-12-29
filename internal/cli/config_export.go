@@ -256,7 +256,10 @@ func (p ConfigExport) collect(ctx context.Context, prefs config.Settings) (backu
 		if e != nil {
 			return backup.Inventory{}, e
 		}
-		p.choice.Accepted = l.acceptedPins()
+		p.choice.Accepted, err = l.acceptedPins(p.choice)
+		if err != nil {
+			return backup.Inventory{}, err
+		}
 	}
 	for _, id := range p.choice.Private {
 		n, e := db.Get(ctx, id)
@@ -275,18 +278,29 @@ func (p ConfigExport) collect(ctx context.Context, prefs config.Settings) (backu
 	return backup.Build(ctx, prefs, p.choice, extra)
 }
 
-func (l *moduleLibrary) acceptedPins() map[string]string {
+func (l *moduleLibrary) acceptedPins(choice ExportOptions) (map[string]string, error) {
 	accepted := map[string]string{}
 	for _, s := range l.items {
+		if !choice.All && !choice.References && !slices.Contains(choice.Modules, s.key()) {
+			continue
+		}
 		if strings.HasPrefix(s.Plugin.Repo, "local:") && s.Plugin.Ref == "" {
 			continue
 		}
-		if s.trusted && len(s.State.Pending) == 0 && isPin(s.State.Current.Commit) &&
-			(!isPin(s.Plugin.Ref) || strings.EqualFold(s.Plugin.Ref, s.State.Current.Commit)) {
-			accepted[s.key()] = s.State.Current.Commit
+		current := s.State.Current
+		if !s.trusted || len(s.State.Pending) != 0 || !isPin(current.Commit) ||
+			isPin(s.Plugin.Ref) && !strings.EqualFold(s.Plugin.Ref, current.Commit) {
+			continue
 		}
+		if s.State.Removed || current.Incomplete || len(current.Rejected) > 0 || len(current.Entries) == 0 {
+			return nil, fmt.Errorf(
+				"cannot pin %s at this revision, select available entries with cairn source add or export without this module",
+				s.key(),
+			)
+		}
+		accepted[s.key()] = current.Commit
 	}
-	return accepted
+	return accepted, nil
 }
 
 // Summary lists the selected files and repository references without note text.
@@ -355,8 +369,13 @@ func configCommand(open OpenStore) *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&choice.All, "all", false, "include all portable files, settings and module references")
-	f.BoolVar(&choice.Settings, "settings", false, "include validated portable preferences")
+	f.BoolVar(
+		&choice.All,
+		"all",
+		false,
+		"include all portable entries, exported project preferences, settings and module references",
+	)
+	f.BoolVar(&choice.Settings, "settings", false, "include validated portable settings")
 	f.BoolVar(&choice.References, "references", false, "include all module references")
 	f.BoolVar(&choice.Pin, "pin", false, "pin selected references to their locally accepted commits")
 	f.BoolVar(&choice.Share, "pin-for-sharing", false, "export only explicitly selected, accepted module pins")

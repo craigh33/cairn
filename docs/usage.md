@@ -8,7 +8,7 @@ Cairn keeps a searchable history of decisions you want to reuse. Start with a ph
 
 Check `cairn --version`. This guide follows `main`. If you use 0.1.0, see the [versioned guide](https://github.com/craigh33/cairn/blob/v0.1.0/docs/usage.md). Install via [Homebrew](releases/homebrew.md#install) or [verify a manual download](releases/README.md#choose-a-download).
 
-**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database and matching library](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database to schema 11 for private discussions. Earlier versions cannot open the upgraded database.
+**Upgrading on this machine?** Leave your settings and library in place. [Back up the full database and matching library](architecture/storage.md#upgrades-and-concurrent-edits) before using the new version. A normal launch can upgrade the database to schema 12 for faster deletion checks. Earlier versions cannot open the upgraded database.
 
 ### Try a release candidate
 
@@ -66,7 +66,7 @@ Open Cairn in a Git checkout. Choose **Local → Discussions → Import a discus
 In **Local → Discussions**, press **/** to find a title or phrase in this project. **Enter** opens the discussion at the first match. Each message shows who spoke, the source and any parent or unresolved question. Press **Enter** to read the full message, then **Enter** for actions. **Read parent** follows a reply back to its source. **Esc** returns to the previous view. Use **Space** to select several turns.
 
 - **Mark as open question** keeps a decision visible for follow-up. Choose **Resolve question** once you have an answer.
-- **Review decision as memory** shows the exact turn, a link back to it and the effect of saving. Only confirmation creates a separate project memory. It can then sync like other project memories.
+- **Review decision as memory** shows the exact turn, a link back to it and the effect of saving. Confirming saves that turn as a project memory and syncs it immediately if your settings allow it. Other turns stay private. If the save succeeds but sync fails, retry with `cairn sync`.
 - **Export selected turns** makes an independent excerpt when you omit messages. It keeps the original turn IDs and removes links to missing parents. **Export whole discussion** preserves the original discussion ID and revision for recovery. Choose a new private JSON file outside repositories, agent profiles, the library and private state.
 - **Redact selected turns** replaces text with a placeholder. **Delete whole discussion** removes it from search and invalidates pending reviews. [Earlier copies and database backups](architecture/storage.md#private-discussions) can retain text. Previously promoted memories have their own lifecycle.
 
@@ -149,7 +149,7 @@ Cairn skips notes with directory or recipient restrictions, suspected secrets, c
 
 If the private database is unreachable, approved hooks can use the last verified copy on this machine. Check the last sync on Overview. Disabling an agent or module and narrowing a filter work offline. Wider access requires a successful review with the database available. A deletion made elsewhere can reach this machine only after it reconnects.
 
-If the SQLite file is missing or replaced, Cairn stops delivery and keeps the saved filters. Restore the original file to resume or review connections for the new database before changing filters.
+If the SQLite file is missing or replaced, Cairn stops delivery and keeps the saved filters. Restore the original file to resume or review connections for the new database before changing filters. If you run `cairn sync --to none --apply` during the outage, you must reconnect after restoring the file. Your filters still apply.
 
 ### Automate delivery
 
@@ -695,6 +695,8 @@ Choose **Restore Git backup** and select **Working branch** or **Base branch**. 
 1. Press **v** on Overview. Select a saved project preference and press **b**. Check the wording and source for private details before confirming with **y**. Anyone with the file can read it.
 2. [Restore your dotfiles](#restore-on-another-machine) and connect the matching project in **Switch agent**. Press **v** → **o** on Overview. Choose a copy with **Enter** and confirm with **y**. It returns as a private suggestion.
 3. Press **r** to choose agents with startup enabled. Future edits stay local. To remove a portable copy, press **d** in **Portable preferences**. Local rules, other checkouts and Git history remain.
+
+[Full exports and one-way Git backups](backup.md) include these inactive copies. Two-way Git sync skips them.
 
 For scripts, preview `cairn preferences export ID REVISION`. Use `cairn preferences portable` to find a key for `cairn preferences restore KEY` or `cairn preferences revoke KEY`. Repeat each change with `--approve CODE` after review.
 
