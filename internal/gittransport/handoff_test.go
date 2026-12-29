@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/internal/gittransport"
@@ -152,6 +153,77 @@ func TestWorktree(t *testing.T) {
 	}
 }
 
+func trackedLink(t *testing.T) (string, string) {
+	t.Helper()
+	dir := checkout(t)
+	for _, file := range []string{"one", "two"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte("same text"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(dir, "docs", "guide")
+	if err := os.Symlink("../one", name); err != nil {
+		t.Skip("requires symlinks")
+	}
+	if hash, err := gittransport.Worktree(t.Context(), dir); err == nil || hash != "" {
+		t.Fatal("accepted an untracked link")
+	}
+	if err := os.Symlink("./one", filepath.Join(dir, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "guide")
+	return dir, name
+}
+
+func TestWorktreeSymlink(t *testing.T) {
+	t.Parallel()
+	dir, name := trackedLink(t)
+	ctx := t.Context()
+	before, err := gittransport.Worktree(ctx, dir)
+	if err != nil || before == "" {
+		t.Fatal("clean symlink unavailable", err)
+	}
+	if err = os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	if hash, e := gittransport.Worktree(ctx, dir); e != nil || hash == before {
+		t.Fatal("missed link deletion", e)
+	}
+	if err = os.Symlink("../two", name); err != nil {
+		t.Fatal(err)
+	}
+	if hash, e := gittransport.Worktree(ctx, dir); e != nil || hash == before {
+		t.Fatal("missed link change between identical files", e)
+	}
+}
+
+func TestWorktreeSymlinkTarget(t *testing.T) {
+	t.Parallel()
+	dir, name := trackedLink(t)
+	if err := os.WriteFile(filepath.Join(dir, "other"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{
+		"../../one", "../.git/HEAD", "../missing", "../docs",
+		"../alias", "../other", "../alias/../one", filepath.Join(dir, "one"),
+	} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, name); err != nil {
+			t.Fatal(err)
+		}
+		hash, err := gittransport.Worktree(t.Context(), dir)
+		if err == nil || hash != "" || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("expected a link warning for %q, got %v", target, err)
+		}
+	}
+}
+
 func TestWorktreeSubmodule(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -241,6 +313,30 @@ func TestWorktreeByteLimit(t *testing.T) {
 	}
 	if hash, err := gittransport.Worktree(t.Context(), dir); err == nil || hash != "" {
 		t.Fatal("accepted a byte over the limit")
+	}
+}
+
+func TestWorktreeSymlinkLimit(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	if err := os.WriteFile(filepath.Join(dir, "data"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("data", filepath.Join(dir, "guide")); err != nil {
+		t.Skip("requires symlinks")
+	}
+	git(t, dir, "add", "data", "guide")
+	if err := os.Truncate(filepath.Join(dir, "data"), 16<<20); err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := gittransport.Worktree(t.Context(), dir); err == nil || hash != "" {
+		t.Fatal("did not count link text against the limit")
+	}
+	if err := os.Truncate(filepath.Join(dir, "data"), 16<<20-int64(len("data"))); err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := gittransport.Worktree(t.Context(), dir); err != nil || hash == "" {
+		t.Fatal("counted a link target twice", err)
 	}
 }
 

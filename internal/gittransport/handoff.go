@@ -157,6 +157,7 @@ func (b *worktreeBudget) digest(ctx context.Context, dir string) (string, error)
 	if b.files < 0 {
 		return "", errWorktree
 	}
+	targets := linkTargets(index)
 	records := index + others
 	for count := 0; records != ""; count++ {
 		if ctx.Err() != nil {
@@ -169,7 +170,7 @@ func (b *worktreeBudget) digest(ctx context.Context, dir string) (string, error)
 		if count < tracked {
 			stage, name, _ = strings.Cut(record, "\t")
 		}
-		state, readErr := b.entry(ctx, root, plan, name, stage)
+		state, readErr := b.entry(ctx, root, plan, name, stage, targets)
 		if readErr != nil {
 			return "", readErr
 		}
@@ -183,6 +184,7 @@ func (b *worktreeBudget) entry(
 	root *os.Root,
 	plan *filesystem.Plan,
 	name, stage string,
+	targets map[string]bool,
 ) (string, error) {
 	if strings.HasPrefix(stage, "160000 ") {
 		state, err := b.submodule(ctx, root, name, stage)
@@ -193,7 +195,13 @@ func (b *worktreeBudget) entry(
 	}
 	// ReadLimit treats zero as unlimited. Probe for one byte at the boundary.
 	data, exists, err := plan.ReadLimit(name, max(1, b.bytes))
-	if err != nil || int64(len(data)) > b.bytes {
+	if err != nil {
+		if info, statErr := root.Lstat(name); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+			return b.symlink(root, name, stage, targets)
+		}
+		return "", errWorktree
+	}
+	if int64(len(data)) > b.bytes {
 		return "", errWorktree
 	}
 	var mode os.FileMode
@@ -206,6 +214,57 @@ func (b *worktreeBudget) entry(
 	}
 	b.bytes -= int64(len(data))
 	return fmt.Sprintf("%t %o %x", exists, mode, sha256.Sum256(data)), nil
+}
+
+// Only a regular file in the same index will be compared independently.
+func linkTargets(index string) map[string]bool {
+	if !strings.Contains(index, "120000 ") {
+		return nil
+	}
+	targets := make(map[string]bool)
+	for record := range strings.SplitSeq(index, "\x00") {
+		stage, name, _ := strings.Cut(record, "\t")
+		if strings.HasSuffix(stage, " 0") &&
+			(strings.HasPrefix(stage, "100644 ") || strings.HasPrefix(stage, "100755 ")) {
+			targets[name] = true
+		}
+	}
+	return targets
+}
+
+func (b *worktreeBudget) symlink(root *os.Root, name, stage string, targets map[string]bool) (string, error) {
+	errLink := fmt.Errorf(
+		"worktree comparison unavailable for symlink %q. Use a tracked relative link to a tracked regular file in this checkout",
+		name,
+	)
+	if !strings.HasPrefix(stage, "120000 ") || !strings.HasSuffix(stage, " 0") || !models.ValidPath(name) {
+		return "", errLink
+	}
+	for part := path.Dir(name); part != "."; part = path.Dir(part) {
+		info, err := root.Lstat(part)
+		if err != nil || !info.IsDir() || strings.EqualFold(path.Base(part), ".git") {
+			return "", errLink
+		}
+	}
+	raw, err := root.Readlink(name)
+	target := filepath.ToSlash(raw)
+	// Cleaning a path like dir/../file could hide an intermediate link.
+	if err != nil || path.IsAbs(target) || path.Clean(target) != strings.TrimPrefix(target, "./") {
+		return "", errLink
+	}
+	file := path.Join(path.Dir(name), target)
+	if !models.ValidPath(file) || !targets[file] {
+		return "", errLink
+	}
+	info, err := root.Lstat(file)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", errLink
+	}
+	if int64(len(raw)) > b.bytes {
+		return "", errWorktree
+	}
+	b.bytes -= int64(len(raw))
+	return fmt.Sprintf("symlink %x", sha256.Sum256([]byte(raw))), nil
 }
 
 func (b *worktreeBudget) submodule(ctx context.Context, root *os.Root, name, stage string) (string, error) {
