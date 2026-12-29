@@ -318,14 +318,14 @@ func reviewedCopies(ctx context.Context, prefs config.Settings, db *repository.N
 		return PortableSync{}, err
 	}
 	copies, err := PreparePortableSync(ctx, prefs, db, check.Conflicts)
+	copies.incoming = check.incoming
+	copies.Skipped += check.Skipped
 	if err != nil {
 		return PortableSync{}, err
 	}
 	for _, conflict := range check.comparisons.pending {
 		copies.withheld[conflict.ID] = errors.New(conflict.Reason)
 	}
-	copies.incoming = check.incoming
-	copies.Skipped += check.Skipped
 	return copies, nil
 }
 
