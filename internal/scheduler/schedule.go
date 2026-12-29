@@ -25,6 +25,7 @@ const (
 // Status contains only timestamps, counters and fixed status labels.
 type Status struct {
 	Enabled     bool          `json:"enabled"`
+	NeedsRepair bool          `json:"needs_repair,omitempty"`
 	Paused      bool          `json:"paused"`
 	Every       time.Duration `json:"interval_ns"`
 	Next        time.Time     `json:"next"`
@@ -59,6 +60,9 @@ func (s Status) Summary() string {
 		}
 	}
 	out := "Background sync · " + state
+	if s.NeedsRepair {
+		out += "\nLaunchAgent stopped. Check the login session and run cairn schedule enable --every " + s.Every.String()
+	}
 	if !s.Last.IsZero() {
 		out += "\nLast run · " + s.Last.Local().Format(time.RFC3339) + " · " + s.Outcome
 		out += fmt.Sprintf("\n%d changed · %d copied · %d skipped · %d to review · %d unavailable",
@@ -127,6 +131,7 @@ func Prepare(dir, storage, action string, every time.Duration, now time.Time) (P
 			return Plan{}, errors.New("choose a whole number of minutes between 1m and 24h")
 		}
 		s.Enabled, s.Paused, s.Every, s.Next, s.Failures = true, false, every, now.Add(every), 0
+		s.NeedsRepair = false
 	case "pause", "resume":
 		if !s.Enabled {
 			return Plan{}, errors.New("enable background sync first")
@@ -138,6 +143,7 @@ func Prepare(dir, storage, action string, every time.Duration, now time.Time) (P
 		}
 	case disable:
 		s.Enabled, s.Paused, s.Next, s.Failures = false, false, time.Time{}, 0
+		s.NeedsRepair = false
 	case run, tick, "status":
 	default:
 		return Plan{}, errors.New("unknown schedule action")
@@ -172,7 +178,12 @@ func (p *Plan) Apply(
 	case "status":
 		return nil
 	case enable:
-		if err = register(ctx, true); err != nil {
+		err = register(ctx, true)
+		if errors.Is(err, errAgentInactive) {
+			p.next.Enabled, p.next.NeedsRepair, p.next.Next = false, true, time.Time{}
+			return errors.Join(err, p.save(ctx))
+		}
+		if err != nil {
 			return err
 		}
 	case disable:

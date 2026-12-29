@@ -27,6 +27,10 @@ const (
 	installTimeout = 20 * time.Second
 )
 
+var errAgentInactive = errors.New(
+	"cannot start the user LaunchAgent, check the login session and retry cairn schedule enable",
+)
+
 // Register changes the current user's native timer. Only an explicit enable
 // or disable calls this function. The timer never embeds database credentials.
 func Register(ctx context.Context, enabled bool) error {
@@ -207,6 +211,9 @@ func launchAgent(ctx context.Context, path string, enabled bool) error {
 		args = []string{"bootout", domain + "/" + label}
 	}
 	if exec.CommandContext(ctx, "launchctl", args...).Run() != nil {
+		if enabled {
+			return errAgentInactive
+		}
 		return errors.New("cannot change the user LaunchAgent, check the login session and retry")
 	}
 	return nil
