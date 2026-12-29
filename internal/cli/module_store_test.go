@@ -41,7 +41,8 @@ func TestModulesArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	items, err := cli.Modules(t.Context(), prefs, testStore)
-	if err != nil || len(items) != 1 || items[0].Memories != 2 || items[0].Archived != 1 {
+	if err != nil || len(items) != 1 || items[0].Memories != 2 || items[0].Archived != 1 ||
+		items[0].ActiveMemories() != 1 {
 		t.Fatal(items, err)
 	}
 }

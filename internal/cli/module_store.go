@@ -364,6 +364,11 @@ func (s *subscription) info() ModuleInfo {
 	return i
 }
 
+// ActiveMemories counts memories outside the archive, excluding expired and held notes.
+func (i ModuleInfo) ActiveMemories() int {
+	return i.Memories - i.Archived
+}
+
 // Summary reports effective availability, separately from actual provider delivery.
 func (i ModuleInfo) Summary() string {
 	if i.Writable {

@@ -17,7 +17,8 @@ import (
 
 func (m *Model) moduleMenu() []row {
 	item := m.modules.current
-	memoryHint := memoryCount(item.Memories - item.Archived)
+	memoryHint := memoryCount(item.ActiveMemories())
+	archiveHint := fmt.Sprintf("%d expired or held", item.Archived)
 	unavailable := item.Status == moduleDisabled || item.Status == moduleNeedsReview
 	recipients := cmp.Or(strings.Join(item.Providers, ", "), "Private")
 	if item.Writable {
@@ -29,6 +30,7 @@ func (m *Model) moduleMenu() []row {
 		}
 		if item.Status == moduleOffline {
 			memoryHint = fmt.Sprintf("Offline · %d in .cairn", item.Portable)
+			archiveHint = "Expired or held memories"
 		}
 	} else if unavailable {
 		recipients = item.Status
@@ -66,10 +68,6 @@ func (m *Model) moduleMenu() []row {
 		return nil
 	}})
 	if item.Writable {
-		archiveHint := "Expired or held memories"
-		if item.Status != moduleOffline {
-			archiveHint = fmt.Sprintf("%d expired or held", item.Archived)
-		}
 		rows = append(rows, row{label: importFiles, hint: "Review before adding", open: m.detect})
 		rows = append(
 			rows,

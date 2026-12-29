@@ -156,8 +156,7 @@ func (m *Model) overviewRows() []row {
 	total, offline := 0, items[0].Status == moduleOffline
 	for _, item := range items {
 		alias, label, _ := strings.Cut(item.Key, "/")
-		active := item.Memories - item.Archived
-		hint := memoryCount(active) + " · " + countLabel(item.SkillCount, "skill")
+		hint := memoryCount(item.ActiveMemories()) + " · " + countLabel(item.SkillCount, "skill")
 		switch {
 		case item.Writable:
 			label = "Local"
@@ -175,7 +174,7 @@ func (m *Model) overviewRows() []row {
 			hint = alias + " · " + hint
 		}
 		if item.Status != moduleDisabled {
-			total += active
+			total += item.ActiveMemories()
 		}
 		rows = append(rows, row{label: label, hint: hint, open: func() tea.Cmd { m.openModule(item); return nil }})
 	}
