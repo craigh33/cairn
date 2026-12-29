@@ -523,6 +523,55 @@ func TestProviderSyncInvalidSettings(t *testing.T) {
 	checkSyncProviders(t)
 }
 
+func TestSyncAfterSave(t *testing.T) {
+	home := privateHome(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Database = filepath.Join(home, "inspect.sqlite")
+	db, err := testStore(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	if err = cli.SyncAfterSave(t.Context(), cfg, db); err != nil {
+		t.Fatal("inspection database required publication", err)
+	}
+	write(t, home, ".cairn/settings.toml", "invalid")
+	if err = cli.SyncAfterSave(t.Context(), cfg, db); err != nil {
+		t.Fatal("inspection database depended on active sync settings", err)
+	}
+}
+
+func TestSyncAfterSaveMissingFile(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Current decision"))[0]
+	execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+	note := privateVersion(t, id)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := testStore(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	if err = os.Rename(filepath.Join(cfg.Root, note.Path), filepath.Join(home, "kept.md")); err != nil {
+		t.Fatal(err)
+	}
+	err = cli.SyncAfterSave(t.Context(), cfg, db, note)
+	if err == nil {
+		t.Fatal("published a missing file")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, note.Path) || !strings.Contains(msg, "source unavailable") ||
+		strings.Contains(msg, "move") || strings.Contains(msg, home) {
+		t.Fatal("expected the missing portable file", err)
+	}
+}
+
 func TestLocalSync(t *testing.T) {
 	home := privateHome(t)
 	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "pond", "Protect the pond"))[0]

@@ -22,6 +22,7 @@ import (
 type PortableSync struct {
 	Notes            []models.Memory
 	Changed, Skipped int
+	withheld         map[string]error
 
 	incoming   []models.Memory
 	root       string
@@ -55,7 +56,12 @@ func PreparePortableSync(
 	if err != nil && !os.IsNotExist(err) {
 		return PortableSync{}, errors.New("cannot inspect portable checkout")
 	}
-	p := PortableSync{root: root, directory: dir, plan: filesystem.NewPlan(root)}
+	p := PortableSync{
+		root:      root,
+		directory: dir,
+		plan:      filesystem.NewPlan(root),
+		withheld:  make(map[string]error),
+	}
 	if p.batch, err = dotfiles.NewNoteBatch(p.plan); err != nil {
 		return PortableSync{}, err
 	}
@@ -79,6 +85,7 @@ func PreparePortableSync(
 		changed, err := p.batch.Add(n, baseline)
 		if err != nil {
 			// An unsafe destination should not prevent independent copies.
+			p.withheld[n.ID] = err
 			continue
 		}
 		if changed {

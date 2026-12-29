@@ -328,7 +328,13 @@ func reviewedCopies(ctx context.Context, prefs config.Settings, db *repository.N
 	}
 	copies, err := PreparePortableSync(ctx, prefs, db, check.Conflicts, check.incoming...)
 	copies.Skipped += check.Skipped
-	return copies, err
+	if err != nil {
+		return PortableSync{}, err
+	}
+	for _, conflict := range check.comparisons.pending {
+		copies.withheld[conflict.ID] = errors.New(conflict.Reason)
+	}
+	return copies, nil
 }
 
 func (p *ProviderPlan) prepareHooks() error {
@@ -805,9 +811,20 @@ func publishMemories(ctx context.Context, prefs config.Settings, db *repository.
 }
 
 // SyncAfterSave updates portable copies immediately when the local user has opted in.
-func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes) error {
+// Pass saved memories to report an eligible copy withheld from the approved destinations.
+func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes, saved ...models.Memory) error {
 	prefs, err := config.ReadSettings("")
-	if err != nil || cfg != prefs.Config {
+	if err != nil {
+		// A separate inspection database does not publish to the active library.
+		if active, loadErr := config.Load(); loadErr == nil && cfg != active && len(saved) == 0 {
+			return ctx.Err()
+		}
+		return err
+	}
+	if cfg != prefs.Config {
+		if len(saved) > 0 {
+			return errors.New("sync settings changed, check the active library and database")
+		}
 		return ctx.Err()
 	}
 	access, prior, err := readAccess(prefs)
@@ -818,7 +835,21 @@ func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes)
 	if err != nil {
 		return err
 	}
-	return access.publish(ctx, prefs, db, &SyncReport{}, batch, prior)
+	if err = access.publish(ctx, prefs, db, &SyncReport{}, batch, prior); err != nil {
+		return err
+	}
+	for _, note := range saved {
+		if slices.ContainsFunc(batch.selected, func(s portableSelection) bool { return s.id == note.ID }) {
+			continue
+		}
+		if portableCandidate(note) && (access.Local || slices.ContainsFunc(access.Providers, func(tool string) bool {
+			return access.allows(tool, ModuleMemory{Note: note})
+		})) {
+			cause := cmp.Or(batch.withheld[note.ID], errors.New("check for conflicting edits"))
+			return fmt.Errorf("review %s: %w", note.Path, cause)
+		}
+	}
+	return nil
 }
 
 func (a *providerAccess) publish(
