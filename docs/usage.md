@@ -423,7 +423,9 @@ After reapproving the same project at the same path, open **Local → Branch han
 
 The `agent` commands exclude personal notes, subdirectory notes, restricted targets and detected secrets. Secret detection is best effort. These limits do not restrict other shell commands. Keep a trusted `cairn` on the agent’s PATH and grant permission to run it.
 
-To revoke Switch agent access for all agents in this checkout, run `cairn agent disconnect` there. This revokes project startup and capture approvals too. Stop machine-wide sync separately with `cairn sync --to none --apply`. Notes, handoffs, preferences and installed files remain. Remove the Cairn hook entry to stop client launches. Check for edits and shared users before deleting the skill under `.agents/skills/cairn/` or `.claude/skills/cairn/`. Deleting the skill alone leaves CLI access enabled.
+To revoke Switch agent access for all agents in this checkout, run `cairn agent disconnect` there. This revokes project access, startup and capture approvals across all earlier project labels for this checkout. Connecting again requires fresh approval. Review pending thread transfers and handoff changes again before applying them.
+
+Stop machine-wide sync separately with `cairn sync --to none --apply`. Notes, handoffs, preferences and installed files remain. Remove the Cairn hook entry to stop client launches. Check for edits and shared users before deleting the skill under `.agents/skills/cairn/` or `.claude/skills/cairn/`. Deleting the skill alone leaves CLI access enabled.
 
 ### Wrap up and resume
 

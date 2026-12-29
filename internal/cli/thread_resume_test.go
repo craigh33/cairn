@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -219,8 +221,56 @@ func TestTransferScope(t *testing.T) {
 	}
 }
 
+func TestTransferScopeDisconnect(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git stub")
+	}
+	home := privateHome(t)
+	thread, _ := resumeDiscussion(t, home)
+	ctx := t.Context()
+	selection := cli.ThreadResumeOptions{ID: thread.ID, To: "claude", Turns: []int{1, 4}, Anchor: 4, Question: "Next?"}
+	var out bytes.Buffer
+	execute(t, testStore, 0, "agent", "disconnect")
+	execute(t, testStore, 0, "setup", "claude:memory", "--project", "garden", "--apply")
+	plan, issue := cli.PrepareThreadResume(ctx, testStore, selection)
+	if issue != nil {
+		t.Fatal(issue)
+	}
+	generations, issue := filepath.Glob(
+		filepath.Join(home, ".local", "state", "cairn", "checkouts", "*.generation"),
+	)
+	if issue != nil || len(generations) != 1 {
+		t.Fatal("missing checkout generation", issue)
+	}
+	git, issue := exec.LookPath("git")
+	if issue != nil {
+		t.Fatal(issue)
+	}
+	bin := t.TempDir()
+	t.Setenv("PROBES", filepath.Join(bin, "probes"))
+	t.Setenv("GENERATION", generations[0])
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	const script = `#!/bin/sh
+case "$*" in
+  *symbolic-ref*)
+    printf x >> "$PROBES"
+    if [ "$(cat "$PROBES")" = xx ]; then
+      printf %s 82803252-a721-47d2-b857-60291f5a9df7 > "$GENERATION"
+    fi ;;
+esac
+exec "$REAL_GIT" "$@"
+`
+	if issue = os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); issue != nil {
+		t.Fatal(issue)
+	}
+	if issue = plan.Apply(ctx, testStore, &out); issue == nil || out.Len() != 0 {
+		t.Error("copied a discussion after disconnect")
+	}
+}
+
 func TestPrepareThreadResume(t *testing.T) {
-	for _, change := range []string{"branch", "commit", "checkout", "disconnect", "reconnect", "edited", "deleted", "canceled", "writer", "recipient", "storage"} {
+	for _, change := range []string{"branch", "commit", "checkout", "disconnect", "reconnect", "label", "edited", "deleted", "canceled", "writer", "recipient", "storage"} {
 		t.Run(change, func(t *testing.T) {
 			home := privateHome(t)
 			thread, db := resumeDiscussion(t, home)
@@ -244,6 +294,11 @@ func TestPrepareThreadResume(t *testing.T) {
 				t.Chdir(other)
 			case "disconnect":
 				runProject(t, 0, "agent", "disconnect")
+			case "label":
+				runProject(t, 0, "setup", "codex:startup", "--project", "orchard", "--apply")
+				runProject(t, 0, "agent", "disconnect")
+				approvedSource(t, "project", "bind", "garden")
+				runProject(t, 0, "settings", "set", "project", "garden="+repo)
 			case "reconnect":
 				runProject(t, 0, "agent", "disconnect")
 				runProject(t, 0, "setup", "codex:startup", "claude:memory", "--apply")

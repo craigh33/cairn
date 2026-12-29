@@ -32,20 +32,6 @@ func transferScope(ctx context.Context, tool string) (config.Config, threadScope
 	if err != nil {
 		return config.Config{}, threadScope{}, err
 	}
-	err = w.checkGrantContext(ctx, prefs)
-	if err != nil {
-		return config.Config{}, threadScope{}, err
-	}
-	// Reconnecting the same checkout creates a new grant with identical contents.
-	path := filepath.Join(prefs.PrivateDir, w.accessFile())
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return config.Config{}, threadScope{}, errors.New("cannot verify project access")
-	}
-	receipt, err := filesystem.FileID(path)
-	if err != nil {
-		return config.Config{}, threadScope{}, err
-	}
 	probe, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	head, err := gittransport.CurrentHead(probe, w.Repo)
@@ -56,6 +42,20 @@ func transferScope(ctx context.Context, tool string) (config.Config, threadScope
 		return config.Config{}, threadScope{}, errors.New(
 			"check out a local branch with a commit before continuing a discussion",
 		)
+	}
+	err = w.checkGrantContext(ctx, prefs)
+	if err != nil {
+		return config.Config{}, threadScope{}, err
+	}
+	// Replacing the receipt also invalidates reviews within one checkout generation.
+	path := filepath.Join(prefs.PrivateDir, w.accessFile())
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return config.Config{}, threadScope{}, errors.New("cannot verify project access")
+	}
+	receipt, err := filesystem.FileID(path)
+	if err != nil {
+		return config.Config{}, threadScope{}, err
 	}
 	scope.access = digestJSON([]any{scope.access, scope.checkout, receipt, info.ModTime().UnixNano(), head.Birth})
 	scope.head = head

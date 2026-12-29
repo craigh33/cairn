@@ -118,7 +118,7 @@ func (w Workspace) teamSuggestions(
 			return nil, fmt.Errorf("%s: %w", alias, err)
 		}
 		for _, s := range items {
-			s.marker = "team/" + digestJSON([]any{grant.access, root, s.Key}) + ".decision"
+			s.marker = "team/" + digestJSON([]any{grant.binding, root, s.Key}) + ".decision"
 			s.prior, _, err = choices.ReadLimit(s.marker, setupFileLimit)
 			if err != nil {
 				return nil, err

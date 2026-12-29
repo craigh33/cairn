@@ -136,6 +136,7 @@ func TestPreferenceListsKeepStartupApprovalsSeparateFromHooks(t *testing.T) {
 
 func TestDisconnect(t *testing.T) {
 	_, repo := switchHome(t)
+	runProject(t, 1, "agent", "disconnect")
 	approvedSource(t, "project", "bind", "orchard")
 	runProject(t, 0, "setup", "codex:startup", "--apply")
 	setup, err := cli.InspectProject(t.Context())
@@ -144,6 +145,63 @@ func TestDisconnect(t *testing.T) {
 	}
 	if err = setup.Disconnect(); err != nil || projectStatus(t).Granted {
 		t.Fatal("disconnect", err)
+	}
+}
+
+func TestDisconnectStorage(t *testing.T) {
+	for _, change := range []string{"library", "database"} {
+		t.Run(change, func(t *testing.T) {
+			home, repo := switchHome(t)
+			approvedSource(t, "project", "bind", "garden")
+			runProject(t, 0, "setup", "codex:startup", "--apply")
+			approvedSource(t, "project", "bind", "orchard")
+			if change == "library" {
+				write(t, home, "other/settings.toml", "version=1\nproviders=['codex']\n")
+				runProject(t, 0, "settings", "set", "root", filepath.Join(home, "other"))
+			} else {
+				t.Setenv("CAIRN_DATABASE", filepath.Join(home, "other.sqlite"))
+			}
+			runProject(t, 0, "agent", "disconnect")
+			if change == "library" {
+				runProject(t, 0, "settings", "set", "root", filepath.Join(home, ".cairn"))
+			} else {
+				t.Setenv("CAIRN_DATABASE", "")
+			}
+			approvedSource(t, "project", "bind", "garden")
+			runProject(t, 0, "settings", "set", "project", "garden="+repo)
+			requireGrantOff(t, repo)
+		})
+	}
+}
+
+func TestDisconnectLabels(t *testing.T) {
+	home, repo := switchHome(t)
+	other := filepath.Join(home, "other")
+	write(t, other, ".git/HEAD", "fixture")
+	t.Chdir(other)
+	runProject(t, 0, "setup", "codex:startup", "--project", "garden", "--apply")
+	t.Chdir(repo)
+	approvedSource(t, "project", "bind", "garden")
+	runProject(t, 0, "setup", "claude:startup", "codex:capture", "--apply")
+	runProject(t, 0, "setup", "codex:startup", "--project", "orchard", "--apply")
+	runProject(t, 0, "agent", "disconnect")
+	requireGrantOff(t, repo)
+	approvedSource(t, "project", "bind", "garden")
+	runProject(t, 0, "settings", "set", "project", "garden="+repo)
+	requireGrantOff(t, repo)
+	runProject(t, 0, "setup", "codex:memory", "--apply")
+	if setup := projectStatus(t); !setup.Access || setup.Agents[0].Startup || setup.Agents[1].Startup {
+		t.Fatal("reconnected with old startup approvals")
+	}
+	approvedSource(t, "project", "bind", "orchard")
+	requireGrantOff(t, repo)
+	runProject(t, 0, "agent", "disconnect")
+	approvedSource(t, "project", "bind", "garden")
+	requireGrantOff(t, repo)
+	t.Chdir(other)
+	runProject(t, 0, "settings", "set", "project", "garden="+other)
+	if !projectStatus(t).Access {
+		t.Fatal("disconnected another checkout")
 	}
 }
 

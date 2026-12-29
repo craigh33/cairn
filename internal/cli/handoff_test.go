@@ -197,6 +197,29 @@ func TestHandoffReview(t *testing.T) {
 	runProject(t, 0, "agent", "clear-handoff", renewed.Review)
 }
 
+func TestHandoffReviewLabels(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	approvedSource(t, "project", "bind", "garden")
+	runProject(t, 0, "setup", "codex:startup", "--apply")
+	view, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "setup", "codex:startup", "--project", "orchard", "--apply")
+	runProject(t, 0, "agent", "disconnect")
+	approvedSource(t, "project", "bind", "garden")
+	runProject(t, 0, "settings", "set", "project", "garden="+repo)
+	runProject(t, 1, "agent", "wrap-up", view.Review, "Stale edit")
+	runProject(t, 0, "setup", "codex:startup", "--apply")
+	runProject(t, 1, "agent", "wrap-up", view.Review, "Stale edit")
+	current, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || current.Key() != view.Key() {
+		t.Fatal("lost branch handoff", err)
+	}
+	runProject(t, 0, "agent", "wrap-up", current.Review, "Fresh edit")
+}
+
 func TestHandoffTarget(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX Git stub")
@@ -314,6 +337,53 @@ exec "$REAL_GIT" "$@"
 	t.Setenv("CHECK", "slow")
 	write(t, bin, "probes", "")
 	runProject(t, 0, "agent", "clear-handoff", saved.Review)
+}
+
+func TestHandoffTargetDisconnect(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX Git stub")
+	}
+	home, _ := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	runProject(t, 0, "agent", "disconnect")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	generations, err := filepath.Glob(filepath.Join(home, ".local", "state", "cairn", "checkouts", "*.generation"))
+	if err != nil || len(generations) != 1 {
+		t.Fatal("missing checkout generation", err)
+	}
+	ctx := t.Context()
+	view, err := cli.ReadHandoff(ctx, switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	t.Setenv("PROBES", filepath.Join(bin, "probes"))
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("GENERATION", generations[0])
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	const script = `#!/bin/sh
+case "$*" in
+  *symbolic-ref*)
+    printf x >> "$PROBES"
+    if [ "$(cat "$PROBES")" = xxx ]; then
+      printf %s 96032968-7473-40ac-8672-3c521389f48b > "$GENERATION"
+    fi ;;
+esac
+exec "$REAL_GIT" "$@"
+`
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 1, "agent", "wrap-up", view.Review, "Stale step")
+	runProject(t, 0, "switch", "codex", "--on-start", "--apply")
+	if after, readErr := cli.ReadHandoff(ctx, switchStore); readErr != nil || after.Revision != view.Revision {
+		t.Fatal("changed handoff after disconnect", readErr)
+	}
 }
 
 func TestHandoffTree(t *testing.T) {
