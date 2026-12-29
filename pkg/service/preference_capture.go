@@ -68,7 +68,7 @@ func safeSuggestion(text string) bool {
 	const interaction = `(?:session|conversation|chat|request|response|prompt|run|task)`
 	const task = `(?:time|once|one|branch|change|release|week|month|commit|file|build|sprint|` + interaction + `|` + numbered + `)`
 	const temporary = `(?:this|next) ` + task + `|current ` + task + ` only` +
-		`|(?:for|in|during|on|throughout) (?:the )?current (?:` + interaction + `|` + numbered + `)` +
+		`|(?:for|in|within|during|on|throughout) (?:the )?current (?:` + interaction + `|` + numbered + `)` +
 		`|` + numbered + `(?: ?# ?| )[0-9]+` +
 		`|for now|for the time being|just once|as a one[- ]off|one[- ]time (?:exception|request)` +
 		`|today|tomorrow|temporarily|until|instead|except`
@@ -76,9 +76,11 @@ func safeSuggestion(text string) bool {
 	const rule = `(?:(?:project|personal|standing) )?(?:preference|memory|rule|instruction)`
 	const asRule = `as (?:(?:a|my) )?` + rule
 	const verb = `(?:save|store|record|retain|persist|keep|remember|memori[sz]e)`
-	const target = `(?:this|that|these|it|any of|anything|the above|my prompt|(?:to|in) (?:your )?memory|` + asRule + `)\b` +
-		`|(?:a|my) ` + rule + `(?:$|[.,:]| (?:about|for|of|from|that)\b)`
-	const optOut = negative + ` (?:remember\b|add (?:this|that|it) (?:to (?:your )?memory|` + asRule + `)\b|` +
+	const destination = `(?:to|in|into) (?:your )?memory`
+	const target = `(?:this|that|these|it|any of|the above|my prompt|my ` + rule + `|` + destination + `|` + asRule + `)\b` +
+		`|a ` + rule + `(?:$|[.,:]| (?:about|for|of|from|that|in|to|into)\b)` +
+		`|anything(?:$|[.,:]| (?:about|from|here|` + destination + `|` + asRule + `)\b)`
+	const optOut = negative + ` (?:remember\b|add (?:this|that|it) (?:` + destination + `|` + asRule + `)\b|` +
 		verb + `(?: (?:or|and) ` + verb + `)?(?: (?:` + target + `)|[.]?$))`
 	const mixed = `(?:and|but|yet|however,?) (?:always|` + negative + `)`
 	const otherScope = `(?:another|other|all|every) (?:(?:my|our) )?(?:repos?|repositories|repository|projects?|codebases?)`
