@@ -719,6 +719,8 @@ cairn memory list --database ./restored.sqlite --project demo
 
 Without `--project`, list, search and backup select personal notes. Use `cairn memory show ID` for the current revision. [Restore](architecture/storage.md#transfer-and-recovery) validates the whole batch before writing. Restoring into a separate SQLite file leaves the active library’s agent approvals intact. A note backup contains no skills or settings.
 
+If the database records a local deletion for a note in the backup, Cairn rejects the whole restore. Inspect the backup in a new database with `cairn memory restore --driver sqlite --database ./review.sqlite ./demo-backup`, then run `cairn memory list --driver sqlite --database ./review.sqlite --project demo`.
+
 ## Preferences that travel with you
 
 `~/.cairn/settings.toml` contains the schema version, theme, ordered provider list and optional `claude_topics` setting. Older settings import topics when Claude is in the provider list. An explicit import choice is independent of project access.
