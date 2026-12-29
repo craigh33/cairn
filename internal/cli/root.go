@@ -84,7 +84,7 @@ Usage: cairn [--help | --version]
        cairn memory update --revision N ID TEXT
        cairn memory delete --revision N ID
        cairn memory retire ID [--revision N] [--clear-history] [--approve CODE] [--json]
-       cairn memory backup [--project NAME] NEW_DIRECTORY
+       cairn memory backup [--project NAME [--directory PATH]] NEW_DIRECTORY
        cairn memory restore DIRECTORY
        cairn memory pull [--root PATH] ID
        cairn memory push [--root PATH] [--dry-run] ID
