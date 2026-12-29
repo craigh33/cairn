@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+
 	"github.com/craigh33/cairn/db/migrations"
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
@@ -194,6 +197,76 @@ func TestMemoryRestore(t *testing.T) {
 			if got := startWithStore(t, "codex", open); got != "{}" {
 				t.Fatal("delivered a deleted note", got)
 			}
+		}
+	})
+}
+
+func TestMemoryRestoreInspection(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(execute(t, testStore, 0, "memory", "add", "For inspection"))[0]
+	backup := filepath.Join(home, "backup")
+	execute(t, testStore, 0, "memory", "backup", backup)
+	for _, broken := range []string{"settings.toml", "memory-sync.json"} {
+		t.Run(broken, func(t *testing.T) {
+			next := privateHome(t)
+			execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+			prefs, err := config.ReadSettings("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := prefs.PrivateDir
+			if broken == "settings.toml" {
+				dir = prefs.Config.Root
+			}
+			write(t, dir, broken, "invalid")
+			execute(t, testStore, 1, "memory", "restore", backup)
+			t.Chdir(next)
+			alias, err := filepath.Rel(next, prefs.Config.Database)
+			if err != nil {
+				t.Fatal(err)
+			}
+			execute(t, testStore, 1, "memory", "restore", "--database", alias, backup)
+			execute(t, testStore, 0, "memory", "restore", "--database", "inspect.sqlite", backup)
+			execute(t, testStore, 0, "memory", "show", "--database", "inspect.sqlite", id)
+			execute(t, testStore, 1, "memory", "show", id)
+		})
+	}
+}
+
+func TestMemoryRestoreRetirements(t *testing.T) {
+	home := privateHome(t)
+	id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Retired elsewhere"))[0]
+	approvedSource(t, "memory", "retire", id)
+	backup := filepath.Join(home, "backup")
+	execute(t, testStore, 0, "memory", "backup", backup)
+	historyDrivers(t, func(t *testing.T, next string) {
+		execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+		args := []string{"memory", "restore"}
+		if os.Getenv("CAIRN_DRIVER") == "postgres" {
+			conn, err := sql.Open("pgx", os.Getenv("CAIRN_DATABASE"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			var schema string
+			if err = conn.QueryRowContext(t.Context(), "SELECT current_schema()").Scan(&schema); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := pgx.ParseConfig(os.Getenv("CAIRN_TEST_POSTGRES"))
+			if err != nil {
+				t.Fatal("invalid test connection")
+			}
+			cfg.RuntimeParams["search_path"] = schema
+			alias := stdlib.RegisterConnConfig(cfg)
+			defer stdlib.UnregisterConnConfig(alias)
+			args = append(args, "--database", alias)
+		}
+		execute(t, testStore, 0, append(args, backup)...)
+		var manifest models.Manifest
+		raw, err := os.ReadFile(filepath.Join(next, ".cairn", "cairn.json"))
+		if err != nil || json.Unmarshal(raw, &manifest) != nil || len(manifest.Retired) != 1 ||
+			manifest.Retired[0].ID != id {
+			t.Fatal("missing retirement in approved library", err)
 		}
 	})
 }

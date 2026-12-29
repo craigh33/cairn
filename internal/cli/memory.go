@@ -225,20 +225,20 @@ func (o *options) single(ctx context.Context, command string, svc service.Memori
 }
 
 func (o *options) restore(ctx context.Context, db *repository.Notes, out io.Writer) error {
-	prefs, err := config.ReadSettings("")
+	prefs, err := deliverySettings(o.cfg)
 	if err != nil {
 		return err
 	}
-	access, _, err := readAccess(prefs)
-	if err != nil {
-		return err
+	var access providerAccess
+	if prefs.PrivateDir != "" {
+		access, _, err = readAccess(prefs)
 	}
 	active := prefs.Config == o.cfg
-	if !active && access.File != "" {
+	if !active && access.Store != "" {
 		active, err = access.coversStore(ctx, prefs.Config, o.cfg, db)
-		if err != nil {
-			return err
-		}
+	}
+	if err != nil {
+		return err
 	}
 	if active {
 		lock, lockErr := filesystem.Lock(ctx, prefs.PrivateDir, "refresh.lock")
@@ -264,15 +264,20 @@ func (o *options) restore(ctx context.Context, db *repository.Notes, out io.Writ
 	if !active || len(markers) == 0 {
 		return o.message(out, "restored")
 	}
+	stored, err := db.Retirements(ctx)
+	if err != nil {
+		return fmt.Errorf("restored locally, retry cairn sync: %w", err)
+	}
 	retired := make(map[string]repository.Retirement, len(markers))
 	for _, marker := range markers {
-		retired[marker.ID] = repository.Retirement{Marker: marker}
+		retired[marker.ID] = stored[marker.ID]
 	}
 	manifest, _, readErr := dotfiles.Load(filesystem.NewPlan(o.cfg.Root))
 	if readErr != nil {
 		return fmt.Errorf("restored locally, retry cairn sync: %w", readErr)
 	}
-	if err = reconcileRetirements(ctx, prefs, db, manifest, retired); err != nil {
+	approved := access.Local || len(access.Providers) > 0
+	if err = reconcileRetirements(ctx, prefs, db, manifest, retired, approved); err != nil {
 		return fmt.Errorf("restored locally, retry cairn sync: %w", err)
 	}
 	return o.message(out, "restored")

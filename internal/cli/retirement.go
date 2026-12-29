@@ -333,11 +333,17 @@ func reconcileRetirements(
 	db *repository.Notes,
 	manifest models.Manifest,
 	retired map[string]repository.Retirement,
+	publishMissing bool,
 ) error {
 	if len(retired) == 0 {
 		return ctx.Err()
 	}
 	replay := map[string]bool{}
+	if publishMissing {
+		for id := range retired {
+			replay[id] = true
+		}
+	}
 	for _, m := range manifest.Retired {
 		current := retired[m.ID].Marker
 		replay[m.ID] = current.Revision != m.Revision || !slices.Equal(current.Fingerprints, m.Fingerprints)
