@@ -372,18 +372,23 @@ func TestExpiryPlanShared(t *testing.T) {
 				return
 			}
 			approvedSource(t, next...)
-			for range 2 {
-				if r := runRefresh(t); len(r.Conflicts) != 0 {
-					t.Fatal("conflict after approval")
-				}
-				n := privateVersion(t, id)
-				if !reflect.DeepEqual(n.Expiry, incoming.Expiry) || n.Revision != incoming.Revision ||
-					!n.Updated.Equal(incoming.Updated) ||
-					!strings.Contains(startWithStore(t, "codex", unavailable), n.Content) {
-					t.Fatal("approved revision not delivered")
-				}
-			}
+			checkSharedExpiry(t, incoming)
 		})
+	}
+}
+
+func checkSharedExpiry(t *testing.T, incoming models.Memory) {
+	t.Helper()
+	for range 2 {
+		if r := runRefresh(t); len(r.Conflicts) != 0 {
+			t.Fatal("conflict after approval")
+		}
+		n := privateVersion(t, incoming.ID)
+		if !reflect.DeepEqual(n.Expiry, incoming.Expiry) || n.Revision != incoming.Revision ||
+			!n.Updated.Equal(incoming.Updated) ||
+			!strings.Contains(startWithStore(t, "codex", unavailable), n.Content) {
+			t.Fatal("approved revision not delivered")
+		}
 	}
 }
 
