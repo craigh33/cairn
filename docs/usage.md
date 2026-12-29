@@ -23,7 +23,7 @@ brew install craigh33/cairn/cairn-rc
 
 1. On a new machine, [restore your trusted library](#restore-on-another-machine) first. Run `cairn` from any directory. With a saved provider list, [refresh starts immediately](#automatic-memory-sync).
 2. If prompted, check the suggested providers. **Space** toggles each one. Press **c** to limit the highlighted agent before connecting. Leave all unchecked for a standalone library. **Enter** previews the supported directions. With no agents selected, it starts a standalone library.
-3. Review [automatic sync to providers](#sync-to-your-providers). Choose **Apply** to connect, **Private** to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
+3. Review [automatic sync to providers](#sync-to-your-providers). Choose **Apply** to connect, **Private** (or press **p**) to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
 4. Leave the project blank for personal notes. **Settings → Project** sets a project for new memories and file imports. You can browse all projects from Overview.
 
 Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. **Esc** returns one step or cancels a preview. On confirmation screens, scroll with **↑ ↓**, choose with **← →** and press **Enter**. **Cancel** starts selected. **?** shows help and **q** quits.
