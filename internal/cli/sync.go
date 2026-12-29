@@ -354,14 +354,7 @@ func (r *refresh) claude(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defaults := make(map[string]map[string]bool)
-	for root, live := range prior {
-		key := filesystem.PortablePathKey(root)
-		if defaults[key] == nil {
-			defaults[key] = make(map[string]bool)
-		}
-		defaults[key][root] = live
-	}
+	defaults := defaultClaudeRoots(prior)
 	sources := func(dir string) map[string]bool {
 		if strings.HasPrefix(topicProject(configDir, dir), customClaudeProject) {
 			return prior
@@ -403,6 +396,20 @@ func (r *refresh) claude(ctx context.Context) error {
 }
 
 const customClaudeProject = "claude-custom-"
+
+// Default project roots only need to check prior spellings of the same path.
+// Custom roots can point at another project's directory under a different path.
+func defaultClaudeRoots(prior map[string]bool) map[string]map[string]bool {
+	defaults := make(map[string]map[string]bool)
+	for root, live := range prior {
+		key := filesystem.PortablePathKey(root)
+		if defaults[key] == nil {
+			defaults[key] = make(map[string]bool)
+		}
+		defaults[key][root] = live
+	}
+	return defaults
+}
 
 // Use a prior spelling for identity only. Read the selected directory and
 // keep separate entries on filesystems that distinguish the two names.
