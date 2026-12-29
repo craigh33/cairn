@@ -223,6 +223,35 @@ func TestSourceAuthorCommands(t *testing.T) {
 	runProject(t, 1, args...)
 }
 
+func TestAuthorBundle(t *testing.T) {
+	home, _ := switchHome(t)
+	projectSkill(t, home, "exports", "review", "")
+	dir := filepath.Join(home, "exports", "review")
+	args := []string{"source", "init", filepath.Join(home, "team"), "--module", "migration", "--json", "--bundle"}
+	want := runProject(t, 0, append(args, dir)...)
+	t.Chdir(filepath.Dir(dir))
+	for _, path := range []string{"review", "review/", dir + "/"} {
+		if got := runProject(t, 0, append(args, path)...); got != want {
+			t.Fatalf("different preview for %q: %s", path, got)
+		}
+	}
+	t.Run("link", func(t *testing.T) {
+		projectSkill(t, home, "exports/real", "review", "")
+		if err := os.Mkdir("real/leaf", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("real/leaf", "via"); err != nil {
+			t.Skip(err)
+		}
+		runProject(t, 1, append(args, "via/../review/")...)
+	})
+	t.Chdir(dir)
+	runProject(t, 1, append(args, "")...)
+	if got := runProject(t, 0, append(args, ".")...); got != want {
+		t.Fatalf("different preview for current directory: %s", got)
+	}
+}
+
 func TestPublish(t *testing.T) {
 	home, _ := switchHome(t)
 	dir := filepath.Join(home, "source")
