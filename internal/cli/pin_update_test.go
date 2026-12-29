@@ -91,6 +91,44 @@ func TestPinUpdate(t *testing.T) {
 	execute(t, testStore, 1, append(add, before)...)
 }
 
+func TestPinUpdateRollback(t *testing.T) {
+	repo, first := pinnedCatalogue(t, "Initial guidance")
+	author := filepath.Dir(repo)
+	var pins []string
+	for _, text := range []string{"Updated guidance", "Final guidance"} {
+		file := noteFile(t, author, "one.md", text)
+		approvedSource(t, "source", "init", repo, "--module", "rules", "--file", "shared="+file)
+		sourceGit(t, repo, "commit", "-am", text)
+		pins = append(pins, sourceGit(t, repo, "rev-parse", "HEAD"))
+	}
+	privateHome(t)
+	execute(t, testStore, 0, "sync", "--to", "claude", "--apply")
+	add := []string{"source", "add", repo, "--as", "team", "--module", "rules", "--ref"}
+	approvedSource(t, append(add, first, "--to", "claude")...)
+	approvedSource(t, append(add, pins[0])...)
+	const key = "team/rules"
+	approvedSource(t, "module", "rollback", key)
+	execute(t, testStore, 1, append(add, pins[1])...)
+	runRefresh(t)
+	list := execute(t, testStore, 0, "module", "list", "--json")
+	if !strings.Contains(list, first) || !strings.Contains(list, pins[0]) {
+		t.Error("missing actual or configured revision", list)
+	}
+	review := execute(t, testStore, 0, "module", "resume", key)
+	if !strings.Contains(review, pins[0]) || !strings.Contains(sourceSession(t), "Initial guidance") {
+		t.Error(review)
+	}
+	approvedSource(t, "module", "resume", key)
+	runRefresh(t)
+	if got := sourceSession(t); !strings.Contains(got, "Updated guidance") {
+		t.Fatal(got)
+	}
+	approvedSource(t, append(add, pins[1])...)
+	if got := sourceSession(t); !strings.Contains(got, "Final guidance") {
+		t.Fatal(got)
+	}
+}
+
 func TestPinUpdateRetry(t *testing.T) {
 	repo, _ := pinnedCatalogue(t, "Original")
 	extra := noteFile(t, filepath.Dir(repo), "extra.md", "Before")

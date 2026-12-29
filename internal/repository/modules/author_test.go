@@ -86,6 +86,55 @@ func TestPublication(t *testing.T) {
 	}
 }
 
+func TestPublicationRemove(t *testing.T) {
+	t.Parallel()
+	source, err := modules.Check(t.Context(), fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		files int
+	}{{"single", 1}, {"nested", 2}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			skill := source.Modules[1].Entries[1]
+			if tc.files == 1 {
+				skill.Files = []models.File{
+					{
+						Path: "SKILL.md",
+						Data: []byte(
+							"---\nname: check-migrations\ndescription: Check the proposed migration.\n---\nCheck it.\n",
+						),
+					},
+				}
+			}
+			p := modules.Publication{Dir: t.TempDir(), ID: "review", Entries: []models.Artifact{skill}}
+			remove := modules.Publication{Dir: p.Dir, ID: p.ID, Remove: []string{skill.ID}}
+			publish(t, p)
+			publish(t, remove)
+			publish(t, p)
+			got, err := modules.Check(t.Context(), p.Dir)
+			if err != nil || len(got.Modules) != 1 || len(got.Modules[0].Entries) != 1 ||
+				len(got.Modules[0].Entries[0].Files) != tc.files {
+				t.Fatal("incomplete skill", got, err)
+			}
+			publish(t, remove)
+			name := filepath.Join(p.Dir, "modules/review", skill.Path, "personal.md")
+			if err = os.WriteFile(name, []byte("private"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if draft, issue := p.Prepare(t.Context()); issue == nil {
+				draft.Close()
+				t.Fatal("accepted an occupied destination")
+			}
+			if data, readErr := os.ReadFile(name); readErr != nil || string(data) != "private" {
+				t.Fatal("changed a personal file", readErr)
+			}
+		})
+	}
+}
+
 func TestPublicationRevisions(t *testing.T) {
 	t.Parallel()
 	dir := fixture(t)

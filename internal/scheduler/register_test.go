@@ -2,11 +2,14 @@ package scheduler_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/craigh33/cairn/internal/scheduler"
 )
@@ -51,9 +54,9 @@ func homebrew(t *testing.T, name string) timer {
 	const agent = `#!/bin/sh
 echo "$1" >> "$HOME/calls"
 case "$1" in
-  print) test ! -s "$HOME/stopped" ;;
+  print) test ! -f "$HOME/unknown" || exit 1; test ! -s "$HOME/stopped" || exit 113 ;;
   bootout) test ! -f "$HOME/busy" || exit 1; echo yes > "$HOME/stopped" ;;
-  bootstrap) : > "$HOME/stopped" ;;
+  bootstrap) test ! -f "$HOME/reject" || exit 1; : > "$HOME/stopped" ;;
 esac
 `
 	for _, command := range []string{"launchctl", "systemctl"} {
@@ -91,7 +94,21 @@ func (s timer) run(t *testing.T, path, action, wantError string) {
 
 func TestRegister(t *testing.T) {
 	t.Parallel()
-	if action := os.Getenv("CAIRN_TEST_TIMER"); action != "" && os.Getenv("HOME") == os.Getenv("PATH") {
+	action := os.Getenv("CAIRN_TEST_TIMER")
+	if os.Getenv("HOME") != os.Getenv("PATH") {
+		action = ""
+	}
+	if action == "repair" {
+		p, err := scheduler.Prepare(os.Getenv("HOME"), "local", "enable", time.Hour, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = p.Apply(t.Context(), scheduler.Register, nil, time.Now); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if action != "" {
 		if action == "disable-after-upgrade" {
 			if err := os.Remove("cairn"); err != nil {
 				t.Fatal(err)
@@ -113,7 +130,7 @@ func TestRegister(t *testing.T) {
 	}
 	s.run(t, s.linked, "enable", "")
 	log, err := os.ReadFile(filepath.Join(s.home, "calls"))
-	if err != nil || runtime.GOOS == "darwin" && string(log) != "print\nbootout\nprint\nbootstrap\nprint\n" {
+	if err != nil || runtime.GOOS == "darwin" && string(log) != "print\nbootout\nbootstrap\nprint\n" {
 		t.Fatal("expected just one reload", string(log), err)
 	}
 }
@@ -162,8 +179,77 @@ func TestRegisterRetry(t *testing.T) {
 	}
 	s.run(t, s.linked, "enable", "")
 	log, err := os.ReadFile(filepath.Join(s.home, "calls"))
-	if err != nil || string(log) != "print\nbootout\nprint\nbootout\nprint\nbootstrap\n" {
+	if err != nil || string(log) != "print\nbootout\nprint\nbootout\nbootstrap\n" {
 		t.Fatal("retry did not start the replacement", string(log), err)
+	}
+}
+
+func TestRegisterRestart(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" {
+		t.Skip("LaunchAgents are macOS only")
+	}
+	s := homebrew(t, "cairn")
+	now := time.Now()
+	p, err := scheduler.Prepare(s.home, "local", "enable", time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.Apply(t.Context(), func(context.Context, bool) error { return nil }, nil, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	reject := filepath.Join(s.home, "reject")
+	if err = os.WriteFile(reject, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.run(t, s.linked, "repair", "cairn schedule enable --every 1h0m0s")
+	p, err = scheduler.Prepare(s.home, "local", "status", 0, now)
+	if err != nil || p.Status().Enabled || !p.Status().Next.IsZero() ||
+		!strings.Contains(p.Summary(), "schedule enable --every 1h0m0s") {
+		t.Fatal(p.Status(), err)
+	}
+	if _, err = scheduler.Prepare(s.home, "local", "resume", 0, now); err == nil {
+		t.Fatal("resumed an unloaded job")
+	}
+	if err = os.Remove(reject); err != nil {
+		t.Fatal(err)
+	}
+	s.run(t, s.linked, "repair", "")
+	p, err = scheduler.Prepare(s.home, "local", "status", 0, now)
+	if err != nil || !p.Status().Enabled || p.Status().Next.IsZero() || p.Status().Every != time.Hour ||
+		strings.Contains(p.Summary(), "schedule enable") {
+		t.Fatal(p.Status(), err)
+	}
+	log, err := os.ReadFile(filepath.Join(s.home, "calls"))
+	if err != nil || string(log) != "print\nbootout\nbootstrap\nprint\nbootstrap\n" {
+		t.Fatal("failed to restart", string(log), err)
+	}
+}
+
+func TestRegisterStatus(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" {
+		t.Skip("LaunchAgents are macOS only")
+	}
+	s := homebrew(t, "cairn")
+	s.run(t, s.linked, "repair", "")
+	before, err := scheduler.Prepare(s.home, "local", "status", 0, time.Now())
+	if err != nil || !before.Status().Enabled {
+		t.Fatal(before.Status(), err)
+	}
+	for _, file := range []string{"unknown", "reject"} {
+		if err = os.WriteFile(filepath.Join(s.home, file), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.run(t, s.linked, "repair", "LaunchAgent")
+	after, err := scheduler.Prepare(s.home, "local", "status", 0, time.Now())
+	if err != nil || after.Status() != before.Status() {
+		t.Fatal("changed the schedule after an inconclusive status check", after.Status(), err)
+	}
+	log, err := os.ReadFile(filepath.Join(s.home, "calls"))
+	if err != nil || !bytes.HasSuffix(log, []byte("bootstrap\nprint\n")) {
+		t.Fatal("attempted to replace an unverified job", string(log), err)
 	}
 }
 

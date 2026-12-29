@@ -15,6 +15,8 @@ func TestRunHelp(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, stderr.String())
 	}
 	for _, line := range []string{
+		"cairn module correct KEY --text TEXT [--approve CODE]",
+		"cairn module copy|keep|accept|exclude|include KEY [--approve CODE]",
 		"cairn team accept KEY --from FOLDER [--to PROVIDER] [--approve CODE]",
 		"cairn team keep KEY --from FOLDER [--approve CODE]",
 	} {
