@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
 )
 
 const (
@@ -49,21 +50,22 @@ func agentName(tool string) string {
 }
 
 func (m *Model) openAgents() tea.Cmd {
-	prefs, open := m.prefs, m.open
+	open, tool := m.open, m.agents.current.Tool
 	return m.run("Checking agent access", false, func(ctx context.Context) result {
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			return result{err: err}
+		}
 		agents, err := cli.AgentInventory(ctx, prefs, open)
+		receivers, filters, enabled := cli.SyncSettings(prefs)
 		return result{err: err, apply: func(ui *Model) {
-			ui.goTo(agentsPage)
-			ui.agents = agentState{all: agents}
-		}}
-	})
-}
-
-func (m *Model) refreshAgent() tea.Cmd {
-	prefs, open, tool := m.prefs, m.open, m.agents.current.Tool
-	return m.run("Checking agent access", false, func(ctx context.Context) result {
-		agents, err := cli.AgentInventory(ctx, prefs, open)
-		return result{err: err, apply: func(ui *Model) {
+			ui.prefs = prefs
+			ui.receivers, ui.savedFilters, ui.syncEnabled = receivers, filters, enabled
+			if ui.page != agentsPage && ui.page != agentPage {
+				ui.goTo(agentsPage)
+				ui.agents = agentState{all: agents}
+				return
+			}
 			ui.agents.all = agents
 			for _, item := range agents {
 				if item.Tool == tool {
