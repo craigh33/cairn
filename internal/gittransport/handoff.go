@@ -159,7 +159,7 @@ func (b *worktreeBudget) digest(ctx context.Context, dir string) (string, error)
 	}
 	records := index + others
 	for count := 0; records != ""; count++ {
-		if ctx.Err() != nil || b.bytes <= 0 {
+		if ctx.Err() != nil {
 			return "", errWorktree
 		}
 		var record string
@@ -191,8 +191,9 @@ func (b *worktreeBudget) entry(
 		}
 		return state, nil
 	}
-	data, exists, err := plan.ReadLimit(name, b.bytes)
-	if err != nil {
+	// ReadLimit treats zero as unlimited. Probe for one byte at the boundary.
+	data, exists, err := plan.ReadLimit(name, max(1, b.bytes))
+	if err != nil || int64(len(data)) > b.bytes {
 		return "", errWorktree
 	}
 	var mode os.FileMode

@@ -217,6 +217,33 @@ func TestWorktreeSubmodulePath(t *testing.T) {
 	}
 }
 
+func TestWorktreeByteLimit(t *testing.T) {
+	t.Parallel()
+	dir := checkout(t)
+	for _, name := range []string{"data", "deleted", "empty"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, dir, "add", "data", "deleted")
+	git(t, dir, "update-index", "--add", "--cacheinfo", "160000", git(t, dir, "rev-parse", "HEAD"), "deps")
+	if err := os.Remove(filepath.Join(dir, "deleted")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(filepath.Join(dir, "data"), 16<<20); err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := gittransport.Worktree(t.Context(), dir); err != nil || hash == "" {
+		t.Fatal("unavailable at the exact byte limit", err)
+	}
+	if err := os.Truncate(filepath.Join(dir, "empty"), 1); err != nil {
+		t.Fatal(err)
+	}
+	if hash, err := gittransport.Worktree(t.Context(), dir); err == nil || hash != "" {
+		t.Fatal("accepted a byte over the limit")
+	}
+}
+
 func TestWorktreeSubmoduleLimits(t *testing.T) {
 	t.Parallel()
 	dir := checkout(t)
