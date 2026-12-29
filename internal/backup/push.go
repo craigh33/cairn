@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path"
 	"path/filepath"
 	"strings"
@@ -69,19 +70,6 @@ func (g *checkout) plan(ctx context.Context, inventory Inventory) (Push, map[str
 	if err := inventory.validate(); err != nil {
 		return Push{}, nil, err
 	}
-	unrelated := make(map[string]string)
-	for name, fingerprint := range g.files {
-		if !g.owned[name] {
-			unrelated[name] = fingerprint
-		}
-	}
-	claimed, err := ownership(manifest, unrelated)
-	if err != nil {
-		return Push{}, nil, err
-	}
-	if len(claimed) > 0 {
-		return Push{}, nil, errors.New("backup would include an unrelated file, review the working branch")
-	}
 	proposed := make(map[string]string, len(inventory.Files))
 	modes := map[bool]string{false: plainFile, true: executableFile}
 	for _, f := range inventory.Files {
@@ -91,11 +79,27 @@ func (g *checkout) plan(ctx context.Context, inventory Inventory) (Push, map[str
 		}
 		proposed[f.Path] = modes[f.Executable] + "," + strings.TrimSpace(string(hash))
 	}
-	push, err := g.preview(inventory, manifest, proposed)
+	// Check the resulting tree, including paths that have no manifest entry.
+	tree := maps.Clone(proposed)
+	for name, fingerprint := range g.files {
+		if !g.owned[name] {
+			tree[name] = fingerprint
+		}
+	}
+	owned, err := g.ownedFiles(ctx, manifest, tree, nil)
+	if err != nil {
+		return Push{}, nil, err
+	}
+	for name := range owned {
+		if proposed[name] == "" {
+			return Push{}, nil, errors.New("backup would include an unrelated file, review the working branch")
+		}
+	}
+	push, err := g.preview(inventory, proposed, owned)
 	return push, proposed, err
 }
 
-func (g *checkout) preview(inventory Inventory, manifest []byte, proposed map[string]string) (Push, error) {
+func (g *checkout) preview(inventory Inventory, proposed map[string]string, owned map[string]bool) (Push, error) {
 	changes, err := service.CompareBackup(g.files, proposed, g.owned)
 	if err != nil {
 		return Push{}, err
@@ -110,6 +114,9 @@ func (g *checkout) preview(inventory Inventory, manifest []byte, proposed map[st
 		}
 	}
 	if g.reviewPush {
+		if len(owned) != len(proposed) {
+			return Push{}, errors.New("review includes files outside the backup manifest")
+		}
 		remaining := g.remaining
 		for _, f := range inventory.Files {
 			if !g.checked[proposed[f.Path]+":"+f.Path] {
@@ -118,10 +125,6 @@ func (g *checkout) preview(inventory Inventory, manifest []byte, proposed map[st
 		}
 		if remaining < 0 || g.commits == maxReviewCommits && !changes.Empty() {
 			return Push{}, errors.New("update would exceed review limits, start a new branch from the current base")
-		}
-		owned, checkErr := ownership(manifest, proposed)
-		if checkErr != nil || len(owned) != len(proposed) {
-			return Push{}, errors.New("review includes files outside the backup manifest")
 		}
 		p.Diff = &diff
 		reviewed = append(reviewed, diff)
@@ -289,7 +292,7 @@ func (g *checkout) inventory(ctx context.Context) (Inventory, config.Preferences
 		if !g.owned[name] {
 			continue
 		}
-		data, readErr := g.blob(ctx, name)
+		data, readErr := g.blob(ctx, fingerprint)
 		size += len(data)
 		if readErr != nil || size > gittransport.MaxTransfer {
 			return Inventory{}, config.Preferences{}, errors.New("cannot restore backup within file limits")
@@ -310,6 +313,6 @@ func (g *checkout) inventory(ctx context.Context) (Inventory, config.Preferences
 	if err != nil {
 		return Inventory{}, config.Preferences{}, err
 	}
-	clean, err := Build(ctx, prefs, Selection{All: true}, nil)
+	clean, err := Build(ctx, prefs, Selection{All: true, Sync: g.sync}, nil)
 	return clean, prefs.Portable, err
 }

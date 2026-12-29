@@ -82,8 +82,8 @@ func (c PreferenceCopies) read(plan *filesystem.Plan) (PreferenceCopies, []byte,
 	if err != nil || !exists {
 		return c, nil, err
 	}
-	file, ok := decodePreferences(raw)
-	if !ok || file.Project != c.Project || file.Check() != nil {
+	file, ok := DecodePreferences(raw, c.Project)
+	if !ok {
 		return PreferenceCopies{}, nil, errors.New(
 			"invalid or mismatched portable preferences, review the project file",
 		)
@@ -91,17 +91,19 @@ func (c PreferenceCopies) read(plan *filesystem.Plan) (PreferenceCopies, []byte,
 	return file, raw, nil
 }
 
+// DecodePreferences verifies a project file before backup or local use.
 // TOML keys are case sensitive. Struct decoding alone would accept both text
 // and TEXT, silently discarding a value when the file is rewritten.
-func decodePreferences(raw []byte) (PreferenceCopies, bool) {
+func DecodePreferences(raw []byte, expected string) (PreferenceCopies, bool) {
 	var fields map[string]any
 	var c PreferenceCopies
-	if toml.Unmarshal(raw, &fields) != nil || len(fields) != 3 || fields["version"] != int64(1) {
+	if len(raw) > preferenceLimit || toml.Unmarshal(raw, &fields) != nil || len(fields) != 3 ||
+		fields["version"] != int64(1) {
 		return c, false
 	}
 	project, projectOK := fields["project"].(string)
 	rules, rulesOK := fields["rules"].([]any)
-	if !projectOK || !rulesOK || len(rules) > maxCopies {
+	if !projectOK || project != expected || !rulesOK || len(rules) > maxCopies {
 		return c, false
 	}
 	c = PreferenceCopies{Version: 1, Project: project, Rules: make([]service.PortablePreference, 0, len(rules))}
@@ -119,7 +121,7 @@ func decodePreferences(raw []byte) (PreferenceCopies, bool) {
 		}
 		c.Rules = append(c.Rules, service.PortablePreference{Source: source, Text: text, CorrectedBy: corrected})
 	}
-	return c, true
+	return c, c.Check() == nil
 }
 
 // Check validates the entire collection before rendering any rule.
@@ -140,14 +142,23 @@ func (c PreferenceCopies) Check() error {
 	return nil
 }
 
-// Stage checks the complete collection before replacing the reviewed version.
-func (c PreferenceCopies) Stage(plan *filesystem.Plan, original []byte) error {
+// File renders only the validated portable fields, excluding comments and local state.
+func (c PreferenceCopies) File() (models.File, error) {
 	if err := c.Check(); err != nil {
-		return err
+		return models.File{}, err
 	}
 	data, err := toml.Marshal(c)
 	if err != nil || len(data) > preferenceLimit {
-		return errors.New("cannot encode portable preferences")
+		return models.File{}, errors.New("cannot encode portable preferences")
 	}
-	return plan.Add(models.File{Path: c.Path(), Data: data}, original)
+	return models.File{Path: c.Path(), Data: data}, nil
+}
+
+// Stage checks the complete collection before replacing the reviewed version.
+func (c PreferenceCopies) Stage(plan *filesystem.Plan, original []byte) error {
+	file, err := c.File()
+	if err != nil {
+		return err
+	}
+	return plan.Add(file, original)
 }
