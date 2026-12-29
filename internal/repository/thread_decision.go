@@ -9,6 +9,21 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+// CheckThreadDecision rejects turns whose project memory already exists or was removed.
+func (s *Notes) CheckThreadDecision(ctx context.Context, id string) error {
+	const query = `SELECT EXISTS (SELECT 1 FROM cairn_notes WHERE id=$1
+		UNION ALL SELECT 1 FROM cairn_retirements WHERE id=$1
+		UNION ALL ` + deletionHistory + `)`
+	var used bool
+	if err := s.DB.QueryRowContext(ctx, query, id).Scan(&used); err != nil {
+		return failure(ctx)
+	}
+	if used {
+		return errors.New("this turn was already promoted, choose another turn")
+	}
+	return nil
+}
+
 // SaveThreadDecision creates a separate note only while the approved source
 // turn is still visible. A concurrent deletion or redaction invalidates review.
 func (s *Notes) SaveThreadDecision(ctx context.Context, thread models.Thread, position int, note models.Memory) error {
@@ -41,6 +56,9 @@ func (s *Notes) SaveThreadDecision(ctx context.Context, thread models.Thread, po
 		if checkWrite(result) != nil {
 			return errThreadConflict
 		}
-		return saveOne(ctx, tx, service.Change{Memory: note}, "")
+		if err = saveOne(ctx, tx, service.Change{Memory: note}, ""); err != nil {
+			return err
+		}
+		return checkDeletion(ctx, tx, note.ID, 0)
 	})
 }
