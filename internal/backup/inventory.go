@@ -75,7 +75,8 @@ func Build(ctx context.Context, prefs config.Settings, choice Selection, extra [
 	if raw == nil && choice.All {
 		return Inventory{}, errors.New("initialise a library before selecting all portable files")
 	}
-	selected, err := out.selectEntries(ctx, root, m.Entries, choice)
+	paths := entryPaths(m.Entries, nil)
+	selected, err := out.selectEntries(ctx, root, m.Entries, paths, choice)
 	if err != nil {
 		return Inventory{}, err
 	}
@@ -105,7 +106,7 @@ func Build(ctx context.Context, prefs config.Settings, choice Selection, extra [
 	if err = m.Validate(); err != nil {
 		return Inventory{}, err
 	}
-	if err = out.selectPreferences(ctx, plan, prefs, choice); err != nil {
+	if err = out.selectPreferences(ctx, plan, prefs, paths, choice); err != nil {
 		return Inventory{}, err
 	}
 	data, err := json.MarshalIndent(m, "", "  ")
@@ -139,13 +140,13 @@ func (out *Inventory) selectEntries(
 	ctx context.Context,
 	root string,
 	entries []models.Entry,
+	paths map[string]int,
 	s Selection,
 ) ([]models.Entry, error) {
 	wanted := make(map[string]bool)
 	for _, id := range s.Entries {
 		wanted[id] = true
 	}
-	paths := entryPaths(entries, nil)
 	selected := make([]models.Entry, 0, len(entries))
 	all := s.All || s.Local
 	for _, entry := range entries {
@@ -275,6 +276,7 @@ func (out *Inventory) selectPreferences(
 	ctx context.Context,
 	plan *filesystem.Plan,
 	prefs config.Settings,
+	paths map[string]int,
 	choice Selection,
 ) error {
 	if choice.All || choice.Settings {
@@ -296,7 +298,8 @@ func (out *Inventory) selectPreferences(
 			return err
 		}
 		project := path.Base(dir)
-		if !models.ValidName(project) || !plan.Exists((dotfiles.PreferenceCopies{Project: project}).Path()) {
+		name := (dotfiles.PreferenceCopies{Project: project}).Path()
+		if !models.ValidName(project) || paths[strings.ToLower(name)] > 0 || !plan.Exists(name) {
 			continue
 		}
 		copies, _, readErr := dotfiles.ReadPreferences(plan, project)

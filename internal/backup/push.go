@@ -86,7 +86,7 @@ func (g *checkout) plan(ctx context.Context, inventory Inventory) (Push, map[str
 			tree[name] = fingerprint
 		}
 	}
-	owned, err := g.ownedFiles(ctx, manifest, tree)
+	owned, err := g.ownedFiles(ctx, manifest, tree, nil)
 	if err != nil {
 		return Push{}, nil, err
 	}

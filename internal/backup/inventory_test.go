@@ -135,6 +135,50 @@ func TestExportPreferences(t *testing.T) {
 	}
 }
 
+func TestExportPreferencePath(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const name = "projects/garden/preferences.toml"
+	const manifest = `{"version":1,"entries":[{
+		"id":"plan","kind":"note","scope":{"project":"garden"},"source":{"tool":"cairn","format":"markdown"},
+		"path":"projects/garden/preferences.toml","revision":1,"updated":"2026-12-12T00:00:00Z"
+	}]}`
+	if err := os.MkdirAll(filepath.Join(root, "projects/garden"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "cairn.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, name), []byte("Ordinary note"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prefs := config.Settings{Config: config.Config{Root: root}}
+	ctx := t.Context()
+	files, err := backup.Build(ctx, prefs, backup.Selection{All: true}, nil)
+	if err != nil || len(files.Files) != 2 || files.Files[0].Path != name ||
+		string(files.Files[0].Data) != "Ordinary note" {
+		t.Fatal(files, err)
+	}
+	b := remote(t, true)
+	p, err := backup.Preview(ctx, b, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = backup.Publish(ctx, b, files, p.Approval, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	restored, tip, err := backup.Restore(ctx, b, b.Branch)
+	if err != nil || restored.Digest() != files.Digest() {
+		t.Fatal("changed the manifest note during restore", err)
+	}
+	if p, err = backup.Preview(ctx, b, restored); err != nil || !p.Empty() {
+		t.Fatal("changed the manifest note on repeat backup", p, err)
+	}
+	if next, pushErr := backup.Publish(ctx, b, restored, p.Approval, false, nil); pushErr != nil || next != tip {
+		t.Fatal("duplicated the restored backup", pushErr)
+	}
+}
+
 func TestExportInvalidPreferences(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

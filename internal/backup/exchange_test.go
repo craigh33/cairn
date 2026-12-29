@@ -96,7 +96,6 @@ func TestOpenExchangePreferences(t *testing.T) {
 	if _, err = backup.Publish(ctx, b, files, preview.Approval, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	b.Review = false
 	x, err := backup.OpenExchange(ctx, b, true)
 	if err != nil {
 		t.Fatal(err)
@@ -114,6 +113,16 @@ func TestOpenExchangePreferences(t *testing.T) {
 	}
 	if got := git(t, b.Remote, "show", b.Branch+":"+b.Folder+"/"+name); got != data {
 		t.Fatal("removed backed-up preference", got)
+	}
+	dir := filepath.Dir(b.Remote)
+	git(t, dir, "fetch", b.Remote, b.Branch)
+	git(t, dir, "read-tree", "FETCH_HEAD")
+	git(t, dir, "rm", "--cached", ".tmux.conf")
+	tree := git(t, dir, "write-tree")
+	commit := git(t, dir, "commit-tree", tree, "-p", "FETCH_HEAD", "-m", "unrelated deletion")
+	git(t, dir, "push", b.Remote, commit+":refs/heads/"+b.Branch)
+	if _, err = backup.OpenExchange(ctx, b, true); err == nil || !strings.Contains(err.Error(), "unrelated files") {
+		t.Fatal("expected rejection of unrelated changes", err)
 	}
 }
 
