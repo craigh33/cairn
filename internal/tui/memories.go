@@ -112,7 +112,6 @@ func (m *Model) editor(existing bool) tea.Cmd {
 			label = "Private correction"
 		}
 	}
-	m.page, m.back, m.prompt = edit, notes, label
 	m.area = textarea.New()
 	m.area.Prompt = "  "
 	m.area.MaxHeight = 0
@@ -123,6 +122,14 @@ func (m *Model) editor(existing bool) tea.Cmd {
 	}
 	m.resize()
 	m.area.SetValue(note.Content)
+	if m.area.Value() != note.Content {
+		m.status = "Use cairn memory update to preserve formatting"
+		if strings.Contains(note.ID, "/") {
+			m.status = "Use cairn module correct to preserve formatting"
+		}
+		return nil
+	}
+	m.page, m.back, m.prompt = edit, notes, label
 	m.submit = func(value string) tea.Cmd {
 		if strings.TrimSpace(value) == "" {
 			m.status = "Write a note before saving"

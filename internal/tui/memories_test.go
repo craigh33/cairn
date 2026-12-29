@@ -396,3 +396,23 @@ func TestMemorySources(t *testing.T) {
 	s.show("Private + .cairn")
 	s.show("Module team/onboarding")
 }
+
+func TestEditorTabs(t *testing.T) {
+	s, home := fresh(t)
+	const recipe = "build:\n\tgo build ./...\n"
+	fixture(t, home, ".claude/projects/garden/memory/build.md", recipe)
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("build:")
+	s.press('e')
+	s.show("Use cairn memory update to preserve formatting")
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyEnter)
+	s.show("Use cairn memory update to preserve formatting")
+	notes, err := importStore(t).ListAll(t.Context())
+	if err != nil || len(notes) != 1 || notes[0].Content != recipe || notes[0].Revision != 1 {
+		t.Fatal("editing changed the original recipe", err)
+	}
+}
