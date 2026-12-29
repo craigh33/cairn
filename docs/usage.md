@@ -696,6 +696,8 @@ Choose **Restore Git backup** and select **Working branch** or **Base branch**. 
 2. [Restore your dotfiles](#restore-on-another-machine) and connect the matching project in **Switch agent**. Press **v** → **o** on Overview. Choose a copy with **Enter** and confirm with **y**. It returns as a private suggestion.
 3. Press **r** to choose agents with startup enabled. Future edits stay local. To remove a portable copy, press **d** in **Portable preferences**. Local rules, other checkouts and Git history remain.
 
+[Full exports and one-way Git backups](backup.md) include these inactive copies. Two-way Git sync skips them.
+
 For scripts, preview `cairn preferences export ID REVISION`. Use `cairn preferences portable` to find a key for `cairn preferences restore KEY` or `cairn preferences revoke KEY`. Repeat each change with `--approve CODE` after review.
 
 ## Connect an optional Obsidian folder

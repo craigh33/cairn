@@ -75,7 +75,7 @@ func (g *checkout) plan(ctx context.Context, inventory Inventory) (Push, map[str
 			unrelated[name] = fingerprint
 		}
 	}
-	claimed, err := ownership(manifest, unrelated)
+	claimed, err := ownership(manifest, unrelated, map[string]string{})
 	if err != nil {
 		return Push{}, nil, err
 	}
@@ -91,11 +91,16 @@ func (g *checkout) plan(ctx context.Context, inventory Inventory) (Push, map[str
 		}
 		proposed[f.Path] = modes[f.Executable] + "," + strings.TrimSpace(string(hash))
 	}
-	push, err := g.preview(inventory, manifest, proposed)
+	push, err := g.preview(ctx, inventory, manifest, proposed)
 	return push, proposed, err
 }
 
-func (g *checkout) preview(inventory Inventory, manifest []byte, proposed map[string]string) (Push, error) {
+func (g *checkout) preview(
+	ctx context.Context,
+	inventory Inventory,
+	manifest []byte,
+	proposed map[string]string,
+) (Push, error) {
 	changes, err := service.CompareBackup(g.files, proposed, g.owned)
 	if err != nil {
 		return Push{}, err
@@ -119,7 +124,7 @@ func (g *checkout) preview(inventory Inventory, manifest []byte, proposed map[st
 		if remaining < 0 || g.commits == maxReviewCommits && !changes.Empty() {
 			return Push{}, errors.New("update would exceed review limits, start a new branch from the current base")
 		}
-		owned, checkErr := ownership(manifest, proposed)
+		owned, checkErr := g.ownedFiles(ctx, manifest, proposed)
 		if checkErr != nil || len(owned) != len(proposed) {
 			return Push{}, errors.New("review includes files outside the backup manifest")
 		}
@@ -289,7 +294,7 @@ func (g *checkout) inventory(ctx context.Context) (Inventory, config.Preferences
 		if !g.owned[name] {
 			continue
 		}
-		data, readErr := g.blob(ctx, name)
+		data, readErr := g.blob(ctx, fingerprint)
 		size += len(data)
 		if readErr != nil || size > gittransport.MaxTransfer {
 			return Inventory{}, config.Preferences{}, errors.New("cannot restore backup within file limits")
@@ -310,6 +315,6 @@ func (g *checkout) inventory(ctx context.Context) (Inventory, config.Preferences
 	if err != nil {
 		return Inventory{}, config.Preferences{}, err
 	}
-	clean, err := Build(ctx, prefs, Selection{All: true}, nil)
+	clean, err := Build(ctx, prefs, Selection{All: true, Sync: g.sync}, nil)
 	return clean, prefs.Portable, err
 }

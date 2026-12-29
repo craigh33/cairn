@@ -78,6 +78,45 @@ func TestExchange(t *testing.T) {
 	}
 }
 
+func TestOpenExchangePreferences(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	b := remote(t, true)
+	const name = "projects/garden/preferences.toml"
+	const data = "version=1\nproject='garden'\n[[rules]]\nsource='codex'\ntext='Check formatting'"
+	files := backup.Inventory{Files: []models.File{
+		{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)},
+		{Path: name, Data: []byte(data)},
+	}}
+	b.Review = true
+	preview, err := backup.Preview(ctx, b, files)
+	if err != nil || preview.Diff == nil || len(preview.Diff.Added) != 2 {
+		t.Fatal(preview, err)
+	}
+	if _, err = backup.Publish(ctx, b, files, preview.Approval, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	b.Review = false
+	x, err := backup.OpenExchange(ctx, b, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	if len(x.Remote.Files) != 1 || x.Remote.Files[0].Path != "cairn.json" {
+		t.Fatal("received project preferences", x.Remote)
+	}
+	files.Files[1] = models.File{Path: "settings.toml", Data: []byte("version=1\n")}
+	if _, err = x.Stage(ctx, files); err != nil {
+		t.Fatal(err)
+	}
+	if err = x.Send(ctx, ctx.Err); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, b.Remote, "show", b.Branch+":"+b.Folder+"/"+name); got != data {
+		t.Fatal("removed backed-up preference", got)
+	}
+}
+
 func TestIncludes(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX stand-in SSH client")

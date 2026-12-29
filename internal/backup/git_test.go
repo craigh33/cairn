@@ -244,6 +244,29 @@ func TestReadTree(t *testing.T) {
 	}
 }
 
+func TestOwnedFiles(t *testing.T) {
+	t.Parallel()
+	b := remote(t, true)
+	dir := filepath.Dir(b.Remote)
+	manifest := models.File{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}
+	name := filepath.Join(dir, b.Folder, "projects", "garden", "preferences.toml")
+	if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, b.Folder, manifest.Path), manifest.Data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("unrelated = true"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "add", b.Folder)
+	git(t, dir, "commit", "-m", "unrelated project file")
+	git(t, dir, "push", b.Remote, "HEAD:refs/heads/working")
+	if _, err := backup.Preview(t.Context(), b, backup.Inventory{Files: []models.File{manifest}}); err == nil {
+		t.Fatal("offered to delete an unrelated project file")
+	}
+}
+
 func TestReviewFiles(t *testing.T) {
 	t.Parallel()
 	for _, change := range []string{"added", "removed"} {

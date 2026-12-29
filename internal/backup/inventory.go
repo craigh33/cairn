@@ -27,9 +27,12 @@ import (
 
 const manifestName = "cairn.json"
 
+// OmittedPreferences explains how to include project copies in a separate backup.
+const OmittedPreferences = "Project preference copies are excluded. Use cairn config export DIR --all to back them up."
+
 // Selection never includes private rows implicitly, including when All is set.
 type Selection struct {
-	All, Local, Settings, References       bool
+	All, Local, Settings, References, Sync bool
 	Entries, Modules, Private, Corrections []string
 	Pin, Share                             bool
 	Accepted                               map[string]string
@@ -102,10 +105,8 @@ func Build(ctx context.Context, prefs config.Settings, choice Selection, extra [
 	if err = m.Validate(); err != nil {
 		return Inventory{}, err
 	}
-	if choice.All || choice.Settings {
-		if err = out.settings(plan, prefs); err != nil {
-			return Inventory{}, err
-		}
+	if err = out.selectPreferences(ctx, plan, prefs, choice); err != nil {
+		return Inventory{}, err
 	}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
@@ -263,6 +264,48 @@ func acceptedRef(alias string, modules []models.ModuleSelection, accepted map[st
 		ref = commit
 	}
 	return ref, nil
+}
+
+func (out *Inventory) selectPreferences(
+	ctx context.Context,
+	plan *filesystem.Plan,
+	prefs config.Settings,
+	choice Selection,
+) error {
+	if choice.All || choice.Settings {
+		if err := out.settings(plan, prefs); err != nil {
+			return err
+		}
+	}
+	if !choice.All || choice.Sync {
+		out.Disclosure = strings.TrimSpace(out.Disclosure + " " + OmittedPreferences)
+		return nil
+	}
+
+	dirs, err := plan.Directories("projects")
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		project := path.Base(dir)
+		if !models.ValidName(project) || !plan.Exists((dotfiles.PreferenceCopies{Project: project}).Path()) {
+			continue
+		}
+		copies, _, readErr := dotfiles.ReadPreferences(plan, project)
+		if readErr != nil {
+			return readErr
+		}
+		file, encodeErr := copies.File()
+		if encodeErr != nil {
+			return encodeErr
+		}
+		out.Files = append(out.Files, file)
+		out.Disclosure = "Anyone with access to this backup can read exported project preferences. Restored copies stay inactive until reviewed."
+	}
+	return nil
 }
 
 func (out *Inventory) settings(plan *filesystem.Plan, prefs config.Settings) error {

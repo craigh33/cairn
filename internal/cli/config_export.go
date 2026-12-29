@@ -355,8 +355,13 @@ func configCommand(open OpenStore) *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&choice.All, "all", false, "include all portable files, settings and module references")
-	f.BoolVar(&choice.Settings, "settings", false, "include validated portable preferences")
+	f.BoolVar(
+		&choice.All,
+		"all",
+		false,
+		"include all portable entries, exported project preferences, settings and module references",
+	)
+	f.BoolVar(&choice.Settings, "settings", false, "include validated portable settings")
 	f.BoolVar(&choice.References, "references", false, "include all module references")
 	f.BoolVar(&choice.Pin, "pin", false, "pin selected references to their locally accepted commits")
 	f.BoolVar(&choice.Share, "pin-for-sharing", false, "export only explicitly selected, accepted module pins")
