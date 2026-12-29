@@ -39,6 +39,8 @@ type ModuleVersion struct {
 
 // ModuleState keeps local edits, pending decisions and one rollback point private.
 type ModuleState struct {
+	// PendingCommit retains the origin of proposals kept across rollback.
+	PendingCommit   string                 `json:"pending_commit,omitempty"`
 	HistoryRef      string                 `json:"history_ref,omitempty"`
 	Kept            map[string]ModuleEntry `json:"kept,omitempty"`
 	Current         ModuleVersion          `json:"current"`
@@ -170,6 +172,7 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 		return
 	}
 	s.Removed = false
+	s.PendingCommit = ""
 	old := s.Current
 	approved := maps.Clone(old.Entries)
 	pending := make(map[string]ModuleEntry)
@@ -356,8 +359,15 @@ func (s *ModuleState) Resolve(id string, incoming bool) error {
 	} else {
 		delete(s.Kept, id)
 	}
+	s.acceptRevision(id, incoming, known, prior, changed)
+	return nil
+}
+
+func (s *ModuleState) acceptRevision(id string, incoming, known bool, prior, changed ModuleEntry) {
 	prev := s.Current
 	s.Current.Entries = maps.Clone(prev.Entries)
+	s.Current.ReviewAfterRepair = maps.Clone(prev.ReviewAfterRepair)
+	delete(s.Current.ReviewAfterRepair, id)
 	s.Previous = &prev
 	if changed.Kind == "" {
 		if incoming {
@@ -366,6 +376,11 @@ func (s *ModuleState) Resolve(id string, incoming bool) error {
 	} else if incoming || known && SamePortablePolicy(prior.Entry, changed.Entry) {
 		s.Current.Entries[id] = changed
 	}
+	if s.PendingCommit != "" && s.PendingCommit != prev.Commit && !reflect.DeepEqual(prev.Entries, s.Current.Entries) {
+		s.Current.LocalSnapshot = true
+	}
 	delete(s.Pending, id)
-	return nil
+	if len(s.Pending) == 0 {
+		s.PendingCommit = ""
+	}
 }

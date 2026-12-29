@@ -235,3 +235,73 @@ func TestRefreshModulesPendingChecksum(t *testing.T) {
 		t.Fatal("reviewed revision unavailable after repair")
 	}
 }
+
+func TestRefreshModulesRollbackPending(t *testing.T) {
+	repo, first := pinnedCatalogue(t, "Initial guidance")
+	author := filepath.Dir(repo)
+	privateHome(t)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	approvedSource(t, "source", "add", repo, "--as", "team", "--module", "rules", "--to", "codex")
+	file := noteFile(t, author, "one.md", "Updated guidance")
+	extra := noteFile(t, author, "extra.md", "Pending guidance")
+	approvedSource(t, "source", "init", repo, "--module", "rules", "--file", "shared="+file, "--file", "extra="+extra)
+	sourceGit(t, repo, "add", ".")
+	sourceGit(t, repo, "commit", "-m", "update")
+	if r := runRefresh(t); r.ModuleReview != 1 {
+		t.Fatal(r)
+	}
+	const key = "team/rules"
+	approvedSource(t, "module", "rollback", key)
+	approvedSource(t, "module", "accept", key+"/extra")
+	if out := runProject(t, 0, "module", "list", "--json"); strings.Contains(out, `"commit":"`+first+`"`) {
+		t.Error("mixed snapshot claimed the original commit", out)
+	}
+	if out := runProject(t, 0, "module", "list"); !strings.Contains(out, "Automatic compatible memory updates") {
+		t.Error("missing revision policy", out)
+	}
+	approvedSource(t, "module", "review-revisions", key)
+	approvedSource(t, "module", "rollback", key)
+	if out := runProject(t, 0, "module", "list", "--json"); !strings.Contains(out, `"commit":"`+first+`"`) {
+		t.Fatal("genuine rollback lost the original commit", out)
+	}
+	runProject(t, 0, "config", "export", t.TempDir(), "--pin-for-sharing", "--module", key, "--apply")
+}
+
+func TestRefreshModulesRollbackRepair(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	first := noteFile(t, home, "one.md", "First")
+	second := noteFile(t, home, "two.md", "Second")
+	publish := []string{
+		"source",
+		"init",
+		dir,
+		"--module",
+		"tools",
+		"--file",
+		"first=" + first,
+		"--file",
+		"second=" + second,
+	}
+	approvedSource(t, publish...)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "tools", "--to", "codex", "--review-revisions")
+	write(t, home, "one.md", "First update")
+	write(t, home, "two.md", "Second update")
+	approvedSource(t, publish...)
+	runRefresh(t)
+	const path = "modules/tools/memories/one.md"
+	write(t, dir, path, "Unpublished")
+	runRefresh(t)
+	approvedSource(t, "module", "accept", "team/tools/second")
+	write(t, dir, path, "First update")
+	runRefresh(t)
+	approvedSource(t, "module", "rollback", "team/tools")
+	if list := runProject(t, 0, "module", "list"); !strings.Contains(list, "1 pending") {
+		t.Error("overlapping pending decisions", list)
+	}
+	approvedSource(t, "module", "accept", "team/tools/first")
+	if got := startWithStore(t, "codex", unavailable); !strings.Contains(got, "First update") {
+		t.Fatal("accepted revision still withheld", got)
+	}
+}

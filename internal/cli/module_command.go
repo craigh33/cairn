@@ -171,7 +171,8 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 // commit has advanced. Rolling it back cannot claim that commit for export.
 func (s *subscription) rollbackSnapshot() service.ModuleVersion {
 	previous := *s.State.Previous
-	if previous.Commit == s.State.Current.Commit && !reflect.DeepEqual(previous.Entries, s.State.Current.Entries) {
+	if !s.State.Current.LocalSnapshot && previous.Commit == s.State.Current.Commit &&
+		!reflect.DeepEqual(previous.Entries, s.State.Current.Entries) {
 		previous.LocalSnapshot = true
 	}
 	return previous
@@ -458,6 +459,9 @@ func (c ModuleChange) update(s *subscription) error {
 	case reviewRevisions, autoUpdate:
 		s.State.ReviewRevisions = c.Action == reviewRevisions
 	case rollbackModule:
+		if len(s.State.Pending) > 0 && s.State.PendingCommit == "" {
+			s.State.PendingCommit = s.State.Current.Commit
+		}
 		s.State.Current = s.rollbackSnapshot()
 		s.State.Previous = nil
 		if s.State.Removed {

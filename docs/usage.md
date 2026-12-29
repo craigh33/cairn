@@ -244,6 +244,8 @@ Each command previews a separate change. Repeat it with the displayed `--approve
 
 By default, Cairn accepts compatible memory updates automatically. Choose **Review each memory revision** before **Review selection**, or add `--review-revisions` to both preview and approval with `source add` or `source review --fetch`. This choice stays on this machine. Changed memories remain searchable at the last accepted revision and are withheld from new sessions until you review them in **Source & updates**. Other approved memories continue to sync.
 
+After upgrading, run `cairn sync` once with the private database available. Older offline copies lack module review information, so offline startup skips module memories until Cairn has checked them. Local memories remain available.
+
 If a catalogue check fails while a revision awaits review, the memory stays withheld. Run `cairn module list` to see entries awaiting repair. After the author repairs the source, sync and review the revision again.
 
 Change the policy for one module in **Source & updates** or preview `cairn module review-revisions team/style` or `cairn module auto-update team/style` and repeat with `--approve CODE`. Returning to automatic updates leaves existing changes pending. Skill approvals are separate.

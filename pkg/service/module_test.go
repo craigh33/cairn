@@ -104,11 +104,14 @@ func TestModuleStateResolve(t *testing.T) {
 	if len(state.Pending) != 1 || state.Current.Entries["note"].Content != "text" {
 		t.Fatal("rewind bypassed review")
 	}
+	// Rolling back another acceptance can restore the repair marker
+	// alongside the valid proposal that is still awaiting review.
+	state.Current.ReviewAfterRepair = map[string]bool{"note": true}
 	if err := state.Resolve("note", true); err != nil {
 		t.Fatal(err)
 	}
-	if state.MemoryPending("note") {
-		t.Fatal("accepted repair still withheld")
+	if state.MemoryPending("note") || !state.Previous.ReviewAfterRepair["note"] {
+		t.Fatal("approval must clear the repair marker only on the current revision")
 	}
 	next.Scope.Project, next.Revision = "another", 3
 	update.Entries["note"] = next

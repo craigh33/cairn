@@ -290,6 +290,7 @@ func stageModuleGrant(plan *filesystem.Plan, path string, grant moduleGrant) err
 // ModuleInfo describes the writable library or a subscription without exposing paths or note content.
 type ModuleInfo struct {
 	Ref             string                 `json:"-"`
+	LocalSnapshot   bool                   `json:"local_snapshot,omitempty"`
 	CanRollback     bool                   `json:"-"`
 	PendingBase     map[string]models.Kind `json:"-"`
 	Writable        bool                   `json:"writable,omitempty"`
@@ -339,7 +340,8 @@ func (s *subscription) info() ModuleInfo {
 	i.ReviewRevisions = s.State.ReviewRevisions
 	i.Ref = s.Plugin.Ref
 	i.CanRollback = s.State.Previous != nil
-	if !s.State.Current.LocalSnapshot {
+	i.LocalSnapshot = s.State.Current.LocalSnapshot
+	if !i.LocalSnapshot {
 		i.Commit = s.State.Current.Commit
 	}
 	i.Removed = s.State.Removed
@@ -356,7 +358,7 @@ func (s *subscription) info() ModuleInfo {
 		switch v.Kind {
 		case models.Note:
 			i.Memories++
-			if s.State.Current.ReviewAfterRepair[id] {
+			if _, pending := s.State.Pending[id]; !pending && s.State.Current.ReviewAfterRepair[id] {
 				i.AwaitingRepair = append(i.AwaitingRepair, id)
 			}
 		case models.Bundle:
@@ -375,6 +377,12 @@ func (s *subscription) info() ModuleInfo {
 		slices.Sort(i.Pending)
 	}
 	return i
+}
+
+// HasMemoryRevision reports whether a commit or local rollback supplies memories
+// whose revision policy can be reviewed.
+func (i ModuleInfo) HasMemoryRevision() bool {
+	return i.Memories > 0 && (i.Commit != "" || i.LocalSnapshot)
 }
 
 // Summary reports effective availability, separately from actual provider delivery.
@@ -417,7 +425,7 @@ func (i ModuleInfo) Summary() string {
 	if len(i.Excluded) > 0 {
 		text += fmt.Sprintf(" · %d excluded", len(i.Excluded))
 	}
-	if i.Commit != "" && i.Memories > 0 {
+	if i.HasMemoryRevision() {
 		if i.ReviewRevisions {
 			return text + " · Review each memory revision"
 		}

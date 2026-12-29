@@ -142,7 +142,9 @@ func deliveryModules(ctx context.Context, prefs config.Settings, db *repository.
 	var result []ModuleMemory
 	if db == nil {
 		a, _, readErr := readAccess(prefs)
-		if readErr != nil {
+		// Old offline grants can contain notes awaiting source repair. Only
+		// a publication checked against the database can restore delivery.
+		if readErr != nil || !a.ModulesChecked {
 			return nil, readErr
 		}
 		l.store = a.Store
