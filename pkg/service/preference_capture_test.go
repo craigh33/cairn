@@ -92,6 +92,8 @@ func TestPreferenceIgnoresMixedIntent(t *testing.T) {
 		"For this repo, always use tabs for the current request.",
 		"For this repo, always use tabs during the current run.",
 		"For this repo, always use tabs only within the current session.",
+		"For this repo, always use tabs for the rest of the current session.",
+		"For this repo, always use tabs for the duration of the current run.",
 		"For this repo, always use tabs, please don't save my preference in memory.",
 		"For this repo, always use tabs, please don't save a memory for later.",
 		"For this repo, always use tabs, please don't save anything.",

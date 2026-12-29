@@ -65,10 +65,11 @@ func matchRule(input string, forms []string) string {
 
 func safeSuggestion(text string) bool {
 	const numbered = `(?:pr|mr|pull request|merge request|issue|ticket)`
-	const interaction = `(?:session|conversation|chat|request|response|prompt|run|task)`
-	const task = `(?:time|once|one|branch|change|release|week|month|commit|file|build|sprint|` + interaction + `|` + numbered + `)`
-	const temporary = `(?:this|next) ` + task + `|current ` + task + ` only` +
-		`|(?:for|in|within|during|on|throughout) (?:the )?current (?:` + interaction + `|` + numbered + `)` +
+	const scope = `(?:session|conversation|chat|task|` + numbered + `)`
+	const interaction = `(?:request|response|prompt|run)`
+	const task = `(?:time|once|one|branch|change|release|week|month|commit|file|build|sprint|` + interaction + `|` + scope + `)`
+	const temporary = `(?:this|next) ` + task + `|current ` + task + ` only|current ` + scope +
+		`|(?:for|in|within|during|on|throughout) (?:the (?:rest|duration|remainder) of )?(?:the )?current ` + interaction +
 		`|` + numbered + `(?: ?# ?| )[0-9]+` +
 		`|for now|for the time being|just once|as a one[- ]off|one[- ]time (?:exception|request)` +
 		`|today|tomorrow|temporarily|until|instead|except`
