@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -191,7 +192,7 @@ func (s Memories) indexNotes(ctx context.Context, scope models.Scope) (noteIndex
 	}
 	for _, note := range current {
 		idx.byID[note.ID] = note
-		idx.paths[note.Path] = note.ID
+		idx.paths[filesystem.PortablePathKey(note.Path)] = note.ID
 		idx.seen[note.Content] = append(idx.seen[note.Content], note.Entry)
 	}
 	return idx, nil
@@ -206,7 +207,7 @@ func (idx noteIndex) duplicate(note models.Memory) bool {
 }
 
 var (
-	errNotePath    = errors.New("note path conflict, review both records")
+	errNotePath    = errors.New("note path conflict")
 	errNoteContent = errors.New(
 		"private note conflict, compare reviewed Markdown with cairn conflicts --from PROVIDER --file FILE",
 	)
@@ -215,8 +216,8 @@ var (
 // A matching ID returns the stored fingerprint for the write-time check.
 // Native readers have no database clock, so compare against the stored revision.
 func (idx noteIndex) baseline(note models.Memory) (string, error) {
-	if id, ok := idx.paths[note.Path]; ok && id != note.ID {
-		return "", errNotePath
+	if id, ok := idx.paths[filesystem.PortablePathKey(note.Path)]; ok && id != note.ID {
+		return "", fmt.Errorf("%w between %s and %s, rename the incoming file and reimport", errNotePath, id, note.ID)
 	}
 	old, ok := idx.byID[note.ID]
 	if !ok {
@@ -266,6 +267,9 @@ func (s Memories) compareImport(ctx context.Context, p PrivateImport) (noteCompa
 				conflict = e
 			}
 			d.Action, d.Reason = PortableConflict, "a private note or its destination differs"
+			if errors.Is(e, errNotePath) {
+				d.Reason = e.Error()
+			}
 		case e != nil:
 			return noteComparison{}, e
 		case baseline != "":

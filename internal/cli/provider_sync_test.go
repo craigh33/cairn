@@ -8,11 +8,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func checkSyncProviders(t *testing.T, want ...string) config.Settings {
@@ -63,6 +65,36 @@ func TestProviderSync(t *testing.T) {
 	checkSyncProviders(t, "codex")
 	if strings.TrimSpace(portableStart(t, "claude", startEvent)) != "{}" {
 		t.Fatal("removed provider received memories")
+	}
+}
+
+func TestProviderSyncPaths(t *testing.T) {
+	_, db := portableStore(t)
+	for id, path := range map[string]string{"first": "Choice.md", "second": "choice.md", "control": "control.md"} {
+		n := models.Memory{Entry: models.Entry{
+			ID: id, Kind: models.Note, Path: "personal/notes/" + path, Revision: 1, Updated: time.Now().UTC(),
+			Source: models.Origin{Tool: "codex", Format: "markdown"},
+		}, Content: id + " content"}
+		if err := db.Save(t.Context(), []service.Change{{Memory: n}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	preview := runProject(t, 0, "sync", "--to", "codex")
+	for _, want := range []string{"first", "second", "1 to copy", "2 skipped", "reimport"} {
+		if !strings.Contains(preview, want) || strings.Contains(preview, "first content") {
+			t.Fatal(preview)
+		}
+	}
+	for range 2 {
+		runProject(t, 0, "sync", "--to", "codex", "--apply")
+		got := portableStart(t, "codex", startEvent)
+		if !strings.Contains(got, "control content") || strings.Contains(got, "first content") ||
+			strings.Contains(got, "second content") {
+			t.Fatal("unexpected startup", got)
+		}
+	}
+	if notes, err := db.ListAll(t.Context()); err != nil || len(notes) != 3 {
+		t.Fatal("private notes changed", err)
 	}
 }
 

@@ -23,13 +23,14 @@ type PortableSync struct {
 	Notes            []models.Memory
 	Changed, Skipped int
 
-	incoming  []models.Memory
-	root      string
-	directory os.FileInfo
-	plan      *filesystem.Plan
-	batch     *dotfiles.NoteBatch
-	selected  []portableSelection
-	retired   []models.Retirement
+	incoming   []models.Memory
+	root       string
+	directory  os.FileInfo
+	plan       *filesystem.Plan
+	batch      *dotfiles.NoteBatch
+	selected   []portableSelection
+	retired    []models.Retirement
+	collisions []string
 }
 
 type portableSelection struct {
@@ -60,7 +61,7 @@ func PreparePortableSync(
 	if err != nil {
 		return PortableSync{}, err
 	}
-	blocked := portableExclusions(notes, conflicts)
+	blocked := p.portableExclusions(notes, conflicts)
 	for _, n := range notes {
 		if blocked[n.ID] || !portableCandidate(n) {
 			continue
@@ -124,17 +125,19 @@ func (p PortableSync) reviewRetirements(
 	return p.retired, nil
 }
 
-func portableExclusions(notes []models.Memory, conflicts []string) map[string]bool {
+func (p *PortableSync) portableExclusions(notes []models.Memory, conflicts []string) map[string]bool {
 	blocked := make(map[string]bool, len(conflicts))
 	for _, id := range conflicts {
 		blocked[id] = true
 	}
 	paths := make(map[string]string, len(notes))
 	for _, n := range notes {
-		if other, ok := paths[n.Path]; ok {
+		key := filesystem.PortablePathKey(n.Path)
+		if other, ok := paths[key]; ok {
 			blocked[n.ID], blocked[other] = true, true
+			p.collisions = append(p.collisions, other+" and "+n.ID)
 		}
-		paths[n.Path] = n.ID
+		paths[key] = n.ID
 	}
 	return blocked
 }

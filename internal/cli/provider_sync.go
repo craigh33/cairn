@@ -454,6 +454,12 @@ func (p *ProviderPlan) Summary() string {
 	if len(p.portable.retired) > 0 {
 		fmt.Fprintf(&b, "Copy retirement records to .cairn without note text · %d\n", len(p.portable.retired))
 	}
+	if len(p.portable.collisions) > 0 {
+		fmt.Fprintf(&b, "Skipped notes that share a portable path · %s\n", strings.Join(p.portable.collisions, ", "))
+		b.WriteString(
+			"Review each with cairn memory show ID. Rename and reimport one source file, verify the copy, then retire the superseded ID.\n",
+		)
+	}
 	if p.dotfiles {
 		items := p.candidates()
 		local := 0

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -88,9 +89,14 @@ func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 		if item.Extensions["antigravity.personal"] != "" {
 			return nil, errors.New("repository personal overrides are scan-only")
 		}
-		if old, found := paths[item.Path]; found {
+		key := filesystem.PortablePathKey(item.Path)
+		if old, found := paths[key]; found {
 			if old != item.ID {
-				return nil, errors.New("conflicting candidates for the same path")
+				return nil, fmt.Errorf(
+					"%s and %s share a portable path, rename one source file before importing",
+					old,
+					item.ID,
+				)
 			}
 			continue
 		}
@@ -98,7 +104,7 @@ func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 			return nil, errors.New("potentially private content, redact the source before import")
 		}
 		selected = append(selected, item)
-		paths[item.Path] = item.ID
+		paths[key] = item.ID
 	}
 	return selected, nil
 }

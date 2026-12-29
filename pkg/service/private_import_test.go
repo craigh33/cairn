@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/pkg/models"
@@ -128,6 +129,42 @@ func TestPrivateImportClassifiesChanges(t *testing.T) {
 	db.notes[0].ID = "other"
 	if _, err = prepare(); err == nil {
 		t.Fatal("path collision accepted")
+	}
+}
+
+func TestPrepareImportPaths(t *testing.T) {
+	t.Parallel()
+	for name, pair := range map[string][2]string{
+		"case":    {"Choice.md", "choice.md"},
+		"unicode": {"Café.md", "cafe\u0301.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := &importStore{}
+			svc := service.NewMemories(db)
+			items := []models.Artifact{noteCandidate("first"), noteCandidate("second")}
+			for i, path := range pair {
+				items[i].Path = "personal/notes/" + path
+				items[i].Files[0].Path = path
+			}
+			if _, err := svc.PrepareImport(
+				t.Context(),
+				models.Scope{},
+				items,
+				[]string{"first", "second"},
+			); err == nil {
+				t.Fatal("accepted both names in one selection")
+			}
+			plan, err := svc.PrepareImport(t.Context(), models.Scope{}, items, []string{"first"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.notes = plan.Notes()
+			_, err = svc.PrepareImport(t.Context(), models.Scope{}, items, []string{"second"})
+			if err == nil || !strings.Contains(err.Error(), "rename") || !strings.Contains(err.Error(), "first") {
+				t.Fatal("expected a conflict with the stored note", err)
+			}
+		})
 	}
 }
 
