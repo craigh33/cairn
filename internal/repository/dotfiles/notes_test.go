@@ -95,7 +95,7 @@ func TestRestoreWithRetirements(t *testing.T) {
 			Revision: note.Revision, Fingerprints: hashes,
 		},
 	}
-	err = dotfiles.RestoreWithRetirements(t.Context(), root, noWrites{}, known)
+	_, err = dotfiles.RestoreWithRetirements(t.Context(), root, noWrites{}, known)
 	if !errors.Is(err, filesystem.ErrFileAlias) {
 		t.Fatal("restored a retired file under another ID", err)
 	}

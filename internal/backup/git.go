@@ -18,6 +18,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/gittransport"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -72,6 +73,7 @@ type checkoutMode uint8
 
 const (
 	forPush checkoutMode = iota
+	forSync
 	forRestore
 	forBaseRestore
 )
@@ -82,6 +84,7 @@ type checkout struct {
 	dir, protocol, address string
 	binding                Binding
 	reviewPush             bool
+	sync                   bool
 	verifyFetch            bool
 	verifyPush             bool
 	tips                   Tips
@@ -103,7 +106,11 @@ func openCheckout(ctx context.Context, b Binding, mode checkoutMode) (*checkout,
 	if err := b.Validate(); err != nil {
 		return nil, err
 	}
-	g := &checkout{binding: b, protocol: "ssh", address: b.Remote, reviewPush: b.Review && mode == forPush}
+	g := &checkout{binding: b, protocol: "ssh", address: b.Remote, sync: mode == forSync}
+	if g.sync {
+		mode = forPush
+	}
+	g.reviewPush = b.Review && mode == forPush
 	switch {
 	case filepath.IsAbs(b.Remote):
 		if err := g.localAddress(); err != nil {
@@ -302,20 +309,28 @@ func (g *checkout) readTree(ctx context.Context, tip string) error {
 		return err
 	}
 	var manifest []byte
+	var preserved map[string]bool
+	if g.sync && g.reviewPush {
+		preserved = make(map[string]bool)
+	}
 	if _, ok := g.files[manifestName]; ok {
-		manifest, err = g.blob(ctx, manifestName)
+		manifest, err = g.blob(ctx, g.files[manifestName])
 		if err != nil {
 			return err
 		}
-		g.owned, err = ownership(manifest, g.files)
+		g.owned, err = g.ownedFiles(ctx, manifest, g.files, preserved)
 		if err != nil {
 			return err
 		}
 	}
 	if g.reviewPush {
-		return g.reviewFiles(ctx, manifest)
+		err = g.reviewFiles(ctx, manifest)
 	}
-	return nil
+	// Review the backup history, then leave standalone copies out of sync.
+	for name := range preserved {
+		delete(g.owned, name)
+	}
+	return err
 }
 
 // Apply the portable file rules to each distinct path and revision only once.
@@ -333,7 +348,7 @@ func (g *checkout) reviewFiles(ctx context.Context, manifest []byte) error {
 		data := manifest
 		if name != manifestName {
 			var err error
-			data, err = g.blob(ctx, name)
+			data, err = g.blob(ctx, fingerprint)
 			if err != nil {
 				return err
 			}
@@ -385,8 +400,8 @@ func (g *checkout) index(raw []byte) error {
 	return nil
 }
 
-func (g *checkout) blob(ctx context.Context, name string) ([]byte, error) {
-	_, id, found := strings.Cut(g.files[name], ",")
+func (g *checkout) blob(ctx context.Context, fingerprint string) ([]byte, error) {
+	_, id, found := strings.Cut(fingerprint, ",")
 	if !found {
 		return nil, errors.New("missing backup file")
 	}
@@ -397,19 +412,52 @@ func (g *checkout) blob(ctx context.Context, name string) ([]byte, error) {
 	return raw, nil
 }
 
-func ownership(raw []byte, files map[string]string) (map[string]bool, error) {
+// A project preference file has no manifest entry. Verify its scope and
+// schema before treating a pre-existing file as replaceable or removable.
+func (g *checkout) ownedFiles(
+	ctx context.Context, raw []byte, files map[string]string, preserved map[string]bool,
+) (map[string]bool, error) {
 	var m models.Manifest
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if !json.Valid(raw) || dec.Decode(&m) != nil || m.Validate() != nil {
 		return nil, errors.New("invalid backup manifest")
 	}
-	paths := entryPaths(m.Entries)
-	roots := map[string]string{manifestName: manifestName, config.PreferencesFile: config.PreferencesFile}
+	roots := make(map[string]string)
+	if g.sync && preserved == nil {
+		return ownership(m.Entries, files, roots)
+	}
+	paths := entryPaths(m.Entries, nil)
+	for name, fingerprint := range files {
+		project := path.Base(path.Dir(name))
+		if paths[strings.ToLower(name)] > 0 || !models.ValidName(project) ||
+			name != (dotfiles.PreferenceCopies{Project: project}).Path() {
+			continue
+		}
+		data, err := g.blob(ctx, fingerprint)
+		if err != nil {
+			return nil, err
+		}
+		_, valid := dotfiles.DecodePreferences(data, project)
+		if !valid || !strings.HasPrefix(fingerprint, plainFile+",") {
+			return nil, errors.New("review invalid project preferences in the backup")
+		}
+		roots[strings.ToLower(name)] = name
+		if preserved != nil {
+			preserved[name] = true
+		}
+	}
+	return ownership(m.Entries, files, roots)
+}
+
+func ownership(entries []models.Entry, files, roots map[string]string) (map[string]bool, error) {
+	paths := entryPaths(entries, roots)
+	roots[manifestName], roots[config.PreferencesFile] = manifestName, config.PreferencesFile
 	bundles := make(map[string]bool)
-	for _, entry := range m.Entries {
+	for _, entry := range entries {
 		key := strings.ToLower(entry.Path)
-		if paths[key] > 1 || !safePath(entry.Path) || !strings.HasPrefix(entry.Path, entry.Scope.Prefix()+"/") {
+		if roots[key] != "" || paths[key] > 1 || !safePath(entry.Path) ||
+			!strings.HasPrefix(entry.Path, entry.Scope.Prefix()+"/") {
 			return nil, errors.New("unsafe path in backup manifest")
 		}
 		roots[key] = entry.Path

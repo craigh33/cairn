@@ -55,6 +55,7 @@ func (p *GitPlan) Summary() string {
 		"Repository readers can see portable files and history. All-project recipients · %s (local filters apply)\n",
 		cmp.Or(strings.Join(p.Recipients, ", "), "none"),
 	)
+	fmt.Fprintln(&out, backup.OmittedPreferences)
 	for _, effect := range p.Effects {
 		fmt.Fprintln(&out, effect)
 	}
@@ -222,7 +223,7 @@ func (p *GitPlan) exchange(ctx context.Context, prefs config.Settings, db *repos
 	if err = state.bind(ctx, prefs, db, p); err != nil {
 		return err
 	}
-	local, err := backup.Build(ctx, prefs, backup.Selection{All: true}, nil)
+	local, err := backup.Build(ctx, prefs, backup.Selection{All: true, Sync: true}, nil)
 	if err != nil {
 		return err
 	}
@@ -460,7 +461,7 @@ func (j *gitReceipt) applyDeadlines(
 		before, oldErr := service.Fingerprint(old)
 		after, nextErr := service.Fingerprint(next)
 		if err != nil || oldErr != nil || nextErr != nil || before != review.Before || after != review.After ||
-			next.Expiry == nil || next.Expiry.At != old.Expiry.At {
+			!old.Expiry.SameDeadline(next.Expiry) {
 			continue
 		}
 		// A clock correction must not reactivate a deadline already observed here.

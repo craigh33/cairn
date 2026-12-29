@@ -1,6 +1,8 @@
 package service_test
 
 import (
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -93,6 +95,64 @@ func TestCompareMemoryExpiry(t *testing.T) {
 			t.Errorf("%s changed local deadline: %v", name, e)
 		}
 	}
+}
+
+func TestResolveMemory(t *testing.T) {
+	t.Parallel()
+	incoming := syncNote()
+	incoming.Revision, incoming.Updated = 5, time.Now().UTC()
+	incoming.Expiry = &models.Expiry{At: "2035-03-01T00:00:00Z", Generation: "shorter"}
+	local := incoming
+	local.Revision, local.Content = 3, "private"
+	local.Expiry = &models.Expiry{At: "2036-03-01T00:00:00Z", Generation: "longer"}
+	c := service.Comparison{Local: local, Incoming: incoming, Reason: "both changed"}
+	merged := "combined"
+	same := c
+	same.Local.Content = incoming.Content
+	same.Local.Tags = []string{"private"}
+	same.Incoming.Tags = []string{"portable"}
+	for name, tc := range map[string]struct {
+		comparison service.Comparison
+		text       *string
+		want       string
+	}{
+		"merge":     {c, &merged, merged},
+		"mine":      {c, nil, local.Content},
+		"same text": {same, nil, same.Local.Content},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			resolved, err := tc.comparison.ResolveMemory(tc.text)
+			if err != nil || resolved.Change == nil {
+				t.Fatal(err)
+			}
+			got := resolved.Change.Memory
+			if got.Revision != 6 || got.Content != tc.want || got.Expiry == nil || *got.Expiry != *incoming.Expiry ||
+				!slices.Equal(got.Tags, tc.comparison.Local.Tags) {
+				t.Fatal("text decision lost metadata or reused a source revision")
+			}
+		})
+	}
+	t.Run("restore", func(t *testing.T) {
+		t.Parallel()
+		deleted := service.Comparison{
+			Incoming: incoming,
+			Reason:   "deleted locally",
+			History:  service.Agreement{Deleted: 4},
+		}
+		resolved, err := deleted.ResolveMemory(&incoming.Content)
+		if err != nil || resolved.Change == nil || fingerprint(t, resolved.Change.Memory) != fingerprint(t, incoming) {
+			t.Fatal("incoming version changed", err)
+		}
+	})
+	t.Run("limit", func(t *testing.T) {
+		t.Parallel()
+		full := c
+		full.Incoming.Revision = math.MaxInt64
+		if _, err := full.ResolveMemory(&merged); err == nil {
+			t.Fatal("reused the last revision for a merge")
+		}
+	})
 }
 
 func TestEquivalentPortableAgreement(t *testing.T) {

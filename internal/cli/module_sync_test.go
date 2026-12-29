@@ -1,10 +1,14 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func TestModuleSyncConflicts(t *testing.T) {
@@ -43,6 +47,7 @@ func TestRefreshModules(t *testing.T) {
 	if r := runRefresh(t); r.ModuleReview == 0 || r.ModuleErrors != 0 {
 		t.Fatal("stale module revision needs review", r)
 	}
+	execute(t, testStore, 1, "module", "accept", key+"/build")
 	write(t, folder, "modules/tools/memories/build.md", "First version")
 	approvedSource(t, "module", "pause", key)
 	write(t, home, "build.md", "Second version")
@@ -62,6 +67,50 @@ func TestRefreshModules(t *testing.T) {
 		t.Fatal(got)
 	}
 	if got := execute(t, testStore, 0, "module", "list"); !strings.Contains(got, "paused") {
+		t.Fatal(got)
+	}
+}
+
+func TestRefreshModulesChecksum(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	build := noteFile(t, home, "build.md", "First build")
+	run := noteFile(t, home, "run.md", "First run")
+	publish := []string{"source", "init", dir, "--module", "tools", "--file", "build=" + build, "--file", "run=" + run}
+	approvedSource(t, publish...)
+	approvedSource(t, "source", "add", dir, "--module", "tools")
+	write(t, home, "run.md", "Second run")
+	approvedSource(t, publish...)
+	write(t, dir, "modules/tools/memories/build.md", "Unpublished build")
+	if r := runRefresh(t); r.ModuleReview != 1 || r.ModuleWarnings != 1 || r.Updated != 1 {
+		t.Fatal(r)
+	}
+	const key = "team/tools/"
+	execute(t, testStore, 1, "module", "accept", key+"build")
+	if got := execute(t, testStore, 0, "memory", "show", key+"run"); !strings.Contains(got, "Second run") {
+		t.Fatal(got)
+	}
+	const path = "modules/tools/cairn.json"
+	raw, err := os.ReadFile(filepath.Join(dir, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest models.Manifest
+	if err = json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.Entries = slices.DeleteFunc(manifest.Entries, func(e models.Entry) bool { return e.ID == "run" })
+	raw, err = json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, path, string(raw))
+	if r := runRefresh(t); r.ModuleReview != 2 || r.ModuleWarnings != 1 {
+		t.Fatal(r)
+	}
+	execute(t, testStore, 1, "module", "accept", key+"build")
+	approvedSource(t, "module", "accept", key+"run")
+	if got := execute(t, testStore, 0, "memory", "show", key+"build"); !strings.Contains(got, "First build") {
 		t.Fatal(got)
 	}
 }

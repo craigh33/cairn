@@ -86,7 +86,7 @@ Adoption records identical source files locally. Restoring a library on a new ma
 
 ## Upgrades and concurrent edits
 
-**Back up the full database and matching library before upgrading or changing channels.** A normal launch or `cairn sync` can apply the upgrade automatically. Private discussions require schema 11. Versions 0.4 and 0.5 use schema 10, version 0.3.0 uses schema 8 and version 0.1.0 uses schema 4. Version 0.2.0 uses schema 7 and rejects manifest v2. Older versions cannot open a newer schema. To go back, restore the matching database, library and settings from before the upgrade.
+**Back up the full database and matching library before upgrading or changing channels.** A normal launch or `cairn sync` can apply the upgrade automatically. Schema 12 indexes deletion checks by memory ID. Private discussions require schema 11. Versions 0.4 and 0.5 use schema 10, version 0.3.0 uses schema 8 and version 0.1.0 uses schema 4. Version 0.2.0 uses schema 7 and rejects manifest v2. Older versions cannot open a newer schema. To go back, restore the matching database, library and settings from before the upgrade.
 
 1. Close Cairn and pause agent hooks and other writers. Check `cairn --version` and `cairn settings list` for the active driver, database and library. Check any masked connection override separately.
 2. Keep private copies of your portable library and machine settings, including `profile.toml` and `defaults/` under `~/.local/state/cairn/` if present.
