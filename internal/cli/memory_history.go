@@ -67,7 +67,7 @@ func memoryHistory(ctx context.Context, prefs config.Settings, db *repository.No
 			return h, errors.New("no such enabled module memory")
 		}
 		h.live = ModuleMemory{Module: sub.key(), Note: n, Providers: sub.Choice.Providers}
-		_, h.live.Pending = sub.State.Pending[n.ID]
+		h.live.Pending = sub.State.MemoryPending(n.ID)
 		h.stream = sub.historyStream(h.library.storage)
 		version = sub.Version
 	default:

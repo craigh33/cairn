@@ -28,7 +28,9 @@ type ModuleEntry struct {
 
 // ModuleVersion contains the last accepted items, independent of pending changes.
 type ModuleVersion struct {
-	Commit            string                 `json:"commit"`
+	Commit string `json:"commit"`
+	// A per-entry rollback can combine revisions from different commits.
+	LocalSnapshot     bool                   `json:"local_snapshot,omitempty"`
 	Entries           map[string]ModuleEntry `json:"entries"`
 	Incomplete        bool                   `json:"incomplete,omitempty"`
 	Rejected          map[string]bool        `json:"rejected,omitempty"`
@@ -240,6 +242,13 @@ func (s *ModuleState) compatibleUpdate(old, in ModuleEntry) bool {
 		}
 	}
 	return true
+}
+
+// MemoryPending keeps an unresolved memory out of delivery even when the
+// incoming revision is no longer available for approval during a repair.
+func (s *ModuleState) MemoryPending(id string) bool {
+	_, pending := s.Pending[id]
+	return pending || s.Current.ReviewAfterRepair[id]
 }
 
 // Memory resolves an item privately. An outstanding conflict blocks automatic delivery.

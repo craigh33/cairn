@@ -288,7 +288,7 @@ func (l *moduleLibrary) acceptedPins(choice ExportOptions) (map[string]string, e
 			continue
 		}
 		current := s.State.Current
-		if !s.trusted || len(s.State.Pending) != 0 || !isPin(current.Commit) ||
+		if !s.trusted || len(s.State.Pending) != 0 || current.LocalSnapshot || !isPin(current.Commit) ||
 			isPin(s.Plugin.Ref) && !strings.EqualFold(s.Plugin.Ref, current.Commit) {
 			continue
 		}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 )
 
@@ -300,5 +301,53 @@ func TestPinSiblings(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), after) || !strings.Contains(string(data), "rules") ||
 		!strings.Contains(string(data), "setup") {
 		t.Fatal(string(data), err)
+	}
+}
+
+func TestPinUpdateReviewedRollback(t *testing.T) {
+	repo, first := pinnedCatalogue(t, "Initial guidance")
+	author := filepath.Dir(repo)
+	file := noteFile(t, author, "one.md", "Updated guidance")
+	approvedSource(t, "source", "init", repo, "--module", "rules", "--file", "shared="+file)
+	sourceGit(t, repo, "commit", "-am", "revise")
+	second := sourceGit(t, repo, "rev-parse", "HEAD")
+
+	home := privateHome(t)
+	execute(t, testStore, 0, "sync", "--to", "claude", "--apply")
+	add := []string{"source", "add", repo, "--as", "team", "--module", "rules", "--ref"}
+	approvedSource(t, append(add, first, "--to", "claude", "--review-revisions")...)
+	approvedSource(t, append(add, second)...)
+	const key = "team/rules"
+	approvedSource(t, "module", "accept", key+"/shared")
+	approvedSource(t, "module", "rollback", key)
+	if !strings.Contains(sourceSession(t), "Initial guidance") {
+		t.Fatal("rollback lost the accepted copy")
+	}
+	target := filepath.Join(home, "share")
+	export := []string{"config", "export", target, "--module", key, "--pin-for-sharing", "--apply"}
+	list := execute(t, testStore, 0, "module", "list", "--json")
+	if !strings.Contains(list, `"configured_pin":"`+second+`"`) || strings.Contains(list, `"commit":"`+second+`"`) {
+		t.Error("local snapshot claimed to match the configured pin", list)
+	}
+	execute(t, testStore, 1, export...)
+	approvedSource(t, "module", "resume", key)
+	if r := runRefresh(t); r.ModuleReview != 1 || strings.Contains(sourceSession(t), key) {
+		t.Fatal("resume bypassed revision review", r)
+	}
+	execute(t, testStore, 1, export...)
+	approvedSource(t, "module", "accept", key+"/shared")
+	if !strings.Contains(sourceSession(t), "Updated guidance") {
+		t.Fatal("approved revision unavailable")
+	}
+	execute(t, testStore, 0, export...)
+	privateHome(t)
+	execute(t, testStore, 0, "sync")
+	reviews, err := cli.InspectSources(t.Context(), target)
+	if err != nil || len(reviews) != 1 || reviews[0].Code == "" {
+		t.Fatal(reviews, err)
+	}
+	approvedSource(t, "source", "review", key, "--from", target, "--fetch", reviews[0].Code, "--folder", repo)
+	if got := execute(t, testStore, 0, "memory", "show", key+"/shared"); !strings.Contains(got, "Updated guidance") {
+		t.Fatal("subscriber received a different revision", got)
 	}
 }

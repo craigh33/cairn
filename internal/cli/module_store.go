@@ -301,6 +301,7 @@ type ModuleInfo struct {
 	Status          string                 `json:"status"`
 	Memories        int                    `json:"memories"`
 	Pending         []string               `json:"pending,omitempty"`
+	AwaitingRepair  []string               `json:"awaiting_repair,omitempty"`
 	Excluded        []string               `json:"excluded,omitempty"`
 	ReviewRevisions bool                   `json:"review_revisions,omitempty"`
 	Providers       []string               `json:"providers,omitempty"`
@@ -310,7 +311,8 @@ type ModuleInfo struct {
 
 func (s *subscription) info() ModuleInfo {
 	i := ModuleInfo{Key: s.key(), Status: "enabled", Providers: s.Choice.Providers, Skills: s.Choice.Skills}
-	if s.trusted && isPin(s.Plugin.Ref) && !strings.EqualFold(s.State.Current.Commit, s.Plugin.Ref) {
+	if s.trusted && isPin(s.Plugin.Ref) &&
+		(s.State.Current.LocalSnapshot || !strings.EqualFold(s.State.Current.Commit, s.Plugin.Ref)) {
 		i.ConfiguredPin = s.Plugin.Ref
 	}
 	switch {
@@ -331,7 +333,9 @@ func (s *subscription) info() ModuleInfo {
 	i.ReviewRevisions = s.State.ReviewRevisions
 	i.Ref = s.Plugin.Ref
 	i.CanRollback = s.State.Previous != nil
-	i.Commit = s.State.Current.Commit
+	if !s.State.Current.LocalSnapshot {
+		i.Commit = s.State.Current.Commit
+	}
 	i.Removed = s.State.Removed
 	for id, excluded := range s.State.Excluded {
 		if excluded {
@@ -346,12 +350,16 @@ func (s *subscription) info() ModuleInfo {
 		switch v.Kind {
 		case models.Note:
 			i.Memories++
+			if s.State.Current.ReviewAfterRepair[id] {
+				i.AwaitingRepair = append(i.AwaitingRepair, id)
+			}
 		case models.Bundle:
 			i.SkillCount++
 		case models.Conditional, models.Guidance:
 			continue
 		}
 	}
+	slices.Sort(i.AwaitingRepair)
 	if len(s.State.Pending) > 0 {
 		i.PendingBase = make(map[string]models.Kind, len(s.State.Pending))
 		for id := range s.State.Pending {
@@ -383,7 +391,17 @@ func (i ModuleInfo) Summary() string {
 	if to == "" {
 		to = "private"
 	}
-	text := fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
+	text := fmt.Sprintf(
+		"%s · %s · %d notes · %s · %d pending",
+		i.Key,
+		i.Status,
+		i.Memories,
+		to,
+		len(i.Pending)+len(i.AwaitingRepair),
+	)
+	if len(i.AwaitingRepair) > 0 {
+		text += " · Awaiting source repair " + strings.Join(i.AwaitingRepair, ", ")
+	}
 	if i.Removed {
 		text += " · Removed upstream"
 	}

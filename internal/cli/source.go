@@ -641,7 +641,7 @@ func (s *subscription) describe(b *strings.Builder, recipients map[string][]stri
 			b.WriteString(" · disabled")
 		} else if s.State.Excluded[id] {
 			b.WriteString(" · excluded")
-		} else if _, pending := s.State.Pending[id]; pending {
+		} else if s.State.MemoryPending(id) {
 			b.WriteString(" · needs review")
 		} else {
 			if s.State.Overrides[id] != "" {

@@ -126,7 +126,7 @@ func (s *subscription) approvedNotes() []models.Memory {
 	var notes []models.Memory
 	for id := range s.State.Current.Entries {
 		n, ok := s.State.Memory(id)
-		if _, pending := s.State.Pending[id]; ok && !pending && portableCandidate(n) {
+		if ok && !s.State.MemoryPending(id) && portableCandidate(n) {
 			notes = append(notes, n)
 		}
 	}
@@ -216,7 +216,7 @@ func (l *moduleLibrary) memories() []ModuleMemory {
 			if !ok {
 				continue
 			}
-			_, pending := s.State.Pending[id]
+			pending := s.State.MemoryPending(id)
 			items = append(
 				items,
 				ModuleMemory{Note: n, Module: s.key(), Providers: s.Choice.Providers, Pending: pending},
