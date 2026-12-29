@@ -380,7 +380,7 @@ func (s *ModuleState) acceptRevision(id string, incoming, known bool, prior, cha
 		s.Current.LocalSnapshot = true
 	}
 	delete(s.Pending, id)
-	if len(s.Pending) == 0 {
+	if len(s.Pending) == 0 && len(s.ExcludedChanges) == 0 {
 		s.PendingCommit = ""
 	}
 }

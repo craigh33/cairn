@@ -237,6 +237,13 @@ func TestRefreshModulesPendingChecksum(t *testing.T) {
 }
 
 func TestRefreshModulesRollbackPending(t *testing.T) {
+	for _, decision := range []string{"accept", "keep after rollback"} {
+		t.Run(decision, func(t *testing.T) { checkRollbackPending(t, decision) })
+	}
+}
+
+func checkRollbackPending(t *testing.T, decision string) {
+	t.Helper()
 	repo, first := pinnedCatalogue(t, "Initial guidance")
 	author := filepath.Dir(repo)
 	privateHome(t)
@@ -252,6 +259,10 @@ func TestRefreshModulesRollbackPending(t *testing.T) {
 	}
 	const key = "team/rules"
 	approvedSource(t, "module", "rollback", key)
+	if decision == "keep after rollback" {
+		approvedSource(t, "module", "keep", key+"/extra")
+		approvedSource(t, "module", "include", key+"/extra")
+	}
 	approvedSource(t, "module", "accept", key+"/extra")
 	if out := runProject(t, 0, "module", "list", "--json"); strings.Contains(out, `"commit":"`+first+`"`) {
 		t.Error("mixed snapshot claimed the original commit", out)

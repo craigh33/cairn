@@ -459,7 +459,7 @@ func (c ModuleChange) update(s *subscription) error {
 	case reviewRevisions, autoUpdate:
 		s.State.ReviewRevisions = c.Action == reviewRevisions
 	case rollbackModule:
-		if len(s.State.Pending) > 0 && s.State.PendingCommit == "" {
+		if s.State.PendingCommit == "" && (len(s.State.Pending) > 0 || len(s.State.ExcludedChanges) > 0) {
 			s.State.PendingCommit = s.State.Current.Commit
 		}
 		s.State.Current = s.rollbackSnapshot()
