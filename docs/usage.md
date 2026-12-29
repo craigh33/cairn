@@ -492,7 +492,7 @@ Cairn checks short English requests locally. You can put a rule like “Always r
 Open the project checkout and enable project access in **Switch agent**. The author and recipient use the same project label. Open **Settings → Team suggestions**.
 
 1. **Offer project items** lists supported [portable preferences](#take-a-preference-to-another-machine) and [imported project files](#update-providers-from-cairn). Press **Space** or **Enter** to toggle each item, then choose **Review selected items**. Choose a new or empty folder outside your library and provider directories. Check the wording before sharing the folder.
-2. **Review a folder** reads a local copy. Use **Compare another folder** to see differences between sources with distinct folder names. Rules with the same scope and selectors appear together even when their filenames differ. Choose a suggestion and preview the recipient. **Esc** leaves it pending. **Keep local** records your choice on this machine for that revision.
+2. **Review a folder** reads a local copy. Use **Compare another folder** to see differences between sources with distinct folder names. Rules with the same scope and selectors appear together even when their filenames or selector order differ. Cairn keeps the chosen rule’s original wording and selector order. Choose a suggestion and preview the recipient. **Esc** leaves it pending. **Keep local** records your choice on this machine for that revision.
 3. Approve one document for one enabled provider or save a preference for separate recipient review. A source change requires another review. Opening Cairn and running sync leave these suggestions alone.
 
 | Offered item | Where it can go |
@@ -515,7 +515,7 @@ cairn team accept design/PREFERENCE_KEY --from ./design
 cairn team remove .claude/rules/docs.md --to claude
 ```
 
-**Remove from** works without the source folder. Enter the project-relative file path. Cairn only replaces or removes a file that still matches its local approval. Move an unmanaged file aside before accepting a suggestion. To withdraw an edited file, preserve your edits and restore the approved copy first. Remove a saved preference in **Project preferences**.
+**Remove from** works without the source folder. Enter the project-relative file path. Cairn only replaces or removes a file that still matches its local approval. Move an unmanaged file aside before accepting a suggestion. If you edited a previously accepted file, move it aside, then review and approve **Remove from** for the same path and provider to clear the previous approval. You can then review the new suggestion. For example, after moving an edited `CLAUDE.md`, preview `cairn team remove CLAUDE.md --to claude` and repeat it with the approval code. Remove a saved preference in **Project preferences**.
 
 ### Personal defaults
 
