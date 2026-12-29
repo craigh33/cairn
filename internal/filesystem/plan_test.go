@@ -1,6 +1,7 @@
 package filesystem_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,29 @@ import (
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 )
+
+func TestRequireDistinctFiles(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	for _, name := range []string{"first", "second"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("same"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(filepath.Join(root, "first"), filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	plan := filesystem.NewPlan(root)
+	plan.RequireDistinctFiles()
+	for _, name := range []string{"first", "second", "first"} {
+		if data, _, err := plan.Read(name); err != nil || string(data) != "same" {
+			t.Fatal(name, err)
+		}
+	}
+	if _, _, err := plan.ReadLimit("alias", 10); !errors.Is(err, filesystem.ErrFileAlias) {
+		t.Fatal("accepted another name for first", err)
+	}
+}
 
 func TestReplaceAsset(t *testing.T) {
 	t.Parallel()

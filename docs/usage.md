@@ -707,6 +707,8 @@ Cairn can create new files after review. It skips incompatible rules, unsupporte
 
 Use a disposable profile with the default SQLite store and a fresh directory. These commands save a private note and verify a separate backup.
 
+Backup and restore stop if two notes resolve to the same file. If names differ only by case or Unicode spelling, choose a filesystem that keeps the original names distinct and make a fresh backup.
+
 ```sh
 cairn memory add --project demo "Seed the test database before integration tests."
 cairn memory search --project demo --json seed

@@ -28,6 +28,9 @@ func SelectedNote(plan *filesystem.Plan, id string) (models.Memory, error) {
 // ReadNote reads one validated manifest entry without loading unrelated artifacts.
 func ReadNote(plan *filesystem.Plan, entry models.Entry) (models.Memory, error) {
 	data, exists, err := plan.Read(entry.Path)
+	if errors.Is(err, filesystem.ErrFileAlias) {
+		return models.Memory{}, err
+	}
 	if err != nil || !exists {
 		return models.Memory{}, errors.New("missing note file")
 	}

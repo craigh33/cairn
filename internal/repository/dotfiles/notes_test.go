@@ -2,11 +2,15 @@ package dotfiles_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -14,6 +18,45 @@ type noWrites struct{ service.Store }
 
 func (noWrites) Save(context.Context, []service.Change) error {
 	panic("invalid input reached storage")
+}
+
+func TestBackup(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct{ name, first, second string }{
+		{"case", "Note.md", "note.md"},
+		{"unicode", "Caf\u00e9.md", "Cafe\u0301.md"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			a := models.Memory{Entry: models.Entry{
+				ID: "a", Kind: models.Note, Path: "personal/notes/" + test.first,
+				Source: models.Origin{Tool: "codex", Format: "markdown"}, Revision: 1, Updated: time.Now().UTC(),
+			}, Content: "first"}
+			b := a
+			b.ID, b.Path, b.Content = "b", "personal/notes/"+test.second, "second"
+			storeFixture(t, filepath.Join(root, test.first), []byte("probe"), false)
+			_, probe := os.Stat(filepath.Join(root, test.second))
+			folder := filepath.Join(root, "backup")
+			err := dotfiles.Backup(folder, []models.Memory{a, b})
+			if probe == nil {
+				_, manifest := os.Stat(filepath.Join(folder, "cairn.json"))
+				if err == nil || !errors.Is(manifest, os.ErrNotExist) {
+					t.Fatal("published an ambiguous backup", err, manifest)
+				}
+				return
+			}
+			if !errors.Is(probe, os.ErrNotExist) || err != nil {
+				t.Fatal("expected distinct files", probe, err)
+			}
+			plan := filesystem.NewPlan(folder)
+			first, firstErr := dotfiles.SelectedNote(plan, a.ID)
+			second, secondErr := dotfiles.SelectedNote(plan, b.ID)
+			if firstErr != nil || secondErr != nil || first.Content != a.Content || second.Content != b.Content {
+				t.Fatal("lost distinct notes", firstErr, secondErr)
+			}
+		})
+	}
 }
 
 func TestRestoreRejectsIncompleteAndFutureCheckouts(t *testing.T) {
@@ -34,9 +77,33 @@ func TestRestoreRejectsIncompleteAndFutureCheckouts(t *testing.T) {
 	}
 }
 
+func TestRestoreWithRetirements(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeBackup(t, root, "case")
+	note, err := dotfiles.SelectedNote(filesystem.NewPlan(root), "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashes, err := service.RetirementFingerprints(note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]models.Retirement{
+		note.ID: {
+			ID: note.ID, ScopeID: models.StableID("retired", note.Scope, ""),
+			Revision: note.Revision, Fingerprints: hashes,
+		},
+	}
+	err = dotfiles.RestoreWithRetirements(t.Context(), root, noWrites{}, known)
+	if !errors.Is(err, filesystem.ErrFileAlias) {
+		t.Fatal("restored a retired file under another ID", err)
+	}
+}
+
 func TestRejectMismatchedAndLinkedNotes(t *testing.T) {
 	t.Parallel()
-	for _, test := range []string{"scope", "link", "manifest", "encoding"} {
+	for _, test := range []string{"scope", "link", "manifest", "encoding", "case", "unicode"} {
 		t.Run(test, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -58,16 +125,29 @@ func writeBackup(t *testing.T, root, test string) {
 	if test == "scope" {
 		scope = `{"project":"demo"}`
 	}
-	entry := `{"id":"b","path":"personal/notes/b.md","kind":"note","source":{"tool":"cairn","format":"markdown"},"revision":1,"scope":` + scope + `,"updated":"2026-12-12T00:00:00Z"}`
-	first := `{"id":"a","path":"personal/notes/a.md","kind":"note","source":{"tool":"cairn","format":"markdown"},"revision":1,"scope":{},"updated":"2026-12-12T00:00:00Z"}`
+	a, b := "a.md", "b.md"
+	switch test {
+	case "case":
+		b = "A.md"
+	case "unicode":
+		a, b = "Caf\u00e9.md", "Cafe\u0301.md"
+	}
+	entry := `{"id":"b","path":"personal/notes/` + b + `","kind":"note","source":{"tool":"cairn","format":"markdown"},"revision":1,"scope":` + scope + `,"updated":"2026-12-12T00:00:00Z"}`
+	first := `{"id":"a","path":"personal/notes/` + a + `","kind":"note","source":{"tool":"cairn","format":"markdown"},"revision":1,"scope":{},"updated":"2026-12-12T00:00:00Z"}`
 	manifest := `{"version":1,"entries":[` + first + "," + entry + "]}"
 	storeFixture(t, filepath.Join(root, "cairn.json"), []byte(manifest), test == "manifest")
-	storeFixture(t, filepath.Join(dir, "a.md"), []byte("first"), false)
+	storeFixture(t, filepath.Join(dir, a), []byte("first"), false)
+	if test == "case" || test == "unicode" {
+		if err := os.Link(filepath.Join(dir, a), filepath.Join(dir, b)); err != nil && !errors.Is(err, os.ErrExist) {
+			t.Fatal(err)
+		}
+		return
+	}
 	body := []byte("second")
 	if test == "encoding" {
 		body = []byte{0xff}
 	}
-	storeFixture(t, filepath.Join(dir, "b.md"), body, test == "link")
+	storeFixture(t, filepath.Join(dir, b), body, test == "link")
 }
 
 func storeFixture(t *testing.T, name string, data []byte, link bool) {

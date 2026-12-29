@@ -19,11 +19,15 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 )
 
+// ErrFileAlias means that two paths in a plan resolve to the same file.
+var ErrFileAlias = errors.New("multiple paths refer to the same file")
+
 // Plan holds an immutable snapshot of expected and proposed file contents.
 type Plan struct {
 	root         string
 	changes      []change
 	destinations map[string]bool
+	identities   map[string]string
 	anchor       *directory
 }
 
@@ -36,6 +40,13 @@ type change struct {
 
 // NewPlan selects a root. Planning never creates or changes files.
 func NewPlan(root string) *Plan { return &Plan{root: root} }
+
+// RequireDistinctFiles rejects subsequent reads of one file under different names.
+func (p *Plan) RequireDistinctFiles() {
+	if p.identities == nil {
+		p.identities = make(map[string]string)
+	}
+}
 
 // Read reads a regular file without following links below the chosen root.
 func (p *Plan) Read(name string) ([]byte, bool, error) {
@@ -59,14 +70,14 @@ func (p *Plan) ReadLimit(name string, limit int64) ([]byte, bool, error) {
 		return nil, false, errors.New("cannot open selected root")
 	}
 	defer root.Close()
-	return readLimit(root, name, limit)
+	return readLimit(root, name, limit, p.identities)
 }
 
 func read(root *os.Root, name string) ([]byte, bool, error) {
-	return readLimit(root, name, 0)
+	return readLimit(root, name, 0, nil)
 }
 
-func readLimit(root *os.Root, name string, limit int64) ([]byte, bool, error) {
+func readLimit(root *os.Root, name string, limit int64, identities map[string]string) ([]byte, bool, error) {
 	if slices.Contains(strings.Split(name, "/"), ".git") {
 		return nil, false, errors.New("refusing Git metadata path")
 	}
@@ -82,11 +93,11 @@ func readLimit(root *os.Root, name string, limit int64) ([]byte, bool, error) {
 			return nil, false, errors.New("expected regular file")
 		}
 	}
-	return readFile(root, name, limit)
+	return readFile(root, name, limit, identities)
 }
 
-func readFile(root *os.Root, name string, limit int64) ([]byte, bool, error) {
-	if limit == 0 {
+func readFile(root *os.Root, name string, limit int64, identities map[string]string) ([]byte, bool, error) {
+	if limit == 0 && identities == nil {
 		data, err := root.ReadFile(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, false, nil
@@ -104,8 +115,22 @@ func readFile(root *os.Root, name string, limit int64) ([]byte, bool, error) {
 		return nil, false, errors.New("cannot read existing file")
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || int64(len(data)) > limit {
+	if identities != nil {
+		id, idErr := directoryID(f)
+		if idErr != nil {
+			return nil, false, errors.New("cannot identify file")
+		}
+		if previous, seen := identities[id]; seen && previous != name {
+			return nil, false, ErrFileAlias
+		}
+		identities[id] = name
+	}
+	var reader io.Reader = f
+	if limit > 0 {
+		reader = io.LimitReader(f, limit+1)
+	}
+	data, err := io.ReadAll(reader)
+	if err != nil || (limit > 0 && int64(len(data)) > limit) {
 		return nil, false, errors.New("cannot read existing file within size limit")
 	}
 	return data, true, nil
