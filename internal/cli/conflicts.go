@@ -292,7 +292,26 @@ func writeVersion(b *strings.Builder, label string, n models.Memory, absent stri
 		fmt.Fprintf(b, "\n%s · %s\n", label, absent)
 		return
 	}
-	fmt.Fprintf(b, "\n%s · %s · %s\n%s\n", label, n.Source.Tool, reviewScope(n.Scope), reviewText(n.Content))
+	expiry := "Permanent"
+	if e := n.Expiry; e != nil {
+		switch {
+		case e.At != "":
+			expiry = "Expires at " + e.At
+		case e.Release != "":
+			expiry = "Expires on local release tag " + e.Release
+		default:
+			expiry = "Expires when " + e.Branch + " is merged into " + e.Target
+		}
+	}
+	fmt.Fprintf(
+		b,
+		"\n%s · %s · %s · %s\n%s\n",
+		label,
+		n.Source.Tool,
+		reviewScope(n.Scope),
+		reviewText(expiry),
+		reviewText(n.Content),
+	)
 }
 
 // Display control characters without executing terminal escape sequences.
@@ -375,7 +394,9 @@ func (d MemoryDecision) Details() string {
 	fmt.Fprintf(&b, "%s\n%s · %s\nLeave all source files unchanged.\n",
 		action, d.original.Source, reviewScope(d.original.Scope()))
 	if d.choice == mergeChoice {
-		fmt.Fprintf(&b, "\nMerged text\n%s\n", reviewText(d.merged))
+		writeVersion(&b, "Merged text", d.comparison.Change.Memory, "")
+	} else if change := d.comparison.Change; change != nil && d.choice == "mine" {
+		writeVersion(&b, "Result", change.Memory, "")
 	}
 	b.WriteString("\n" + d.original.Details())
 	return b.String()

@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -93,6 +94,55 @@ func TestCompareMemoryExpiry(t *testing.T) {
 			t.Errorf("%s changed local deadline: %v", name, e)
 		}
 	}
+}
+
+func TestResolveMemory(t *testing.T) {
+	t.Parallel()
+	incoming := syncNote()
+	incoming.Revision, incoming.Updated = 5, time.Now().UTC()
+	incoming.Expiry = &models.Expiry{At: "2035-03-01T00:00:00Z", Generation: "shorter"}
+	local := incoming
+	local.Revision, local.Content = 3, "private"
+	local.Expiry = &models.Expiry{At: "2036-03-01T00:00:00Z", Generation: "longer"}
+	c := service.Comparison{Local: local, Incoming: incoming, Reason: "both changed"}
+	merged := "combined"
+	for name, text := range map[string]*string{"merge": &merged, "mine": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			resolved, err := c.ResolveMemory(text)
+			if err != nil || resolved.Change == nil {
+				t.Fatal(err)
+			}
+			got := resolved.Change.Memory
+			want := local.Content
+			if text != nil {
+				want = *text
+			}
+			if got.Revision != 6 || got.Content != want || got.Expiry == nil || *got.Expiry != *incoming.Expiry {
+				t.Fatal("text decision lost the deadline or reused a source revision")
+			}
+		})
+	}
+	t.Run("restore", func(t *testing.T) {
+		t.Parallel()
+		deleted := service.Comparison{
+			Incoming: incoming,
+			Reason:   "deleted locally",
+			History:  service.Agreement{Deleted: 4},
+		}
+		resolved, err := deleted.ResolveMemory(&incoming.Content)
+		if err != nil || resolved.Change == nil || fingerprint(t, resolved.Change.Memory) != fingerprint(t, incoming) {
+			t.Fatal("incoming version changed", err)
+		}
+	})
+	t.Run("limit", func(t *testing.T) {
+		t.Parallel()
+		full := c
+		full.Incoming.Revision = math.MaxInt64
+		if _, err := full.ResolveMemory(&merged); err == nil {
+			t.Fatal("reused the last revision for a merge")
+		}
+	})
 }
 
 func TestEquivalentPortableAgreement(t *testing.T) {
