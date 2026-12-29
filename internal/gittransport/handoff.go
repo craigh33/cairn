@@ -157,7 +157,7 @@ func (b *worktreeBudget) digest(ctx context.Context, dir string) (string, error)
 	if b.files < 0 {
 		return "", errWorktree
 	}
-	targets := linkTargets(index)
+	index, targets := linkTargets(index)
 	records := index + others
 	for count := 0; records != ""; count++ {
 		if ctx.Err() != nil {
@@ -217,19 +217,27 @@ func (b *worktreeBudget) entry(
 }
 
 // Only a regular file in the same index will be compared independently.
-func linkTargets(index string) map[string]bool {
+// Check links first so a target replaced by a directory gives the same
+// guidance regardless of its position in the index.
+func linkTargets(index string) (string, map[string]bool) {
 	if !strings.Contains(index, "120000 ") {
-		return nil
+		return index, nil
 	}
+	var links, rest strings.Builder
 	targets := make(map[string]bool)
-	for record := range strings.SplitSeq(index, "\x00") {
-		stage, name, _ := strings.Cut(record, "\t")
+	for record := range strings.SplitAfterSeq(index, "\x00") {
+		stage, name, _ := strings.Cut(strings.TrimSuffix(record, "\x00"), "\t")
+		if strings.HasPrefix(stage, "120000 ") {
+			links.WriteString(record)
+			continue
+		}
+		rest.WriteString(record)
 		if strings.HasSuffix(stage, " 0") &&
 			(strings.HasPrefix(stage, "100644 ") || strings.HasPrefix(stage, "100755 ")) {
 			targets[name] = true
 		}
 	}
-	return targets
+	return links.String() + rest.String(), targets
 }
 
 func (b *worktreeBudget) symlink(root *os.Root, name, stage string, targets map[string]bool) (string, error) {

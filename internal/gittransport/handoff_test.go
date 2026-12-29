@@ -411,3 +411,31 @@ func TestWorktreeSafety(t *testing.T) {
 		t.Fatal("accepted an escaping symlink")
 	}
 }
+
+func TestWorktreeSymlinkDirectory(t *testing.T) {
+	t.Parallel()
+	for _, link := range []string{"alias", "shortcut"} {
+		t.Run(link, func(t *testing.T) {
+			t.Parallel()
+			dir := checkout(t)
+			name := filepath.Join(dir, "guide")
+			if err := os.WriteFile(name, []byte("guide"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("guide", filepath.Join(dir, link)); err != nil {
+				t.Skip("requires symlinks")
+			}
+			git(t, dir, "add", ".")
+			if err := os.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(name, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			hash, err := gittransport.Worktree(t.Context(), dir)
+			if err == nil || hash != "" || !strings.Contains(err.Error(), "symlink") {
+				t.Fatal("missing link guidance", err)
+			}
+		})
+	}
+}
