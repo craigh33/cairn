@@ -15,6 +15,7 @@ import (
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const moduleManifest = "cairn.json"
@@ -309,12 +310,17 @@ type ModuleInfo struct {
 	SkillCount      int                    `json:"skill_count,omitempty"`
 }
 
+// A configured pin is inactive when the local snapshot cannot be reproduced at that commit.
+func (s *subscription) inactivePin(v service.ModuleVersion) string {
+	if s.trusted && isPin(s.Plugin.Ref) && (v.LocalSnapshot || !strings.EqualFold(v.Commit, s.Plugin.Ref)) {
+		return s.Plugin.Ref
+	}
+	return ""
+}
+
 func (s *subscription) info() ModuleInfo {
 	i := ModuleInfo{Key: s.key(), Status: "enabled", Providers: s.Choice.Providers, Skills: s.Choice.Skills}
-	if s.trusted && isPin(s.Plugin.Ref) &&
-		(s.State.Current.LocalSnapshot || !strings.EqualFold(s.State.Current.Commit, s.Plugin.Ref)) {
-		i.ConfiguredPin = s.Plugin.Ref
-	}
+	i.ConfiguredPin = s.inactivePin(s.State.Current)
 	switch {
 	case !s.Choice.Enabled:
 		i.Status = "disabled"

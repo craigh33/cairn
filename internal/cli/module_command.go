@@ -188,8 +188,8 @@ func (c ModuleChange) revisionReview(ctx context.Context, sub subscription) (Mod
 			label = "the previous local snapshot"
 		}
 		c.detail = "Return to " + label + " and pause refresh. Pending changes stay in review."
-		if isPin(sub.Plugin.Ref) && (previous.LocalSnapshot || !strings.EqualFold(previous.Commit, sub.Plugin.Ref)) {
-			c.detail += "\nThe configured pin stays at " + sub.Plugin.Ref + ". Resume to review it again."
+		if pin := sub.inactivePin(previous); pin != "" {
+			c.detail += "\nThe configured pin stays at " + pin + ". Resume to review it again."
 		}
 	case resumeModule:
 		if c.Info.ConfiguredPin == "" {
