@@ -43,6 +43,7 @@ type ModuleState struct {
 	Dormant         map[string]ModuleEntry `json:",omitempty"`
 	Excluded        map[string]bool        `json:",omitempty"`
 	ExcludedChanges map[string]ModuleEntry `json:"excluded_changes,omitempty"`
+	Removed         bool                   `json:"removed,omitempty"`
 	Paused          bool                   `json:",omitempty"`
 	ReviewRevisions bool                   `json:"review_revisions,omitempty"`
 }
@@ -91,6 +92,11 @@ func moduleEntry(a models.Artifact) (ModuleEntry, bool) {
 
 // Reselect preserves private corrections and conflicts across a reviewed selection change.
 func (s *ModuleState) Reselect(next ModuleVersion, selection models.ModuleSelection, rewind bool) error {
+	if s.Paused && next.Commit != s.Current.Commit {
+		return errors.New(
+			"resume this module before selecting a different revision, or use cairn module share to change only recipients",
+		)
+	}
 	current := make(map[string]ModuleEntry)
 	dormant := make(map[string]ModuleEntry)
 	maps.Copy(dormant, s.Dormant)
@@ -144,6 +150,7 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 	if s.Paused {
 		return
 	}
+	s.Removed = false
 	old := s.Current
 	approved := maps.Clone(old.Entries)
 	pending := make(map[string]ModuleEntry)

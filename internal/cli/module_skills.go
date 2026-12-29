@@ -68,7 +68,7 @@ type moduleSkills struct {
 }
 
 type skillCounts struct {
-	skipped, blocked int
+	skipped, blocked, removed int
 }
 
 func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repository.Notes) (skillCounts, error) {
@@ -197,6 +197,9 @@ func skillRoot(tool string) string {
 }
 
 func (s *moduleSkills) collect(ctx context.Context, sub subscription) {
+	if sub.State.Removed {
+		return
+	}
 	for id, entry := range sub.State.Current.Entries {
 		if entry.Kind != models.Bundle || sub.State.Excluded[id] {
 			continue
@@ -405,10 +408,13 @@ func (s *moduleSkills) apply(ctx context.Context) error {
 		}
 		c := s.inspect(ctx, root, dir)
 		if c.remove {
-			if c.blocked == skillEdited || (len(c.previous) > 0 && !withdrawSkill(root, dir, c.previous)) {
+			switch {
+			case c.blocked == skillEdited, len(c.previous) > 0 && !withdrawSkill(root, dir, c.previous):
 				cleanup = ErrSkillCleanup
 				s.counts.blocked++
 				continue
+			case len(c.previous) > 0:
+				s.counts.removed++
 			}
 			delete(s.receipts, dir)
 		}

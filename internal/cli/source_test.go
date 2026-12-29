@@ -415,6 +415,37 @@ func TestSourceAdd(t *testing.T) {
 	}
 }
 
+func TestSourceAddPaused(t *testing.T) {
+	repo, first := pinnedCatalogue(t, "Original")
+	privateHome(t)
+	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	add := []string{"source", "add", repo, "--as", "team", "--module", "rules"}
+	approvedSource(t, append(add, "--entry", "shared", "--to", "claude")...)
+	approvedSource(t, "module", "pause", "team/rules")
+	file := noteFile(t, filepath.Dir(repo), "extra.md", "Additional")
+	approvedSource(t, "source", "init", repo, "--module", "rules", "--file", "extra="+file)
+	sourceGit(t, repo, "add", ".")
+	sourceGit(t, repo, "commit", "-m", "new note")
+	second := sourceGit(t, repo, "rev-parse", "HEAD")
+	execute(t, testStore, 1, append(add, "--entry", "shared,extra")...)
+	execute(t, testStore, 1, append(add, "--to", "codex")...)
+	approvedSource(t, "module", "share", "team/rules", "--to", "codex")
+	runRefresh(t)
+	list := execute(t, testStore, 0, "module", "list", "--json")
+	got := portableStart(t, "codex", startEvent)
+	if !strings.Contains(list, first) || !strings.Contains(got, "Original") || strings.Contains(got, "Additional") {
+		t.Fatal(list, got)
+	}
+	approvedSource(t, "module", "resume", "team/rules")
+	approvedSource(t, append(add, "--entry", "shared,extra")...)
+	runRefresh(t)
+	list = execute(t, testStore, 0, "module", "list", "--json")
+	got = portableStart(t, "codex", startEvent)
+	if !strings.Contains(list, second) || !strings.Contains(got, "Original") || !strings.Contains(got, "Additional") {
+		t.Fatal(list, got)
+	}
+}
+
 func TestSourcePinDisabledSkills(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("requires Git")

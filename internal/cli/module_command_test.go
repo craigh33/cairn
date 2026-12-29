@@ -351,6 +351,84 @@ func TestModuleReviewRevisions(t *testing.T) {
 	checkFile(t, manifest, string(raw))
 }
 
+func TestModuleRollback(t *testing.T) {
+	home := privateHome(t)
+	folder := filepath.Join(home, "team")
+	file := noteFile(t, home, "first.md", "First")
+	other := noteFile(t, home, "second.md", "Second")
+	removed := noteFile(t, home, "third.md", "Third")
+	publish := []string{"source", "init", folder, "--module", "tools", "--file", "a=" + file, "--file", "b=" + other}
+	approvedSource(t, append(publish, "--file", "c="+removed)...)
+	execute(t, testStore, 0, "sync", "--to", "claude,codex", "--apply")
+	approvedSource(t, "source", "add", folder, "--module", "tools", "--review-revisions", "--to", "claude,codex")
+	write(t, home, "first.md", "First update")
+	write(t, home, "second.md", "Second update")
+	approvedSource(t, append(publish, "--remove", "c")...)
+	if report := runRefresh(t); report.ModuleReview != 3 {
+		t.Fatal(report)
+	}
+	const key = "team/tools"
+	approvedSource(t, "module", "accept", key+"/a")
+	review := execute(t, testStore, 0, "module", "rollback", key)
+	if !strings.Contains(review, key+"/a") {
+		t.Error("missing changed entry", review)
+	}
+	approvedSource(t, "module", "rollback", key)
+	if report := runRefresh(t); report.ModuleReview != 2 {
+		t.Fatal(report)
+	}
+	for _, tool := range []string{"claude", "codex"} {
+		for _, open := range []cli.OpenStore{testStore, unavailable} {
+			got := startWithStore(t, tool, open)
+			if !strings.Contains(got, "First") || strings.Contains(got, "update") ||
+				strings.Contains(got, "Second") || strings.Contains(got, "Third") {
+				t.Fatal(tool, got)
+			}
+		}
+	}
+	approvedSource(t, "module", "accept", key+"/b")
+	approvedSource(t, "module", "accept", key+"/c")
+	if got := sourceSession(t); !strings.Contains(got, "Second update") || strings.Contains(got, "Third") {
+		t.Fatal(got)
+	}
+}
+
+func TestModuleRollbackRemoval(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	const key = "team/go-standards"
+	const note = key + "/decision"
+	const skill = key + "/check-migrations"
+	execute(t, testStore, 0, "sync", "--to", "claude,cursor", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "go-standards", "--skills", "--to", "claude,cursor")
+	write(
+		t,
+		dir,
+		"cairn.modules.json",
+		`{"version":1,"modules":[{"id":"onboarding","name":"Start","path":"modules/onboarding"}]}`,
+	)
+	runRefresh(t)
+	for _, id := range []string{skill, note} {
+		approvedSource(t, "module", "accept", id)
+		approvedSource(t, "module", "rollback", key)
+		if report := runRefresh(t); report.ModuleReview != 2 || strings.Contains(sourceSession(t), key) {
+			t.Fatal(id, report)
+		}
+		requireNoSetupFiles(t, home, ".claude/skills/check-migrations")
+	}
+	execute(t, testStore, 1, "module", "keep", skill)
+	approvedSource(t, "module", "keep", note)
+	approvedSource(t, "module", "accept", skill)
+	approvedSource(t, "module", "resume", key)
+	if report := runRefresh(t); report.ModuleReview != 0 || !strings.Contains(sourceSession(t), note) {
+		t.Fatal(report)
+	}
+	requireNoSetupFiles(t, home, ".claude/skills/check-migrations")
+}
+
 func TestModuleRollbackScope(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "team")

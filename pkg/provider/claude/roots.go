@@ -42,8 +42,21 @@ func (p Provider) MemoryRoots(ctx context.Context, home string) ([]string, int, 
 	if override == "" || slices.Contains(roots, override) {
 		return roots, skipped, nil
 	}
-	if !safeOverride(override, home, projects) {
+	target := safeOverride(override, home, projects)
+	if target == nil {
 		return roots, skipped + 1, nil
+	}
+	for _, dir := range roots {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return roots, skipped + 1, ctx.Err()
+		}
+		if os.SameFile(info, target) {
+			return roots, skipped, nil
+		}
 	}
 	return append(roots, override), skipped, nil
 }
@@ -84,18 +97,18 @@ func projectRoots(ctx context.Context, projects string) ([]string, int, error) {
 
 // macOS can expose one directory through both /var and /private/var,
 // or through differently cased paths on a case-insensitive volume.
-func safeOverride(dir, home, projects string) bool {
+func safeOverride(dir, home, projects string) fs.FileInfo {
 	if filepath.Dir(dir) == dir || inside(dir, home) || inside(dir, projects) || !safeDirectory(dir) {
-		return false
+		return nil
 	}
 	target, err := os.Lstat(dir)
 	if err != nil {
-		return false
+		return nil
 	}
 	for _, parent := range []string{home, projects, filepath.Dir(projects)} {
 		if info, err := os.Lstat(parent); err == nil && os.SameFile(info, target) {
-			return false
+			return nil
 		}
 	}
-	return true
+	return target
 }

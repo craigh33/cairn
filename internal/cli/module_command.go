@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -49,6 +51,8 @@ type ModuleChange struct {
 	Code         string     `json:"approval"`
 	Info         ModuleInfo `json:"module"`
 	Providers    []string   `json:"providers,omitempty"`
+	Affected     []string   `json:"affected,omitempty"`
+	revision     *service.ModuleVersion
 	detail       string
 	accessDigest string
 	recovery     *filesystem.Plan
@@ -103,6 +107,7 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 		return c, errors.New("unknown module")
 	}
 	c.recovery, c.receipt, c.accessDigest = nil, "", ""
+	c.Affected, c.revision = nil, nil
 	c.Code = digestJSON([]any{c.Action, c.Key, c.Text, l.baseline, l.storage, sub.Grant, sub.Version})[:16]
 	if sub.mismatch && !sub.Choice.Enabled && c.Action == enableModule && len(parts) == 2 {
 		return c.permissionReview(prefs, *sub, l)
@@ -143,19 +148,71 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 				)
 			}
 		}
-		c.detail = "Return to " + sub.State.Previous.Commit + " and pause refresh."
+		return c.revisionReview(ctx, *sub)
 	case enableModule:
 		c.detail = "Resume search and delivery to approved agents using the saved selection."
 	case disableModule:
 		c.detail = "Stop refresh, search, skills and startup delivery. Keep private corrections."
-	case pauseModule, resumeModule:
-		c.detail = "Change refresh only. Existing choices and permissions still apply."
+	case pauseModule:
+		c.detail = "Pause refresh. Keep approved content available."
+	case resumeModule:
+		return c.revisionReview(ctx, *sub)
 	case reviewRevisions:
 		c.detail = "Review each new memory revision on this machine. Keep the accepted text for private search and withhold changed memories from new sessions until reviewed."
 	case autoUpdate:
 		c.detail = "Accept future compatible memory updates automatically on this machine. Pending changes and conflicts still need review."
 	default:
 		return c, errors.New("select an entry with alias/module/entry")
+	}
+	return c, nil
+}
+
+func (c ModuleChange) revisionReview(ctx context.Context, sub subscription) (ModuleChange, error) {
+	before := sub.State.Current
+	pending := sub.State.Pending
+	switch c.Action {
+	case rollbackModule:
+		c.detail = "Return to " + sub.State.Previous.Commit + " and pause refresh. Pending changes stay in review."
+		if isPin(sub.Plugin.Ref) && !strings.EqualFold(sub.State.Previous.Commit, sub.Plugin.Ref) {
+			c.detail += "\nThe configured pin stays at " + sub.Plugin.Ref + ". Resume to review it again."
+		}
+	case resumeModule:
+		if c.Info.ConfiguredPin == "" {
+			c.detail = "Resume refresh. Existing choices and permissions still apply."
+			return c, nil
+		}
+		p := SourcePlan{
+			Alias: sub.Plugin.ID, PreviousPin: before.Commit, folder: sub.Grant.Folder,
+			Saved:   map[string]models.ModuleSelection{sub.Choice.ID: sub.Choice},
+			options: SourceOptions{Modules: []string{sub.Choice.ID}},
+		}
+		snapshot, err := p.fetch(ctx, &sub.Plugin)
+		if err != nil {
+			return c, err
+		}
+		if err = p.selectModules(sub.Plugin, snapshot); err != nil {
+			return c, err
+		}
+		c.revision = &p.subs[0].State.Current
+		if err = validatePinUpdate(snapshot, &sub, *c.revision); err != nil {
+			return c, err
+		}
+		c.Code = digestJSON([]any{c.Code, p.folderID, c.revision})[:16]
+		c.detail = "Resume the configured pin " + p.Commit + ". Existing permissions and review choices still apply."
+	}
+	if err := c.update(&sub); err != nil {
+		return c, err
+	}
+	ids := slices.AppendSeq(slices.Collect(maps.Keys(before.Entries)), maps.Keys(sub.State.Current.Entries))
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		if !reflect.DeepEqual(before.Entries[id], sub.State.Current.Entries[id]) ||
+			!reflect.DeepEqual(pending[id], sub.State.Pending[id]) {
+			c.Affected = append(c.Affected, sub.key()+"/"+id)
+		}
+	}
+	if len(c.Affected) > 0 {
+		c.detail += "\nAffected entries · " + strings.Join(c.Affected, ", ")
 	}
 	return c, nil
 }
@@ -298,10 +355,13 @@ func (c ModuleChange) entryReview(sub subscription, id string) (ModuleChange, er
 		return c, nil
 	}
 	change, pending := sub.State.Pending[id]
-	if !pending {
-		return c, errors.New("no pending change for this entry")
-	}
 	base := sub.State.Current.Entries[id]
+	switch {
+	case !pending:
+		return c, errors.New("no pending change for this entry")
+	case c.Action == keepEntry && base.Kind == models.Bundle:
+		return c, errors.New("disable the skill or review the incoming change")
+	}
 	labels := [2]string{"New entry", "Removed upstream"}
 	for i, entry := range []models.Entry{base.Entry, change.Entry} {
 		if entry.Kind == "" {
@@ -359,7 +419,7 @@ func (c ModuleChange) Apply(ctx context.Context, open OpenStore) error {
 		note.Revision = 1
 		err = db.Save(ctx, []service.Change{{Memory: note}})
 	default:
-		if err = c.update(sub); err == nil {
+		if err = next.update(sub); err == nil {
 			err = l.save(ctx, prefs, db, []subscription{*sub})
 		}
 	}
@@ -377,12 +437,19 @@ func (c ModuleChange) update(s *subscription) error {
 	switch c.Action {
 	case pauseModule, resumeModule:
 		s.State.Paused = c.Action == pauseModule
+		if c.Action == resumeModule && c.revision != nil {
+			s.State.Refresh(*c.revision, false)
+		}
 	case reviewRevisions, autoUpdate:
 		s.State.ReviewRevisions = c.Action == reviewRevisions
 	case rollbackModule:
 		s.State.Current = *s.State.Previous
 		s.State.Previous = nil
-		s.State.Pending = nil
+		if s.State.Removed {
+			s.State.Paused = false
+			s.State.Refresh(service.ModuleVersion{Commit: s.State.Current.Commit}, false)
+			s.State.Removed = true
+		}
 		s.State.Paused = true
 	case correctModule:
 		return s.State.Correct(id, c.Text)

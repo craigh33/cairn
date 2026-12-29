@@ -47,6 +47,28 @@ func TestSyncTopics(t *testing.T) {
 	}
 }
 
+func TestSyncTopicsIndex(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	put(t, root, "MEMORY.md", "Index prose")
+	if err := os.Link(filepath.Join(root, "MEMORY.md"), filepath.Join(root, "alias.md")); err != nil {
+		t.Skip("hard links unavailable")
+	}
+	want := 1
+	if _, err := os.Stat(filepath.Join(root, "memory.md")); errors.Is(err, os.ErrNotExist) {
+		put(t, root, "memory.md", "Separate topic")
+		want++
+	}
+	p := claude.New(root)
+	items, skips, err := p.SyncTopics(t.Context(), "demo")
+	if err != nil || skips != 0 || len(items) != want || items[0].Extensions["native.path"] != "memory/MEMORY.md" {
+		t.Fatal(items, skips, err)
+	}
+	if topics, _, err := p.Topics(t.Context(), "demo"); err != nil || len(topics) != want-1 {
+		t.Fatal(topics, err)
+	}
+}
+
 func TestSyncTopicsRejectsLinks(t *testing.T) {
 	t.Parallel()
 	root, other := t.TempDir(), t.TempDir()

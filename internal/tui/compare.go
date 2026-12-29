@@ -163,9 +163,12 @@ func (m *Model) comparisonItems() []row {
 }
 
 func (m *Model) openAgentAccess(tool string) tea.Cmd {
+	connected := slices.Contains(m.receivers, tool)
 	cmd := m.openSync()
-	m.choices = slices.Clone(m.receivers)
-	if !slices.Contains(m.choices, tool) {
+	if m.page != providerSync {
+		return cmd
+	}
+	if !connected && !slices.Contains(m.choices, tool) {
 		m.choices = append(m.choices, tool)
 		if tool == claudeName {
 			m.importTopics = true
