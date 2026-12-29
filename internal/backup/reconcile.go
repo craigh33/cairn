@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -26,6 +27,14 @@ type Merge struct {
 	Local, Remote               Inventory
 	Agreement                   map[string]string
 	Incoming, Outgoing, Pending []string
+	PathConflicts               []string
+	Deadlines                   map[string]DeadlineChange
+}
+
+// DeadlineChange binds a reviewed generation change to both exact note revisions.
+type DeadlineChange struct {
+	Before string `json:"before"`
+	After  string `json:"after"`
 }
 
 // Replay rebuilds only the approved outgoing items after the merged library
@@ -120,7 +129,8 @@ func Reconcile(
 	if err != nil {
 		return Merge{}, err
 	}
-	m := Merge{Agreement: make(map[string]string)}
+	m := Merge{Agreement: make(map[string]string), Deadlines: make(map[string]DeadlineChange)}
+	maps.Copy(m.Agreement, agreement)
 	keys := make(map[string]bool)
 	for k := range left.items {
 		keys[k] = true
@@ -136,7 +146,16 @@ func Reconcile(
 			return Merge{}, errors.New("invalid Git sync choice")
 		}
 	}
+	conflicts := left.pathConflicts(right)
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		if conflicts[key] && left.items[key].retired == nil && right.items[key].retired == nil {
+			if choices[key] != "" {
+				return Merge{}, errors.New("move or retire an entry to resolve the Git sync path conflict")
+			}
+			m.Pending = append(m.Pending, key)
+			m.PathConflicts = append(m.PathConflicts, key)
+			continue
+		}
 		if err = m.reconcileItem(key, left, right, agreement[key], review, choices[key]); err != nil {
 			return Merge{}, err
 		}
@@ -147,6 +166,31 @@ func Reconcile(
 	}
 	m.Remote, err = right.inventory(len(m.Outgoing) > 0)
 	return m, err
+}
+
+func (t syncTree) pathConflicts(other syncTree) map[string]bool {
+	owners := make(map[string]string)
+	blocked := make(map[string]bool)
+	for _, side := range []syncTree{t, other} {
+		for key, item := range side.items {
+			if item.entry == nil {
+				continue
+			}
+			name := filesystem.PortablePathKey(item.entry.Path)
+			if owner := owners[name]; owner != "" && owner != key {
+				blocked[owner], blocked[key] = true, true
+			}
+			owners[name] = key
+		}
+	}
+	for name, key := range owners {
+		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+			if owner := owners[parent]; owner != "" && owner != key {
+				blocked[owner], blocked[key] = true, true
+			}
+		}
+	}
+	return blocked
 }
 
 func splitInventory(i Inventory) (syncTree, error) {
@@ -261,14 +305,25 @@ func (m *Merge) reconcileItem(key string, left, right syncTree, base string, rev
 		if ld != "" || rd != "" {
 			m.Pending = append(m.Pending, key)
 		}
-		if base != "" {
-			m.Agreement[key] = base
-		}
 		return nil
+	}
+	if choice != "" && l.entry != nil && next.entry != nil && l.entry.Expiry != nil &&
+		next.entry.Expiry != nil && *l.entry.Expiry != *next.entry.Expiry {
+		before, e := service.Fingerprint(models.Memory{Entry: *l.entry, Content: string(l.files[0].Data)})
+		if e != nil {
+			return e
+		}
+		after, e := service.Fingerprint(models.Memory{Entry: *next.entry, Content: string(next.files[0].Data)})
+		if e != nil {
+			return e
+		}
+		m.Deadlines[l.entry.ID] = DeadlineChange{Before: before, After: after}
 	}
 	digest := next.digest()
 	if digest != "" {
 		m.Agreement[key] = digest
+	} else {
+		delete(m.Agreement, key)
 	}
 	if ld != digest {
 		m.Incoming = append(m.Incoming, key)
@@ -336,24 +391,32 @@ func (i syncItem) resolve(r syncItem, choice string) (syncItem, bool, error) {
 	if choice == chooseRemote {
 		selected = r
 	}
-	if i.entry != nil && r.entry != nil && (i.entry.Kind == models.Note || r.entry.Kind == models.Note) {
-		if !service.SamePortablePolicy(*i.entry, *r.entry) {
-			return i, false, errors.New("resolve differing memory restrictions before Git sync")
-		}
-		e := *selected.entry
-		latest := max(i.entry.Revision, r.entry.Revision)
-		if latest == math.MaxInt64 {
-			return i, false, errors.New("memory revision limit reached")
-		}
-		e.Revision = latest + 1
-		if e.Updated.Before(i.entry.Updated) {
-			e.Updated = i.entry.Updated
-		}
-		if e.Updated.Before(r.entry.Updated) {
-			e.Updated = r.entry.Updated
-		}
-		selected.entry = &e
+	if i.entry == nil || r.entry == nil || i.entry.Kind != models.Note && r.entry.Kind != models.Note {
+		return selected, false, nil
 	}
+	local := *i.entry
+	// Keep the published generation so other machines can accept the reviewed revision.
+	if local.Expiry != nil && r.entry.Expiry != nil && local.Expiry.Generation != "" &&
+		r.entry.Expiry.Generation != "" && local.Expiry.At != "" && local.Expiry.At == r.entry.Expiry.At {
+		local.Expiry = r.entry.Expiry
+	}
+	if !service.SamePortablePolicy(local, *r.entry) {
+		return i, false, errors.New("resolve differing memory restrictions before Git sync")
+	}
+	e := *selected.entry
+	e.Expiry = r.entry.Expiry
+	latest := max(i.entry.Revision, r.entry.Revision)
+	if latest == math.MaxInt64 {
+		return i, false, errors.New("memory revision limit reached")
+	}
+	e.Revision = latest + 1
+	if e.Updated.Before(i.entry.Updated) {
+		e.Updated = i.entry.Updated
+	}
+	if e.Updated.Before(r.entry.Updated) {
+		e.Updated = r.entry.Updated
+	}
+	selected.entry = &e
 	return selected, false, nil
 }
 

@@ -184,6 +184,10 @@ If another machine updates a module you pinned locally, review the new commit wi
 
 If two machines edit the same note, choose **Compare conflicting edits**. Inspect the differences, choose a version, then confirm the new preview. Leaving a conflict pending keeps each copy in place. To keep an independent edit of a retired memory, save it under a new ID first.
 
+If both machines set the same date and time independently, choose either version. Cairn keeps the published expiry identifier and any expiry already observed on this machine. Different deadlines and Git events still require a separate expiry review.
+
+If different entries need the same path, even with different capitalisation or Unicode spelling, Git sync lists both keys under **Path conflict**. Compare each with `--diff`. Save any text you need under a new name before retiring a conflicting note on its original machine. Sync again to receive the remaining entry. Unrelated changes and retirements continue to sync.
+
 ```sh
 cairn repo sync review
 cairn repo sync review --diff entry/ID

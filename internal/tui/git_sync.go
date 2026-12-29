@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -41,6 +42,8 @@ func (g *gitMenu) rows() []string {
 	switch {
 	case g.err != nil:
 		return []string{gitDisconnect}
+	case g.selected != "" && slices.Contains(g.conflicts.PathConflicts, g.selected):
+		return []string{gitDiff}
 	case g.selected != "":
 		return []string{gitDiff, gitLocal, gitRemote}
 	case g.conflicts != nil:
@@ -78,6 +81,8 @@ func (g *gitMenu) view(pos, height int) string {
 	switch {
 	case g.err != nil:
 		fmt.Fprintln(&b, clean(g.err.Error()))
+	case g.selected != "" && slices.Contains(g.conflicts.PathConflicts, g.selected):
+		fmt.Fprintf(&b, "%s · Path conflict. Move or retire an entry first.\n", clean(g.selected))
 	case g.selected != "":
 		fmt.Fprintf(&b, "%s · Review before replacing either copy\n", clean(g.selected))
 	case g.conflicts != nil:

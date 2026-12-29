@@ -192,7 +192,7 @@ func TestRestoreMemoriesPaths(t *testing.T) {
 			scope := models.Scope{Project: uuid.NewString()}
 			root := scope.Prefix() + "/notes/"
 			original := models.Memory{Entry: models.Entry{
-				ID: uuid.NewString(), Kind: models.Note, Scope: scope, Path: root + "saved/choice.md",
+				ID: uuid.NewString(), Kind: models.Note, Scope: scope, Path: root + "saved/café.md",
 				Source: models.Origin{Tool: "codex", Format: "markdown"}, Revision: 1, Updated: time.Now().UTC(),
 			}, Content: "First decision"}
 			if err := db.RestoreMemories(ctx, []service.Change{{Memory: original}}, nil); err != nil {
@@ -201,7 +201,10 @@ func TestRestoreMemoriesPaths(t *testing.T) {
 			other, clash := original, original
 			other.ID, other.Path = uuid.NewString(), root+"other.md"
 			clash.ID, clash.Source.Tool, clash.Content = uuid.NewString(), "claude", "Second decision"
-			for _, name := range []string{original.Path, original.Path + "/nested.md", root + "saved"} {
+			for _, name := range []string{
+				original.Path, original.Path + "/nested.md", root + "saved",
+				root + "SAVED/café.md", root + "saved/cafe\u0301.md",
+			} {
 				clash.Path = name
 				err := db.RestoreMemories(ctx, []service.Change{{Memory: other}, {Memory: clash}}, nil)
 				if !errors.Is(err, repository.ErrRestorePath) {
@@ -212,7 +215,8 @@ func TestRestoreMemoriesPaths(t *testing.T) {
 					t.Fatal("partial restore", err)
 				}
 			}
-			if err := db.RestoreMemories(ctx, []service.Change{{Memory: other}}, nil); err != nil {
+			clash.Path = root + "Other.md"
+			if err := db.RestoreMemories(ctx, []service.Change{{Memory: other}, {Memory: clash}}, nil); err != nil {
 				t.Fatal("clean retry", err)
 			}
 		})

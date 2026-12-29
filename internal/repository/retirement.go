@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -255,7 +256,8 @@ func checkRestorePaths(ctx context.Context, tx *sql.Tx, restored map[string]bool
 		return failure(ctx)
 	}
 	defer rows.Close()
-	owners := make(map[string]string)
+	type owner struct{ id, path string }
+	owners := make(map[string]owner)
 	for rows.Next() {
 		var raw string
 		if err = rows.Scan(&raw); err != nil {
@@ -265,18 +267,21 @@ func checkRestorePaths(ctx context.Context, tx *sql.Tx, restored map[string]bool
 		if issue != nil {
 			return issue
 		}
-		if id := owners[n.Path]; id != "" && (restored[id] || restored[n.ID]) {
-			return fmt.Errorf("%w (%s, %s)", ErrRestorePath, id, n.ID)
+		// Distinct spellings within one backup already passed the physical file check.
+		key := filesystem.PortablePathKey(n.Path)
+		if prior, ok := owners[key]; ok &&
+			(restored[prior.id] != restored[n.ID] || restored[n.ID] && prior.path == n.Path) {
+			return fmt.Errorf("%w (%s, %s)", ErrRestorePath, prior.id, n.ID)
 		}
-		owners[n.Path] = n.ID
+		owners[key] = owner{n.ID, n.Path}
 	}
 	if rows.Err() != nil {
 		return failure(ctx)
 	}
-	for name, id := range owners {
+	for name, note := range owners {
 		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-			if other := owners[parent]; other != "" && (restored[id] || restored[other]) {
-				return fmt.Errorf("%w (%s, %s)", ErrRestorePath, other, id)
+			if other, ok := owners[parent]; ok && restored[note.id] != restored[other.id] {
+				return fmt.Errorf("%w (%s, %s)", ErrRestorePath, other.id, note.id)
 			}
 		}
 	}
