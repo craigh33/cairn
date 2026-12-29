@@ -221,7 +221,8 @@ func (d *Draft) merge() error {
 			) {
 				return errors.New("entry ID differs only by case")
 			}
-			if item.Kind == models.Bundle && d.plan.Exists(path.Join(d.Module.Path, item.Path)) {
+			if item.Kind == models.Bundle && (!safePath(item.Path) ||
+				d.plan.CheckBundle(path.Join(d.Module.Path, item.Path), nil, false) != nil) {
 				return errors.New("skill destination already occupied")
 			}
 			d.Module.Entries = append(d.Module.Entries, item)
