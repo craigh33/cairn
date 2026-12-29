@@ -527,6 +527,18 @@ func (m *Model) inspectNote() tea.Cmd {
 		describeSources(&b, sources, delivery)
 		return result{apply: func(ui *Model) {
 			maps.Copy(ui.delivery, delivery)
+			// Expiry and delivery filters can move or hide the inspected row.
+			rows := ui.noteRows()
+			pos := slices.IndexFunc(rows, func(r row) bool {
+				current := ui.memories[r.index]
+				return current.ID == note.ID && current.Revision == note.Revision
+			})
+			if pos < 0 {
+				ui.pos = max(0, min(ui.pos, len(rows)-1))
+				ui.show("Memory no longer in this list", b.String()+"\n"+note.Content)
+				return
+			}
+			ui.pos = pos
 			ui.actionGroup = len(sources) > 1
 			ui.actionExternal = len(modules) > 0
 			ui.actionOwned = len(modules) == 0 && note.Source.Tool != obsidian.Tool
