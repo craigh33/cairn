@@ -131,13 +131,15 @@ func (l *moduleLibrary) update(
 		item, found := byID[s.Choice.ID]
 		if len(item.Warnings) > 0 {
 			r.ModuleReview++
-			if len(item.Entries) == 0 {
+			r.ModuleWarnings += len(item.Warnings)
+			if item.Rejected == nil {
 				continue
 			}
 		}
 		prior := s.State.Current
 		// A sibling's new commit must not invalidate this module's approved copy.
 		next := service.SelectModule(prior.Commit, item.Entries, s.Choice)
+		next.Rejected = item.Rejected
 		s.State.Refresh(next, snapshot.Ref != "" && !snapshot.IsAncestor(prior.Commit))
 		s.State.Removed = !found
 		r.ModuleReview += len(s.State.Pending)

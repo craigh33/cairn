@@ -28,8 +28,10 @@ type ModuleEntry struct {
 
 // ModuleVersion contains the last accepted items, independent of pending changes.
 type ModuleVersion struct {
-	Commit  string                 `json:"commit"`
-	Entries map[string]ModuleEntry `json:"entries"`
+	Commit     string                 `json:"commit"`
+	Entries    map[string]ModuleEntry `json:"entries"`
+	Incomplete bool                   `json:"incomplete,omitempty"`
+	Rejected   map[string]bool        `json:"rejected,omitempty"`
 }
 
 // ModuleState keeps local edits, pending decisions and one rollback point private.
@@ -60,6 +62,7 @@ func SelectModule(commit string, entries []models.Artifact, selection models.Mod
 			v.Entries[item.ID] = item
 		}
 	}
+	v.Incomplete = len(v.Entries) == 0 || len(v.Entries) < len(selection.Entries)
 	return v
 }
 
@@ -155,10 +158,10 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 	approved := maps.Clone(old.Entries)
 	pending := make(map[string]ModuleEntry)
 	for id := range old.Entries {
-		if _, ok := next.Entries[id]; !ok {
-			if ack, kept := s.Kept[id]; !kept || ack.Kind != "" {
-				pending[id] = ModuleEntry{Entry: models.Entry{ID: id}}
-			}
+		_, found := next.Entries[id]
+		ack, kept := s.Kept[id]
+		if !found && !next.Rejected[id] && !next.Rejected[""] && (!kept || ack.Kind != "") {
+			pending[id] = ModuleEntry{Entry: models.Entry{ID: id}}
 		}
 	}
 	for id, in := range next.Entries {
@@ -167,7 +170,9 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 			continue
 		}
 		_, unresolved := s.Pending[id]
-		if !known || rewind || unresolved || s.Excluded[id] || s.Overrides[id] != "" ||
+		repairedSkill := in.Kind == models.Bundle && (old.Rejected[id] || old.Rejected[""])
+		if !known || rewind || unresolved || repairedSkill ||
+			s.Excluded[id] || s.Overrides[id] != "" ||
 			(s.ReviewRevisions && in.Kind == models.Note) || !compatibleUpdate(prior, in) {
 			pending[id] = in
 			continue
@@ -177,7 +182,8 @@ func (s *ModuleState) Refresh(next ModuleVersion, rewind bool) {
 	if !reflect.DeepEqual(approved, old.Entries) {
 		s.Previous = &old
 	}
-	s.Current = ModuleVersion{Commit: next.Commit, Entries: approved}
+	s.Current = next
+	s.Current.Entries = approved
 	s.ExcludedChanges = make(map[string]ModuleEntry)
 	for id, change := range pending {
 		if s.Excluded[id] {

@@ -41,7 +41,11 @@ func TestModuleStateRefresh(t *testing.T) {
 	if n.Content != "private" || len(state.Pending) > 0 || state.Current.Entries["build"].Content != "three" {
 		t.Fatal(state)
 	}
-	state.Refresh(service.ModuleVersion{Commit: "four"}, false)
+	state.Refresh(service.ModuleVersion{Commit: "four", Rejected: map[string]bool{"build": true}}, false)
+	if len(state.Pending) != 0 || state.Current.Entries["build"].Content != "three" {
+		t.Fatal("invalid note proposed as a removal", state)
+	}
+	state.Refresh(service.ModuleVersion{Commit: "five"}, false)
 	if err := state.Resolve("build", true); err != nil {
 		t.Fatal(err)
 	}

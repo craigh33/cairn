@@ -148,6 +148,9 @@ func TestCheck(t *testing.T) {
 			t.Fatal(m)
 		}
 	}
+	if got.Modules[0].Rejected != nil || !got.Modules[1].Rejected["check-migrations"] {
+		t.Fatal("expected one unreadable manifest and one invalid skill")
+	}
 }
 
 func TestCheckLegacy(t *testing.T) {

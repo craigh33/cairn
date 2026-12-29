@@ -368,6 +368,52 @@ func TestModuleSkillPolicy(t *testing.T) {
 	}
 }
 
+func TestReconcileModuleSkillsRollback(t *testing.T) {
+	home, _ := switchHome(t)
+	t.Setenv("KIRO_HOME", "")
+	const agents = "claude,cursor,kiro,antigravity"
+	runProject(t, 0, "sync", "--to", agents, "--apply")
+	projectSkill(t, home, "exports", "check", "")
+	dir := filepath.Join(home, "team")
+	bundle := filepath.Join(home, "exports/check")
+	publish := []string{"source", "init", dir, "--module", "review", "--bundle", bundle}
+	approvedSource(t, publish...)
+	approvedSource(t, "source", "add", dir, "--module", "review", "--skills", "--to", agents)
+	shared := filepath.Join(home, ".claude/skills/check/notes.md")
+	edited := filepath.Join(home, ".kiro/skills/check")
+	linked := filepath.Join(home, ".gemini/config/skills/check")
+	target := filepath.Join(home, "personal")
+	write(t, bundle, "notes.md", "Second revision")
+	approvedSource(t, publish...)
+	runRefresh(t)
+	checkFile(t, shared, "Second revision")
+	write(t, bundle, "references/extra.md", "Pending change")
+	approvedSource(t, publish...)
+	if report := runRefresh(t); report.ModuleReview != 1 {
+		t.Fatal(report)
+	}
+	write(t, edited, "notes.md", "Personal edit")
+	if err := os.Rename(linked, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, linked); err != nil {
+		t.Fatal(err)
+	}
+	approvedSource(t, "module", "rollback", "team/review")
+	checkFile(t, shared, "Read me")
+	if report := runRefresh(t); report.ModuleReview != 3 || report.SkillSkipped != 2 {
+		t.Fatal(report)
+	}
+	checkFile(t, shared, "Read me")
+	checkFile(t, filepath.Join(edited, "notes.md"), "Personal edit")
+	checkFile(t, filepath.Join(target, "notes.md"), "Second revision")
+	if got, err := os.Readlink(linked); err != nil || got != target {
+		t.Fatal(got, err)
+	}
+	id := models.StableID("cairn", models.Scope{}, "check")
+	reviewedSource(t, "module", "accept", "team/review/"+id)
+}
+
 func TestModuleSkillUpgrade(t *testing.T) {
 	home, _ := switchHome(t)
 	t.Setenv("KIRO_HOME", "")

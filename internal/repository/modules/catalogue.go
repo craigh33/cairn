@@ -61,6 +61,7 @@ type Module struct {
 	Path     string            `json:"path"`
 	Entries  []models.Artifact `json:"entries,omitempty"`
 	Warnings []string          `json:"warnings,omitempty"`
+	Rejected map[string]bool   `json:"-"`
 }
 
 type catalogue struct {
@@ -310,28 +311,34 @@ func (r *reader) readModule(mod *Module) {
 		return
 	}
 	ids, paths := map[string]bool{}, map[string]string{manifestFile: ""}
+	mod.Rejected = make(map[string]bool)
 	for i, raw := range manifest.Entries {
 		if r.ctx.Err() != nil {
 			return
 		}
 		entry, valid := contentEntry(raw)
 		if !valid {
+			// Without a reliable ID, missing entries cannot be confirmed as removals.
+			mod.Rejected[""] = true
 			mod.Warnings = append(mod.Warnings, fmt.Sprintf("%s: review invalid or sensitive entry %d", name, i+1))
 			continue
 		}
 		key := strings.ToLower(entry.ID)
 		if ids[key] || !reserve(paths, entry.Path) {
 			mod.Entries = nil
+			mod.Rejected = nil
 			mod.Warnings = []string{name + ": resolve duplicate IDs or overlapping entry paths"}
 			return
 		}
 		ids[key] = true
 		item, readErr := r.entry(mod.Path, entry)
 		if readErr != nil {
+			mod.Rejected[entry.ID] = true
 			mod.Warnings = append(mod.Warnings, entry.Path+": "+readErr.Error())
 			continue
 		}
 		if !r.author && !checkDigest(&item) {
+			mod.Rejected[entry.ID] = true
 			mod.Warnings = append(mod.Warnings, entry.Path+": stale revision, review source init --repair")
 			continue
 		}

@@ -252,6 +252,7 @@ func (p *SourcePlan) selectModules(plugin models.Plugin, view modules.Snapshot) 
 		}
 		c := p.selection(m.ID)
 		version := service.SelectModule(p.Commit, m.Entries, c)
+		version.Rejected = m.Rejected
 		eligible := len(version.Entries)
 		if p.PreviousPin != "" && !c.Skills {
 			// Verify selected IDs without restoring withdrawn skills to the subscription.

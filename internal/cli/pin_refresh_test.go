@@ -7,6 +7,43 @@ import (
 	"testing"
 )
 
+func TestPreparePinRefreshRemoval(t *testing.T) {
+	for _, tc := range []struct{ name, path, data string }{
+		{"module", "cairn.modules.json", `{"version":1,"modules":[{"id":"onboarding","name":"Start","path":"modules/onboarding"}]}`},
+		{"entry", "modules/go-standards/cairn.json", `{"version":1,"entries":[]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := privateHome(t)
+			dir := filepath.Join(home, "team")
+			if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+				t.Fatal(err)
+			}
+			sourceGit(t, dir, "init", "--template=", "-b", "main")
+			sourceGit(t, dir, "add", ".")
+			sourceGit(t, dir, "commit", "-m", "initial")
+			const key = "team/go-standards"
+			approvedSource(t, "source", "add", dir, "--module", "go-standards")
+			target := filepath.Join(home, "share")
+			execute(t, testStore, 0, "config", "export", target, "--module", key, "--pin-for-sharing", "--apply")
+			path := filepath.Join(target, "cairn.json")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, dir, tc.path, tc.data)
+			sourceGit(t, dir, "commit", "-am", "remove")
+			runRefresh(t)
+			execute(t, testStore, 1, "config", "refresh-pins", target)
+			approvedSource(t, "module", "accept", key+"/decision")
+			execute(t, testStore, 1, "config", "refresh-pins", target)
+			checkFile(t, path, string(raw))
+			fresh := filepath.Join(home, "fresh")
+			execute(t, testStore, 1, "config", "export", fresh, "--module", key, "--pin-for-sharing", "--apply")
+			requireNoSetupFiles(t, fresh, "cairn.json")
+		})
+	}
+}
+
 func TestPinRefresh(t *testing.T) {
 	repo, before := pinnedCatalogue(t, "First decision")
 	author := filepath.Dir(repo)
