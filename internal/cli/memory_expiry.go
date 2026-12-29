@@ -181,10 +181,20 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 	if p.incoming == nil && !p.CheckoutOnly {
 		return nil
 	}
+	return p.reviewBinding(prefs, n)
+}
+
+func (p *ExpiryPlan) reviewBinding(prefs config.Settings, n models.Memory) error {
 	plan := filesystem.NewPlan(prefs.PrivateDir)
 	base := expiryPath(n)
-	if _, ended, readErr := plan.ReadLimit(base+".ended", setupFileLimit); readErr != nil || ended {
+	_, ended, err := plan.ReadLimit(base+".ended", setupFileLimit)
+	if err != nil || ended && p.incoming == nil {
 		return errors.New("cannot rebind this expiry, choose a new condition or make the memory permanent")
+	}
+	if ended {
+		// A prior attempt can persist the event before the note transaction
+		// fails. Finish importing that generation without reopening delivery.
+		p.Status = ExpiryStatus{Expired: true, Withheld: true, Reason: "Expired · review in Archive"}
 	}
 	if p.CheckoutOnly {
 		p.Elsewhere = "Review this checkout only. The portable expiry and other machines stay unchanged."

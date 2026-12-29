@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -338,6 +339,7 @@ func TestExpiryPlanShared(t *testing.T) {
 		name        string
 		first, next []string
 	}{
+		{"retry", []string{"--release", "v1"}, []string{"--release", "v2"}},
 		{"release", []string{"--release", "v1"}, []string{"--release", "v2"}},
 		{"branch", []string{"--branch", "topic", "--target", "main"}, []string{"--branch", "other", "--target", "main"}},
 		{"permanent", []string{"--at", "2098-01-01T00:00:00Z"}, []string{"--reactivate"}},
@@ -365,6 +367,10 @@ func TestExpiryPlanShared(t *testing.T) {
 			if startWithStore(t, "codex", switchStore) != "{}" {
 				t.Fatal("delivered before review")
 			}
+			if tc.name == "retry" {
+				retryExpiredRevision(t, next, incoming)
+				return
+			}
 			approvedSource(t, next...)
 			for range 2 {
 				if r := runRefresh(t); len(r.Conflicts) != 0 {
@@ -378,5 +384,39 @@ func TestExpiryPlanShared(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func retryExpiredRevision(t *testing.T, args []string, incoming models.Memory) {
+	t.Helper()
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := switchStore(t.Context(), prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	sourceGit(t, prefs.Machine.Repository, "tag", "v2")
+	if _, err = db.DB.ExecContext(t.Context(), `CREATE TRIGGER stop_expiry BEFORE UPDATE ON cairn_notes
+ BEGIN SELECT RAISE(ABORT, 'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 1, reviewedSource(t, args...)...)
+	if _, err = db.DB.ExecContext(t.Context(), "DROP TRIGGER stop_expiry"); err != nil {
+		t.Fatal(err)
+	}
+	sourceGit(t, prefs.Machine.Repository, "tag", "-d", "v2")
+	if got := runProject(t, 0, args...); !strings.Contains(got, "Expired") {
+		t.Fatal("retry reactivated the generation", got)
+	}
+	approvedSource(t, args...)
+	runRefresh(t)
+	n := privateVersion(t, incoming.ID)
+	if !reflect.DeepEqual(n.Expiry, incoming.Expiry) || n.Revision != incoming.Revision ||
+		!cli.MemoryExpiries(t.Context(), prefs, []models.Memory{n})[n.ID].Expired ||
+		startWithStore(t, "codex", switchStore) != "{}" {
+		t.Fatal("retry lost the archived revision")
 	}
 }
