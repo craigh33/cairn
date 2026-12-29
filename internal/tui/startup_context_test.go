@@ -1,9 +1,15 @@
 package tui_test
 
 import (
+	"context"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/repository"
+	"github.com/craigh33/cairn/internal/repository/sqlite"
 )
 
 func TestPreviewStartup(t *testing.T) {
@@ -23,9 +29,24 @@ func TestPreviewStartup(t *testing.T) {
 		s.press(tea.KeyDown)
 	}
 	s.show("› Startup context")
+	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Plant four trees in spring")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = cli.SyncMemories(
+		t.Context(),
+		prefs,
+		func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			return sqlite.Open(ctx, cfg.Database)
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.complete(s.press(tea.KeyEnter))
 	s.show("1 included")
-	s.show("Plant two trees")
+	s.show("Plant four trees in spring")
 	s.press(tea.KeyDown)
 	s.press(tea.KeyEnter)
 	s.press('3')
@@ -43,7 +64,7 @@ func TestPreviewStartup(t *testing.T) {
 	}
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
-	s.show("1. Plant two trees")
+	s.show("1. Plant four trees in spring")
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.complete(s.press(tea.KeyEnter))

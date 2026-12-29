@@ -365,3 +365,50 @@ func TestProviderFiltersRestore(t *testing.T) {
 		t.Fatal("a fresh machine inherited approval")
 	}
 }
+
+func TestProviderFiltersMissingDatabase(t *testing.T) {
+	switchHome(t)
+	runProject(t, 0, "memory", "add", "Personal note")
+	runProject(t, 0, "memory", "add", "--project", "garden", "Project note")
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	runProject(t, 0, "filters", "claude", "--only-project", "garden", "--apply")
+	prefs := checkSyncProviders(t, "claude", "codex")
+	path := filepath.Join(prefs.PrivateDir, "memory-sync.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	database := prefs.Config.Database
+	if err = os.Rename(database, database+".old"); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 1, "filters", "codex", "--pause", "--apply")
+	checkFile(t, path, string(before))
+	if got := startWithStore(t, "claude", unavailable); got != "{}" {
+		t.Fatal(got)
+	}
+	db, err := switchStore(t.Context(), prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 1, "filters", "codex", "--pause", "--apply")
+	checkFile(t, path, string(before))
+	if got := startWithStore(t, "claude", unavailable); got != "{}" {
+		t.Fatal(got)
+	}
+	if err = os.Rename(database, database+".new"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(database+".old", database); err != nil {
+		t.Fatal(err)
+	}
+	checkSyncProviders(t, "claude", "codex")
+	runProject(t, 0, "filters", "codex", "--pause", "--apply")
+	got := startWithStore(t, "claude", unavailable)
+	if !strings.Contains(got, "Project note") || strings.Contains(got, "Personal note") {
+		t.Fatal(got)
+	}
+}

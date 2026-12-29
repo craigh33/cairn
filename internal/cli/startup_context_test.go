@@ -12,6 +12,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestPreviewStartup(t *testing.T) {
@@ -31,12 +32,12 @@ func TestPreviewStartup(t *testing.T) {
 		{gravity, `{"hookEventName":"SessionStart","conversationId":"top","rootConversationId":"top"}`},
 	} {
 		got := portableStart(t, tt.tool, tt.event)
-		preview, err := cli.PreviewStartup(t.Context(), prefs, switchStore, tt.tool, nil)
+		preview, err := cli.PreviewStartup(t.Context(), prefs, switchStore, tt.tool, nil, nil)
 		if err != nil || preview.Offline || len(preview.Records) != 2 || preview.Bytes != len(got) ||
 			!strings.Contains(got, "café") {
 			t.Fatal(tt.tool, len(got), preview, err)
 		}
-		offline, err := cli.PreviewStartup(t.Context(), prefs, unavailable, tt.tool, nil)
+		offline, err := cli.PreviewStartup(t.Context(), prefs, unavailable, tt.tool, nil, nil)
 		if err != nil || !offline.Offline || offline.Bytes != preview.Bytes ||
 			offline.Records[0] != preview.Records[0] {
 			t.Fatal(tt.tool, offline, err)
@@ -118,7 +119,7 @@ func TestPreviewStartupExpiry(t *testing.T) {
 	prefs := checkSyncProviders(t, "codex")
 	synctest.Test(t, func(t *testing.T) {
 		time.Sleep(time.Until(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)))
-		preview, err := cli.PreviewStartup(t.Context(), prefs, unavailable, "codex", nil)
+		preview, err := cli.PreviewStartup(t.Context(), prefs, unavailable, "codex", nil, nil)
 		if err != nil || len(preview.Records) != 0 {
 			t.Fatal("expired memory in preview", err)
 		}
@@ -133,7 +134,7 @@ func TestStartupPreviewApply(t *testing.T) {
 	id := strings.Fields(runProject(t, 0, "memory", "add", "Elm tree"))[0]
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
 	prefs := checkSyncProviders(t, "codex")
-	before, err := cli.PreviewStartup(t.Context(), prefs, switchStore, "codex", nil)
+	before, err := cli.PreviewStartup(t.Context(), prefs, switchStore, "codex", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,5 +147,44 @@ func TestStartupPreviewApply(t *testing.T) {
 	runProject(t, 1, "agent", "context", "codex", "--first", id, "--apply")
 	if got := startWithStore(t, "codex", unavailable); got != "{}" {
 		t.Fatal(got)
+	}
+}
+
+func TestStartupPreviewReconnect(t *testing.T) {
+	switchHome(t)
+	deleted := strings.Fields(runProject(t, 0, "memory", "add", "Deleted remotely"))[0]
+	edited := strings.Fields(runProject(t, 0, "memory", "add", "Edited remotely"))[0]
+	runProject(t, 0, "memory", "add", "Deferred note")
+	runProject(t, 0, "memory", "add", "--project", "garden", "Filtered note")
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	runProject(t, 0, "filters", "codex", "--project", "garden", "--apply")
+	prefs := checkSyncProviders(t, "claude", "codex")
+	db, err := switchStore(t.Context(), prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	if err = db.Delete(t.Context(), deleted, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.NewMemories(db).Update(t.Context(), edited, 1, "New revision"); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"agent", "context", "codex", "--bytes", "3", "--json"}
+	var preview cli.StartupPreview
+	result := runProject(t, 0, args...)
+	if json.Unmarshal([]byte(result), &preview) != nil || preview.Offline || len(preview.Records) != 1 ||
+		preview.Deferred != 1 {
+		t.Fatal(result)
+	}
+	got := startWithStore(t, "codex", unavailable)
+	if !strings.Contains(got, "Deleted remotely") || !strings.Contains(got, "Edited remotely") {
+		t.Fatal("preview changed the offline copy", got)
+	}
+	runProject(t, 0, append(args, "--apply")...)
+	got = startWithStore(t, "claude", unavailable)
+	if strings.Contains(got, "remotely") || strings.Contains(got, "New revision") ||
+		!strings.Contains(got, "Deferred note") || !strings.Contains(got, "Filtered note") {
+		t.Fatal("wrong offline revisions", got)
 	}
 }

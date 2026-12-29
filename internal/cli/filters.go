@@ -86,18 +86,22 @@ func (s FilterSelection) Apply(
 		return reconcileAfterApproval(ctx, prefs, nil, true)
 	}
 	defer lock.Close()
-	if a.Storage == "" {
-		if err = profile().CheckPath(prefs.Config.Root); err != nil {
-			return err
-		}
-		if err = os.MkdirAll(prefs.Config.Root, 0o700); err != nil {
-			return err
-		}
-		if a.Storage, err = syncStorage(prefs); err != nil {
-			return err
-		}
-		a.Generation = uuid.NewString()
+	if a.Storage != "" {
+		return a.save(prefs, prior)
 	}
+	if len(prior) != 0 {
+		return errors.New("restore the saved library and database or reconnect before changing filters")
+	}
+	if err = profile().CheckPath(prefs.Config.Root); err != nil {
+		return err
+	}
+	if err = os.MkdirAll(prefs.Config.Root, 0o700); err != nil {
+		return err
+	}
+	if a.Storage, err = syncStorage(prefs); err != nil {
+		return err
+	}
+	a.Generation = uuid.NewString()
 	return a.save(prefs, prior)
 }
 

@@ -165,7 +165,7 @@ func (m *Model) filterKey(key string) tea.Cmd {
 	case keyEsc:
 		m.page, m.pos, m.status = m.selection.page, m.selection.pos, ""
 		if m.page == agentPage {
-			return m.refreshAgent()
+			return m.openAgents()
 		}
 		if m.page == compareItems || m.page == comparePage {
 			if m.page == compareItems {
