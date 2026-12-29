@@ -61,7 +61,8 @@ func PreparePortableSync(
 	if err != nil {
 		return PortableSync{}, err
 	}
-	blocked := p.portableExclusions(notes, conflicts)
+	blocked, collisions := portableExclusions(notes, conflicts)
+	p.collisions = collisions
 	for _, n := range notes {
 		if blocked[n.ID] || !portableCandidate(n) {
 			continue
@@ -125,7 +126,8 @@ func (p PortableSync) reviewRetirements(
 	return p.retired, nil
 }
 
-func (p *PortableSync) portableExclusions(notes []models.Memory, conflicts []string) map[string]bool {
+func portableExclusions(notes []models.Memory, conflicts []string) (map[string]bool, []string) {
+	var collisions []string
 	blocked := make(map[string]bool, len(conflicts))
 	for _, id := range conflicts {
 		blocked[id] = true
@@ -135,11 +137,11 @@ func (p *PortableSync) portableExclusions(notes []models.Memory, conflicts []str
 		key := filesystem.PortablePathKey(n.Path)
 		if other, ok := paths[key]; ok {
 			blocked[n.ID], blocked[other] = true, true
-			p.collisions = append(p.collisions, other+" and "+n.ID)
+			collisions = append(collisions, other+" and "+n.ID)
 		}
 		paths[key] = n.ID
 	}
-	return blocked
+	return blocked, collisions
 }
 
 func portableCandidate(n models.Memory) bool {
