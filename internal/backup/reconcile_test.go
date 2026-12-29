@@ -326,6 +326,16 @@ func TestResolveExpiry(t *testing.T) {
 		if issue != nil || len(resolved.Pending) > 0 || resolved.Local.Digest() != resolved.Remote.Digest() {
 			t.Fatal("equal deadline", issue)
 		}
+		right.Files[1].Data = []byte(strings.Replace(string(right.Files[1].Data), "18:59:00Z", "19:59:00+01:00", 1))
+		resolved, issue = backup.Reconcile(left, right, nil, true, choice)
+		if issue != nil || len(resolved.Deadlines) != 1 || resolved.Local.Digest() != resolved.Remote.Digest() {
+			t.Fatal("equivalent offset", issue)
+		}
+		different := backup.Inventory{Files: slices.Clone(right.Files)}
+		different.Files[1].Data = []byte(strings.Replace(string(right.Files[1].Data), "19:59:00", "19:59:01", 1))
+		if _, err := backup.Reconcile(left, different, nil, true, choice); err == nil {
+			t.Fatal("changed the deadline")
+		}
 		right.Files[1].Data = []byte(strings.Replace(string(right.Files[1].Data), "cairn", "codex", 1))
 		if _, err := backup.Reconcile(left, right, nil, true, choice); err == nil {
 			t.Fatal("replaced a different source")
