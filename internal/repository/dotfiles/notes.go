@@ -42,7 +42,15 @@ func Backup(path string, notes []models.Memory, retired ...models.Retirement) er
 		if err := root.MkdirAll(filepath.Dir(note.Path), privateDir); err != nil {
 			return errors.New("cannot create note directory")
 		}
-		if err := root.WriteFile(note.Path, []byte(note.Content), privateFile); err != nil {
+		file, err := root.OpenFile(note.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, privateFile)
+		if errors.Is(err, os.ErrExist) {
+			return errors.New("backup note paths collide on this filesystem")
+		}
+		if err != nil {
+			return errors.New("cannot create note")
+		}
+		_, writeErr := file.WriteString(note.Content)
+		if err = errors.Join(writeErr, file.Close()); err != nil {
 			return errors.New("cannot write note")
 		}
 	}
@@ -73,6 +81,7 @@ func RestoreWithRetirements(
 	known map[string]models.Retirement,
 ) error {
 	plan := filesystem.NewPlan(path)
+	plan.RequireDistinctFiles()
 	manifest, raw, err := Load(plan)
 	if err != nil {
 		return err
