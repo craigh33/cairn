@@ -300,6 +300,7 @@ type ModuleInfo struct {
 	Removed         bool                   `json:"removed,omitempty"`
 	Status          string                 `json:"status"`
 	Memories        int                    `json:"memories"`
+	Archived        int                    `json:"-"`
 	Pending         []string               `json:"pending,omitempty"`
 	Excluded        []string               `json:"excluded,omitempty"`
 	ReviewRevisions bool                   `json:"review_revisions,omitempty"`
@@ -443,6 +444,12 @@ func moduleInventory(ctx context.Context, prefs config.Settings, db *repository.
 			return nil, listErr
 		}
 		local.Memories = len(notes)
+		prefs.Config.ReadOnly = true
+		for _, status := range MemoryExpiries(ctx, prefs, notes) {
+			if status.Withheld {
+				local.Archived++
+			}
+		}
 	}
 	result := []ModuleInfo{local}
 	for _, s := range lib.items {

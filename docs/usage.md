@@ -190,7 +190,7 @@ To refresh while Cairn is closed or repair a timer after a Homebrew upgrade, see
 
 ### Your local module
 
-Open **Local → Memories**. The module shows how many memories are in your database and how many copies are in `~/.cairn`. Each note shows its own copy status. The local module uses the existing `entries` in `cairn.json` and keeps their paths and IDs.
+Open **Local → Memories**. The terminal shows active memories and the number of portable copies in `~/.cairn`. **Local → Archive** counts expired or held notes separately. The `cairn module list` total still includes archived notes. Each note shows its own copy status. The local module uses the existing `entries` in `cairn.json` and keeps their paths and IDs.
 
 Connecting agents keeps eligible notes in your dotfiles. With sync off, choose **Local → Sharing → Sync to .cairn only** for a portable copy without agent access. **Agent access** applies across modules. Review changes to connected agents carefully. The command below stops delivery to existing recipients. Git backup and two-way Git sync each need separate approval.
 

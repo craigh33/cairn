@@ -17,7 +17,7 @@ import (
 
 func (m *Model) moduleMenu() []row {
 	item := m.modules.current
-	memoryHint := memoryCount(item.Memories)
+	memoryHint := memoryCount(item.Memories - item.Archived)
 	unavailable := item.Status == moduleDisabled || item.Status == moduleNeedsReview
 	recipients := cmp.Or(strings.Join(item.Providers, ", "), "Private")
 	if item.Writable {
@@ -66,13 +66,17 @@ func (m *Model) moduleMenu() []row {
 		return nil
 	}})
 	if item.Writable {
+		archiveHint := "Expired or held memories"
+		if item.Status != moduleOffline {
+			archiveHint = fmt.Sprintf("%d expired or held", item.Archived)
+		}
 		rows = append(rows, row{label: importFiles, hint: "Review before adding", open: m.detect})
 		rows = append(
 			rows,
 			row{label: pinnedSourcesPage, hint: "Pinned modules from a checkout", open: m.reviewSources},
 			row{
 				label: archivePage,
-				hint:  "Expired or held memories",
+				hint:  archiveHint,
 				open:  func() tea.Cmd { return m.readNotes(cli.LocalModule, "", true) },
 			},
 			row{
