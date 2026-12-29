@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -16,6 +18,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -93,6 +96,44 @@ func TestMemoryRows(t *testing.T) {
 	s.show("Source claude · revision 1")
 	s.show("name: example")
 	s.show("Keep tests isolated.")
+}
+
+func TestInspectNoteExpiry(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	db := importStore(t)
+	notes := service.NewMemories(db)
+	if _, err := notes.Add(t.Context(), models.Scope{Project: "garden"}, "Keep me"); err != nil {
+		t.Fatal(err)
+	}
+	note, err := notes.Add(t.Context(), models.Scope{}, "Expiring row")
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
+	note.Expiry = &models.Expiry{At: end.Format(time.RFC3339)}
+	note.Revision++
+	if err = db.Save(t.Context(), []service.Change{{Memory: note, Expected: 1}}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("› Expiring row")
+	s.show("Keep me")
+	synctest.Test(t, func(_ *testing.T) {
+		time.Sleep(time.Until(end))
+		s.complete(s.press(tea.KeyEnter))
+	})
+	s.show("Memory no longer in this list")
+	s.show("Expired · review in Archive")
+	s.show("Expiring row")
+	s.press(tea.KeyEnter)
+	s.show("Memories · All projects and personal")
+	s.show("Keep me")
+	if strings.Contains(s.model.View().Content, "Expiring row") {
+		t.Fatal("expired note still in the active list")
+	}
 }
 
 func TestMemoryCopy(t *testing.T) {
