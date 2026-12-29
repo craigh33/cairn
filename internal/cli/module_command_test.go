@@ -573,6 +573,10 @@ func TestModuleSharingCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	claude := execute(t, unavailable, 0, "module", "share", "team/go-standards", "--to", "claude")
+	if strings.Contains(claude, "cairn sync") {
+		t.Fatal("suggested a replacement in a directory Cursor can still read", claude)
+	}
 	args := []string{"module", "share", "team/go-standards", "--to", "cursor"}
 	review := execute(t, unavailable, 0, args...)
 	_, code, ok := strings.Cut(review, "--approve ")

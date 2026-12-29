@@ -268,13 +268,23 @@ func (c ModuleChange) describeWithdrawal(skills bool) ModuleChange {
 	}
 	if skills {
 		c.detail += "\nRemove managed skills that lose access, including shared installations. Edited files need manual cleanup."
-		if c.Action == shareModule && len(c.Providers) > 0 {
+		if c.Action == shareModule && slices.ContainsFunc(c.Providers, c.canInstallSkill) {
 			c.NextStep = "Run cairn sync to install any replacement skills for " + strings.Join(c.Providers, ", ") + "."
 			c.detail += "\n" + c.NextStep
 		}
 	}
 	c.detail += "\nChanges apply to new sessions."
 	return c
+}
+
+// Every reader of the installation directory must retain access.
+func (c ModuleChange) canInstallSkill(tool string) bool {
+	for _, reader := range skillReaders(tool) {
+		if !slices.Contains(c.Providers, reader) {
+			return false
+		}
+	}
+	return skillRoot(tool) != ""
 }
 
 func (c ModuleChange) sharingReview(
