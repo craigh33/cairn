@@ -54,8 +54,8 @@ func (e Expiry) Due(now time.Time) bool {
 }
 
 // SameDeadline compares absolute instants without granting a new expiry generation.
-func (e *Expiry) SameDeadline(other *Expiry) bool {
-	if e == nil || other == nil {
+func (e Expiry) SameDeadline(other *Expiry) bool {
+	if other == nil {
 		return false
 	}
 	a, err := time.Parse(time.RFC3339Nano, e.At)

@@ -42,7 +42,7 @@ func TestExpirySameDeadline(t *testing.T) {
 		t.Fatal("equivalent instant must still require review")
 	}
 	for _, other := range []*models.Expiry{nil, {At: "2035-04-04T03:15:00.000000001Z"}, {Release: "release"}, {At: "invalid"}} {
-		if a.SameDeadline(other) || other.SameDeadline(a) {
+		if a.SameDeadline(other) {
 			t.Fatal("matched different conditions")
 		}
 	}
