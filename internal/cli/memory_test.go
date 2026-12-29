@@ -135,6 +135,32 @@ func TestMemoryReadsPreserveLegacyStore(t *testing.T) {
 	checkFile(t, filepath.Join(root, note.Path), note.Content)
 }
 
+func TestMemoryRestore(t *testing.T) {
+	historyDrivers(t, func(t *testing.T, home string) {
+		id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Earlier choice"))[0]
+		execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+		backup := filepath.Join(home, "backup")
+		execute(t, testStore, 0, "memory", "backup", backup)
+		approvedSource(t, "memory", "expiry", id, "--at", "2020-06-01T00:00:00Z")
+		if got := startWithStore(t, "codex", testStore); got != "{}" {
+			t.Fatal("delivered an expired note", got)
+		}
+		execute(t, testStore, 0, "memory", "delete", "--revision", "2", id)
+		execute(t, testStore, 1, "memory", "restore", backup)
+		execute(t, testStore, 1, "memory", "pull", "--root", backup, id)
+		execute(t, testStore, 0, "sync")
+		if got := execute(t, testStore, 0, "memory", "search", "--json", "Earlier"); got != "[]\n" {
+			t.Fatal("restored an expired note", got)
+		}
+		execute(t, testStore, 1, "memory", "update", "--revision", "1", id, "Replayed")
+		for _, open := range []cli.OpenStore{testStore, unavailable} {
+			if got := startWithStore(t, "codex", open); got != "{}" {
+				t.Fatal("delivered a deleted note", got)
+			}
+		}
+	})
+}
+
 func TestMemoryReadsMissingStore(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "missing")

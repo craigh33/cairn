@@ -110,26 +110,14 @@ func (s *Notes) list(ctx context.Context, query string, args ...any) ([]models.M
 
 // Save commits all records together or leaves the old state intact.
 func (s *Notes) Save(ctx context.Context, changes []service.Change) error {
-	return s.save(ctx, changes, nil)
-}
-
-func (s *Notes) save(ctx context.Context, changes []service.Change, retired map[string]retirementChange) error {
 	var ids []string
 	if s.BeforeWrite != nil {
-		ids = make([]string, 0, len(changes)+len(retired))
-		for id := range retired {
-			ids = append(ids, id)
-		}
+		ids = make([]string, 0, len(changes))
 		for _, change := range changes {
 			ids = append(ids, change.Memory.ID)
 		}
 	}
 	return s.write(ctx, ids, func(tx *sql.Tx) error {
-		for _, marker := range retired {
-			if err := restoreRetirement(ctx, tx, marker); err != nil {
-				return err
-			}
-		}
 		for _, change := range changes {
 			if err := saveOne(ctx, tx, change, ""); err != nil {
 				return err
@@ -242,15 +230,19 @@ func checkWrite(result sql.Result) error {
 	return nil
 }
 
-// Delete removes only the expected version of a note.
+// Delete removes the expected version and keeps the deletion revision without the note text.
 func (s *Notes) Delete(ctx context.Context, id string, revision int64) error {
 	return s.write(ctx, []string{id}, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(
-			ctx,
-			`UPDATE cairn_memory_history SET version=version+1,deleted=$1,payload='{}' WHERE id=$2`,
-			revision,
-			id,
-		); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE cairn_memory_history
+			SET version=version+1,deleted=$1,payload='{}' WHERE id=$2`, revision, id); err != nil {
+			return failure(ctx)
+		}
+		// A private-only note has no checkout to remember its deletion for a later backup or pull.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO cairn_memory_history
+			(channel,checkout,id,version,deleted,accepted,payload)
+			SELECT $1,'',$2,1,$3,'','{}'
+			WHERE NOT EXISTS (SELECT 1 FROM cairn_memory_history WHERE id=$2)
+			AND NOT EXISTS (SELECT 1 FROM cairn_note_baselines WHERE id=$2)`, PortableSource, id, revision); err != nil {
 			return failure(ctx)
 		}
 		result, err := tx.ExecContext(ctx, "DELETE FROM cairn_notes WHERE id=$1 AND revision=$2", id, revision)
