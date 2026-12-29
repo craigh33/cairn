@@ -28,6 +28,7 @@ type subscription struct {
 	Version  int64
 	bound    bool
 	trusted  bool
+	grantErr error
 	mismatch bool
 	resuming bool
 	snapshot string
@@ -177,7 +178,13 @@ func ModuleCorrection(
 	}
 	for _, s := range l.items {
 		id := strings.TrimPrefix(key, s.key()+"/")
-		if !s.trusted || id == key || s.State.Overrides[id] == "" {
+		if id == key {
+			continue
+		}
+		if s.grantErr != nil {
+			return models.Memory{}, s.grantErr
+		}
+		if !s.trusted || s.State.Overrides[id] == "" {
 			continue
 		}
 		if n, ok := s.State.Memory(id); ok {
@@ -306,6 +313,7 @@ func (s *subscription) verify(store string, r repository.ModuleRecord) {
 
 func (s *subscription) loadGrant(local *filesystem.Plan, path string) {
 	raw, found, err := local.Read(path)
+	s.grantErr = err
 	if err == nil && found && json.Unmarshal(raw, &s.Grant) == nil {
 		s.trusted = s.Grant.Store != "" && s.Grant.Policy == s.policy() &&
 			(s.Grant.Binding == "" || s.Grant.Binding == s.binding())
