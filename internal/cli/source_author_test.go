@@ -235,7 +235,18 @@ func TestAuthorBundle(t *testing.T) {
 			t.Fatalf("different preview for %q: %s", path, got)
 		}
 	}
+	t.Run("link", func(t *testing.T) {
+		projectSkill(t, home, "exports/real", "review", "")
+		if err := os.Mkdir("real/leaf", 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("real/leaf", "via"); err != nil {
+			t.Skip(err)
+		}
+		runProject(t, 1, append(args, "via/../review/")...)
+	})
 	t.Chdir(dir)
+	runProject(t, 1, append(args, "")...)
 	if got := runProject(t, 0, append(args, ".")...); got != want {
 		t.Fatalf("different preview for current directory: %s", got)
 	}

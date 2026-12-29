@@ -486,7 +486,11 @@ func authorBundle(ctx context.Context, dir, project string) (models.Artifact, er
 	if err := checkNotePath(dir); err != nil {
 		return models.Artifact{}, err
 	}
-	dir, err := filepath.Abs(dir)
+	selected, err := os.Stat(dir)
+	if err != nil || !selected.IsDir() {
+		return models.Artifact{}, errors.New("select a local skill directory")
+	}
+	dir, err = filepath.Abs(dir)
 	if err != nil {
 		return models.Artifact{}, errors.New("cannot resolve the selected skill directory")
 	}
@@ -495,6 +499,10 @@ func authorBundle(ctx context.Context, dir, project string) (models.Artifact, er
 		return models.Artifact{}, errors.New("select a local skill directory")
 	}
 	defer root.Close()
+	current, err := root.Stat(filepath.Base(dir))
+	if err != nil || !os.SameFile(selected, current) {
+		return models.Artifact{}, errors.New("select the skill directory without links")
+	}
 	item, err := agentskills.Bundle(ctx, root, "cairn", filepath.Base(dir), models.Scope{Project: project})
 	if err != nil {
 		return models.Artifact{}, errors.New("select a valid local skill bundle")
