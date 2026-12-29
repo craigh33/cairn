@@ -178,7 +178,8 @@ func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 		return c, err
 	}
 	c.Next = Agreement{Base: c.Incoming, Accepted: key}
-	if text == nil {
+	mine := text == nil
+	if mine {
 		if c.Local.ID == "" {
 			c.Next.Base = models.Memory{}
 			c.Next.Deleted = max(1, c.History.Deleted)
@@ -193,7 +194,7 @@ func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 		return c, errors.New("provide a nonempty text memory")
 	}
 	n := c.Incoming
-	if *text != n.Content && c.Local.ID != "" {
+	if (mine || *text != n.Content) && c.Local.ID != "" {
 		n = c.Local
 		n.Expiry = c.Incoming.Expiry
 	}

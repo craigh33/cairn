@@ -123,6 +123,22 @@ func TestResolveMemory(t *testing.T) {
 			}
 		})
 	}
+	t.Run("same text", func(t *testing.T) {
+		t.Parallel()
+		same := c
+		same.Local.Content = incoming.Content
+		same.Local.Tags = []string{"private"}
+		same.Incoming.Tags = []string{"portable"}
+		resolved, err := same.ResolveMemory(nil)
+		if err != nil || resolved.Change == nil {
+			t.Fatal(err)
+		}
+		got := resolved.Change.Memory
+		if len(got.Tags) != 1 || got.Tags[0] != "private" || got.Revision != 6 ||
+			got.Expiry == nil || *got.Expiry != *incoming.Expiry {
+			t.Fatal("keep mine changed the tags or lost the incoming deadline")
+		}
+	})
 	t.Run("restore", func(t *testing.T) {
 		t.Parallel()
 		deleted := service.Comparison{
