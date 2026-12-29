@@ -279,9 +279,10 @@ func TestThreadActionReview(t *testing.T) {
 func TestThreadPlanApply(t *testing.T) {
 	historyDrivers(t, func(t *testing.T, home string) {
 		thread, db := resumeDiscussion(t, home)
+		execute(t, testStore, 0, "memory", "add", "token=SYNTHETIC_PRIVATE")
 		execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
 		approvedSource(t, "thread", "promote", thread.ID, "--turns", "3")
-		notes, err := db.ListAll(t.Context())
+		notes, err := db.List(t.Context(), models.Scope{Project: thread.Project})
 		if err != nil || len(notes) != 1 {
 			t.Fatal("expected a single decision", err)
 		}
@@ -295,42 +296,96 @@ func TestThreadPlanApply(t *testing.T) {
 }
 
 func TestThreadPlanRetry(t *testing.T) {
-	home := privateHome(t)
-	thread, db := resumeDiscussion(t, home)
-	execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
-	args := reviewedSource(t, "thread", "promote", thread.ID, "--turns", "3")
-	manifest := filepath.Join(home, ".cairn", "cairn.json")
-	before, err := os.ReadFile(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
-		store, err := testStore(ctx, cfg)
-		if err != nil || cfg.ReadOnly {
-			return store, err
+	for _, file := range []string{"cairn.json", "settings.toml"} {
+		home := privateHome(t)
+		thread, db := resumeDiscussion(t, home)
+		execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+		args := reviewedSource(t, "thread", "promote", thread.ID, "--turns", "3")
+		before, err := os.ReadFile(filepath.Join(home, ".cairn", file))
+		if err != nil {
+			t.Fatal(err)
 		}
-		store.BeforeWrite = func(context.Context, ...string) (repository.WriteGuard, error) {
-			// Break publication after the decision commits and before sync reads the manifest.
-			return repository.WriteGuard{Release: func() {
-				write(t, home, ".cairn/cairn.json", "{")
-			}}, nil
+		open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			store, err := testStore(ctx, cfg)
+			if err != nil || cfg.ReadOnly {
+				return store, err
+			}
+			store.BeforeWrite = func(context.Context, ...string) (repository.WriteGuard, error) {
+				// Break publication after the decision commits.
+				return repository.WriteGuard{Release: func() {
+					write(t, home, ".cairn/"+file, "{")
+				}}, nil
+			}
+			return store, nil
 		}
-		return store, nil
+		var out, diag bytes.Buffer
+		cmd := cli.Command("test", &out, &diag, open, nil)
+		cmd.SetArgs(args)
+		code := cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag)
+		if code != 1 || !strings.Contains(diag.String(), "saved locally, retry cairn sync") {
+			t.Fatal(file, "missing sync recovery instructions", code, diag.String())
+		}
+		if notes, e := db.ListAll(t.Context()); e != nil || len(notes) != 1 {
+			t.Fatal("decision was not saved", e)
+		}
+		write(t, home, ".cairn/"+file, string(before))
+		execute(t, testStore, 0, "sync")
+		if got := startWithStore(t, "codex", testStore); !strings.Contains(got, "add_column()") {
+			t.Fatal("missing decision after sync", got)
+		}
 	}
-	var out, diag bytes.Buffer
-	cmd := cli.Command("test", &out, &diag, open, nil)
-	cmd.SetArgs(args)
-	code := cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag)
-	if code != 1 || !strings.Contains(diag.String(), "saved locally, retry cairn sync") {
-		t.Fatal("missing sync recovery instructions", code, diag.String())
-	}
-	if notes, e := db.ListAll(t.Context()); e != nil || len(notes) != 1 {
-		t.Fatal("decision was not saved", e)
-	}
-	write(t, home, ".cairn/cairn.json", string(before))
-	execute(t, testStore, 0, "sync")
-	if got := startWithStore(t, "codex", testStore); !strings.Contains(got, "add_column()") {
-		t.Fatal("missing decision after sync", got)
+}
+
+func TestThreadPlanConflict(t *testing.T) {
+	for _, tc := range []struct {
+		target, onlyProject string
+		want                int
+	}{
+		{"codex", "", 1},
+		{"local", "", 1},
+		{"codex", "other", 0},
+	} {
+		home := privateHome(t)
+		thread, db := resumeDiscussion(t, home)
+		execute(t, testStore, 0, "sync", "--to", tc.target, "--apply")
+		if tc.onlyProject != "" {
+			execute(t, testStore, 0, "filters", tc.target, "--only-project", tc.onlyProject, "--apply")
+		}
+		args := reviewedSource(t, "thread", "promote", thread.ID, "--turns", "3")
+		open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			store, err := testStore(ctx, cfg)
+			if err != nil || cfg.ReadOnly {
+				return store, err
+			}
+			store.BeforeWrite = func(_ context.Context, ids ...string) (repository.WriteGuard, error) {
+				write(t, home, ".cairn/projects/garden/notes/"+ids[0]+".md", "keep this file")
+				return repository.WriteGuard{}, nil
+			}
+			return store, nil
+		}
+		var out, diag bytes.Buffer
+		cmd := cli.Command("test", &out, &diag, open, nil)
+		cmd.SetArgs(args)
+		code := cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag)
+		notes, err := db.ListAll(t.Context())
+		if err != nil || len(notes) != 1 {
+			t.Fatal("missing private decision", err)
+		}
+		msg := diag.String()
+		if code != tc.want {
+			t.Fatal(tc, "unexpected exit", code, msg)
+		}
+		if code == 1 && (!strings.Contains(msg, "saved locally") || !strings.Contains(msg, "retry cairn sync") ||
+			!strings.Contains(msg, notes[0].Path) || !strings.Contains(msg, "move") || strings.Contains(msg, home)) {
+			t.Fatal(tc.target, "missing conflict guidance", msg)
+		}
+		file := filepath.Join(home, ".cairn", notes[0].Path)
+		checkFile(t, file, "keep this file")
+		if err = os.Rename(file, filepath.Join(home, "kept.md")); err != nil {
+			t.Fatal(err)
+		}
+		execute(t, testStore, 0, "sync")
+		checkFile(t, file, thread.Turns[2].Text)
 	}
 }
 

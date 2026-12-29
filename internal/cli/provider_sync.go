@@ -784,9 +784,17 @@ func publishMemories(ctx context.Context, prefs config.Settings, db *repository.
 }
 
 // SyncAfterSave updates portable copies immediately when the local user has opted in.
-func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes) error {
+// Pass saved memories to report an eligible copy withheld from the approved destinations.
+func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes, saved ...models.Memory) error {
 	prefs, err := config.ReadSettings("")
-	if err != nil || cfg != prefs.Config {
+	if err != nil {
+		// A separate inspection database does not publish to the active library.
+		if active, loadErr := config.Load(); loadErr == nil && cfg != active {
+			return ctx.Err()
+		}
+		return err
+	}
+	if cfg != prefs.Config {
 		return ctx.Err()
 	}
 	access, prior, err := readAccess(prefs)
@@ -797,7 +805,21 @@ func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes)
 	if err != nil {
 		return err
 	}
-	return access.publish(ctx, prefs, db, &SyncReport{}, batch, prior)
+	if err = access.publish(ctx, prefs, db, &SyncReport{}, batch, prior); err != nil {
+		return err
+	}
+	for _, note := range saved {
+		if slices.ContainsFunc(batch.selected, func(s portableSelection) bool { return s.id == note.ID }) {
+			continue
+		}
+		if access.Local && portableCandidate(note) || len(access.recipients(ModuleMemory{Note: note})) > 0 {
+			return fmt.Errorf(
+				"review %s and move any conflicting file to a safe location outside the library first",
+				note.Path,
+			)
+		}
+	}
+	return nil
 }
 
 func (a *providerAccess) publish(

@@ -427,7 +427,7 @@ func (p *ThreadPlan) Apply(ctx context.Context, open OpenStore) error {
 		return err
 	}
 	if fresh.request.Action == threadPromote {
-		if err = SyncAfterSave(ctx, prefs.Config, db); err != nil {
+		if err = SyncAfterSave(ctx, prefs.Config, db, fresh.note); err != nil {
 			return fmt.Errorf("decision saved locally, retry cairn sync: %w", err)
 		}
 	}

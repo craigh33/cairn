@@ -394,6 +394,24 @@ func TestProviderSyncInvalidSettings(t *testing.T) {
 	checkSyncProviders(t)
 }
 
+func TestSyncAfterSave(t *testing.T) {
+	home := privateHome(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Database = filepath.Join(home, "inspect.sqlite")
+	db, err := testStore(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	write(t, home, ".cairn/settings.toml", "invalid")
+	if err = cli.SyncAfterSave(t.Context(), cfg, db); err != nil {
+		t.Fatal("inspection database depended on active sync settings", err)
+	}
+}
+
 func TestLocalSync(t *testing.T) {
 	home := privateHome(t)
 	id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "pond", "Protect the pond"))[0]
