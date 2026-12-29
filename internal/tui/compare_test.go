@@ -6,8 +6,39 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 )
+
+func TestOpenAgentAccess(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	for range 3 {
+		s.press(tea.KeyDown)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyEnter)
+	for range 4 {
+		s.press(tea.KeyDown)
+	}
+	s.show("› Change access")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop, err := cli.PrepareConnections(t.Context(), prefs, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stop.Apply(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	s.press(tea.KeyEnter)
+	s.show("› [ ] codex")
+}
 
 func TestCompareAgents(t *testing.T) {
 	s, home := firstSession(t)

@@ -132,6 +132,8 @@ Clients may shorten a response. [Codex](https://learn.chatgpt.com/docs/hooks#lar
 
 On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents → Manage sharing**. This works from any directory.
 
+Press **r** on **Agents** to refresh connections and filters. If another session changes recipients while you are choosing, reopen **Manage sharing** and select any agent you want to reconnect.
+
 On first launch, clearing Claude also turns off topic import unless you already chose an import setting. To send Claude Code topics only to Codex and Antigravity, select those two agents, leave Claude unchecked and tick **Import Claude topics** on the last row. Check the incoming count before connecting. Press **p** to keep the import private instead.
 
 1. Choose who receives memories on **this machine**. Press **Space** to toggle. Each agent starts with all eligible notes across projects. To limit one, press **c**, open **Only projects**, select with **Space** and press **Enter**. Press **Esc** to return.
@@ -144,6 +146,8 @@ Cairn copies eligible local notes into your dotfiles first, preserving project a
 Cairn skips notes with directory or recipient restrictions, suspected secrets, conflicts, unsafe destinations and linked vault notes. A note in the list may therefore stay private. Use **g** → **c** for a narrower startup selection. Choose projects, sources or individual memories from the list. To type a future match, press **e**. Use a project label or `@personal`, a tool name or `alias/module` for a source, or the full ID from a memory’s details for an entry. Exclusions win. These choices also apply to future matches. Use [Switch agent](#switch-agents) for checkout-specific access.
 
 If the private database is unreachable, approved hooks can use the last verified copy on this machine. Check the last sync on Overview. Disabling an agent or module and narrowing a filter work offline. Wider access requires a successful review with the database available. A deletion made elsewhere can reach this machine only after it reconnects.
+
+If the SQLite file is missing or replaced, Cairn stops delivery and keeps the saved filters. Restore the original file to resume or review connections for the new database before changing filters.
 
 ### Automate delivery
 
