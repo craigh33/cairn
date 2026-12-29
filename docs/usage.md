@@ -149,6 +149,8 @@ Cairn skips notes with directory or recipient restrictions, suspected secrets, c
 
 If the private database is unreachable, approved hooks can use the last verified copy on this machine. Check the last sync on Overview. Disabling an agent or module and narrowing a filter work offline. Wider access requires a successful review with the database available. A deletion made elsewhere can reach this machine only after it reconnects.
 
+If the checkout is unavailable, `cairn sync --to none --apply` can still stop an existing connection on this machine. Restoring the checkout keeps delivery off. Your filters and portable import settings stay unchanged. Reconnect after restoring the checkout.
+
 If the SQLite file is missing or replaced, Cairn stops delivery and keeps the saved filters. Restore the original file to resume or review connections for the new database before changing filters. If you run `cairn sync --to none --apply` during the outage, you must reconnect after restoring the file. Your filters still apply.
 
 ### Automate delivery
