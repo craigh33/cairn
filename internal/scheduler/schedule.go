@@ -234,6 +234,11 @@ func (p *Plan) save(ctx context.Context, register func(context.Context, bool) er
 		activation = register(ctx, true)
 		if errors.Is(activation, errAgentInactive) {
 			p.next.Enabled, p.next.NeedsRepair, p.next.Next = false, true, time.Time{}
+			activation = fmt.Errorf(
+				"%w, check the login session and retry cairn schedule enable --every %s",
+				activation,
+				p.next.Every,
+			)
 		} else if activation != nil {
 			return activation
 		}
