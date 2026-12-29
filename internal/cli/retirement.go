@@ -317,7 +317,7 @@ func (r *refresh) applyRetirements(ctx context.Context, markers []models.Retirem
 				return err
 			}
 			delete(r.byID, m.ID)
-			delete(r.paths, current.Path)
+			r.paths.Release(current.Entry)
 			r.Retired++
 		}
 	}

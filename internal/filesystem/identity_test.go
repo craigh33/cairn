@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func TestPortablePathKey(t *testing.T) {
@@ -14,6 +15,29 @@ func TestPortablePathKey(t *testing.T) {
 	if first != filesystem.PortablePathKey("personal/NOTES/cafe\u0301.md") ||
 		first == filesystem.PortablePathKey("personal/notes/cafe.md") {
 		t.Fatal("incorrect portable path comparison")
+	}
+}
+
+func TestPortablePaths(t *testing.T) {
+	t.Parallel()
+	paths := make(filesystem.PortablePaths)
+	first := models.Entry{ID: "first", Path: "personal/notes/Café.md"}
+	other := models.Entry{ID: "other", Path: "personal/notes/cafe\u0301.md"}
+	paths.Reserve(first)
+	paths.Reserve(first)
+	if paths.Conflicts(first) || !paths.Conflicts(other) {
+		t.Fatal("expected only the original owner")
+	}
+	paths.Release(first)
+	if paths.Conflicts(other) {
+		t.Fatal("path still reserved after retirement")
+	}
+	paths.Reserve(first)
+	paths.Reserve(other)
+	paths.Release(other)
+	paths.Reserve(first)
+	if !paths.Conflicts(first) || !paths.Conflicts(other) {
+		t.Fatal("ambiguous owner")
 	}
 }
 
