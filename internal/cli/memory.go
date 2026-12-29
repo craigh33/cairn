@@ -225,6 +225,12 @@ func (o *options) archive(ctx context.Context, command string, db *repository.No
 			return err
 		}
 		if err := dotfiles.RestoreWithRetirements(ctx, o.args[0], db, known); err != nil {
+			if errors.Is(err, repository.ErrDeletedMemory) {
+				return fmt.Errorf(
+					"%w. Inspect it separately with cairn memory restore --driver sqlite --database NEW.sqlite DIRECTORY",
+					err,
+				)
+			}
 			return err
 		}
 		return o.message(out, "restored")

@@ -182,6 +182,9 @@ func checkRepository(t *testing.T, db *repository.Notes) {
 	if _, err := svc.Get(ctx, note.ID); err == nil {
 		t.Fatal("deleted note still exists")
 	}
+	if err = db.PullPortable(ctx, t.TempDir(), note, ""); err == nil {
+		t.Fatal("pulled a deleted private note without review")
+	}
 }
 
 func checkRestore(t *testing.T, from, to *repository.Notes) {

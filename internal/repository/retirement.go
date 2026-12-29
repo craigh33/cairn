@@ -154,17 +154,22 @@ type retirementChange struct {
 	prior, next models.Retirement
 }
 
-// RestoreMemories applies a complete backup atomically without resurrecting a retired identity.
+// ErrDeletedMemory means the backup overlaps a deletion recorded in this database.
+var ErrDeletedMemory = errors.New("backup contains a locally deleted note")
+
+// RestoreMemories applies a backup atomically without reviving deleted or retired identities.
 func (s *Notes) RestoreMemories(ctx context.Context, changes []service.Change, markers []models.Retirement) error {
 	retired, err := s.Retirements(ctx)
 	if err != nil {
 		return err
 	}
+	ids := make([]string, 0, len(changes)+len(markers))
 	var keep []service.Change
 	for _, change := range changes {
 		r, found := retired[change.Memory.ID]
 		if !found {
 			keep = append(keep, change)
+			ids = append(ids, change.Memory.ID)
 		} else if !service.MatchesRetirement(r.Marker, change.Memory) {
 			return errors.New("backup contains a different version of a retired memory, review it first")
 		}
@@ -182,11 +187,57 @@ func (s *Notes) RestoreMemories(ctx context.Context, changes []service.Change, m
 			}
 		}
 		withdraw[m.ID] = retirementChange{prior: prior, next: m}
+		ids = append(ids, m.ID)
 	}
-	if len(keep)+len(withdraw) == 0 {
+	if len(ids) == 0 {
 		return ctx.Err()
 	}
-	return s.save(ctx, keep, withdraw)
+	return s.write(ctx, ids, func(tx *sql.Tx) error {
+		return restoreMemories(ctx, tx, keep, withdraw)
+	})
+}
+
+func restoreMemories(
+	ctx context.Context,
+	tx *sql.Tx,
+	changes []service.Change,
+	retired map[string]retirementChange,
+) error {
+	for _, marker := range retired {
+		if err := restoreRetirement(ctx, tx, marker); err != nil {
+			return err
+		}
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	restored := make(map[string]bool, len(changes))
+	for _, change := range changes {
+		if err := saveOne(ctx, tx, change, ""); err != nil {
+			return err
+		}
+		restored[change.Memory.ID] = true
+	}
+	// Claim the IDs first so a concurrent deletion cannot slip past the check.
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM cairn_memory_history WHERE deleted>0
+		UNION ALL SELECT id FROM cairn_note_baselines`)
+	if err != nil {
+		return failure(ctx)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return failure(ctx)
+		}
+		if restored[id] {
+			return ErrDeletedMemory
+		}
+	}
+	if rows.Err() != nil {
+		return failure(ctx)
+	}
+	return nil
 }
 
 func restoreRetirement(ctx context.Context, tx *sql.Tx, change retirementChange) error {

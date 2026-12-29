@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -177,6 +178,42 @@ func TestRestoreMemories(t *testing.T) {
 			r.Marker.Fingerprints = append(r.Marker.Fingerprints, later.Fingerprints...)
 			if err != nil || !reflect.DeepEqual(records[m.ID], r) {
 				t.Fatal(records[m.ID], err)
+			}
+		})
+	}
+}
+
+func TestRestoreMemoriesDeleted(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), open(t, driver)
+			svc := service.NewMemories(db)
+			n, err := svc.Add(ctx, models.Scope{}, "First choice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = db.Delete(ctx, n.ID, n.Revision); err != nil {
+				t.Fatal(err)
+			}
+			other := n
+			other.ID = uuid.NewString()
+			other.Path = "personal/notes/" + other.ID + ".md"
+			batch := []service.Change{{Memory: other}, {Memory: n}}
+			err = db.RestoreMemories(ctx, batch, nil)
+			if !errors.Is(err, repository.ErrDeletedMemory) {
+				t.Fatal("restored a deleted note", err)
+			}
+			if _, err = db.Get(ctx, other.ID); err == nil {
+				t.Fatal("partially restored a rejected backup")
+			}
+			if err = db.RecordBaseline(ctx, t.TempDir(), other); err != nil {
+				t.Fatal(err)
+			}
+			err = db.RestoreMemories(ctx, batch[:1], nil)
+			if !errors.Is(err, repository.ErrDeletedMemory) {
+				t.Fatal("ignored a legacy deletion", err)
 			}
 		})
 	}
