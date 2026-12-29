@@ -70,44 +70,45 @@ type retirementStore interface {
 
 // Restore inserts notes and retirement markers in one transaction without modifying the source.
 func Restore(ctx context.Context, path string, store service.Store) error {
-	return RestoreWithRetirements(ctx, path, store, nil)
+	_, err := RestoreWithRetirements(ctx, path, store, nil)
+	return err
 }
 
-// RestoreWithRetirements also checks a current library before accepting an older backup.
+// RestoreWithRetirements checks the current library and returns the committed backup markers.
 func RestoreWithRetirements(
 	ctx context.Context,
 	path string,
 	store service.Store,
 	known map[string]models.Retirement,
-) error {
+) ([]models.Retirement, error) {
 	plan := filesystem.NewPlan(path)
 	plan.RequireDistinctFiles()
 	manifest, raw, err := Load(plan)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if raw == nil {
-		return errors.New("missing backup manifest")
+		return nil, errors.New("missing backup manifest")
 	}
 	manifest.Retired, err = manifest.MergeRetirements(known)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	changes := make([]service.Change, 0, len(manifest.Entries))
 	for _, entry := range manifest.Entries {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 		if entry.Kind != models.Note {
-			return errors.New("memory restore accepts notes only")
+			return nil, errors.New("memory restore accepts notes only")
 		}
 		note, err := ReadNote(plan, entry)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if marker, retired := known[entry.ID]; retired {
 			if !service.MatchesRetirement(marker, note) {
-				return errors.New("retired memory differs from backup, review it first")
+				return nil, errors.New("retired memory differs from backup, review it first")
 			}
 			manifest.Retired = append(manifest.Retired, marker)
 			continue
@@ -115,10 +116,13 @@ func RestoreWithRetirements(
 		changes = append(changes, service.Change{Memory: note})
 	}
 	if db, ok := store.(retirementStore); ok {
-		return db.RestoreMemories(ctx, changes, manifest.Retired)
+		if err = db.RestoreMemories(ctx, changes, manifest.Retired); err != nil {
+			return nil, err
+		}
+		return manifest.Retired, nil
 	}
 	if len(manifest.Retired) > 0 {
-		return errors.New("store does not support retirement records")
+		return nil, errors.New("store does not support retirement records")
 	}
-	return store.Save(ctx, changes)
+	return nil, store.Save(ctx, changes)
 }

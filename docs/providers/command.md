@@ -39,7 +39,9 @@ cairn skill refresh codex
 
 Eligible personal saves can be copied to `.cairn` and reach other approved agents. A hosted model may receive the text. Recall only returns current revisions approved for the selected agent. The CLI checks the machine's library, store and provider grant. A process with shell access as your user can invoke it directly. Review client tool permissions before enabling access.
 
-A repeated request cannot overwrite a later correction or restore a deleted command-created decision. For a project decision, add `--project garden` before `--` from that project's approved checkout. A project save requires the existing [project memory setup](switching.md). Keep project preferences under separate review.
+A repeated request cannot overwrite a later correction or restore a deleted command-created decision. If you retire a decision, repeating the request returns `previously deleted` on any machine with that retirement in its database or `.cairn`.
+
+For a project decision, add `--project garden` before `--` from that project's approved checkout. A project save requires the existing [project memory setup](switching.md). Keep project preferences under separate review.
 
 ## Disable
 

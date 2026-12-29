@@ -41,7 +41,11 @@ func TestModuleStateRefresh(t *testing.T) {
 	if n.Content != "private" || len(state.Pending) > 0 || state.Current.Entries["build"].Content != "three" {
 		t.Fatal(state)
 	}
-	state.Refresh(service.ModuleVersion{Commit: "four"}, false)
+	state.Refresh(service.ModuleVersion{Commit: "four", Rejected: map[string]bool{"build": true}}, false)
+	if len(state.Pending) != 0 || state.Current.Entries["build"].Content != "three" {
+		t.Fatal("invalid note proposed as a removal", state)
+	}
+	state.Refresh(service.ModuleVersion{Commit: "five"}, false)
 	if err := state.Resolve("build", true); err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +92,11 @@ func TestModuleStateResolve(t *testing.T) {
 	state := service.ModuleState{Current: service.ModuleVersion{Entries: map[string]service.ModuleEntry{"note": first}}}
 	update := service.ModuleVersion{Commit: "rewritten", Entries: map[string]service.ModuleEntry{"note": next}}
 	state.Refresh(update, true)
+	state.Refresh(service.ModuleVersion{Rejected: map[string]bool{"note": true}}, false)
+	state.Refresh(service.ModuleVersion{Rejected: map[string]bool{"": true}}, false)
+	if len(state.Pending) != 0 || state.Current.Entries["note"].Content != "text" {
+		t.Fatal("rejected note available for approval")
+	}
 	state.Refresh(update, false)
 	if len(state.Pending) != 1 || state.Current.Entries["note"].Content != "text" {
 		t.Fatal("rewind bypassed review")

@@ -187,6 +187,15 @@ func (a ThreadAction) Review(ctx context.Context, open OpenStore) (ThreadPlan, e
 	if err = p.prepare(w, prefs); err != nil {
 		return ThreadPlan{}, err
 	}
+	if a.Action == threadPromote {
+		if err = db.CheckThreadDecision(ctx, p.note.ID); err != nil {
+			return ThreadPlan{}, err
+		}
+		if err = checkRetirement(prefs.Config.Root, p.note.ID); err != nil {
+			return ThreadPlan{}, err
+		}
+		p.Approval = digestJSON([]any{p.Approval, p.note.ID})
+	}
 	return p, ctx.Err()
 }
 
@@ -414,7 +423,15 @@ func (p *ThreadPlan) Apply(ctx context.Context, open OpenStore) error {
 	}
 	defer db.DB.Close()
 	db.ThreadCheckout = fresh.checkout
-	return fresh.write(ctx, db)
+	if err = fresh.write(ctx, db); err != nil {
+		return err
+	}
+	if fresh.request.Action == threadPromote {
+		if err = SyncAfterSave(ctx, prefs.Config, db, fresh.note); err != nil {
+			return fmt.Errorf("decision saved locally, retry cairn sync: %w", err)
+		}
+	}
+	return nil
 }
 
 func (p *ThreadPlan) write(ctx context.Context, db *repository.Notes) error {

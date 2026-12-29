@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -62,8 +63,30 @@ func (d ImportDecision) pending() ImportDecision {
 	return d
 }
 
-// Select requires an explicit, unambiguous set of candidate IDs.
+// Select requires unambiguous candidate IDs and distinct portable destinations.
 func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
+	selected, err := SelectSources(items, ids)
+	if err != nil {
+		return nil, err
+	}
+	paths := make(map[string]string, len(selected))
+	for _, item := range selected {
+		key := filesystem.PortablePathKey(item.Path)
+		if old, found := paths[key]; found {
+			return nil, fmt.Errorf(
+				"%s and %s share a portable path, rename one source file before importing",
+				old,
+				item.ID,
+			)
+		}
+		paths[key] = item.ID
+	}
+	return selected, nil
+}
+
+// SelectSources validates the requested IDs and source files before comparing
+// them with private memories. Use Select for writes to portable destinations.
+func SelectSources(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 	if len(ids) == 0 {
 		return nil, errors.New("select at least one candidate ID")
 	}
@@ -76,8 +99,11 @@ func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 		byID[item.ID] = item
 	}
 	selected := make([]models.Artifact, 0, len(ids))
-	paths := make(map[string]string)
+	seen := make(map[string]bool, len(ids))
 	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
 		item, ok := byID[id]
 		if !ok {
 			return nil, errors.New("unknown candidate ID")
@@ -88,17 +114,11 @@ func Select(items []models.Artifact, ids []string) ([]models.Artifact, error) {
 		if item.Extensions["antigravity.personal"] != "" {
 			return nil, errors.New("repository personal overrides are scan-only")
 		}
-		if old, found := paths[item.Path]; found {
-			if old != item.ID {
-				return nil, errors.New("conflicting candidates for the same path")
-			}
-			continue
-		}
 		if slices.ContainsFunc(item.Files, Sensitive) {
 			return nil, errors.New("potentially private content, redact the source before import")
 		}
 		selected = append(selected, item)
-		paths[item.Path] = item.ID
+		seen[id] = true
 	}
 	return selected, nil
 }

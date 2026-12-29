@@ -322,8 +322,9 @@ func checkShareStores(t *testing.T, db *repository.Notes) {
 	if conflict.Apply(ctx, db) == nil {
 		t.Fatal("stale review applied after private deletion")
 	}
-	if deleted, e := db.PortableDeletions(ctx, n.ID); e != nil || len(deleted) != 0 {
-		t.Fatal("provider receipt counted as a portable deletion", e)
+	deleted, err := db.PortableDeletions(ctx, n.ID)
+	if err != nil || deleted[n.ID].Revision != n.Revision || len(deleted[n.ID].Fingerprints) != 0 {
+		t.Fatal("expected a local deletion without the provider receipt", err)
 	}
 }
 

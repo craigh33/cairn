@@ -266,6 +266,72 @@ func TestConflictAfterLibraryMove(t *testing.T) {
 	}
 }
 
+func TestSourceHistory(t *testing.T) {
+	home, _ := switchHome(t)
+	path := noteFile(t, home, "decision.md", "Imported choice")
+	id := save(t, "--file", path, "--from", "codex").IDs[0]
+	root := filepath.Join(home, "export")
+	runProject(t, 0, "config", "export", root, "--private", id, "--apply")
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Changed choice")
+	runProject(t, 0, "memory", "delete", "--revision", "2", id)
+	runProject(t, 1, "memory", "restore", root)
+	runProject(t, 1, "memory", "pull", "--root", root, id)
+	t.Setenv("CAIRN_ROOT", root)
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	for range 2 {
+		if r := runRefresh(t); r.New != 0 || len(r.Conflicts) != 1 || r.Conflicts[0] != id {
+			t.Fatal("deleted import bypassed review", r)
+		}
+		runProject(t, 1, "memory", "show", id)
+		if strings.Contains(startWithStore(t, "codex", switchStore), id) {
+			t.Fatal("delivered a deleted import")
+		}
+	}
+	m := pendingMemory(t)
+	if m.ID != id || m.Reason != "deleted locally" || m.Blocked {
+		t.Fatal(m)
+	}
+	runProject(t, 0, approvalArgs(t, m.Key, "--keep", "incoming")...)
+	if r := runRefresh(t); r.New != 0 || len(r.Conflicts) != 0 {
+		t.Fatal("lost deletion decision", r)
+	}
+	if n := privateVersion(t, id); n.Revision != 3 || n.Content != "Imported choice" {
+		t.Fatal("incorrect restored revision")
+	}
+}
+
+func TestReviewedMergeExpiry(t *testing.T) {
+	home, _ := switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Original"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	const at = "2001-04-28T18:59:00Z"
+	t.Run("expire elsewhere", func(t *testing.T) {
+		t.Chdir(privateHome(t))
+		t.Setenv("CAIRN_ROOT", filepath.Join(home, ".cairn"))
+		runProject(t, 0, "sync", "--to", "local", "--apply")
+		runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--at", at)...)
+	})
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Local edit")
+	m := pendingMemory(t)
+	merged := noteFile(t, home, "merged.md", "Combined")
+	preview := runProject(t, 0, "conflicts", m.Key, "--merge", merged)
+	if strings.Count(preview, at) != 2 || !strings.Contains(preview, "Permanent") {
+		t.Fatal("missing incoming or merged expiry", preview)
+	}
+	runProject(t, 0, approvalArgs(t, m.Key, "--merge", merged)...)
+	for range 2 {
+		runProject(t, 0, "sync")
+		n := privateVersion(t, id)
+		if n.Expiry == nil || n.Expiry.At != at || n.Content != "Combined" ||
+			!strings.Contains(runProject(t, 0, "memory", "archive"), n.Content) {
+			t.Fatal("merged note left the archive")
+		}
+		if startWithStore(t, "codex", switchStore) != "{}" || startWithStore(t, "codex", unavailable) != "{}" {
+			t.Fatal("delivered expired text")
+		}
+	}
+}
+
 func TestReviewedMerge(t *testing.T) {
 	for _, tool := range []string{"codex", "cursor", "kiro", "antigravity"} {
 		t.Run(tool, func(t *testing.T) {
