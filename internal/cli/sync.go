@@ -298,20 +298,8 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 			return err
 		}
 	}
-	before := len(r.byID)
-	if err = r.applyRetirements(ctx, manifest.Retired); err != nil {
+	if err = r.prepareManifest(ctx, manifest); err != nil {
 		return err
-	}
-	if len(r.byID) != before {
-		// Removing one alias can leave a single unambiguous owner.
-		clear(r.paths)
-		for _, n := range r.byID {
-			r.paths.Reserve(n.Entry)
-		}
-	}
-	// Reserve the whole manifest before importing either side of an alias.
-	for _, entry := range manifest.Entries {
-		r.paths.Reserve(entry)
 	}
 	for _, entry := range manifest.Entries {
 		if err = ctx.Err(); err != nil {
@@ -335,6 +323,25 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		return ctx.Err()
 	}
 	return reconcileRetirements(ctx, prefs, r.db, manifest, r.comparisons.retired, false)
+}
+
+func (r *refresh) prepareManifest(ctx context.Context, manifest models.Manifest) error {
+	before := len(r.byID)
+	if err := r.applyRetirements(ctx, manifest.Retired); err != nil {
+		return err
+	}
+	if len(r.byID) != before {
+		// Removing one alias can leave a single unambiguous owner.
+		clear(r.paths)
+		for _, n := range r.byID {
+			r.paths.Reserve(n.Entry)
+		}
+	}
+	// Reserve the whole manifest before importing either side of an alias.
+	for _, entry := range manifest.Entries {
+		r.paths.Reserve(entry)
+	}
+	return nil
 }
 
 func (r *refresh) initialise(plan *filesystem.Plan, prefs config.Settings) error {
