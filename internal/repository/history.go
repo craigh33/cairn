@@ -136,18 +136,19 @@ func (s *Notes) CommitComparison(ctx context.Context, h History, c service.Compa
 				return err
 			}
 		}
-		// A remember request can create a new decision but never restore a deletion.
-		if h.Channel == CommandSource {
+		switch h.Channel {
+		case CommandSource:
+			// A remember request can create a new decision but never restore a deletion.
 			return checkDeletion(ctx, tx, h.ID, 0)
-		}
-		if h.Channel != PortableSource {
+		case PortableSource:
+			hash, err := service.Fingerprint(c.Incoming)
+			if err != nil {
+				return err
+			}
+			return writeBaseline(ctx, tx, h.Root, h.ID, hash)
+		default:
 			return nil
 		}
-		hash, err := service.Fingerprint(c.Incoming)
-		if err != nil {
-			return err
-		}
-		return writeBaseline(ctx, tx, h.Root, h.ID, hash)
 	})
 }
 
