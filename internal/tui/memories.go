@@ -250,6 +250,7 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 		var list []models.Memory
 		if tool != "" {
 			list, err = db.ListBySource(ctx, note.Scope, tool)
+			db = nil
 		} else {
 			list, err = db.ListAll(ctx)
 		}
