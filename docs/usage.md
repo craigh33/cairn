@@ -852,6 +852,8 @@ Verify discovery and activation in the client. [Provider checks](providers/READM
 
 ### Edit a reviewed note locally
 
+If the terminal editor would change the original formatting, such as expanding a tab in a Makefile recipe, Cairn leaves the note untouched. Use `cairn memory update` with the exact replacement text for a local note. For a module entry, preview `cairn module correct ALIAS/MODULE/ENTRY --text TEXT` and approve the private correction.
+
 Choose an inactive note ID from `cairn inventory`. Replace `1` with the current revision from `show`.
 
 ```sh
