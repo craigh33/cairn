@@ -17,13 +17,13 @@ type Config struct {
 
 // Load resolves environment overrides and local defaults.
 func Load() (Config, error) {
-	s, err := localProfile()
+	s, err := LocalProfile()
 	return s.Config, err
 }
 
 // LoadDriver selects the database after an explicit driver override.
 func LoadDriver(driver string) (Config, error) {
-	s, err := localProfile()
+	s, err := LocalProfile()
 	if err != nil {
 		return Config{}, err
 	}

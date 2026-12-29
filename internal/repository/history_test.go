@@ -213,6 +213,10 @@ func checkAgreementTransaction(t *testing.T, db *repository.Notes) {
 	if deleted.Agreement.Deleted != 2 || deleted.Agreement.Base.Content != "" {
 		t.Fatal("retained deleted text or lost revision")
 	}
+	roots, err := db.SourceRoots(ctx, repository.PortableSource)
+	if live, ok := roots[root]; err != nil || !ok || live {
+		t.Fatal("expected a retired source", err)
+	}
 }
 
 func sourceHistory(t *testing.T, db *repository.Notes, id string) repository.History {
@@ -258,6 +262,10 @@ func checkRefreshHistories(t *testing.T, db *repository.Notes) {
 	nested := add(models.Scope{Project: scope.Project, Directory: "tools"})
 	if err := db.Delete(ctx, deleted, 1); err != nil {
 		t.Fatal(err)
+	}
+	roots, err := db.SourceRoots(ctx, repository.PortableSource)
+	if err != nil || !roots[root] {
+		t.Fatal("a deleted note hid a live source", err)
 	}
 	// A reviewed source may share the note's ID with a portable export.
 	if _, err := db.DB.ExecContext(ctx, `INSERT INTO cairn_memory_history

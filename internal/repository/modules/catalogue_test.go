@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/craigh33/cairn/internal/repository/modules"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func fixture(t *testing.T) string {
@@ -147,6 +148,26 @@ func TestCheck(t *testing.T) {
 		if len(m.Entries) != count || (len(m.Warnings) > 0) != (i != 2) {
 			t.Fatal(m)
 		}
+	}
+	if got.Modules[0].Rejected != nil || len(got.Modules[1].Rejected) != 1 ||
+		got.Modules[1].Rejected[0].ID != "check-migrations" {
+		t.Fatal("expected one unreadable manifest and one invalid skill")
+	}
+}
+
+func TestModuleSelect(t *testing.T) {
+	t.Parallel()
+	rejected := models.Entry{ID: "bad", Kind: models.Note, Scope: models.Scope{Project: "tools"}}
+	m := modules.Module{Rejected: []models.Artifact{{Entry: rejected}}}
+	if v := m.Select("one", models.ModuleSelection{Project: "app"}); len(v.Rejected) != 0 {
+		t.Fatal("unrelated project blocked", v)
+	}
+	if v := m.Select("one", models.ModuleSelection{Project: "tools"}); !v.Rejected["bad"] {
+		t.Fatal("selected rejection lost", v)
+	}
+	m.Rejected = []models.Artifact{{}}
+	if v := m.Select("one", models.ModuleSelection{Entries: []string{"other"}}); !v.Rejected[""] {
+		t.Fatal("unidentified rejection ignored", v)
 	}
 }
 

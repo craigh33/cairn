@@ -113,5 +113,9 @@ func TestSettingsRejectUnknownAndStaleWrites(t *testing.T) {
 		if _, err := config.ReadSettings(""); err == nil || strings.Contains(err.Error(), "private-value") {
 			t.Fatal("invalid file accepted or leaked")
 		}
+		if local, err := config.LocalProfile(); err != nil || local.PrivateDir != s.PrivateDir ||
+			local.Config != s.Config {
+			t.Fatal("portable preferences affected the local profile", err)
+		}
 	}
 }
