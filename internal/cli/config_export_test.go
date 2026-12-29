@@ -295,7 +295,12 @@ func TestSelectedConfigCorrection(t *testing.T) {
 	if err = os.Rename(grant+".away", grant); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = cli.PrepareConfigExport(t.Context(), switchStore, target, selected); err != nil {
+	plan, err := cli.PrepareConfigExport(t.Context(), switchStore, target, selected)
+	if err != nil {
 		t.Fatal("failed to retry the same correction", err)
+	}
+	approvedSource(t, "module", "correct", "author/team/recipe", "--text", "Another recipe")
+	if err = plan.Apply(t.Context()); !errors.Is(err, cli.ErrExportSelectionChanged) {
+		t.Fatal("edited correction did not invalidate the reviewed export", err)
 	}
 }
