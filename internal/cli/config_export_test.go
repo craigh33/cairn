@@ -141,6 +141,34 @@ func TestConfigChoices(t *testing.T) {
 	checkFile(t, filepath.Join(home, ".cairn", note.Path), "Earlier copy")
 }
 
+func TestSelectedConfig(t *testing.T) {
+	privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Reviewed copy"))[0]
+	choices, err := cli.ConfigChoices(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range choices {
+		choices[i].Selected = c.Explicit && c.EntryID == id
+	}
+	selected := cli.SelectedConfig(choices)
+	target := filepath.Join(t.TempDir(), "copy")
+	plan, err := cli.PrepareConfigExport(t.Context(), switchStore, target, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Private replacement")
+	if plan.Apply(t.Context()) == nil {
+		t.Fatal("applied a stale review")
+	}
+	if _, err = cli.PrepareConfigExport(t.Context(), switchStore, target, selected); err == nil {
+		t.Fatal("reviewed a different revision on retry")
+	}
+	if _, err = os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("created a destination")
+	}
+}
+
 func TestConfigExportCorrection(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "author")

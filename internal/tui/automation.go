@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -380,6 +381,9 @@ func (m *Model) exportKey(key string) tea.Cmd {
 			selection := cli.SelectedConfig(choices)
 			return m.run("Preparing new config", false, func(ctx context.Context) result {
 				p, err := cli.PrepareConfigExport(ctx, open, path, selection)
+				if errors.Is(err, cli.ErrExportSelectionChanged) {
+					return staleExport()
+				}
 				return result{err: err, apply: func(ui *Model) {
 					ui.ask("Write new configuration?", p.Summary(), func() tea.Cmd {
 						return ui.applyAutomation("Configuration saved", p.Apply)
@@ -440,10 +444,22 @@ func (m *Model) reviewPublication(opts cli.PublishOptions) tea.Cmd {
 	})
 }
 
+func staleExport() result {
+	return result{apply: func(ui *Model) {
+		ui.automationState = automationState{}
+		ui.goTo(automationScreen)
+		ui.status = "Private copy changed · Press e to select the export again"
+	}}
+}
+
 func (m *Model) applyAutomation(message string, apply func(context.Context) error) tea.Cmd {
 	m.cancelPrompt()
 	return m.run("Applying your choices", true, func(ctx context.Context) result {
-		return result{err: apply(ctx), apply: func(ui *Model) {
+		err := apply(ctx)
+		if errors.Is(err, cli.ErrExportSelectionChanged) {
+			return staleExport()
+		}
+		return result{err: err, apply: func(ui *Model) {
 			ui.automationState = automationState{}
 			ui.goTo(automationScreen)
 			ui.status = message
