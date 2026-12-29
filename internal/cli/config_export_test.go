@@ -159,11 +159,19 @@ func TestSelectedConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	runProject(t, 0, "memory", "update", "--revision", "1", id, "Private replacement")
-	if plan.Apply(t.Context()) == nil {
-		t.Fatal("applied a stale review")
+	if err = plan.Apply(t.Context()); !errors.Is(err, cli.ErrExportSelectionChanged) {
+		t.Fatal("expected a stale review", err)
 	}
-	if _, err = cli.PrepareConfigExport(t.Context(), switchStore, target, selected); err == nil {
-		t.Fatal("reviewed a different revision on retry")
+	if _, err = cli.PrepareConfigExport(
+		t.Context(),
+		switchStore,
+		target,
+		selected,
+	); !errors.Is(
+		err,
+		cli.ErrExportSelectionChanged,
+	) {
+		t.Fatal("expected a changed selection on retry", err)
 	}
 	if _, err = os.Stat(target); !os.IsNotExist(err) {
 		t.Fatal("created a destination")
