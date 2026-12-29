@@ -361,12 +361,7 @@ func TestThreadPlanConflict(t *testing.T) {
 		}
 		args := reviewedSource(t, "thread", "promote", thread.ID, "--turns", "3")
 		if tc.missingHook {
-			if err := os.Rename(
-				filepath.Join(home, ".codex/hooks.json"),
-				filepath.Join(home, "hooks.json"),
-			); err != nil {
-				t.Fatal(err)
-			}
+			write(t, home, ".codex/hooks.json", "{}")
 		}
 		open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 			store, err := testStore(ctx, cfg)
