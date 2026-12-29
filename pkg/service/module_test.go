@@ -122,6 +122,13 @@ func TestModuleStateReselect(t *testing.T) {
 	}
 	note.Content, note.Revision = "updated", 2
 	wide := service.ModuleVersion{Entries: map[string]service.ModuleEntry{"one": note, "two": other}}
+	state.Current.Commit, wide.Commit = "first", "second"
+	state.Paused = true
+	if err := state.Reselect(wide, models.ModuleSelection{}, false); err == nil ||
+		state.Current.Commit != "first" || len(state.Current.Entries) != 1 {
+		t.Fatal("mixed revisions while paused", state)
+	}
+	state.Paused = false
 	if err := state.Reselect(wide, models.ModuleSelection{}, false); err != nil {
 		t.Fatal(err)
 	}

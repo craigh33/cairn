@@ -31,7 +31,8 @@ Usage: cairn [--help | --version]
        cairn module share KEY --to PROVIDERS|none [--approve CODE]
        cairn module disable-skills KEY [--approve CODE]
        cairn module review-revisions|auto-update KEY [--approve CODE]
-       cairn module correct|copy|keep|accept|exclude KEY [--text TEXT] [--approve CODE]
+       cairn module correct KEY --text TEXT [--approve CODE]
+       cairn module copy|keep|accept|exclude|include KEY [--approve CODE]
        cairn team list [--from FOLDER] | offer KEY... --output FOLDER
        cairn team accept KEY --from FOLDER [--to PROVIDER] [--approve CODE]
        cairn team keep KEY --from FOLDER [--approve CODE]
@@ -84,7 +85,7 @@ Usage: cairn [--help | --version]
        cairn memory update --revision N ID TEXT
        cairn memory delete --revision N ID
        cairn memory retire ID [--revision N] [--clear-history] [--approve CODE] [--json]
-       cairn memory backup [--project NAME] NEW_DIRECTORY
+       cairn memory backup [--project NAME [--directory PATH]] NEW_DIRECTORY
        cairn memory restore DIRECTORY
        cairn memory pull [--root PATH] ID
        cairn memory push [--root PATH] [--dry-run] ID

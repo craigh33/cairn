@@ -3,7 +3,15 @@ package filesystem
 import (
 	"errors"
 	"os"
+	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
+
+// PortablePathKey compares destinations across checkouts without changing their stored spelling.
+func PortablePathKey(name string) string {
+	return strings.ToLower(norm.NFC.String(name))
+}
 
 // DirectoryID returns a machine-local directory identity for approval digests
 // across separate commands. Never store this value in a portable library.

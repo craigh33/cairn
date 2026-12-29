@@ -21,11 +21,14 @@ import (
 )
 
 const (
-	darwin         = "darwin"
-	label          = "io.github.craigh33.cairn.sync"
-	timer          = "cairn-sync.timer"
-	installTimeout = 20 * time.Second
+	darwin          = "darwin"
+	label           = "io.github.craigh33.cairn.sync"
+	timer           = "cairn-sync.timer"
+	serviceNotFound = 113
+	installTimeout  = 20 * time.Second
 )
+
+var errAgentInactive = errors.New("cannot start the user LaunchAgent")
 
 // Register changes the current user's native timer. Only an explicit enable
 // or disable calls this function. The timer never embeds database credentials.
@@ -72,12 +75,13 @@ func Register(ctx context.Context, enabled bool) error {
 	if err != nil {
 		return err
 	}
-	if err = checkFiles(ctx, home, files, enabled, formula, previous); err != nil {
+	unloaded, err := checkFiles(ctx, home, files, enabled, formula, previous)
+	if err != nil {
 		return err
 	}
 	switch runtime.GOOS {
 	case darwin:
-		err = launchAgent(ctx, filepath.Join(home, files[0].Path), enabled)
+		err = launchAgent(ctx, filepath.Join(home, files[0].Path), enabled, unloaded)
 	default:
 		err = systemTimer(ctx, enabled)
 	}
@@ -130,7 +134,7 @@ func checkFiles(
 	files []models.File,
 	enabled bool,
 	formula, previous string,
-) error {
+) (bool, error) {
 	var legacy *regexp.Regexp
 	if previous != "" {
 		// Only the executable path may differ from a previously generated job.
@@ -146,38 +150,38 @@ func checkFiles(
 		raw, ok, err := plan.Read(f.Path)
 		changed := ok && !bytes.Equal(raw, f.Data)
 		if err != nil || changed && (i != 0 || legacy == nil || !legacy.Match(raw)) {
-			return errors.New("custom or changed schedule file, review it before continuing")
+			return false, errors.New("custom or changed schedule file, review it before continuing")
 		}
 		if !enabled {
 			files[i].Data = raw
 			continue
 		}
 		if err = plan.Add(f, raw); err != nil {
-			return err
+			return false, err
 		}
 	}
 	job := files[0]
 	prior, replace := plan.Baseline(job.Path)
 	if !replace {
-		return plan.Apply("")
+		return false, plan.Apply("")
 	}
 	backup, err := os.MkdirTemp("", "cairn-timer-*")
 	if err != nil {
-		return errors.New("cannot prepare the schedule upgrade")
+		return false, errors.New("cannot prepare the schedule upgrade")
 	}
 	defer os.RemoveAll(backup)
 	if err = plan.Apply(backup); err != nil || runtime.GOOS != darwin {
-		return err
+		return false, err
 	}
-	if err = launchAgent(ctx, filepath.Join(home, job.Path), false); err == nil {
-		return nil
+	if err = launchAgent(ctx, filepath.Join(home, job.Path), false, false); err == nil {
+		return true, nil
 	}
 	// Keep the on-disk job in sync with the running agent so retry reloads it.
 	restore := filesystem.NewPlan(home)
 	if e := restore.Add(models.File{Path: job.Path, Data: prior}, job.Data); e != nil {
-		return errors.Join(err, e)
+		return false, errors.Join(err, e)
 	}
-	return errors.Join(err, restore.Apply(backup))
+	return false, errors.Join(err, restore.Apply(backup))
 }
 
 func removeFiles(home string, files []models.File) error {
@@ -195,18 +199,26 @@ func removeFiles(home string, files []models.File) error {
 	return nil
 }
 
-func launchAgent(ctx context.Context, path string, enabled bool) error {
+func launchAgent(ctx context.Context, path string, enabled, unloaded bool) error {
 	domain := "gui/" + strconv.Itoa(os.Getuid())
-	//nolint:gosec // The target contains only the numeric user ID and fixed Cairn label.
-	running := exec.CommandContext(ctx, "launchctl", "print", domain+"/"+label).Run() == nil
-	if enabled == running {
-		return nil
+	if !unloaded {
+		//nolint:gosec // The target contains only the numeric user ID and fixed Cairn label.
+		err := exec.CommandContext(ctx, "launchctl", "print", domain+"/"+label).Run()
+		if exit, ok := errors.AsType[*exec.ExitError](err); err != nil && (!ok || exit.ExitCode() != serviceNotFound) {
+			return errors.New("cannot check the user LaunchAgent, check the login session and retry")
+		}
+		if enabled == (err == nil) {
+			return nil
+		}
 	}
 	args := []string{"bootstrap", domain, path}
 	if !enabled {
 		args = []string{"bootout", domain + "/" + label}
 	}
 	if exec.CommandContext(ctx, "launchctl", args...).Run() != nil {
+		if enabled {
+			return errAgentInactive
+		}
 		return errors.New("cannot change the user LaunchAgent, check the login session and retry")
 	}
 	return nil

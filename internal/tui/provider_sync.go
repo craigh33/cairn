@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -22,6 +23,13 @@ const filterReview = "Change delivery to "
 const topicsOffHint = "Import off · Space on last row to keep importing Claude topics"
 
 func (m *Model) openSync() tea.Cmd {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		m.status = err.Error()
+		return nil
+	}
+	m.prefs = prefs
+	m.receivers, m.savedFilters, m.syncEnabled = cli.SyncSettings(prefs)
 	m.goTo(providerSync)
 	m.filters = nil
 	m.choices = slices.Clone(m.receivers)
@@ -112,6 +120,7 @@ func (m *Model) syncKey(key string) tea.Cmd {
 
 func (m *Model) reviewSync(tools []string) tea.Cmd {
 	prefs, open, filters := m.prefs, m.open, maps.Clone(m.filters)
+	receivers := m.receivers
 	topics := m.importTopics
 	if m.page != providerSync {
 		topics = prefs.Portable.ImportsClaudeTopics()
@@ -121,6 +130,9 @@ func (m *Model) reviewSync(tools []string) tea.Cmd {
 	}
 	return m.run("Checking memories and provider files", false, func(ctx context.Context) result {
 		plan, err := cli.PrepareConnections(ctx, prefs, open, tools, &topics)
+		if err == nil && !slices.Equal(receivers, cli.SyncProviders(prefs)) {
+			return result{err: errors.New("connections changed, reopen sharing to review the latest selection")}
+		}
 		if err == nil {
 			err = plan.Customise(filters)
 		}

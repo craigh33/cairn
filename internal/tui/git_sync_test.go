@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -123,9 +124,11 @@ func TestGitConflicts(t *testing.T) {
 	t.Setenv("PATH", filepath.Dir(git))
 	author := t.TempDir()
 	remote := filepath.Join(t.TempDir(), "dotfiles.git")
-	const manifest = `{"version":1,"entries":[]}`
+	const manifest = `{"version":1,"entries":[{"id":"local","kind":"note","scope":{},"source":{"tool":"cairn","format":"markdown"},"path":"personal/notes/choice.md","revision":1,"updated":"2026-12-12T00:00:00Z"}]}`
 	fixture(t, home, ".cairn/cairn.json", manifest)
-	fixture(t, author, ".cairn/cairn.json", manifest)
+	fixture(t, home, ".cairn/personal/notes/choice.md", "Local choice")
+	fixture(t, author, ".cairn/cairn.json", strings.Replace(manifest, "local", "remote", 1))
+	fixture(t, author, ".cairn/personal/notes/choice.md", "Remote choice")
 	fixture(t, author, ".cairn/settings.toml", "version=1\nproviders=['claude']\n")
 	for _, args := range [][]string{
 		{"init", "--template=", "-b", "cairn"},
@@ -161,10 +164,19 @@ func TestGitConflicts(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Keep both pending")
 	s.complete(s.press('y'))
-	s.show("1 pending")
+	s.show("3 pending")
 	s.press(tea.KeyDown)
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Select a conflict")
+	s.press(tea.KeyEnter)
+	s.show("Path conflict")
+	s.show("View differences")
+	if strings.Contains(s.model.View().Content, "Keep local version") {
+		t.Fatal("offered to overwrite a different entry")
+	}
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
 	s.press(tea.KeyEnter)
 	s.press(tea.KeyEnter)
 	s.show("Local and remote · settings")
@@ -173,12 +185,13 @@ func TestGitConflicts(t *testing.T) {
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyPgDown)
 	s.show("keep remote")
 	s.press(tea.KeyEsc)
 	s.show("Keep remote version")
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
-	s.show("0 pending")
+	s.show("2 pending")
 	settings, err := config.ReadSettings("")
 	if err != nil || !slices.Equal(settings.Portable.Providers, []string{"claude"}) {
 		t.Fatal(settings.Portable.Providers, err)

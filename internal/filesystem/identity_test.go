@@ -8,6 +8,15 @@ import (
 	"github.com/craigh33/cairn/internal/filesystem"
 )
 
+func TestPortablePathKey(t *testing.T) {
+	t.Parallel()
+	first := filesystem.PortablePathKey("personal/notes/Café.md")
+	if first != filesystem.PortablePathKey("personal/NOTES/cafe\u0301.md") ||
+		first == filesystem.PortablePathKey("personal/notes/cafe.md") {
+		t.Fatal("incorrect portable path comparison")
+	}
+}
+
 func TestDirectoryID(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

@@ -90,6 +90,38 @@ func TestReconcile(t *testing.T) {
 	})
 }
 
+func TestPathConflicts(t *testing.T) {
+	t.Parallel()
+	const manifest = `{"version":1,"entries":[{"id":"a","kind":"note","scope":{},"source":{"tool":"cairn","format":"markdown"},"path":"personal/notes/café.md","revision":1,"updated":"2026-12-12T00:00:00Z"}]}`
+	left := backup.Inventory{Files: []models.File{
+		{Path: "personal/notes/café.md", Data: []byte("Left")},
+		{Path: "cairn.json", Data: []byte(manifest)},
+	}}
+	for _, name := range []string{"café.md", "Café.md", "cafe\u0301.md", "café.md/nested.md"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			right := backup.Inventory{Files: []models.File{
+				{Path: "personal/notes/" + name, Data: []byte("Right")},
+				{
+					Path: "cairn.json",
+					Data: []byte(strings.NewReplacer(`"id":"a"`, `"id":"c"`, "café.md", name).Replace(manifest)),
+				},
+			}}
+			for _, review := range []bool{false, true} {
+				m, err := backup.Reconcile(left, right, nil, review, nil)
+				if err != nil || !slices.Equal(m.Pending, []string{"entry/a", "entry/c"}) ||
+					m.Local.Digest() != left.Digest() || m.Remote.Digest() != right.Digest() {
+					t.Fatal("merged overlapping paths", m.Pending, err)
+				}
+			}
+			_, err := backup.Reconcile(left, right, nil, true, map[string]string{"entry/a": "remote"})
+			if err == nil || !strings.Contains(err.Error(), "path") {
+				t.Fatal("allowed a path conflict to replace another ID", err)
+			}
+		})
+	}
+}
+
 func TestReconcileConflict(t *testing.T) {
 	t.Parallel()
 	const raw = `{"version":1,"entries":[{"id":"a","kind":"note","scope":{},"source":{"tool":"cairn","format":"markdown"},"path":"personal/notes/a.md","revision":2,"updated":"2026-12-12T00:00:00Z"}]}`
@@ -270,6 +302,34 @@ func TestReconcileExpiry(t *testing.T) {
 	}
 	if !strings.Contains(newer.Descriptions()["entry/a"], "2027-03-12") {
 		t.Fatal("missing reviewed date")
+	}
+	for _, side := range []string{"local", "remote"} {
+		choice := map[string]string{"entry/a": side}
+		if _, err = backup.Reconcile(old, newer, nil, true, choice); err == nil {
+			t.Fatal("replaced a different expiry")
+		}
+	}
+}
+
+func TestResolveExpiry(t *testing.T) {
+	t.Parallel()
+	const raw = `{"version":1,"entries":[{"id":"a","kind":"note","scope":{},"source":{"tool":"cairn","format":"markdown"},"path":"personal/notes/a.md","revision":1,"updated":"2026-12-12T00:00:00Z","expiry":{"at":"2030-04-28T18:59:00Z","generation":"first"}}]}`
+	left := backup.Inventory{Files: []models.File{
+		{Path: "personal/notes/a.md", Data: []byte("Temporary")},
+		{Path: "cairn.json", Data: []byte(raw)},
+	}}
+	for _, side := range []string{"local", "remote"} {
+		choice := map[string]string{"entry/a": side}
+		right := backup.Inventory{Files: slices.Clone(left.Files)}
+		right.Files[1].Data = []byte(strings.Replace(raw, "first", "second", 1))
+		resolved, issue := backup.Reconcile(left, right, nil, true, choice)
+		if issue != nil || len(resolved.Pending) > 0 || resolved.Local.Digest() != resolved.Remote.Digest() {
+			t.Fatal("equal deadline", issue)
+		}
+		right.Files[1].Data = []byte(strings.Replace(string(right.Files[1].Data), "cairn", "codex", 1))
+		if _, err := backup.Reconcile(left, right, nil, true, choice); err == nil {
+			t.Fatal("replaced a different source")
+		}
 	}
 }
 

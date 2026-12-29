@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/hex"
-	"slices"
 	"strings"
 
 	"github.com/craigh33/cairn/internal/config"
@@ -122,25 +121,25 @@ func (l *moduleLibrary) update(
 	if err != nil {
 		return err
 	}
+	byID := make(map[string]modules.Module, len(snapshot.Modules))
+	for _, item := range snapshot.Modules {
+		byID[item.ID] = item
+	}
 	var changes []subscription
 	var updated int
 	for _, s := range subs {
-		idx := slices.IndexFunc(snapshot.Modules, func(m modules.Module) bool { return m.ID == s.Choice.ID })
-		switch {
-		case idx < 0:
+		item, found := byID[s.Choice.ID]
+		if len(item.Warnings) > 0 {
 			r.ModuleReview++
-			continue
-		case len(snapshot.Modules[idx].Warnings) > 0:
-			r.ModuleReview++
-			if len(snapshot.Modules[idx].Entries) == 0 {
+			if len(item.Entries) == 0 {
 				continue
 			}
 		}
-		item := snapshot.Modules[idx]
 		prior := s.State.Current
 		// A sibling's new commit must not invalidate this module's approved copy.
 		next := service.SelectModule(prior.Commit, item.Entries, s.Choice)
 		s.State.Refresh(next, snapshot.Ref != "" && !snapshot.IsAncestor(prior.Commit))
+		s.State.Removed = !found
 		r.ModuleReview += len(s.State.Pending)
 		if digestJSON(s.State) == s.Grant.Digest {
 			continue

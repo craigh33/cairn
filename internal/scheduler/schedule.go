@@ -25,6 +25,7 @@ const (
 // Status contains only timestamps, counters and fixed status labels.
 type Status struct {
 	Enabled     bool          `json:"enabled"`
+	NeedsRepair bool          `json:"needs_repair,omitempty"`
 	Paused      bool          `json:"paused"`
 	Every       time.Duration `json:"interval_ns"`
 	Next        time.Time     `json:"next"`
@@ -59,6 +60,9 @@ func (s Status) Summary() string {
 		}
 	}
 	out := "Background sync · " + state
+	if s.NeedsRepair {
+		out += "\nLaunchAgent stopped. Check the login session and run cairn schedule enable --every " + s.Every.String()
+	}
 	if !s.Last.IsZero() {
 		out += "\nLast run · " + s.Last.Local().Format(time.RFC3339) + " · " + s.Outcome
 		out += fmt.Sprintf("\n%d changed · %d copied · %d skipped · %d to review · %d unavailable",
@@ -127,6 +131,7 @@ func Prepare(dir, storage, action string, every time.Duration, now time.Time) (P
 			return Plan{}, errors.New("choose a whole number of minutes between 1m and 24h")
 		}
 		s.Enabled, s.Paused, s.Every, s.Next, s.Failures = true, false, every, now.Add(every), 0
+		s.NeedsRepair = false
 	case "pause", "resume":
 		if !s.Enabled {
 			return Plan{}, errors.New("enable background sync first")
@@ -138,6 +143,7 @@ func Prepare(dir, storage, action string, every time.Duration, now time.Time) (P
 		}
 	case disable:
 		s.Enabled, s.Paused, s.Next, s.Failures = false, false, time.Time{}, 0
+		s.NeedsRepair = false
 	case run, tick, "status":
 	default:
 		return Plan{}, errors.New("unknown schedule action")
@@ -171,15 +177,6 @@ func (p *Plan) Apply(
 	switch p.action {
 	case "status":
 		return nil
-	case enable:
-		if err = register(ctx, true); err != nil {
-			return err
-		}
-	case disable:
-		if err = p.save(ctx); err != nil {
-			return err
-		}
-		return register(ctx, false)
 	case tick:
 		if !p.next.Enabled || p.next.Paused || now().Before(p.next.Next) {
 			return nil
@@ -193,7 +190,7 @@ func (p *Plan) Apply(
 			return runErr
 		}
 		p.next.record(result, runErr, now())
-		if err = p.save(ctx); err != nil {
+		if err = p.save(ctx, nil); err != nil {
 			return err
 		}
 		if runErr != nil {
@@ -201,7 +198,7 @@ func (p *Plan) Apply(
 		}
 		return nil
 	}
-	return p.save(ctx)
+	return p.save(ctx, register)
 }
 
 func (s *state) record(r Result, err error, now time.Time) {
@@ -222,15 +219,39 @@ func (s *state) record(r Result, err error, now time.Time) {
 	}
 }
 
-func (p *Plan) save(ctx context.Context) error {
-	data, err := json.Marshal(p.next)
-	if err != nil {
-		return errors.New("cannot encode schedule")
-	}
+func (p *Plan) save(ctx context.Context, register func(context.Context, bool) error) error {
 	lock, err := filesystem.Lock(ctx, p.dir, "schedule.lock")
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	return filesystem.ReplacePrivate(p.dir, filename, data, p.before)
+	var activation error
+	if p.action == enable {
+		raw, _, readErr := filesystem.NewPlan(p.dir).Read(filename)
+		if readErr != nil || !bytes.Equal(raw, p.before) {
+			return errors.New("schedule changed, review again")
+		}
+		activation = register(ctx, true)
+		if errors.Is(activation, errAgentInactive) {
+			p.next.Enabled, p.next.NeedsRepair, p.next.Next = false, true, time.Time{}
+			activation = fmt.Errorf(
+				"%w, check the login session and retry cairn schedule enable --every %s",
+				activation,
+				p.next.Every,
+			)
+		} else if activation != nil {
+			return activation
+		}
+	}
+	data, err := json.Marshal(p.next)
+	if err != nil {
+		return errors.New("cannot encode schedule")
+	}
+	if err = filesystem.ReplacePrivate(p.dir, filename, data, p.before); err != nil {
+		return errors.Join(activation, err)
+	}
+	if p.action == disable {
+		return register(ctx, false)
+	}
+	return activation
 }

@@ -161,6 +161,48 @@ func TestMemoryRestore(t *testing.T) {
 	})
 }
 
+func TestMemoryBackup(t *testing.T) {
+	home := privateHome(t)
+	n := models.Memory{Entry: models.Entry{
+		ID:   "guide",
+		Kind: models.Note,
+		Path: "projects/garden/notes/guide.md",
+		Scope: models.Scope{
+			Project:   "garden",
+			Directory: "docs",
+		},
+		Source:   models.Origin{Tool: "cairn", Format: "markdown"},
+		Revision: 1,
+		Updated:  time.Now().UTC(),
+	}, Content: "Reference guide"}
+	source := filepath.Join(home, "source")
+	if err := dotfiles.Backup(source, []models.Memory{n}); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "memory", "restore", source)
+	project := runProject(t, 0, "memory", "backup", "--project", "garden", filepath.Join(home, "project"))
+	if !strings.Contains(project, "notes 0") {
+		t.Fatal("missing empty scope", project)
+	}
+	backup := filepath.Join(home, "backup")
+	runProject(t, 1, "memory", "backup", "--directory", "docs", backup)
+	runProject(t, 1, "memory", "backup", "--project", "garden", "--directory", "../docs", backup)
+	runProject(t, 0, "memory", "add", "--project", "garden", "Project note")
+	runProject(t, 0, "memory", "backup", "--project", "garden", "--directory", "docs", backup)
+	t.Setenv("CAIRN_DATABASE", filepath.Join(home, "restored.sqlite"))
+	runProject(t, 0, "memory", "restore", backup)
+	if restored := privateVersion(t, n.ID); restored.Scope != n.Scope || restored.Content != n.Content {
+		t.Fatal("lost directory scope")
+	}
+	if got := runProject(t, 0, "memory", "list", "--project", "garden", "--json"); got != "[]\n" {
+		t.Fatal("widened directory scope", got)
+	}
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	if got := startWithStore(t, "codex", testStore); got != "{}" {
+		t.Fatal("shared a directory note", got)
+	}
+}
+
 func TestMemoryReadsMissingStore(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "missing")

@@ -665,7 +665,7 @@ func (m *Model) shortcut(key string) tea.Cmd {
 		return m.syncKey(key)
 	case agentsPage, agentPage:
 		if key == "r" {
-			return m.refreshAgent()
+			return m.openAgents()
 		}
 	case destinations, teamItems:
 		return m.pickKey(key)
@@ -987,7 +987,7 @@ func (m *Model) escape() tea.Cmd {
 		m.filters = nil
 		m.returnPage()
 		if m.page == agentPage || m.page == agentsPage {
-			return m.refreshAgent()
+			return m.openAgents()
 		}
 	case vaultPage:
 		m.leaveVault()

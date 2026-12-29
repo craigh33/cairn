@@ -184,6 +184,10 @@ If another machine updates a module you pinned locally, review the new commit wi
 
 If two machines edit the same note, choose **Compare conflicting edits**. Inspect the differences, choose a version, then confirm the new preview. Leaving a conflict pending keeps each copy in place. To keep an independent edit of a retired memory, save it under a new ID first.
 
+If both machines set the same date and time independently, choose either version. Cairn keeps the published expiry identifier and any expiry already observed on this machine. Different deadlines and Git events still require a separate expiry review.
+
+If different entries need the same path, even with different capitalisation or Unicode spelling, Git sync lists both keys under **Path conflict**. Compare each with `--diff`. Save any text you need under a new name before retiring a conflicting note on its original machine. Sync again to receive the remaining entry. Unrelated changes and retirements continue to sync.
+
 ```sh
 cairn repo sync review
 cairn repo sync review --diff entry/ID
@@ -212,6 +216,8 @@ cairn schedule disable
 Choose a whole number of minutes from `1m` through `24h`. The per-user LaunchAgent on macOS, systemd user timer on Linux or scheduled task on Windows checks once per minute while available. The timer runs the installed executable with `schedule tick`. Use persistent machine settings and noninteractive Git access because login jobs may lack your shell environment.
 
 With Homebrew, the timer follows the installed formula’s `opt` link across upgrades. If a previous timer stopped after an upgrade, run `cairn schedule enable --every 15m` with your preferred interval. This resumes the schedule and replaces a matching older Cairn job. Custom jobs stay untouched. Before switching between `cairn` and `cairn-rc`, run `cairn schedule disable` and enable it again after the switch.
+
+If macOS unloads the old job but cannot start the new one, `cairn schedule status` shows background sync is off and gives the command to enable it again. Check your login session and retry that command. `resume` only works for an enabled schedule.
 
 Status shows the last attempt, last success, pending review count and next attempt. Changes include accepted module updates and retired memories. Pending reviews include edited skills that Cairn cannot safely replace.
 

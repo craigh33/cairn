@@ -65,3 +65,70 @@ func TestRefreshModules(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRefreshModulesRemoval(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	sourceGit(t, dir, "init", "--template=", "-b", "main")
+	sourceGit(t, dir, "add", ".")
+	sourceGit(t, dir, "commit", "-m", "initial")
+	const agents = "claude,cursor,kiro"
+	const key = "team/go-standards"
+	execute(t, testStore, 0, "sync", "--to", agents, "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "go-standards,onboarding", "--skills",
+		"--review-revisions", "--to", agents)
+	owned := filepath.Join(home, ".claude/skills/check-migrations/SKILL.md")
+	original := sourceGit(t, dir, "show", "HEAD:modules/go-standards/skills/check-migrations/SKILL.md")
+	edited := filepath.Join(home, ".kiro/skills/check-migrations")
+	if err := os.Rename(dir, dir+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	if report := runRefresh(t); report.ModuleErrors == 0 || !strings.Contains(sourceSession(t), key) {
+		t.Fatal("unavailable source lost its approved copy", report)
+	}
+	checkFile(t, owned, original+"\n")
+	if err := os.Rename(dir+"-offline", dir); err != nil {
+		t.Fatal(err)
+	}
+	write(t, edited, "personal.md", "Personal edit")
+	write(
+		t,
+		dir,
+		"cairn.modules.json",
+		`{"version":1,"modules":[{"id":"onboarding","name":"Start","path":"modules/onboarding"}]}`,
+	)
+	sourceGit(t, dir, "rm", "-r", "modules/go-standards")
+	sourceGit(t, dir, "commit", "-am", "remove module")
+	for _, removed := range []int{1, 0} {
+		report := runRefresh(t)
+		if report.ModuleErrors != 0 || report.ModuleReview < 2 || !report.SkillCleanup ||
+			report.SkillRemoved != removed {
+			t.Fatal(report)
+		}
+	}
+	for _, got := range []string{sourceSession(t), startWithStore(t, "claude", unavailable)} {
+		if strings.Contains(got, key) || !strings.Contains(got, "team/onboarding/decision") {
+			t.Fatal(got)
+		}
+	}
+	requireNoSetupFiles(t, home, ".claude/skills/check-migrations")
+	checkFile(t, filepath.Join(edited, "personal.md"), "Personal edit")
+	list := execute(t, testStore, 0, "module", "list")
+	if !strings.Contains(list, "Removed upstream") || !strings.Contains(list, "check-migrations, decision") {
+		t.Fatal(list)
+	}
+	if err := os.Remove(filepath.Join(edited, "personal.md")); err != nil {
+		t.Fatal(err)
+	}
+	if report := runRefresh(t); report.SkillCleanup || report.ModuleReview != 2 || report.SkillRemoved != 1 {
+		t.Fatal(report)
+	}
+	approvedSource(t, "module", "accept", key+"/decision")
+	approvedSource(t, "module", "accept", key+"/check-migrations")
+	if report := runRefresh(t); report.ModuleReview != 0 || strings.Contains(sourceSession(t), key) {
+		t.Fatal(report)
+	}
+}

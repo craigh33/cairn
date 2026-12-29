@@ -2,8 +2,10 @@ package cli_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,6 +75,7 @@ func TestGitSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	approvedSource(t, "memory", "retire", id)
+	a := save(t, "--from", "codex", "--file", noteFile(t, desktop, "choice.md", "Desktop choice")).IDs[0]
 	if got := runProject(t, 0, "sync", "--json"); !strings.Contains(got, "git_unavailable") {
 		t.Fatal("missing retry status", got)
 	}
@@ -81,12 +84,101 @@ func TestGitSync(t *testing.T) {
 	}
 	runProject(t, 0, "repo", "sync", "run")
 	use(laptop)
+	b := save(t, "--from", "claude", "--file", noteFile(t, laptop, "choice.md", "Laptop choice")).IDs[0]
+	runProject(t, 0, "sync")
 	runProject(t, 0, "repo", "sync", "run")
+	status := runProject(t, 0, "repo", "sync", "status", "--json")
+	if !strings.Contains(status, "entry/"+a) || !strings.Contains(status, "entry/"+b) ||
+		!strings.Contains(status, "path_conflicts") {
+		t.Fatal("missing path conflict", status)
+	}
+	diff := runProject(t, 0, "repo", "sync", "review", "--diff", "entry/"+a)
+	if !strings.Contains(diff, "Desktop choice") {
+		t.Fatal("missing remote choice", diff)
+	}
+	runProject(t, 1, "repo", "sync", "review", "--remote", "entry/"+a)
 	runProject(t, 1, "memory", "show", id)
 	for _, open := range []cli.OpenStore{testStore, unavailable} {
 		output := startWithStore(t, "codex", open)
-		if strings.Contains(output, id) || !strings.Contains(output, "Desktop decision") {
+		if strings.Contains(output, id) || !strings.Contains(output, "Desktop decision") ||
+			strings.Contains(output, "Desktop choice") {
 			t.Fatal("incorrect startup after retirement", output)
+		}
+	}
+	approvedSource(t, "memory", "retire", b)
+	runProject(t, 0, "repo", "sync", "run")
+	if got := privateVersion(t, a); got.Content != "Desktop choice" {
+		t.Fatal("missing note after conflict cleared")
+	}
+}
+
+func TestGitSyncExpiry(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	home := privateHome(t)
+	t.Chdir(home)
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, home, "init", "--bare", "--template=", "-b", "main", remote)
+	a := strings.Fields(runProject(t, 0, "memory", "add", "First decision"))[0]
+	b := strings.Fields(runProject(t, 0, "memory", "add", "Second decision"))[0]
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	approvedSource(t, "repo", "sync", "enable", remote)
+	other := privateHome(t)
+	t.Chdir(other)
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	approvedSource(t, "repo", "sync", "enable", remote)
+	const deadline = "2099-04-28T18:59:00Z"
+	published := make(map[string]string)
+	for _, id := range []string{a, b} {
+		runProject(t, 0, "memory", "update", "--revision", "1", id, "Other "+id)
+		approvedSource(t, "memory", "expiry", id, "--at", deadline)
+		published[id] = privateVersion(t, id).Expiry.Generation
+	}
+	approvedSource(t, "repo", "sync", "review")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Chdir(home)
+	for _, id := range []string{a, b} {
+		runProject(t, 0, "memory", "update", "--revision", "1", id, "Home "+id)
+		approvedSource(t, "memory", "expiry", id, "--at", deadline)
+	}
+	old := privateVersion(t, b)
+	key, err := json.Marshal([]any{old.ID, old.Scope, old.Source, old.Expiry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, fmt.Sprintf(".local/state/cairn/expiry/%x.ended", sha256.Sum256(key)), "expired\n")
+	got := runProject(t, 0, "repo", "sync", "run", "--json")
+	var status cli.GitStatus
+	if json.Unmarshal([]byte(got), &status) != nil || len(status.Pending) != 2 {
+		t.Fatal("missing expiry review", got)
+	}
+	approved := reviewedSource(t, "repo", "sync", "review", "--local", "entry/"+a, "--remote", "entry/"+b)
+	lock := noteFile(t, remote, "refs/heads/cairn.lock", "busy")
+	runProject(t, 1, approved...)
+	if err = os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "repo", "sync", "run")
+	if archived := runProject(t, 0, "memory", "archive"); !strings.Contains(archived, b) {
+		t.Fatal("lost observed expiry", archived)
+	}
+	for _, profile := range []string{home, other} {
+		t.Setenv("HOME", profile)
+		t.Setenv("USERPROFILE", profile)
+		t.Chdir(profile)
+		got = runProject(t, 0, "repo", "sync", "run", "--json")
+		status = cli.GitStatus{}
+		if json.Unmarshal([]byte(got), &status) != nil || len(status.Pending) != 0 || status.Retry {
+			t.Fatal("expiry still pending", got)
+		}
+		for id, content := range map[string]string{a: "Home " + a, b: "Other " + b} {
+			n := privateVersion(t, id)
+			if n.Content != content || n.Revision != 4 || n.Expiry == nil || n.Expiry.At != deadline ||
+				n.Expiry.Generation != published[id] {
+				t.Fatal("incorrect expiry resolution", n)
+			}
 		}
 	}
 }

@@ -129,6 +129,9 @@ func (o *options) parse(command string, args []string) error {
 	if command == cmdPush {
 		flags.BoolVar(&o.preview, "dry-run", false, "preview without writing")
 	}
+	if command == cmdBackup {
+		flags.StringVar(&o.scope.Directory, "directory", "", "exact project directory")
+	}
 	if command == cmdInit || command == cmdPull || command == cmdPush {
 		flags.StringVar(&o.cfg.Root, "root", o.cfg.Root, "portable checkout")
 	}
@@ -225,7 +228,7 @@ func (o *options) archive(ctx context.Context, command string, db *repository.No
 			return err
 		}
 		if err := dotfiles.RestoreWithRetirements(ctx, o.args[0], db, known); err != nil {
-			if errors.Is(err, repository.ErrDeletedMemory) {
+			if errors.Is(err, repository.ErrDeletedMemory) || errors.Is(err, repository.ErrRestorePath) {
 				return fmt.Errorf(
 					"%w. Inspect it separately with cairn memory restore --driver sqlite --database NEW.sqlite DIRECTORY",
 					err,
@@ -253,7 +256,10 @@ func (o *options) archive(ctx context.Context, command string, db *repository.No
 	if err := dotfiles.Backup(o.args[0], notes, markers...); err != nil {
 		return err
 	}
-	return o.message(out, "backed up")
+	if o.json {
+		return writeJSON(out, map[string]any{cmdStatus: "backed up", "notes": len(notes), "retirements": len(markers)})
+	}
+	return o.message(out, fmt.Sprintf("backed up · notes %d · retirements %d", len(notes), len(markers)))
 }
 
 func (o *options) list(ctx context.Context, command string, db *repository.Notes, out io.Writer) error {
