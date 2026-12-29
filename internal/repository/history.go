@@ -36,6 +36,32 @@ func (s *Notes) RefreshHistories(ctx context.Context, project string) ([]History
  ORDER BY channel,checkout,id`, ReviewedFilePrefix+"%", project)
 }
 
+// SourceRoots reports whether each source directory has live memories in any project.
+func (s *Notes) SourceRoots(ctx context.Context, channel string) (map[string]bool, error) {
+	roots := make(map[string]bool)
+	if s.empty {
+		return roots, ctx.Err()
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT checkout, MIN(deleted)
+ FROM cairn_memory_history WHERE channel=$1 GROUP BY checkout`, channel)
+	if err != nil {
+		return nil, failure(ctx)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var root string
+		var deleted int64
+		if err = rows.Scan(&root, &deleted); err != nil {
+			return nil, failure(ctx)
+		}
+		roots[root] = deleted == 0
+	}
+	if rows.Err() != nil {
+		return nil, failure(ctx)
+	}
+	return roots, ctx.Err()
+}
+
 // SourceHistories returns only the recorded locations for one source and memory.
 func (s *Notes) SourceHistories(ctx context.Context, channel, id string) ([]History, error) {
 	return s.readHistories(ctx, `SELECT channel,checkout,id,version,deleted,accepted,payload
