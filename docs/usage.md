@@ -866,3 +866,5 @@ cairn memory push --dry-run ID
 ```
 
 After checking the preview, run `cairn memory push ID` to put this inactive note in the library. Pull and push accept `--root` and never contact a Git remote. A deletion or conflicting edit stops the transfer. [Compare both versions](#review-a-memory-conflict) before retrying.
+
+Push, pull and automatic refresh treat filenames that differ only in case or Unicode normalization as the same portable path. If two IDs claim one path, refresh reports the conflict and continues with unrelated notes. Rename one source file and reimport it with `--keep-duplicates` using the original provider and scope. Verify the new copy before retiring the old ID.
