@@ -445,6 +445,8 @@ To wrap up directly in Cairn, open **Local → Branch handoff** in the approved 
 
 Cairn saves a private summary, the base commit and a fingerprint of the working tree. If the handoff is stale, check the current files before resuming. Choose **Refresh branch** after switching branches.
 
+Changes inside a Git submodule also require a fresh review. You can leave a deinitialized submodule empty. If Cairn cannot inspect a submodule, back up any local files in that directory. Repair the checkout or move those files to a safe location and leave the directory empty. Then refresh the branch.
+
 If Git takes too long to identify the branch, Cairn retries once. If the final branch check times out after scanning files, Cairn stops the save or clear. Choose **Refresh branch** to review the latest files. Startup keeps its one-second limit and skips the handoff notice if it cannot verify the branch.
 
 If the worktree check times out, Cairn retries once before saving or clearing a branch handoff. If the check still fails or exceeds the [inspection limits](architecture/storage.md#private-handoffs), you can read the saved summary. The terminal keeps your draft. Choose **Refresh branch** to check again, then review the draft before saving. In the CLI, run `cairn agent handoff` again and wait for a `review` value before making changes.
