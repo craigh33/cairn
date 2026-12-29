@@ -126,30 +126,70 @@ func TestMemoryCopy(t *testing.T) {
 	s.show("No notes")
 }
 
-func TestMemoryDelivery(t *testing.T) {
+func memoryCommand(t *testing.T, home string, args ...string) {
+	t.Helper()
+	var diagnostics strings.Builder
+	cmd := cli.Command(
+		"test",
+		io.Discard,
+		&diagnostics,
+		func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			if cfg.ReadOnly {
+				return sqlite.Preview(ctx, cfg.Database)
+			}
+			return sqlite.Open(ctx, cfg.Database)
+		},
+		nil,
+	)
+	cmd.SetArgs(args)
+	cmd.SetIn(strings.NewReader(fmt.Sprintf(`{"cwd":%q,"hook_event_name":"SessionStart"}`, home)))
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err, diagnostics.String())
+	}
+}
+
+func TestWriteNote(t *testing.T) {
 	s, home := fresh(t)
-	run := func(args ...string) {
-		t.Helper()
-		var diagnostics strings.Builder
-		cmd := cli.Command(
-			"test",
-			io.Discard,
-			&diagnostics,
-			func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
-				if cfg.ReadOnly {
-					return sqlite.Preview(ctx, cfg.Database)
-				}
-				return sqlite.Open(ctx, cfg.Database)
-			},
-			nil,
-		)
-		cmd.SetArgs(args)
-		cmd.SetIn(strings.NewReader(fmt.Sprintf(`{"cwd":%q,"hook_event_name":"SessionStart"}`, home)))
-		if err := cmd.ExecuteContext(t.Context()); err != nil {
-			t.Fatal(err, diagnostics.String())
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Check the draft"})
+	for _, tool := range []string{"codex", "claude"} {
+		s.press('\x13')
+		if tool == "codex" {
+			s.show("Save private memory?")
+		} else {
+			s.show("Save memory for sync?")
+			s.show("codex")
+		}
+		memoryCommand(t, home, "sync", "--to", tool, "--apply")
+		s.complete(s.press('y'))
+		s.show("Sharing changed")
+		s.show("Check the draft")
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := sqlite.Preview(t.Context(), cfg.Database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		notes, err := db.ListAll(t.Context())
+		db.DB.Close()
+		if err != nil || len(notes) != 0 {
+			t.Fatal("saved without a fresh review", err)
 		}
 	}
-	run("sync", "--to", "claude,codex", "--apply")
+	s.press('\x13')
+	s.show("claude")
+	s.complete(s.press('y'))
+	s.show("Ready for claude")
+}
+
+func TestMemoryDelivery(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "sync", "--to", "claude,codex", "--apply")
 	s.complete(s.model.Init())
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
@@ -172,7 +212,7 @@ func TestMemoryDelivery(t *testing.T) {
 	}
 	s.complete(s.press(tea.KeyEnter))
 	s.show("1 available · 0 sent")
-	run("agent", "portable", "codex")
+	memoryCommand(t, home, "agent", "portable", "codex")
 	s.complete(s.press('r'))
 	s.show("1 available · 1 sent")
 	s.show("1 available · 0 sent")
