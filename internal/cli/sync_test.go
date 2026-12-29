@@ -312,35 +312,37 @@ func TestSyncClaudeTopicName(t *testing.T) {
 
 func checkClaudeTopicName(t *testing.T, root, old, alias string) {
 	t.Helper()
-	if _, err := os.Stat(filepath.Join(root, alias)); os.IsNotExist(err) {
-		if filepath.Ext(alias) == "" {
-			alias += "/memory/Plan.md"
-		} else {
-			t.Run("same file", func(t *testing.T) {
-				link := filepath.Join(root, alias)
-				if err := os.Link(filepath.Join(root, old), link); err != nil {
-					t.Skip("requires hard links")
-				}
-				checkWithdrawnTopic(t)
+	link := filepath.Join(root, alias)
+	if _, err := os.Stat(link); !os.IsNotExist(err) {
+		if err := os.Rename(filepath.Join(root, old), link); err != nil {
+			t.Fatal(err)
+		}
+		checkWithdrawnTopic(t)
+		return
+	}
+	if filepath.Ext(alias) == "" {
+		alias += "/memory/Plan.md"
+	} else {
+		t.Run("same file", func(t *testing.T) {
+			if err := os.Link(filepath.Join(root, old), link); err != nil {
+				t.Skip("requires hard links")
+			}
+			t.Cleanup(func() {
 				if err := os.Remove(link); err != nil {
 					t.Fatal(err)
 				}
 			})
-		}
-		write(t, root, alias, "Different tree")
-		if r := runRefresh(t); r.New != 1 {
-			t.Fatal("distinct file lost", r)
-		}
-		if got := startWithStore(t, "codex", switchStore); !strings.Contains(got, "Different tree") ||
-			strings.Contains(got, "Maple branch") {
-			t.Fatal("distinct files shared a decision")
-		}
-		return
+			checkWithdrawnTopic(t)
+		})
 	}
-	if err := os.Rename(filepath.Join(root, old), filepath.Join(root, alias)); err != nil {
-		t.Fatal(err)
+	write(t, root, alias, "Different tree")
+	if r := runRefresh(t); r.New != 1 {
+		t.Fatal("distinct file lost", r)
 	}
-	checkWithdrawnTopic(t)
+	if got := startWithStore(t, "codex", switchStore); !strings.Contains(got, "Different tree") ||
+		strings.Contains(got, "Maple branch") {
+		t.Fatal("distinct files shared a decision")
+	}
 }
 
 func checkWithdrawnTopic(t *testing.T) {
