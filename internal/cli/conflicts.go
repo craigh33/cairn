@@ -26,11 +26,15 @@ const (
 
 type sourceKey struct{ channel, root, id string }
 
+// topicSpellings indexes each spelling by scope-qualified stable ID.
+// A live observation in any profile takes precedence over a deletion.
+type topicSpellings map[string]map[string]bool
+
 type comparisonSet struct {
 	preview       bool
 	history       map[sourceKey]repository.History
 	deleted       map[string]repository.PortableDeletion
-	topics        map[string][]repository.History
+	topics        map[string]topicSpellings
 	removedTopics map[string]repository.PortableDeletion
 	retired       map[string]repository.Retirement
 	seen          map[sourceKey]bool
@@ -42,7 +46,7 @@ func newComparisons(history []repository.History, preview bool, prefs config.Set
 	set := &comparisonSet{
 		preview:       preview,
 		history:       map[sourceKey]repository.History{},
-		topics:        map[string][]repository.History{},
+		topics:        map[string]topicSpellings{},
 		removedTopics: map[string]repository.PortableDeletion{},
 		seen:          map[sourceKey]bool{},
 		cfg:           prefs.Config,
@@ -51,7 +55,15 @@ func newComparisons(history []repository.History, preview bool, prefs config.Set
 		set.history[sourceKey{h.Channel, h.Root, h.ID}] = h
 		if h.Channel == claudeTool && h.Topic != "" {
 			key := filesystem.PortablePathKey(h.Topic)
-			set.topics[key] = append(set.topics[key], h)
+			if set.topics[key] == nil {
+				set.topics[key] = topicSpellings{}
+			}
+			ids := set.topics[key][h.Topic]
+			if ids == nil {
+				ids = map[string]bool{}
+				set.topics[key][h.Topic] = ids
+			}
+			ids[h.ID] = ids[h.ID] || h.Agreement.Deleted == 0
 		}
 		if h.Agreement.Deleted > 0 {
 			set.recordDeletion(h)

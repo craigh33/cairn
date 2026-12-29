@@ -448,12 +448,11 @@ func (set *comparisonSet) topicName(dir string, item models.Artifact) string {
 	name := item.Files[0].Path
 	key := filesystem.PortablePathKey(item.Extensions["native.path"])
 	prior := map[string]bool{}
-	for _, h := range set.topics[key] {
-		if models.StableID(claudeTool, item.Scope, h.Topic) != h.ID {
-			continue
+	for topic, ids := range set.topics[key] {
+		if live, ok := ids[models.StableID(claudeTool, item.Scope, topic)]; ok {
+			path := filepath.Join(dir, filepath.Base(topic))
+			prior[path] = prior[path] || live
 		}
-		path := filepath.Join(dir, filepath.Base(h.Topic))
-		prior[path] = prior[path] || h.Agreement.Deleted == 0
 	}
 	// Older local deletions dropped the filename. A matching ID still
 	// identifies an originally lower-case topic.

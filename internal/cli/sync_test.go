@@ -315,6 +315,17 @@ func checkClaudeTopicName(t *testing.T, root, old, alias string) {
 	if _, err := os.Stat(filepath.Join(root, alias)); os.IsNotExist(err) {
 		if filepath.Ext(alias) == "" {
 			alias += "/memory/Plan.md"
+		} else {
+			t.Run("same file", func(t *testing.T) {
+				link := filepath.Join(root, alias)
+				if err := os.Link(filepath.Join(root, old), link); err != nil {
+					t.Skip("requires hard links")
+				}
+				checkWithdrawnTopic(t)
+				if err := os.Remove(link); err != nil {
+					t.Fatal(err)
+				}
+			})
 		}
 		write(t, root, alias, "Different tree")
 		if r := runRefresh(t); r.New != 1 {
@@ -329,6 +340,11 @@ func checkClaudeTopicName(t *testing.T, root, old, alias string) {
 	if err := os.Rename(filepath.Join(root, old), filepath.Join(root, alias)); err != nil {
 		t.Fatal(err)
 	}
+	checkWithdrawnTopic(t)
+}
+
+func checkWithdrawnTopic(t *testing.T) {
+	t.Helper()
 	for range 2 {
 		if r := runRefresh(t); r.New != 0 || r.ClaudeTopics != 1 || len(r.Conflicts) != 0 {
 			t.Fatal(r)

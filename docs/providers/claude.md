@@ -70,7 +70,9 @@ If the override points to an existing project memory directory, the project keep
 
 If an earlier version imported a second copy, check its project and recipients in Memories. Exclude the extra ID from sharing or [retire that copy](../usage.md#retire-a-memory) after reviewing local edits. When one directory or file has two active names, sync withholds both until you retire the extra copies.
 
-Moving a Claude profile and setting `CLAUDE_CONFIG_DIR` to its new location keeps an unchanged deleted topic out of the library. If the topic changed while offline, use `cairn conflicts` to review it.
+For the default `projects/<key>/memory` layout, moving a Claude profile and setting `CLAUDE_CONFIG_DIR` to its new location keeps an unchanged deleted topic out of the library. If the topic changed while offline, use `cairn conflicts` to review it.
+
+A custom `autoMemoryDirectory` outside that layout takes its identity from its absolute path. Moving it creates a separate scope. A previously deleted topic can appear as new, so review the new scope before enabling delivery.
 
 The separate project scan below remains available for explicit selection and nonstandard locations. To share a memory as an authored Claude rule, [review the provider diff](../usage.md#share-a-memory). No action writes to Claude auto memory.
 
