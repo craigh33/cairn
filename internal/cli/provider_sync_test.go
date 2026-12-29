@@ -332,6 +332,50 @@ func TestProviderSyncRevocation(t *testing.T) {
 	}
 }
 
+func TestProviderSyncMissingDatabase(t *testing.T) {
+	home, _ := switchHome(t)
+	write(t, home, ".claude/projects/garden/memory/topic.md", "Private topic")
+	runProject(t, 0, "memory", "add", "Personal note")
+	runProject(t, 0, "filters", "codex", "--source", "claude", "--apply")
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	prefs := checkSyncProviders(t, "claude", "codex")
+	before := startWithStore(t, "codex", switchStore)
+	if !strings.Contains(before, "Personal note") || strings.Contains(before, "Private topic") {
+		t.Fatal(before)
+	}
+	database := prefs.Config.Database
+	if err := os.Rename(database, database+".old"); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "sync", "--to", "none", "--apply")
+	if _, err := os.Stat(database); !os.IsNotExist(err) {
+		t.Fatal("stop created a new database")
+	}
+	runProject(t, 0, "memory", "add", "Replacement note")
+	checkSyncProviders(t)
+	runProject(t, 1, "filters", "codex", "--pause", "--apply")
+	if got := startWithStore(t, "codex", unavailable); got != "{}" {
+		t.Fatal("replacement inherited access", got)
+	}
+	if err := os.Rename(database, database+".new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(database+".old", database); err != nil {
+		t.Fatal(err)
+	}
+	checkSyncProviders(t)
+	if got := startWithStore(t, "codex", switchStore); got != "{}" {
+		t.Fatal("restoring the database revived access", got)
+	}
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	for _, open := range []cli.OpenStore{switchStore, unavailable} {
+		got := startWithStore(t, "codex", open)
+		if !strings.Contains(got, "Personal note") || strings.Contains(got, "Private topic") {
+			t.Fatal("reconnecting lost the filter", got)
+		}
+	}
+}
+
 func TestProviderSyncDrift(t *testing.T) {
 	switchHome(t)
 	prefs := checkSyncProviders(t)
