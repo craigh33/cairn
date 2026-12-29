@@ -319,7 +319,10 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		}
 		r.Portable++
 	}
-	return r.reconcileRetirements(ctx, prefs, manifest)
+	if r.comparisons.preview || r.workspace.Project != "" {
+		return ctx.Err()
+	}
+	return reconcileRetirements(ctx, prefs, r.db, manifest, r.comparisons.retired, false)
 }
 
 func (r *refresh) initialise(plan *filesystem.Plan, prefs config.Settings) error {

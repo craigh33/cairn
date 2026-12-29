@@ -342,10 +342,11 @@ func TestRetirementReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		execute(t, testStore, 0, "memory", "restore", backup)
 		path := filepath.Join("personal", "notes", id+".md")
 		checkFile(t, filepath.Join(root, path), "Original")
 		write(t, root, path, "Independent edit")
+		execute(t, testStore, 0, "memory", "restore", backup)
+		checkFile(t, filepath.Join(root, path), "Independent edit")
 		if got := execute(t, testStore, 0, "sync"); !strings.Contains(got, "1 conflicts") {
 			t.Fatal(got)
 		}
@@ -380,6 +381,32 @@ func TestRetirementReplay(t *testing.T) {
 }
 
 func TestRetirementRetry(t *testing.T) {
+	t.Run("restore", func(t *testing.T) {
+		home := privateHome(t)
+		id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Pending"))[0]
+		execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		backups := filepath.Join(prefs.PrivateDir, "backups")
+		if err = os.Rename(backups, backups+"-old"); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		write(t, prefs.PrivateDir, "backups", "Blocked destination")
+		execute(t, testStore, 1, reviewedSource(t, "memory", "retire", id)...)
+		backup := filepath.Join(home, "backup")
+		execute(t, testStore, 0, "memory", "backup", backup)
+		path := filepath.Join(prefs.Config.Root, "personal", "notes", id+".md")
+		checkFile(t, path, "Pending")
+		if err = os.Remove(backups); err != nil {
+			t.Fatal(err)
+		}
+		execute(t, testStore, 0, "memory", "restore", backup)
+		if _, err = os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("restore did not resume cleanup", err)
+		}
+	})
 	home := privateHome(t)
 	t.Chdir(home)
 	id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Will retire"))[0]

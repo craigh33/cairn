@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -62,6 +63,29 @@ func DeliveryStatus(prefs config.Settings) (time.Time, bool) {
 	return a.SyncedAt, offline
 }
 
+// An independent inspection database does not depend on the active library.
+// Keep aliases under the same delivery guard as the configured database.
+func deliverySettings(writer config.Config) (config.Settings, error) {
+	active, err := config.Load()
+	if err != nil || active.Driver != writer.Driver {
+		return config.Settings{}, err
+	}
+	if active.Driver == config.SQLite && active.Database != writer.Database {
+		current, err := os.Stat(filepath.Clean(active.Database))
+		if errors.Is(err, os.ErrNotExist) {
+			return config.Settings{}, nil
+		}
+		target, statErr := os.Stat(filepath.Clean(writer.Database))
+		if err != nil || statErr != nil {
+			return config.Settings{}, errors.New("cannot identify the SQLite database")
+		}
+		if !os.SameFile(current, target) {
+			return config.Settings{}, nil
+		}
+	}
+	return config.ReadSettings("")
+}
+
 // GuardDelivery wires invalidation into all note-changing transactions. A
 // failure between a commit and refresh must leave the previous revision blocked.
 func GuardDelivery(open OpenStore) OpenStore {
@@ -74,8 +98,8 @@ func GuardDelivery(open OpenStore) OpenStore {
 			return db, err
 		}
 		db.BeforeWrite = func(ctx context.Context, ids ...string) (repository.WriteGuard, error) {
-			prefs, readErr := config.ReadSettings("")
-			if readErr != nil {
+			prefs, readErr := deliverySettings(cfg)
+			if readErr != nil || prefs.PrivateDir == "" {
 				return repository.WriteGuard{}, readErr
 			}
 			lock, lockErr := filesystem.Lock(ctx, prefs.PrivateDir, deliveryLock)
@@ -85,7 +109,7 @@ func GuardDelivery(open OpenStore) OpenStore {
 			guard := repository.WriteGuard{Release: func() { _ = lock.Close() }}
 			a, raw, readErr := readAccess(prefs)
 			var active bool
-			if readErr == nil && len(a.Providers) > 0 {
+			if len(a.Providers) > 0 {
 				active, readErr = a.coversStore(ctx, prefs.Config, cfg, db)
 			}
 			if readErr != nil {

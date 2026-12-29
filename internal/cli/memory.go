@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
@@ -181,8 +182,10 @@ func (o *options) run(ctx context.Context, command string, db *repository.Notes,
 			return err
 		}
 		return o.message(out, "initialised")
-	case cmdRestore, cmdBackup:
-		return o.archive(ctx, command, db, out)
+	case cmdRestore:
+		return o.restore(ctx, db, out)
+	case cmdBackup:
+		return o.backup(ctx, db, out)
 	case cmdDelete:
 		if err := db.Delete(ctx, o.args[0], o.revision); err != nil {
 			return err
@@ -221,23 +224,66 @@ func (o *options) single(ctx context.Context, command string, svc service.Memori
 	}
 }
 
-func (o *options) archive(ctx context.Context, command string, db *repository.Notes, out io.Writer) error {
-	if command == cmdRestore {
-		known, err := KnownRetirements(ctx, db, o.cfg.Root)
-		if err != nil {
-			return err
+func (o *options) restore(ctx context.Context, db *repository.Notes, out io.Writer) error {
+	prefs, err := deliverySettings(o.cfg)
+	if err != nil {
+		return err
+	}
+	var access providerAccess
+	if prefs.PrivateDir != "" {
+		access, _, err = readAccess(prefs)
+	}
+	active := prefs.Config == o.cfg
+	if !active && access.Store != "" {
+		active, err = access.coversStore(ctx, prefs.Config, o.cfg, db)
+	}
+	if err != nil {
+		return err
+	}
+	if active {
+		lock, lockErr := filesystem.Lock(ctx, prefs.PrivateDir, "refresh.lock")
+		if lockErr != nil {
+			return lockErr
 		}
-		if err := dotfiles.RestoreWithRetirements(ctx, o.args[0], db, known); err != nil {
-			if errors.Is(err, repository.ErrDeletedMemory) || errors.Is(err, repository.ErrRestorePath) {
-				return fmt.Errorf(
-					"%w. Inspect it separately with cairn memory restore --driver sqlite --database NEW.sqlite DIRECTORY",
-					err,
-				)
-			}
-			return err
+		defer lock.Close()
+	}
+	known, err := KnownRetirements(ctx, db, o.cfg.Root)
+	if err != nil {
+		return err
+	}
+	markers, err := dotfiles.RestoreWithRetirements(ctx, o.args[0], db, known)
+	if err != nil {
+		if errors.Is(err, repository.ErrDeletedMemory) || errors.Is(err, repository.ErrRestorePath) {
+			return fmt.Errorf(
+				"%w. Inspect it separately with cairn memory restore --driver sqlite --database NEW.sqlite DIRECTORY",
+				err,
+			)
 		}
+		return err
+	}
+	if !active || len(markers) == 0 {
 		return o.message(out, "restored")
 	}
+	stored, err := db.Retirements(ctx)
+	if err != nil {
+		return fmt.Errorf("restored locally, retry cairn sync: %w", err)
+	}
+	retired := make(map[string]repository.Retirement, len(markers))
+	for _, marker := range markers {
+		retired[marker.ID] = stored[marker.ID]
+	}
+	manifest, _, readErr := dotfiles.Load(filesystem.NewPlan(o.cfg.Root))
+	if readErr != nil {
+		return fmt.Errorf("restored locally, retry cairn sync: %w", readErr)
+	}
+	approved := access.Local || len(access.Providers) > 0
+	if err = reconcileRetirements(ctx, prefs, db, manifest, retired, approved); err != nil {
+		return fmt.Errorf("restored locally, retry cairn sync: %w", err)
+	}
+	return o.message(out, "restored")
+}
+
+func (o *options) backup(ctx context.Context, db *repository.Notes, out io.Writer) error {
 	notes, err := service.NewMemories(db).Search(ctx, o.scope, "")
 	if err != nil {
 		return err
