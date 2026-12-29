@@ -28,13 +28,7 @@ func TestPortablePaths(t *testing.T) {
 	if paths.Conflicts(first) || !paths.Conflicts(other) {
 		t.Fatal("expected only the original owner")
 	}
-	paths.Release(first)
-	if paths.Conflicts(other) {
-		t.Fatal("path still reserved after retirement")
-	}
-	paths.Reserve(first)
 	paths.Reserve(other)
-	paths.Release(other)
 	paths.Reserve(first)
 	if !paths.Conflicts(first) || !paths.Conflicts(other) {
 		t.Fatal("ambiguous owner")

@@ -298,8 +298,16 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 			return err
 		}
 	}
+	before := len(r.byID)
 	if err = r.applyRetirements(ctx, manifest.Retired); err != nil {
 		return err
+	}
+	if len(r.byID) != before {
+		// Removing one alias can leave a single unambiguous owner.
+		clear(r.paths)
+		for _, n := range r.byID {
+			r.paths.Reserve(n.Entry)
+		}
 	}
 	// Reserve the whole manifest before importing either side of an alias.
 	for _, entry := range manifest.Entries {

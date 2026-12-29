@@ -29,14 +29,6 @@ func (p PortablePaths) Reserve(e models.Entry) {
 	p[key] = e.ID
 }
 
-// Release frees a retired entry's path only if it was the sole owner.
-func (p PortablePaths) Release(e models.Entry) {
-	key := PortablePathKey(e.Path)
-	if p[key] == e.ID {
-		delete(p, key)
-	}
-}
-
 // Conflicts reports whether another ID claims this destination.
 func (p PortablePaths) Conflicts(e models.Entry) bool {
 	id, ok := p[PortablePathKey(e.Path)]
