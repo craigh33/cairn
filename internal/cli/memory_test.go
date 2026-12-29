@@ -313,6 +313,50 @@ func TestMemoryBackup(t *testing.T) {
 	}
 }
 
+func TestMemoryReadsInspection(t *testing.T) {
+	backup := filepath.Join(privateHome(t), "backup")
+	future := strings.Fields(execute(t, testStore, 0, "memory", "add", "Current decision"))[0]
+	expired := strings.Fields(execute(t, testStore, 0, "memory", "add", "Old decision"))[0]
+	approvedSource(t, "memory", "expiry", future, "--at", "2099-06-01T00:00:00Z")
+	approvedSource(t, "memory", "expiry", expired, "--at", "2020-06-01T00:00:00Z")
+	execute(t, testStore, 0, "memory", "backup", backup)
+
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	approvedSource(t, "source", "add", dir, "--module", "onboarding")
+	const key = "team/onboarding/decision"
+	execute(t, testStore, 0, "memory", "show", key)
+	t.Chdir(home)
+	execute(t, testStore, 0, "memory", "restore", "--database", "inspect.sqlite", backup)
+	execute(t, testStore, 0, "memory", "show", "--database", "inspect.sqlite", expired)
+	execute(t, testStore, 1, "memory", "show", "--database", "inspect.sqlite", key)
+	if got := execute(t, testStore, 0, "memory", "list", "--database", "missing.sqlite", "--json"); got != "[]\n" {
+		t.Fatal(got)
+	}
+
+	write(t, home, ".cairn/settings.toml", "invalid")
+	alias := filepath.Join(".local", "state", "cairn", "cairn.sqlite")
+	execute(t, testStore, 1, "memory", "list", "--database", alias)
+	execute(t, testStore, 1, "memory", "search", "--database", alias, "decision")
+	for _, args := range [][]string{
+		{"memory", "list", "--database", "inspect.sqlite"},
+		{"memory", "search", "--database", "inspect.sqlite", "decision"},
+	} {
+		t.Run(args[1], func(t *testing.T) {
+			if got := execute(t, testStore, 0, args...); got != future+"  r2  Current decision\n" {
+				t.Fatal(got)
+			}
+		})
+	}
+	files, err := filepath.Glob(filepath.Join(filepath.Dir(alias), "expiry", "*.ended"))
+	if err != nil || len(files) > 0 {
+		t.Fatal("inspection changed active expiry state", files, err)
+	}
+}
+
 func TestMemoryReadsMissingStore(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "missing")

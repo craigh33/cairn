@@ -139,7 +139,8 @@ func (l Local) validate() error {
 	return nil
 }
 
-func localProfile() (Settings, error) {
+// LocalProfile reads machine settings without opening the portable library.
+func LocalProfile() (Settings, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return Settings{}, errors.New("cannot resolve home directory")
@@ -202,7 +203,7 @@ func inside(root, path string) bool {
 
 // ReadSettings opens the portable preferences at the explicit or locally configured root.
 func ReadSettings(root string) (Settings, error) {
-	s, err := localProfile()
+	s, err := LocalProfile()
 	if err != nil {
 		return Settings{}, err
 	}
