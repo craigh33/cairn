@@ -261,12 +261,6 @@ func (w Workspace) disconnect(ctx context.Context, prefs config.Settings) error 
 	if err := checkPrivateState(prefs.PrivateDir); err != nil {
 		return err
 	}
-	// A new binding may pause the last approved label. The hint selects
-	// the receipt to verify, never an additional grant.
-	hint := w.checkoutHint(prefs)
-	if hint.Project != "" && hint.Project != w.Project && w.checkGrantContext(ctx, prefs) != nil {
-		w.Project = hint.Project
-	}
 	grant, err := w.grantContext(ctx, prefs)
 	if err != nil {
 		return err
@@ -276,12 +270,22 @@ func (w Workspace) disconnect(ctx context.Context, prefs config.Settings) error 
 	if err = grants.Add(generation, grant.generation); err != nil {
 		return err
 	}
-	if err = w.disableStartup(grants); err != nil {
+	raw, _, err := grants.ReadLimit(w.accessFile(), setupFileLimit)
+	if err != nil {
 		return err
 	}
-	if err = grants.Add(models.File{Path: w.accessFile(), Data: []byte("off")}, grant.access); err != nil {
-		return err
+	if bytes.Equal(raw, grant.access) {
+		if err = w.disableStartup(grants); err != nil {
+			return err
+		}
+		if err = grants.Add(models.File{Path: w.accessFile(), Data: []byte("off")}, grant.access); err != nil {
+			return err
+		}
+	} else if w.checkoutHint(prefs).Checkout != grant.checkout {
+		return errors.New("no project access to disconnect for this checkout")
 	}
+	// A paused label or a different library needs only the checkout-wide
+	// generation change. Leave receipts for other storage untouched.
 	name := w.checkoutHintPath()
 	if prior, exists, readErr := grants.ReadLimit(name, setupFileLimit); readErr == nil && exists {
 		if err = grants.Add(models.File{Path: name, Data: []byte("off")}, prior); err != nil {

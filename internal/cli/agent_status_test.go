@@ -136,6 +136,7 @@ func TestPreferenceListsKeepStartupApprovalsSeparateFromHooks(t *testing.T) {
 
 func TestDisconnect(t *testing.T) {
 	_, repo := switchHome(t)
+	runProject(t, 1, "agent", "disconnect")
 	approvedSource(t, "project", "bind", "orchard")
 	runProject(t, 0, "setup", "codex:startup", "--apply")
 	setup, err := cli.InspectProject(t.Context())
@@ -144,6 +145,32 @@ func TestDisconnect(t *testing.T) {
 	}
 	if err = setup.Disconnect(); err != nil || projectStatus(t).Granted {
 		t.Fatal("disconnect", err)
+	}
+}
+
+func TestDisconnectStorage(t *testing.T) {
+	for _, change := range []string{"library", "database"} {
+		t.Run(change, func(t *testing.T) {
+			home, repo := switchHome(t)
+			approvedSource(t, "project", "bind", "garden")
+			runProject(t, 0, "setup", "codex:startup", "--apply")
+			approvedSource(t, "project", "bind", "orchard")
+			if change == "library" {
+				write(t, home, "other/settings.toml", "version=1\nproviders=['codex']\n")
+				runProject(t, 0, "settings", "set", "root", filepath.Join(home, "other"))
+			} else {
+				t.Setenv("CAIRN_DATABASE", filepath.Join(home, "other.sqlite"))
+			}
+			runProject(t, 0, "agent", "disconnect")
+			if change == "library" {
+				runProject(t, 0, "settings", "set", "root", filepath.Join(home, ".cairn"))
+			} else {
+				t.Setenv("CAIRN_DATABASE", "")
+			}
+			approvedSource(t, "project", "bind", "garden")
+			runProject(t, 0, "settings", "set", "project", "garden="+repo)
+			requireGrantOff(t, repo)
+		})
 	}
 }
 
