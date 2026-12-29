@@ -162,6 +162,8 @@ func deliveryModules(ctx context.Context, prefs config.Settings, db *repository.
 	return result, nil
 }
 
+var errCorrectionMissing = errors.New("no such local correction")
+
 // ModuleCorrection returns an explicitly selected correction as an independent portable note.
 func ModuleCorrection(
 	ctx context.Context,
@@ -182,7 +184,7 @@ func ModuleCorrection(
 			return detachedMemory(key, n), nil
 		}
 	}
-	return models.Memory{}, errors.New("no such local correction")
+	return models.Memory{}, errCorrectionMissing
 }
 
 func detachedMemory(key string, n models.Memory) models.Memory {

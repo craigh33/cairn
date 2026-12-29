@@ -13,6 +13,7 @@ import (
 	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
 )
@@ -249,6 +250,9 @@ func PrepareConfigExport(
 var ErrExportSelectionChanged = errors.New("private copy changed, select the export again")
 
 func (p ConfigExport) checkPrivate(key string, n models.Memory, err error) error {
+	if err != nil && !errors.Is(err, repository.ErrNoteNotFound) && !errors.Is(err, errCorrectionMissing) {
+		return err
+	}
 	if expected, ok := p.choice.Reviewed[key]; ok && (err != nil || expected != digestJSON(n)) {
 		return ErrExportSelectionChanged
 	}

@@ -375,24 +375,28 @@ func (m *Model) exportKey(key string) tea.Cmd {
 		if m.automationState.publish {
 			return m.publishModule()
 		}
-		return m.input("New configuration directory", "", func(path string) tea.Cmd {
-			m.cancelInput()
-			open := m.open
-			selection := cli.SelectedConfig(choices)
-			return m.run("Preparing new config", false, func(ctx context.Context) result {
-				p, err := cli.PrepareConfigExport(ctx, open, path, selection)
-				if errors.Is(err, cli.ErrExportSelectionChanged) {
-					return staleExport()
-				}
-				return result{err: err, apply: func(ui *Model) {
-					ui.ask("Write new configuration?", p.Summary(), func() tea.Cmd {
-						return ui.applyAutomation("Configuration saved", p.Apply)
-					})
-				}}
-			})
-		})
+		return m.reviewExport(choices)
 	}
 	return nil
+}
+
+func (m *Model) reviewExport(choices []cli.ExportChoice) tea.Cmd {
+	return m.input("New configuration directory", "", func(path string) tea.Cmd {
+		m.cancelInput()
+		open := m.open
+		selection := cli.SelectedConfig(choices)
+		return m.run("Preparing new config", false, func(ctx context.Context) result {
+			p, err := cli.PrepareConfigExport(ctx, open, path, selection)
+			if errors.Is(err, cli.ErrExportSelectionChanged) {
+				return staleExport()
+			}
+			return result{err: err, apply: func(ui *Model) {
+				ui.ask("Write new configuration?", p.Summary(), func() tea.Cmd {
+					return ui.applyAutomation("Configuration saved", p.Apply)
+				})
+			}}
+		})
+	})
 }
 
 func (m *Model) publishModule() tea.Cmd {
