@@ -293,6 +293,34 @@ func TestExpiryPlanExtension(t *testing.T) {
 	}
 }
 
+func TestExpiryPlanChangedDeadlineText(t *testing.T) {
+	home, _ := switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Temporary path"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	approvedSource(t, "memory", "expiry", id, "--at", "2099-01-01T00:00:00Z")
+	before := privateVersion(t, id)
+	t.Run("publisher", func(t *testing.T) {
+		t.Chdir(privateHome(t))
+		t.Setenv("CAIRN_ROOT", filepath.Join(home, ".cairn"))
+		runProject(t, 0, "sync", "--to", "local", "--apply")
+		approvedSource(t, "memory", "expiry", id, "--at", "2101-01-01T01:00:00+01:00")
+		runProject(t, 0, "memory", "update", "--revision", "3", id, "Changed path")
+	})
+	runRefresh(t)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := models.Expiry{At: "2101-01-01T00:00:00Z"}
+	_, err = cli.PrepareExpiry(t.Context(), prefs, switchStore, id, 0, deadline)
+	if err == nil || !strings.Contains(err.Error(), "publish the expiry separately") {
+		t.Fatal("expected recovery instructions for changed text", err)
+	}
+	if !reflect.DeepEqual(before, privateVersion(t, id)) || !pendingMemory(t).Blocked {
+		t.Fatal("the conflicting revision must stay blocked")
+	}
+}
+
 func TestExpiryPlanEarlierDeadline(t *testing.T) {
 	home, _ := switchHome(t)
 	runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")

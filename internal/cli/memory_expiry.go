@@ -116,16 +116,12 @@ func (p *ExpiryPlan) matchingExpiry(incoming models.Memory) error {
 	if !reflect.DeepEqual(local, incoming.Entry) {
 		return nil
 	}
-	if p.Condition.SameDeadline(incoming.Expiry) {
-		p.incoming = &incoming
-		return nil
-	}
 	var event models.Expiry
 	if incoming.Expiry != nil {
 		event = *incoming.Expiry
 		event.Generation = ""
 	}
-	if event != p.Condition {
+	if event != p.Condition && !p.Condition.SameDeadline(incoming.Expiry) {
 		return nil
 	}
 	if incoming.Content != p.note.Content {
@@ -159,7 +155,7 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 			p.Status = ExpiryStatus{Expired: true, Withheld: true, Reason: "Archive immediately"}
 		}
 		if p.incoming != nil {
-			p.Elsewhere = "Use the reviewed portable deadline. Keep the local text."
+			p.Elsewhere = "Use the reviewed portable deadline for the unchanged text."
 			prefs.Config.ReadOnly = true
 			p.Status = MemoryExpiries(ctx, prefs, []models.Memory{*p.incoming})[p.ID]
 		}
