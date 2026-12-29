@@ -20,7 +20,9 @@ type Vault struct {
 	Storage    string            `toml:"storage,omitempty"`
 	Notes      []string          `toml:"notes,omitempty"`
 	Bindings   map[string]string `toml:"bindings,omitempty"`
-	original   []byte
+	// Relinks keeps reviewed IDs by storage, folder, scope and path hash after disconnect.
+	Relinks  map[string]string `toml:"relinks,omitempty"`
+	original []byte
 }
 
 // Vault reads the optional private connection without touching the vault.

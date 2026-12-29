@@ -157,6 +157,7 @@ func (m *Model) confirmShare(w cli.Workspace, plan cli.Review, note models.Memor
 
 func (m *Model) applyShare(status string, apply func(context.Context, *repository.Notes) error) tea.Cmd {
 	open, prefs, list := m.open, m.prefs, m.memories
+	tool := m.noteProvider
 	return m.run("Sharing the reviewed copy", true, func(ctx context.Context) result {
 		current, err := config.ReadSettings("")
 		if err != nil || current.StorageID() != prefs.StorageID() {
@@ -169,6 +170,9 @@ func (m *Model) applyShare(status string, apply func(context.Context, *repositor
 		defer db.DB.Close()
 		if err = apply(ctx, db); err != nil {
 			return result{err: err}
+		}
+		if tool != "" {
+			db = nil
 		}
 		return loadedMemories(ctx, prefs, db, list, func(ui *Model) { ui.status = status })
 	})

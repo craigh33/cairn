@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -521,6 +522,35 @@ func TestProviderSyncInvalidSettings(t *testing.T) {
 	checkFile(t, filepath.Join(home, ".claude/settings.json"), claude)
 	checkFile(t, filepath.Join(home, ".codex/hooks.json"), codex)
 	checkSyncProviders(t)
+}
+
+func TestReviewMemorySharing(t *testing.T) {
+	switchHome(t)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := cli.ReviewMemorySharing(cfg)
+	if err != nil || review.Enabled {
+		t.Fatal("expected a private save", err)
+	}
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	db, err := testStore(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	if err = review.SyncAfterSave(t.Context(), cfg, db); !errors.Is(err, cli.ErrSharingChanged) {
+		t.Fatal("used the new portable destination", err)
+	}
+	local, err := cli.ReviewMemorySharing(cfg)
+	if err != nil || !local.Enabled || local.Recipients != "" {
+		t.Fatal("expected local sync", err)
+	}
+	runProject(t, 0, "sync")
+	if err = local.SyncAfterSave(t.Context(), cfg, db); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestSyncAfterSave(t *testing.T) {
