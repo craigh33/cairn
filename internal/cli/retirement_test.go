@@ -342,10 +342,11 @@ func TestRetirementReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		execute(t, testStore, 0, "memory", "restore", backup)
 		path := filepath.Join("personal", "notes", id+".md")
 		checkFile(t, filepath.Join(root, path), "Original")
 		write(t, root, path, "Independent edit")
+		execute(t, testStore, 0, "memory", "restore", backup)
+		checkFile(t, filepath.Join(root, path), "Independent edit")
 		if got := execute(t, testStore, 0, "sync"); !strings.Contains(got, "1 conflicts") {
 			t.Fatal(got)
 		}

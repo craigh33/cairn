@@ -136,6 +136,43 @@ func TestMemoryReadsPreserveLegacyStore(t *testing.T) {
 }
 
 func TestMemoryRestore(t *testing.T) {
+	t.Run("retirement", func(t *testing.T) {
+		home, _ := switchHome(t)
+		root := filepath.Join(home, ".cairn")
+		id := strings.Fields(runProject(t, 0, "memory", "add", "Old decision"))[0]
+		runProject(t, 0, "memory", "add", "--project", "garden", "Control")
+		runProject(t, 0, "sync", "--to", "codex", "--apply")
+		backup := filepath.Join(home, "backup")
+		t.Run("retire elsewhere", func(t *testing.T) {
+			t.Chdir(privateHome(t))
+			runProject(t, 0, "memory", "pull", "--root", root, id)
+			approvedSource(t, "memory", "retire", id)
+			runProject(t, 0, "memory", "backup", backup)
+		})
+		path := filepath.Join(root, "personal", "notes", id+".md")
+		runProject(t, 0, "memory", "restore", "--database", filepath.Join(home, "inspect.sqlite"), backup)
+		checkFile(t, path, "Old decision")
+		runProject(t, 0, "memory", "show", id)
+		prefs := checkSyncProviders(t, "codex")
+		t.Chdir(home)
+		relative, err := filepath.Rel(home, prefs.Config.Database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runProject(t, 0, "memory", "restore", "--database", relative, backup)
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("managed copy remained after restore", err)
+		}
+		runProject(t, 0, "memory", "add", "Later decision")
+		dest := filepath.Join(home, "export")
+		runProject(t, 0, "config", "export", dest, "--all", "--apply")
+		var m models.Manifest
+		raw, err := os.ReadFile(filepath.Join(dest, "cairn.json"))
+		if err != nil || json.Unmarshal(raw, &m) != nil || len(m.Retired) != 1 || m.Retired[0].ID != id ||
+			len(m.Entries) != 2 {
+			t.Fatal("export missed the retirement or unrelated notes", err)
+		}
+	})
 	historyDrivers(t, func(t *testing.T, home string) {
 		id := strings.Fields(execute(t, testStore, 0, "memory", "add", "Earlier choice"))[0]
 		execute(t, testStore, 0, "sync", "--to", "codex", "--apply")

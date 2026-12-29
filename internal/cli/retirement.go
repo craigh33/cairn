@@ -327,20 +327,26 @@ func (r *refresh) applyRetirements(ctx context.Context, markers []models.Retirem
 	return ctx.Err()
 }
 
-func (r *refresh) reconcileRetirements(ctx context.Context, prefs config.Settings, manifest models.Manifest) error {
-	if r.comparisons.preview || r.workspace.Project != "" || len(r.comparisons.retired) == 0 {
+func reconcileRetirements(
+	ctx context.Context,
+	prefs config.Settings,
+	db *repository.Notes,
+	manifest models.Manifest,
+	retired map[string]repository.Retirement,
+) error {
+	if len(retired) == 0 {
 		return ctx.Err()
 	}
 	replay := map[string]bool{}
 	for _, m := range manifest.Retired {
-		current := r.comparisons.retired[m.ID].Marker
+		current := retired[m.ID].Marker
 		replay[m.ID] = current.Revision != m.Revision || !slices.Equal(current.Fingerprints, m.Fingerprints)
 	}
 	for _, entry := range manifest.Entries {
 		replay[entry.ID] = entry.Kind == models.Note
 	}
 	plan := filesystem.NewPlan(prefs.Config.Root)
-	for id, record := range r.comparisons.retired {
+	for id, record := range retired {
 		if record.Pending == "" {
 			if !replay[id] {
 				continue
@@ -351,7 +357,7 @@ func (r *refresh) reconcileRetirements(ctx context.Context, prefs config.Setting
 				continue
 			}
 		}
-		if err := publishRetirement(ctx, prefs, r.db, record); err != nil {
+		if err := publishRetirement(ctx, prefs, db, record); err != nil {
 			return err
 		}
 	}
