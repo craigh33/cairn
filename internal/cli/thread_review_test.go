@@ -240,6 +240,38 @@ func TestPrepareDecision(t *testing.T) {
 	})
 }
 
+func TestThreadActionReview(t *testing.T) {
+	for _, action := range []string{"delete", "edit", "retire"} {
+		t.Run(action, func(t *testing.T) {
+			historyDrivers(t, func(t *testing.T, home string) {
+				thread, db := resumeDiscussion(t, home)
+				promote := []string{"thread", "promote", thread.ID, "--turns", "3"}
+				approved := reviewedSource(t, promote...)
+				execute(t, testStore, 0, approved...)
+				notes, err := db.ListAll(t.Context())
+				if err != nil || len(notes) != 1 {
+					t.Fatal("missing promoted decision", err)
+				}
+				id := notes[0].ID
+				switch action {
+				case "delete":
+					execute(t, testStore, 0, "memory", "delete", "--revision", "1", id)
+				case "edit":
+					execute(t, testStore, 0, "memory", "update", "--revision", "1", id, "New decision")
+					execute(t, testStore, 0, "memory", "delete", "--revision", "2", id)
+				case "retire":
+					approvedSource(t, "memory", "retire", id)
+				}
+				execute(t, testStore, 1, promote...)
+				execute(t, testStore, 1, approved...)
+				if notes, err = db.ListAll(t.Context()); err != nil || len(notes) != 0 {
+					t.Fatal("restored a removed decision", err)
+				}
+			})
+		})
+	}
+}
+
 func TestMarkTurns(t *testing.T) {
 	historyDrivers(t, func(t *testing.T, home string) {
 		thread, _ := resumeDiscussion(t, home)
