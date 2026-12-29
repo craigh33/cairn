@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,15 +23,17 @@ import (
 
 // ExpiryPlan reviews a change to an owned memory's expiry or its local Git checkout.
 type ExpiryPlan struct {
-	ID           string        `json:"id"`
-	Revision     int64         `json:"revision"`
-	Project      string        `json:"project,omitempty"`
-	Condition    models.Expiry `json:"condition,omitzero"`
-	Status       ExpiryStatus  `json:"status"`
-	Recipients   []string      `json:"eligible,omitempty"`
-	Elsewhere    string        `json:"other_machines,omitempty"`
-	CheckoutOnly bool          `json:"checkout_only,omitempty"`
-	Code         string        `json:"approval,omitempty"`
+	ID                string        `json:"id"`
+	Revision          int64         `json:"revision"`
+	Project           string        `json:"project,omitempty"`
+	Condition         models.Expiry `json:"condition,omitzero"`
+	Status            ExpiryStatus  `json:"status"`
+	Recipients        []string      `json:"eligible,omitempty"`
+	CommandRecipients []string      `json:"command_recipients,omitempty"`
+	ProjectRecipients []string      `json:"project_recipients,omitempty"`
+	Elsewhere         string        `json:"other_machines,omitempty"`
+	CheckoutOnly      bool          `json:"checkout_only,omitempty"`
+	Code              string        `json:"approval,omitempty"`
 
 	note     models.Memory
 	incoming *models.Memory
@@ -88,15 +89,15 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 	if err != nil || a.Store != "" && a.Store != store {
 		return errors.New("review memory sync access first")
 	}
-	p.Recipients = a.recipients(ModuleMemory{Note: n})
+	p.Recipients, p.CommandRecipients = a.recipients(ModuleMemory{Note: n})
 	var access ProjectSetup
 	if p.Project != "" && prefs.Machine.Project == p.Project && eligibleMemory(n, models.Scope{Project: p.Project}) {
 		w := Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: p.Project}
 		access = projectSetup(prefs, w)
 	}
 	for _, agent := range access.Agents {
-		if access.Access && agent.Skill == fileCurrent && !slices.Contains(p.Recipients, agent.Tool) {
-			p.Recipients = append(p.Recipients, agent.Tool)
+		if access.Access && agent.Skill == fileCurrent {
+			p.ProjectRecipients = append(p.ProjectRecipients, agent.Tool)
 		}
 	}
 	p.Code = digestJSON([]any{cmdExpiry, store, prefs.StorageID(), n, p, p.incoming, p.binding, p.previous, raw, access})[:16]
@@ -177,8 +178,12 @@ func (p *ExpiryPlan) Summary() string {
 	case e.Branch != "":
 		event = "Expire when " + reviewText(e.Branch) + " is merged into " + reviewText(e.Target)
 	}
+	project := ""
+	if len(p.ProjectRecipients) > 0 {
+		project = "\nProject recall · " + strings.Join(p.ProjectRecipients, ", ")
+	}
 	return fmt.Sprintf(
-		"%s · %s r%d\n%s · %s\nAffected agents · %s\n%s",
+		"%s · %s r%d\n%s · %s\nStartup delivery · %s\nExplicit command recall · %s%s\n%s",
 		cmp.Or(
 			p.Project,
 			"Personal",
@@ -188,6 +193,8 @@ func (p *ExpiryPlan) Summary() string {
 		event,
 		p.Status.Reason,
 		cmp.Or(strings.Join(p.Recipients, ", "), "none"),
+		cmp.Or(strings.Join(p.CommandRecipients, ", "), "none"),
+		project,
 		p.Elsewhere,
 	)
 }

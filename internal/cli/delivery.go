@@ -69,13 +69,24 @@ func (a *providerAccess) allows(tool string, n ModuleMemory) bool {
 	return slices.Contains(a.Providers, tool) && a.Filters[tool].Allows(source, n.Note.Scope.Project, n.key())
 }
 
-func (a *providerAccess) recipients(n ModuleMemory) []string {
+// recipients lists startup and explicit recall independently under the same filters.
+func (a *providerAccess) recipients(n ModuleMemory) ([]string, []string) {
+	var startup, commands []string
 	if !portableCandidate(n.Note) {
-		return nil
+		return nil, nil
 	}
-	return slices.DeleteFunc(slices.Clone(a.Providers), func(tool string) bool {
-		return !a.allows(tool, n) || !hookInstalled(tool)
-	})
+	for _, tool := range a.Providers {
+		if !a.allows(tool, n) {
+			continue
+		}
+		if hookInstalled(tool) {
+			startup = append(startup, tool)
+		}
+		if enabled, _ := a.commandStatus(tool); enabled {
+			commands = append(commands, tool)
+		}
+	}
+	return startup, commands
 }
 
 func (a *providerAccess) approved(tool string, n ModuleMemory) bool {

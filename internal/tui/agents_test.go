@@ -1,6 +1,8 @@
 package tui_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -283,5 +285,51 @@ func TestRefreshAgentSharing(t *testing.T) {
 	s.complete(s.press('y'))
 	if got := cli.SyncProviders(prefs); !slices.Equal(got, []string{"claude", "cursor"}) {
 		t.Fatal(got)
+	}
+}
+
+func TestAgentMenuOfflineCommand(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".codex/config.toml", "")
+	s.complete(s.model.Init())
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	for range 3 {
+		s.press(tea.KeyDown)
+	}
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyEnter)
+	for range 6 {
+		s.press(tea.KeyDown)
+	}
+	s.show("› Optional Cairn command")
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.show("Command configured")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := prefs.Config.Database
+	if err = os.Rename(db, db+".away"); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press(tea.KeyEsc))
+	s.show("Codex · Disconnected")
+	s.press(tea.KeyPgDown)
+	s.press(tea.KeyUp)
+	s.show("› Disable saved command")
+	s.press(tea.KeyEnter)
+	s.show("Disable the Cairn command?")
+	s.complete(s.press('y'))
+	s.press(tea.KeyPgDown)
+	s.show("› Remove command files")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Remove these verified files")
+	s.complete(s.press('y'))
+	s.show("Command removed")
+	if _, err = os.Stat(filepath.Join(home, ".codex/skills/cairn")); !os.IsNotExist(err) {
+		t.Fatal("managed command remains", err)
 	}
 }

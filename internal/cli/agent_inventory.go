@@ -23,21 +23,26 @@ type AgentMemory struct {
 
 // AgentInfo separates startup access, imported memories and installed skills.
 type AgentInfo struct {
-	Tool                       string
-	Connected, Hook            bool
-	Paused                     bool
-	Command, Remember          bool
-	Offline, SkillsUnavailable bool
-	Available, Excluded, From  []*AgentMemory
-	Sent                       int // Available memories sent at their current revision.
-	Skills                     []ModuleSkill
-	receipt                    deliveryReceipt
-	filter                     service.DeliveryFilter
+	Tool                         string
+	Connected, Hook              bool
+	Paused                       bool
+	Command, Remember            bool
+	SavedCommand, ManagedCommand bool
+	Offline, SkillsUnavailable   bool
+	Available, Excluded, From    []*AgentMemory
+	Sent                         int // Available memories sent at their current revision.
+	Skills                       []ModuleSkill
+	receipt                      deliveryReceipt
+	filter                       service.DeliveryFilter
 }
 
 // AgentInventory checks all modules and projects without changing any grants.
 func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) ([]AgentInfo, error) {
-	access, _, err := readAccess(prefs)
+	saved, _, err := savedAccess(prefs)
+	if err != nil {
+		return nil, err
+	}
+	access, err := saved.currentAccess(prefs)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +65,8 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 		a.filter = access.Filters[tool]
 		a.Paused = a.filter.Paused
 		a.Command, a.Remember = access.commandStatus(tool)
+		_, a.SavedCommand = saved.Skills[tool]
+		a.ManagedCommand = saved.CommandBundles[tool] != ""
 		a.SkillsUnavailable = skillErr != nil || db == nil && len(inventory.library.items) > 0
 		for _, skill := range skills {
 			if slices.Contains(skill.Installed, tool) {

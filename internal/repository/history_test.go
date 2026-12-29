@@ -41,6 +41,10 @@ func TestCommitComparison(t *testing.T) {
 			if db.CommitComparison(ctx, h, c) == nil {
 				t.Fatal("new checkout ignored a concurrent deletion")
 			}
+			command := repository.History{Channel: repository.CommandSource, Root: "command", ID: n.ID}
+			if db.CommitComparison(ctx, command, c) == nil {
+				t.Fatal("remember ignored a concurrent deletion")
+			}
 			if _, err = db.Get(ctx, n.ID); err == nil {
 				t.Fatal("stale comparison restored the note")
 			}

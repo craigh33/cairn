@@ -255,7 +255,7 @@ func DisableCommandSkill(ctx context.Context, prefs config.Settings, provider st
 		return err
 	}
 	defer lock.Close()
-	a, prior, err := readAccess(prefs)
+	a, prior, err := savedAccess(prefs)
 	if err != nil {
 		return err
 	}
@@ -278,7 +278,7 @@ func PrepareCommandRemoval(prefs config.Settings, provider string) (CommandRemov
 	if err != nil {
 		return CommandRemoval{}, err
 	}
-	a, prior, err := readAccess(prefs)
+	a, prior, err := savedAccess(prefs)
 	if err != nil {
 		return CommandRemoval{}, err
 	}
@@ -322,7 +322,7 @@ func (r CommandRemoval) Apply(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
-	a, prior, err := readAccess(fresh)
+	a, prior, err := savedAccess(fresh)
 	if err != nil || a.Generation == "" || !bytes.Equal(prior, p.prior) {
 		return errors.New("command access changed, review removal again")
 	}

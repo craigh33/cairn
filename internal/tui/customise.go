@@ -371,11 +371,13 @@ func (m *Model) reviewCommand(s syncOptions, action string) tea.Cmd {
 						enabled, write := cli.CommandSkillStatus(prefs, s.provider)
 						return result{apply: func(next *Model) {
 							next.selection.enabled, next.selection.write = enabled, write
-							next.goTo(customise)
-							next.status = "Command removed"
 							if err != nil {
+								next.cancelPrompt()
 								next.status = err.Error()
+								return
 							}
+							next.afterCommandRevocation(s, true)
+							next.status = "Command removed"
 						}}
 					})
 				})
@@ -391,7 +393,7 @@ func (m *Model) reviewCommand(s syncOptions, action string) tea.Cmd {
 					err := cli.DisableCommandSkill(ctx, prefs, s.provider)
 					return result{err: err, apply: func(ui *Model) {
 						ui.selection.enabled, ui.selection.write = false, false
-						ui.goTo(customise)
+						ui.afterCommandRevocation(s, false)
 					}}
 				})
 			},
@@ -413,4 +415,25 @@ func (m *Model) reviewCommand(s syncOptions, action string) tea.Cmd {
 			})
 		}}
 	})
+}
+
+// A disconnected agent can still have a saved grant or managed files.
+// Return to the agent menu without exposing controls for a new connection.
+func (m *Model) afterCommandRevocation(s syncOptions, removed bool) {
+	if !s.pending {
+		m.goTo(customise)
+		return
+	}
+	for i := range m.agents.all {
+		a := &m.agents.all[i]
+		if a.Tool == s.provider {
+			a.SavedCommand = false
+			if removed {
+				a.ManagedCommand = false
+			}
+			m.agents.current = *a
+			break
+		}
+	}
+	m.goTo(agentPage)
 }

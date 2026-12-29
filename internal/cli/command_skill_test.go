@@ -208,6 +208,7 @@ func TestCommandRemovalDrift(t *testing.T) {
 		}
 		switch change {
 		case "edit":
+			err = os.Rename(prefs.Config.Database, prefs.Config.Database+".away")
 			data = []byte("User changes")
 			write(t, dir, "SKILL.md", string(data))
 		case "hidden":
@@ -307,4 +308,64 @@ func TestCommandRemovalReview(t *testing.T) {
 		t.Fatal("disconnected command files remain", err)
 	}
 	runProject(t, 0, "skill", "recall", "claude", "Garden")
+}
+
+func TestCommandRemovalOffline(t *testing.T) {
+	t.Run("disable", func(t *testing.T) { checkOfflineCommand(t, "disable", "codex", "claude") })
+	t.Run("remove", func(t *testing.T) { checkOfflineCommand(t, "remove", "claude", "codex") })
+}
+
+func checkOfflineCommand(t *testing.T, action, provider, other string) {
+	t.Helper()
+	home, _ := switchHome(t)
+	runProject(t, 0, "memory", "add", "Maple")
+	runProject(t, 0, "sync", "--to", "claude,codex", "--apply")
+	for _, tool := range []string{"claude", "codex"} {
+		runProject(t, 0, "skill", "enable", tool, "--write", "--apply")
+	}
+	runProject(t, 0, "filters", other, "--only-project", "garden", "--apply")
+	prefs := checkSyncProviders(t, "claude", "codex")
+	db := prefs.Config.Database
+	if err := os.Rename(db, db+".away"); err != nil {
+		t.Fatal(err)
+	}
+	var status struct {
+		Enabled       bool `json:"enabled"`
+		PersonalWrite bool `json:"personal_write"`
+		SavedGrant    bool `json:"saved_grant"`
+		SavedWrite    bool `json:"saved_personal_write"`
+	}
+	got := runProject(t, 0, "skill", "status", provider)
+	if json.Unmarshal([]byte(got), &status) != nil || status.Enabled || status.PersonalWrite ||
+		!status.SavedGrant || !status.SavedWrite {
+		t.Fatal("lost the inactive grant", got)
+	}
+	runProject(t, 1, "skill", "remember", provider, "Offline decision")
+	dir := filepath.Join(home, "."+provider, "skills", "cairn")
+	runProject(t, 0, "skill", action, provider, "--apply")
+	if action == "disable" {
+		if _, err := os.Stat(filepath.Join(dir, "SKILL.md")); err != nil {
+			t.Fatal(err)
+		}
+	} else if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("verified files remain", err)
+	}
+	if err := os.Rename(db+".away", db); err != nil {
+		t.Fatal(err)
+	}
+	checkSyncProviders(t, "claude", "codex")
+	got = runProject(t, 0, "skill", "status", provider)
+	if json.Unmarshal([]byte(got), &status) != nil || status.SavedGrant || status.SavedWrite {
+		t.Fatal("retained a revoked grant", got)
+	}
+	runProject(t, 1, "skill", "remember", provider, "Use branch larch")
+	if enabled, write := cli.CommandSkillStatus(prefs, other); !enabled || !write {
+		t.Fatal("lost unrelated grant")
+	}
+	if f, err := cli.ProviderFilters(prefs, other); err != nil || f.Allows("cairn", "", "maple") {
+		t.Fatal("lost unrelated filter", err)
+	}
+	if !strings.Contains(startWithStore(t, provider, switchStore), "Maple") {
+		t.Fatal("lost startup approval")
+	}
 }

@@ -102,7 +102,7 @@ cairn memory history ID --restore 1 --approve CODE
 cairn memory history ID --clear
 ```
 
-Use the version numbers shown for that memory. For a subscription, use `alias/module/entry` as the ID. Several private corrections can share a source revision. Restoring one creates another private correction and leaves the publisher’s files unchanged. Check both startup recipients and **Project recall** before approving a restore. A change to checkout access requires a fresh review.
+Use the version numbers shown for that memory. For a subscription, use `alias/module/entry` as the ID. Several private corrections can share a source revision. Restoring one creates another private correction and leaves the publisher’s files unchanged. Check startup delivery, **Explicit command recall** and **Project recall** before approving a restore. The optional command can still read approved notes when the startup hook is missing. A change to these routes requires a fresh review.
 
 History remains in the private database until cleared or the local note is deleted. **Clear previous versions** keeps the current version. To confirm a CLI clear, repeat it with `--approve CODE` from its preview. Clearing history leaves source agreements, module rollback data, previous backups and existing conversations intact. Ordinary note exports contain the current version only. Upgrades preserve the available text and flag gaps in older history.
 
@@ -269,7 +269,7 @@ Cairn restores the saved memory and any private correction under the module’s 
 
 ## Temporary memories
 
-Open a Local memory, press **Enter** for actions and choose **Memory expiry**. Memories stay permanent until you choose an end time, a local release tag or a branch merge. Review the event, affected agents and restore behaviour before saving. Open **Local → Archive** to review expired or withheld memories. Select a new end condition to extend a note or **Make permanent** to remove it. Current access settings still apply.
+Open a Local memory, press **Enter** for actions and choose **Memory expiry**. Memories stay permanent until you choose an end time, a local release tag or a branch merge. Review the event, startup delivery, explicit command recall and any project recall before saving. Open **Local → Archive** to review expired or withheld memories. Select a new end condition to extend a note or **Make permanent** to remove it. Current access settings still apply. In restore and expiry previews, `--json` lists startup recipients in `eligible` and explicit recall in `command_recipients`. Empty lists are omitted.
 
 ```sh
 cairn memory expiry ID --at 2030-04-01T09:00:00+01:00
