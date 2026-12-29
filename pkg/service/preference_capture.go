@@ -67,16 +67,19 @@ func safeSuggestion(text string) bool {
 	const numbered = `(?:pr|mr|pull request|merge request|issue|ticket)`
 	const interaction = `(?:session|conversation|chat|request|response|prompt|run|task)`
 	const task = `(?:time|once|one|branch|change|release|week|month|commit|file|build|sprint|` + interaction + `|` + numbered + `)`
-	const temporary = `(?:this|next) ` + task + `|current ` + task + ` only|current (?:` + interaction + `|` + numbered + `)` +
+	const temporary = `(?:this|next) ` + task + `|current ` + task + ` only` +
+		`|(?:for|in|during|on|throughout) (?:the )?current (?:` + interaction + `|` + numbered + `)` +
 		`|` + numbered + `(?: ?# ?| )[0-9]+` +
-		`|for now|for the time being|just once|as a one[- ](?:off|time)|one[- ]time (?:exception|request)` +
+		`|for now|for the time being|just once|as a one[- ]off|one[- ]time (?:exception|request)` +
 		`|today|tomorrow|temporarily|until|instead|except`
 	const negative = `(?:do not|don['’]t|never)`
-	const rule = `(?:as (?:(?:a|my) )?|(?:a|my) )(?:(?:project|personal|standing) )?(?:preference|memory|rule|instruction)`
+	const rule = `(?:(?:project|personal|standing) )?(?:preference|memory|rule|instruction)`
+	const asRule = `as (?:(?:a|my) )?` + rule
 	const verb = `(?:save|store|record|retain|persist|keep|remember|memori[sz]e)`
-	const target = `(?:this|that|these|it|any of|anything|the above|my prompt|(?:to|in) (?:your )?memory|` + rule + `)`
-	const optOut = negative + ` (?:remember\b|add (?:this|that|it) (?:to (?:your )?memory|` + rule + `)\b|` +
-		verb + `(?: (?:or|and) ` + verb + `)?(?: ` + target + `\b|[.]?$))`
+	const target = `(?:this|that|these|it|any of|anything|the above|my prompt|(?:to|in) (?:your )?memory|` + asRule + `)\b` +
+		`|(?:a|my) ` + rule + `(?:$|[.,:]| (?:about|for|of|from|that)\b)`
+	const optOut = negative + ` (?:remember\b|add (?:this|that|it) (?:to (?:your )?memory|` + asRule + `)\b|` +
+		verb + `(?: (?:or|and) ` + verb + `)?(?: (?:` + target + `)|[.]?$))`
 	const mixed = `(?:and|but|yet|however,?) (?:always|` + negative + `)`
 	const otherScope = `(?:another|other|all|every) (?:(?:my|our) )?(?:repos?|repositories|repository|projects?|codebases?)`
 	filter := regexp.MustCompile(
