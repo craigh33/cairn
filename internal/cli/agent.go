@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
@@ -60,9 +61,11 @@ func (w Workspace) accessFile() string {
 }
 
 type projectGrant struct {
-	checkout string
-	storage  string
-	access   []byte
+	checkout   string
+	storage    string
+	binding    []byte
+	generation []byte
+	access     []byte
 }
 
 func (w Workspace) grant(prefs config.Settings) (projectGrant, error) {
@@ -84,8 +87,26 @@ func (w Workspace) grantContext(ctx context.Context, prefs config.Settings) (pro
 		return projectGrant{}, err
 	}
 	checkout := digestJSON(identity)
+	generation, found, err := filesystem.NewPlan(prefs.PrivateDir).
+		ReadLimit("checkouts/"+checkout+".generation", setupFileLimit)
+	if err != nil || found && uuid.Validate(string(generation)) != nil {
+		return projectGrant{}, errors.New("cannot verify checkout approvals")
+	}
+	// Stored handoffs and team decisions survive disconnect. All project labels
+	// for this checkout share one generation of access and hook approvals.
 	key := w.accessFile() + "\x00" + checkout + "\x00" + storage
-	return projectGrant{checkout: checkout, storage: storage, access: digest([]byte(key))}, nil
+	binding := digest([]byte(key))
+	access := binding
+	if found {
+		access = digest([]byte(key + "\x00" + string(generation)))
+	}
+	return projectGrant{
+		checkout:   checkout,
+		storage:    storage,
+		binding:    binding,
+		generation: generation,
+		access:     access,
+	}, nil
 }
 
 func (g projectGrant) hook(tool string, capture bool) []byte {
@@ -241,6 +262,10 @@ func (w Workspace) disconnect(prefs config.Settings) error {
 		return err
 	}
 	grants := filesystem.NewPlan(prefs.PrivateDir)
+	generation := models.File{Path: "checkouts/" + grant.checkout + ".generation", Data: []byte(uuid.NewString())}
+	if err = grants.Add(generation, grant.generation); err != nil {
+		return err
+	}
 	if err = w.disableStartup(grants); err != nil {
 		return err
 	}

@@ -197,6 +197,29 @@ func TestHandoffReview(t *testing.T) {
 	runProject(t, 0, "agent", "clear-handoff", renewed.Review)
 }
 
+func TestHandoffReviewLabels(t *testing.T) {
+	home, repo := projectHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\n")
+	approvedSource(t, "project", "bind", "garden")
+	runProject(t, 0, "setup", "codex:startup", "--apply")
+	view, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "setup", "codex:startup", "--project", "orchard", "--apply")
+	runProject(t, 0, "agent", "disconnect")
+	approvedSource(t, "project", "bind", "garden")
+	runProject(t, 0, "settings", "set", "project", "garden="+repo)
+	runProject(t, 1, "agent", "wrap-up", view.Review, "Stale edit")
+	runProject(t, 0, "setup", "codex:startup", "--apply")
+	runProject(t, 1, "agent", "wrap-up", view.Review, "Stale edit")
+	current, err := cli.ReadHandoff(t.Context(), switchStore)
+	if err != nil || current.Key() != view.Key() {
+		t.Fatal("lost branch handoff", err)
+	}
+	runProject(t, 0, "agent", "wrap-up", current.Review, "Fresh edit")
+}
+
 func TestHandoffTarget(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX Git stub")

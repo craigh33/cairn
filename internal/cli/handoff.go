@@ -51,6 +51,9 @@ func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings, ret
 	if err != nil {
 		return handoffTarget{}, err
 	}
+	if grant.generation != nil {
+		receipt = digestJSON([]any{receipt, grant.generation})
+	}
 	var head gittransport.Head
 	var headErr error
 	for _, budget := range []time.Duration{time.Second, handoffRetry} {
@@ -73,7 +76,7 @@ func (w Workspace) handoffTarget(ctx context.Context, prefs config.Settings, ret
 		return handoffTarget{}, errors.New("project access changed, review the handoff again")
 	}
 	return handoffTarget{
-		access:   string(grant.access),
+		access:   string(grant.binding),
 		legacy:   w.accessFile(),
 		receipt:  digestJSON([]any{receipt, info.ModTime().UnixNano()}),
 		head:     head,

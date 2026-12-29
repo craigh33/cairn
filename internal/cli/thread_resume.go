@@ -36,7 +36,7 @@ func transferScope(ctx context.Context, tool string) (config.Config, threadScope
 	if err != nil {
 		return config.Config{}, threadScope{}, err
 	}
-	// Reconnecting the same checkout creates a new grant with identical contents.
+	// Replacing the receipt also invalidates reviews within one checkout generation.
 	path := filepath.Join(prefs.PrivateDir, w.accessFile())
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {

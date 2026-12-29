@@ -147,6 +147,32 @@ func TestDisconnect(t *testing.T) {
 	}
 }
 
+func TestDisconnectLabels(t *testing.T) {
+	home, repo := switchHome(t)
+	other := filepath.Join(home, "other")
+	write(t, other, ".git/HEAD", "fixture")
+	t.Chdir(other)
+	runProject(t, 0, "setup", "codex:startup", "--project", "garden", "--apply")
+	t.Chdir(repo)
+	approvedSource(t, "project", "bind", "garden")
+	runProject(t, 0, "setup", "claude:startup", "codex:capture", "--apply")
+	runProject(t, 0, "setup", "codex:startup", "--project", "orchard", "--apply")
+	runProject(t, 0, "agent", "disconnect")
+	requireGrantOff(t, repo)
+	approvedSource(t, "project", "bind", "garden")
+	runProject(t, 0, "settings", "set", "project", "garden="+repo)
+	requireGrantOff(t, repo)
+	runProject(t, 0, "setup", "codex:memory", "--apply")
+	if setup := projectStatus(t); !setup.Access || setup.Agents[0].Startup || setup.Agents[1].Startup {
+		t.Fatal("reconnected with old startup approvals")
+	}
+	t.Chdir(other)
+	runProject(t, 0, "settings", "set", "project", "garden="+other)
+	if !projectStatus(t).Access {
+		t.Fatal("disconnected another checkout")
+	}
+}
+
 func TestConnectionState(t *testing.T) {
 	home, repo := switchHome(t)
 	runProject(t, 0, "setup", "codex:startup", "--project", "orchard", "--apply")

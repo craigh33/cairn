@@ -220,7 +220,7 @@ func TestTransferScope(t *testing.T) {
 }
 
 func TestPrepareThreadResume(t *testing.T) {
-	for _, change := range []string{"branch", "commit", "checkout", "disconnect", "reconnect", "edited", "deleted", "canceled", "writer", "recipient", "storage"} {
+	for _, change := range []string{"branch", "commit", "checkout", "disconnect", "reconnect", "label", "edited", "deleted", "canceled", "writer", "recipient", "storage"} {
 		t.Run(change, func(t *testing.T) {
 			home := privateHome(t)
 			thread, db := resumeDiscussion(t, home)
@@ -244,6 +244,11 @@ func TestPrepareThreadResume(t *testing.T) {
 				t.Chdir(other)
 			case "disconnect":
 				runProject(t, 0, "agent", "disconnect")
+			case "label":
+				runProject(t, 0, "setup", "codex:startup", "--project", "orchard", "--apply")
+				runProject(t, 0, "agent", "disconnect")
+				approvedSource(t, "project", "bind", "garden")
+				runProject(t, 0, "settings", "set", "project", "garden="+repo)
 			case "reconnect":
 				runProject(t, 0, "agent", "disconnect")
 				runProject(t, 0, "setup", "codex:startup", "claude:memory", "--apply")
