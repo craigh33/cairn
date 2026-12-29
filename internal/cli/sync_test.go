@@ -14,6 +14,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/pkg/models"
 )
 
 func runRefresh(t *testing.T) cli.SyncReport {
@@ -124,6 +125,98 @@ func TestSyncClaudeFilters(t *testing.T) {
 	}
 	if result.New != 0 || result.ClaudeTopics != 2 {
 		t.Fatal(result)
+	}
+}
+
+func TestSyncClaudeCustomDirectory(t *testing.T) {
+	home, _ := switchHome(t)
+	write(t, home, "ClaudeMemory/topic.md", "Private topic")
+	write(t, home, ".claude/settings.json", `{"autoMemoryDirectory":"~/ClaudeMemory"}`)
+	runProject(t, 0, "sync", "--to", "codex", "--claude-topics", "--apply")
+	prefs := checkSyncProviders(t, "codex")
+	items, err := cli.FilterCandidates(t.Context(), prefs, switchStore, "codex")
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	var note models.Memory
+	for _, item := range items {
+		note = item.Note
+	}
+	runProject(t, 0, "filters", "codex", "--project", note.Scope.Project, "--entry", note.ID, "--apply")
+	write(t, home, ".claude/settings.json", `{"autoMemoryDirectory":"~/claudememory"}`)
+	err = os.Mkdir(filepath.Join(home, "claudememory"), 0o700)
+	if err == nil {
+		write(t, home, "claudememory/topic.md", "Independent topic")
+		if result := runRefresh(t); result.New != 1 {
+			t.Fatal(result)
+		}
+		got := startWithStore(t, "codex", switchStore)
+		if !strings.Contains(got, "Independent topic") || strings.Contains(got, "Private topic") {
+			t.Fatal("distinct directories shared an identity")
+		}
+		return
+	}
+	if !os.IsExist(err) {
+		t.Fatal(err)
+	}
+	if result := runRefresh(t); result.New != 0 || result.ClaudeTopics != 1 || len(result.Conflicts) != 0 {
+		t.Fatal(result)
+	}
+	write(t, home, "claudememory/topic.md", "Edited private topic")
+	if result := runRefresh(t); result.New != 0 || result.Updated != 1 || len(result.Conflicts) != 0 {
+		t.Fatal(result)
+	}
+	if privateVersion(t, note.ID).Content != "Edited private topic" {
+		t.Fatal("edit lost the original identity")
+	}
+	runProject(t, 0, "switch", "codex", "--on-start", "--project", note.Scope.Project, "--apply")
+	write(t, home, "claudememory/topic.md", "Project topic")
+	runProject(t, 0, "agent", "session-start", "codex")
+	if privateVersion(t, note.ID).Content != "Project topic" {
+		t.Fatal("project refresh did not use the original scope")
+	}
+	for _, open := range []cli.OpenStore{switchStore, unavailable} {
+		if got := startWithStore(t, "codex", open); strings.Contains(got, "topic") {
+			t.Fatal("excluded custom memory returned")
+		}
+	}
+}
+
+func TestSyncClaudeAliases(t *testing.T) {
+	home, _ := switchHome(t)
+	old, current := filepath.Join(home, "old"), filepath.Join(home, "current")
+	write(t, old, "memory/topic.md", "Original")
+	write(t, home, ".claude/settings.json", `{"autoMemoryDirectory":"~/old/memory"}`)
+	if report := runRefresh(t); report.New != 1 {
+		t.Fatal(report)
+	}
+	if err := os.Rename(old, current); err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, ".claude/settings.json", `{"autoMemoryDirectory":"~/current/memory"}`)
+	if report := runRefresh(t); report.New != 1 {
+		t.Fatal(report)
+	}
+	project := "claude-custom-" + models.StableID("claude", models.Scope{}, filepath.Join(current, "memory"))[:8]
+	runProject(t, 0, "switch", "codex", "--on-start", "--project", project, "--apply")
+	// Reproduce two legacy root spellings even on case-sensitive volumes.
+	if err := os.Symlink(current, old); err != nil {
+		t.Skip("directory links unavailable")
+	}
+	write(t, current, "memory/topic.md", "Changed")
+	if report := runRefresh(t); report.ClaudeTopics != 0 || report.Updated != 0 {
+		t.Fatal(report)
+	}
+	runProject(t, 0, "agent", "session-start", "codex")
+	if got := runProject(t, 0, "memory", "list", "--project", project); !strings.Contains(got, "Original") {
+		t.Fatal("startup refreshed an ambiguous source", got)
+	}
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "agent", "session-start", "codex")
+	if got := runProject(t, 0, "memory", "list", "--project", project); !strings.Contains(got, "Changed") {
+		t.Fatal("startup did not resume after resolving the ambiguity", got)
 	}
 }
 

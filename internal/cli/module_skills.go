@@ -46,8 +46,9 @@ type skillReceipt struct {
 }
 
 type skillInstall struct {
-	receipt skillReceipt
-	files   []models.File
+	receipt      skillReceipt
+	files        []models.File
+	existingOnly bool
 }
 
 type skillChange struct {
@@ -138,19 +139,17 @@ func (s *moduleSkills) desired(ctx context.Context, lib moduleLibrary, offline b
 			continue
 		}
 		if offline {
-			s.retain(sub, "")
+			s.retain(sub)
 			continue
 		}
 		s.collect(ctx, sub)
 	}
 }
 
-// Keep an existing approved installation during a pending review or outage.
-// Never infer a new installation from a declaration on another machine.
-func (s *moduleSkills) retain(sub subscription, id string) {
+// During an outage only the installation receipts are available.
+func (s *moduleSkills) retain(sub subscription) {
 	for dest, receipt := range s.receipts {
-		if receipt.Module == sub.key() && (id == "" || receipt.Entry == id) &&
-			s.allowed(sub, receipt.Entry, receipt.Tool) {
+		if receipt.Module == sub.key() && s.allowed(sub, receipt.Entry, receipt.Tool) {
 			s.wanted[dest] = append(s.wanted[dest], skillInstall{receipt: receipt})
 		}
 	}
@@ -204,21 +203,21 @@ func (s *moduleSkills) collect(ctx context.Context, sub subscription) {
 		if entry.Kind != models.Bundle || sub.State.Excluded[id] {
 			continue
 		}
-		if _, pending := sub.State.Pending[id]; pending {
-			s.retain(sub, id)
-			continue
-		}
 		item, ok := portableBundle(entry)
 		if !ok {
 			s.counts.skipped++
 			continue
 		}
 		var served []string
+		// Rollback can change the approved version while a replacement awaits review.
+		_, pending := sub.State.Pending[id]
 		for _, tool := range []string{codexTool, claudeTool, cursorTool, kiroTool, antigravityTool} {
-			if !slices.Contains(sub.Choice.Providers, tool) || slices.Contains(served, tool) {
+			prior := s.receipts[path.Join(skillRoot(tool), path.Base(item.Path))]
+			if !slices.Contains(sub.Choice.Providers, tool) || slices.Contains(served, tool) ||
+				pending && (prior.Module != sub.key() || prior.Entry != id || prior.Tool != tool) {
 				continue
 			}
-			if !s.allowed(sub, id, tool) || !s.stage(ctx, sub.key(), tool, item) {
+			if !s.allowed(sub, id, tool) || !s.stage(ctx, sub.key(), tool, item, pending) {
 				s.counts.skipped++
 				continue
 			}
@@ -259,7 +258,7 @@ func portableBundle(entry service.ModuleEntry) (models.Artifact, bool) {
 		agentskills.VerifyPolicy(defaults, codexmapper.ApplyPolicy) == nil
 }
 
-func (s *moduleSkills) stage(ctx context.Context, module, tool string, item models.Artifact) bool {
+func (s *moduleSkills) stage(ctx context.Context, module, tool string, item models.Artifact, existingOnly bool) bool {
 	for _, consumer := range skillReaders(tool) {
 		_, err := userHook(consumer)
 		if err != nil || len(item.Targets) > 0 && !slices.Contains(item.Targets, consumer) {
@@ -285,7 +284,7 @@ func (s *moduleSkills) stage(ctx context.Context, module, tool string, item mode
 		rendered[i].Path = strings.TrimPrefix(rendered[i].Path, dest+"/")
 	}
 	receipt := skillReceipt{Module: module, Entry: item.ID, Tool: tool, Digest: skillDigest(rendered)}
-	s.wanted[dest] = append(s.wanted[dest], skillInstall{receipt: receipt, files: rendered})
+	s.wanted[dest] = append(s.wanted[dest], skillInstall{receipt: receipt, files: rendered, existingOnly: existingOnly})
 	return true
 }
 
@@ -361,6 +360,8 @@ func (s *moduleSkills) inspect(ctx context.Context, root *os.Root, dir string) s
 		c.blocked = skillTaken
 		return c
 	case len(wanted) == 0 || len(wanted[0].files) == 0:
+		return c
+	case wanted[0].existingOnly && len(c.previous) == 0:
 		return c
 	case s.conflicts(ctx, root, dir, wanted[0].receipt, len(c.previous) > 0 && !c.remove):
 		c.blocked = skillTaken

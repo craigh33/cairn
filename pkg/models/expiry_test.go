@@ -34,6 +34,20 @@ func TestExpiry(t *testing.T) {
 	}
 }
 
+func TestExpirySameDeadline(t *testing.T) {
+	t.Parallel()
+	a := &models.Expiry{At: "2035-04-04T03:15:00Z", Generation: "original"}
+	b := &models.Expiry{At: "2035-04-04T04:15:00.000+01:00", Generation: "published"}
+	if !a.SameDeadline(b) || a.Allows(b) {
+		t.Fatal("equivalent instant must still require review")
+	}
+	for _, other := range []*models.Expiry{nil, {At: "2035-04-04T03:15:00.000000001Z"}, {Release: "release"}, {At: "invalid"}} {
+		if a.SameDeadline(other) {
+			t.Fatal("matched different conditions")
+		}
+	}
+}
+
 func TestExpiryAllows(t *testing.T) {
 	t.Parallel()
 	deadline := &models.Expiry{At: "2035-04-04T03:15:00Z", Generation: "initial"}

@@ -35,11 +35,16 @@ func TestGitSync(t *testing.T) {
 	id := strings.Fields(runProject(t, 0, "memory", "add", "Initial guidance"))[0]
 	other := strings.Fields(runProject(t, 0, "memory", "add", "Keep this note"))[0]
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	const preference = ".cairn/projects/garden/preferences.toml"
+	const copyFile = "version=1\nproject='garden'\n[[rules]]\nsource='codex'\ntext='Local preference'"
+	write(t, laptop, preference, copyFile)
 	approvedSource(t, "repo", "sync", "enable", remote)
+	checkFile(t, filepath.Join(laptop, preference), copyFile)
 	use(desktop)
 	runProject(t, 0, "sync")
 	approvedSource(t, "repo", "sync", "enable", remote)
 	checkSyncProviders(t)
+	requireNoSetupFiles(t, desktop, preference)
 	if n := privateVersion(t, id); n.Content != "Initial guidance" {
 		t.Fatal("missing received note")
 	}
@@ -141,7 +146,7 @@ func TestGitSyncExpiry(t *testing.T) {
 	t.Chdir(home)
 	for _, id := range []string{a, b} {
 		runProject(t, 0, "memory", "update", "--revision", "1", id, "Home "+id)
-		approvedSource(t, "memory", "expiry", id, "--at", deadline)
+		approvedSource(t, "memory", "expiry", id, "--at", "2099-04-28T19:59:00+01:00")
 	}
 	old := privateVersion(t, b)
 	key, err := json.Marshal([]any{old.ID, old.Scope, old.Source, old.Expiry})
@@ -390,7 +395,8 @@ func TestGitPlanSummary(t *testing.T) {
 	t.Chdir(laptop)
 	preview := runProject(t, 0, "repo", "sync", "review")
 	if !strings.Contains(preview, "project access, startup, capture and session-end reminders can resume for codex") ||
-		!strings.Contains(preview, "Import Claude Code project topics") {
+		!strings.Contains(preview, "Import Claude Code project topics") ||
+		!strings.Contains(preview, "config export DIR --all") {
 		t.Fatal(preview)
 	}
 	t.Chdir(repo)

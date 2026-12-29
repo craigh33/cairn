@@ -1,6 +1,7 @@
 package backup_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/gittransport"
@@ -54,6 +56,46 @@ func TestPublish(t *testing.T) {
 	same, err := backup.Publish(ctx, b, files, again.Approval, false, nil)
 	if err != nil || first != same {
 		t.Fatal("duplicated commit", err)
+	}
+}
+
+func TestPublishPreferencePath(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	b := remote(t, true)
+	note := models.Entry{
+		ID:       "plan",
+		Kind:     models.Note,
+		Scope:    models.Scope{Project: "garden"},
+		Source:   models.Origin{Tool: "cairn", Format: "markdown"},
+		Path:     "projects/garden/preferences.toml",
+		Revision: 1,
+		Updated:  time.Now().UTC(),
+	}
+	raw, err := json.MarshalIndent(models.Manifest{Version: 1, Entries: []models.Entry{note}}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := backup.Inventory{Files: []models.File{
+		{Path: note.Path, Data: []byte("Ordinary note")},
+		{Path: "cairn.json", Data: append(raw, '\n')},
+	}}
+	p, err := backup.Preview(ctx, b, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = backup.Publish(ctx, b, files, p.Approval, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	restored, tip, err := backup.Restore(ctx, b, b.Branch)
+	if err != nil || restored.Digest() != files.Digest() {
+		t.Fatal("changed the manifest note during restore", err)
+	}
+	if p, err = backup.Preview(ctx, b, restored); err != nil || !p.Empty() {
+		t.Fatal("changed the manifest note on repeat backup", p, err)
+	}
+	if next, pushErr := backup.Publish(ctx, b, restored, p.Approval, false, nil); pushErr != nil || next != tip {
+		t.Fatal("duplicated the restored backup", pushErr)
 	}
 }
 
@@ -338,13 +380,21 @@ func TestPreviewRetry(t *testing.T) {
 
 func TestPublishRemovals(t *testing.T) {
 	t.Parallel()
-	b := remote(t, false)
+	b := remote(t, true)
 	ctx := t.Context()
+	dir := filepath.Dir(b.Remote)
+	const sibling = ".cairn/projects/garden/other.toml"
+	id := git(t, dir, "rev-parse", "main:.tmux.conf")
+	git(t, dir, "update-index", "--add", "--cacheinfo", "100644,"+id+","+sibling)
+	git(t, dir, "commit", "-m", "existing project file")
+	git(t, dir, "push", b.Remote, "main")
+	const preference = "projects/garden/preferences.toml"
 	const manifest = `{"version":1,"entries":[{"id":"a","kind":"note","scope":{},"source":{"tool":"cairn","format":"markdown"},"path":"personal/notes/a.md","revision":1,"updated":"2026-12-12T00:00:00Z"}]}`
 	files := backup.Inventory{
 		Files: []models.File{
 			{Path: "cairn.json", Data: []byte(manifest)},
 			{Path: "personal/notes/a.md", Data: []byte("keep")},
+			{Path: preference, Data: []byte("version=1\nproject='garden'\nrules=[]\n")},
 		},
 	}
 	p, err := backup.Preview(ctx, b, files)
@@ -357,7 +407,7 @@ func TestPublishRemovals(t *testing.T) {
 	}
 	files.Files = []models.File{{Path: "cairn.json", Data: []byte(`{"version":1,"entries":[]}`)}}
 	p, err = backup.Preview(ctx, b, files)
-	if err != nil || !slices.Equal(p.Removed, []string{"personal/notes/a.md"}) {
+	if err != nil || !slices.Equal(p.Removed, []string{"personal/notes/a.md", preference}) {
 		t.Fatal(p, err)
 	}
 	if _, err = backup.Publish(ctx, b, files, p.Approval, false, nil); err == nil {
@@ -365,6 +415,9 @@ func TestPublishRemovals(t *testing.T) {
 	}
 	if _, err = backup.Publish(ctx, b, files, p.Approval, true, nil); err != nil {
 		t.Fatal(err)
+	}
+	if got := git(t, b.Remote, "show", b.Branch+":"+sibling); got != "keep" {
+		t.Fatal("changed the unrelated project file")
 	}
 	if _, err = backup.Preview(ctx, b, files); err == nil {
 		t.Fatal("overwrote competing branch update")
@@ -472,6 +525,7 @@ func TestPreviewConflictingPaths(t *testing.T) {
 			Data: []byte("---\nname: cedar\ndescription: Cedar guide\n---\nGuide"),
 		},
 		{Path: "personal/notes/a.md", Data: []byte("note")},
+		{Path: "projects/garden/preferences.toml", Data: []byte("version=1\nproject='garden'\nrules=[]\n")},
 	}}
 	for _, name := range []string{
 		".CAIRN/cairn.json",
@@ -479,6 +533,10 @@ func TestPreviewConflictingPaths(t *testing.T) {
 		".cairn/personal/notes/A.md",
 		".cairn/personal/notes/a.md/draft.md",
 		".cairn/personal/notes",
+		".cairn/projects/garden/Preferences.toml",
+		".cairn/projects/garden/preferences.toml/draft.md",
+		".cairn/projects/Garden",
+		".cairn/projects/other/preferences.toml",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -496,6 +554,9 @@ func TestPreviewConflictingPaths(t *testing.T) {
 			git(t, dir, "push", b.Remote, "main")
 			if _, err := backup.Preview(t.Context(), b, files); err == nil {
 				t.Fatal("accepted a collision with", name)
+			}
+			if got := git(t, b.Remote, "show", "main:"+name); got != "unrelated" {
+				t.Fatal("changed the existing file", name)
 			}
 		})
 	}

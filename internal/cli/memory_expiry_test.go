@@ -256,6 +256,41 @@ func TestExpiryPlanReplacement(t *testing.T) {
 	}
 }
 
+func TestExpiryPlanExtension(t *testing.T) {
+	home, _ := switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Temporary path"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--at", "2099-01-01T00:00:00Z")...)
+	args := []string{"memory", "expiry", id, "--at", "2101-01-01T00:00:00Z"}
+	stale := reviewedSource(t, args...)
+	var incoming models.Memory
+	t.Run("extend elsewhere", func(t *testing.T) {
+		t.Chdir(privateHome(t))
+		t.Setenv("CAIRN_ROOT", filepath.Join(home, ".cairn"))
+		runProject(t, 0, "sync", "--to", "local", "--apply")
+		runProject(t, 0, reviewedSource(t, "memory", "expiry", id, "--at", "2101-01-01T01:00:00+01:00")...)
+		incoming = privateVersion(t, id)
+	})
+	runProject(t, 1, stale...)
+	runProject(t, 0, "sync")
+	if !pendingMemory(t).Blocked || startWithStore(t, "codex", switchStore) != "{}" {
+		t.Fatal("extension bypassed local review")
+	}
+	runProject(t, 0, reviewedSource(t, args...)...)
+	for range 2 {
+		if r := runRefresh(t); len(r.Conflicts) != 0 {
+			t.Fatal(r)
+		}
+		n := privateVersion(t, id)
+		if n.Expiry == nil || *n.Expiry != *incoming.Expiry || n.Revision != incoming.Revision ||
+			!n.Updated.Equal(
+				incoming.Updated,
+			) || !strings.Contains(startWithStore(t, "codex", unavailable), n.Content) {
+			t.Fatal("approved extension failed to converge")
+		}
+	}
+}
+
 func TestExpiryPlanEarlierDeadline(t *testing.T) {
 	home, _ := switchHome(t)
 	runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")

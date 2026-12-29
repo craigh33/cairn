@@ -237,12 +237,11 @@ func (s *Notes) Delete(ctx context.Context, id string, revision int64) error {
 			SET version=version+1,deleted=$1,payload='{}' WHERE id=$2`, revision, id); err != nil {
 			return failure(ctx)
 		}
-		// A private-only note has no checkout to remember its deletion for a later backup or pull.
+		// Older baselines record a fingerprint but cannot retain the deleted revision.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO cairn_memory_history
 			(channel,checkout,id,version,deleted,accepted,payload)
 			SELECT $1,'',$2,1,$3,'','{}'
-			WHERE NOT EXISTS (SELECT 1 FROM cairn_memory_history WHERE id=$2)
-			AND NOT EXISTS (SELECT 1 FROM cairn_note_baselines WHERE id=$2)`, PortableSource, id, revision); err != nil {
+			WHERE NOT EXISTS (SELECT 1 FROM cairn_memory_history WHERE id=$2)`, PortableSource, id, revision); err != nil {
 			return failure(ctx)
 		}
 		result, err := tx.ExecContext(ctx, "DELETE FROM cairn_notes WHERE id=$1 AND revision=$2", id, revision)

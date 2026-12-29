@@ -62,7 +62,7 @@ Exports and removals briefly reserve the library with an empty `.cairn-preferenc
 
 The schema 5 handoff table stores each branch under a digest of its checkout approval and full local branch ref. Each record includes the revision, short summary, base commit and a worktree digest when comparison succeeds. Clearing a handoff preserves the revision to reject stale writes. Legacy summaries remain separate for explicit local review. If Git metadata is unavailable, explicit commands use a separate unassigned checkout record.
 
-Cairn compares staged entries, tracked files and untracked files outside repository ignore rules. It checks up to 2,048 files and 16 MiB of file data. Startup allows 250 ms. Explicit review, save and clear retry a timed-out comparison once with a two-second budget. An incomplete comparison or unsafe link leaves the handoff readable and prevents a branch update. No paths or diffs are saved.
+Cairn compares staged entries, tracked files and untracked files outside repository ignore rules. For each Git submodule it compares the recorded commit, the checked-out commit and the same file state recursively. Empty and absent submodule directories are distinct. The checkout and all submodules share a limit of 2,048 entries and 16 MiB of file data. Startup allows 250 ms. Explicit review, save and clear retry a timed-out comparison once with a two-second budget. An incomplete comparison or unsafe link leaves the handoff readable and prevents a branch update. No paths or diffs are saved.
 
 Handoffs stay out of ordinary search, portable notes, note backups and Git. Anyone with access to the database can read them. Startup advertises only the current branch's availability and any comparison warning.
 
@@ -86,7 +86,7 @@ Adoption records identical source files locally. Restoring a library on a new ma
 
 ## Upgrades and concurrent edits
 
-**Back up the full database and matching library before upgrading or changing channels.** A normal launch or `cairn sync` can apply the upgrade automatically. Private discussions require schema 11. Versions 0.4 and 0.5 use schema 10, version 0.3.0 uses schema 8 and version 0.1.0 uses schema 4. Version 0.2.0 uses schema 7 and rejects manifest v2. Older versions cannot open a newer schema. To go back, restore the matching database, library and settings from before the upgrade.
+**Back up the full database and matching library before upgrading or changing channels.** A normal launch or `cairn sync` can apply the upgrade automatically. Schema 12 indexes deletion checks by memory ID. Private discussions require schema 11. Versions 0.4 and 0.5 use schema 10, version 0.3.0 uses schema 8 and version 0.1.0 uses schema 4. Version 0.2.0 uses schema 7 and rejects manifest v2. Older versions cannot open a newer schema. To go back, restore the matching database, library and settings from before the upgrade.
 
 1. Close Cairn and pause agent hooks and other writers. Check `cairn --version` and `cairn settings list` for the active driver, database and library. Check any masked connection override separately.
 2. Keep private copies of your portable library and machine settings, including `profile.toml` and `defaults/` under `~/.local/state/cairn/` if present.

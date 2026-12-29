@@ -20,9 +20,11 @@ cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
 | `--references` or `--module ALIAS/MODULE` | All references or just the selected modules, preserving enabled flags and intended recipients |
 | `--pin` | Pin the selected references to accepted commits. Each repository needs a consistent reviewed revision with no pending changes. |
 | `--pin-for-sharing` | Only the explicitly named module references at their accepted Git commits |
-| `--all` | All portable entries, preferences and references |
+| `--all` | All portable entries, settings, exported project preferences and references |
 | `--private ID` | Make a private note portable in the new library. With `--all` or `--module local`, its private revision replaces the older portable copy there. |
 | `--correction ALIAS/MODULE/ENTRY` | Detach a correction as an attributed local copy. The original stays private. |
+
+Only `--all` includes project preferences you explicitly exported. Preview the command without `--apply` to check each `projects/PROJECT/preferences.toml` path. Anyone who can read the copy can read those rules. Private suggestions and local approvals stay on this machine.
 
 A reference can expose a private repository name. Anyone with the exported directory can read the selected files. Review them before sharing. Cairn checks for suspected secrets and unsafe paths, validates the staged library and leaves the current profile, Git index and agents alone. To distribute an original collection as a module, use `cairn source --help`.
 
@@ -83,7 +85,7 @@ cairn repo set git@example.org:me/dotfiles.git --base main --branch cairn --path
 cairn repo push --dry-run
 ```
 
-Review the remote, branch, file changes and repository references. The backup includes manifest entries, their files and validated portable settings. It excludes unrelated dotfiles, upstream snapshots, unexported corrections, databases, local paths, approvals, hooks and schedule state. The destination stays in the local user profile. `cairn memory push` only writes to the local library.
+Review the remote, branch, file changes and repository references. The backup includes manifest entries, their files, validated portable settings and exported project preferences. Anyone with repository access can read them and their history. It excludes unrelated dotfiles, upstream snapshots, unexported corrections, databases, local paths, approvals, hooks and schedule state. The destination stays in the local user profile. `cairn memory push` only writes to the local library.
 
 Git backup and restore allow up to 8 MiB per file and 128 MiB of portable files in total. The Git fetch also has a 128 MiB limit including unrelated repository content. If an existing file conflicts with a backup path, even by case alone, move it or choose another backup path.
 
@@ -163,9 +165,13 @@ cairn memory search KEYWORD
 cairn module list
 ```
 
+Exported project preferences stay inactive. Connect the matching project and use `cairn preferences portable` to review the copies. Preview `cairn preferences restore KEY` to add a private suggestion or `cairn preferences revoke KEY` to remove a copy. Confirm with the displayed approval code. Choose recipients separately.
+
 Local memories are available offline. Disabled modules stay off. Run `cairn source review ALIAS/MODULE` to check the saved host and selection before fetching. Follow the printed command to review the revision. For a local source, supply its folder on the new machine. Approve the source, then review `cairn sync --to PROVIDERS` before using `--apply` on this machine. Start a new provider session to check delivery.
 
 ## Sync two machines
+
+Two-way sync leaves exported project preferences on each machine and preserves any copies already on the branch. Use `cairn config export DIR --all` or a reviewed one-way Git backup to transfer them.
 
 On each machine, open **Backup & automation → Two-way Git sync → Connect a repository**. Choose the same repository, base, sync branch and folder on both. Use a dedicated branch you control. Anyone with repository access can read your portable files and Git history.
 

@@ -171,17 +171,14 @@ func (v BranchHandoff) Key() string { return v.target.key() }
 func (w Workspace) handoffTree(ctx context.Context, startup bool) (string, error) {
 	for _, budget := range []time.Duration{worktreeTimeout, handoffRetry} {
 		probe, cancel := context.WithTimeout(ctx, budget)
-		tree := gittransport.Worktree(probe, w.Repo)
+		tree, treeErr := gittransport.Worktree(probe, w.Repo)
 		timedOut := errors.Is(probe.Err(), context.DeadlineExceeded)
 		cancel()
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if tree != "" {
-			return tree, nil
-		}
-		if !timedOut {
-			return "", errors.New("worktree comparison unavailable (2,048 files, 16 MiB max). Check Git and links")
+		if treeErr == nil || !timedOut {
+			return tree, treeErr
 		}
 		if startup {
 			break

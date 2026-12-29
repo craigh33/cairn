@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,9 +43,38 @@ func TestRememberDecisionRetirement(t *testing.T) {
 			t.Error("command did not record the memory fingerprint", err)
 		}
 		approvedSource(t, "memory", "retire", id)
-		execute(t, testStore, 0, "skill", "remember", "codex", text)
+		got := execute(t, testStore, 0, "skill", "remember", "codex", text)
+		if !strings.Contains(got, "previously deleted") {
+			t.Fatal(got)
+		}
 		if got := startWithStore(t, "codex", unavailable); strings.Contains(got, text) {
 			t.Fatal("retired command still available offline")
+		}
+		execute(t, testStore, 1, "memory", "show", id)
+	})
+}
+
+func TestRememberDecisionReplay(t *testing.T) {
+	first := privateHome(t)
+	t.Chdir(first)
+	const text = "Keep additive migrations"
+	execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+	execute(t, testStore, 0, "skill", "enable", "codex", "--write", "--apply")
+	execute(t, testStore, 0, "skill", "remember", "codex", text)
+	id := models.StableID("command", models.Scope{}, strings.ToLower(text))
+	approvedSource(t, "memory", "retire", id)
+
+	historyDrivers(t, func(t *testing.T, home string) {
+		t.Chdir(home)
+		if err := os.CopyFS(filepath.Join(home, ".cairn"), os.DirFS(filepath.Join(first, ".cairn"))); err != nil {
+			t.Fatal(err)
+		}
+		execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+		execute(t, testStore, 0, "skill", "enable", "codex", "--write", "--apply")
+		got := execute(t, testStore, 0, "skill", "remember", "codex", text)
+		if !strings.Contains(got, "previously deleted") ||
+			strings.Contains(startWithStore(t, "codex", testStore), text) {
+			t.Fatal("retired command replay", got)
 		}
 		execute(t, testStore, 1, "memory", "show", id)
 	})
