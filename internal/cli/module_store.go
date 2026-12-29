@@ -311,6 +311,12 @@ type ModuleInfo struct {
 	SkillCount      int                    `json:"skill_count,omitempty"`
 }
 
+// HasMemoryRevision reports whether a commit or local rollback supplies memories
+// whose revision policy can be reviewed.
+func (i ModuleInfo) HasMemoryRevision() bool {
+	return i.Memories > 0 && (i.Commit != "" || i.LocalSnapshot)
+}
+
 // A configured pin is inactive when the local snapshot cannot be reproduced at that commit.
 func (s *subscription) inactivePin(v service.ModuleVersion) string {
 	if s.trusted && isPin(s.Plugin.Ref) && (v.LocalSnapshot || !strings.EqualFold(v.Commit, s.Plugin.Ref)) {
@@ -377,12 +383,6 @@ func (s *subscription) info() ModuleInfo {
 		slices.Sort(i.Pending)
 	}
 	return i
-}
-
-// HasMemoryRevision reports whether a commit or local rollback supplies memories
-// whose revision policy can be reviewed.
-func (i ModuleInfo) HasMemoryRevision() bool {
-	return i.Memories > 0 && (i.Commit != "" || i.LocalSnapshot)
 }
 
 // Summary reports effective availability, separately from actual provider delivery.
