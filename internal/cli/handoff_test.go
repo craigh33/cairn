@@ -645,14 +645,17 @@ func TestHandoffChange(t *testing.T) {
 		t.Fatal("applied on another branch")
 	}
 	sourceGit(t, repo, "checkout", "main")
+	var stale error
 	synctest.Test(t, func(t *testing.T) {
-		if _, err := change.Apply(t.Context(), switchStore); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := change.Apply(t.Context(), switchStore); err == nil {
-			t.Fatal("reused stale review")
-		}
+		_, err = change.Apply(t.Context(), switchStore)
+		_, stale = change.Apply(t.Context(), switchStore)
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stale == nil {
+		t.Fatal("reused stale review")
+	}
 	got := runProject(t, 0, "agent", "handoff")
 	if !strings.Contains(got, draft.Decision) || !strings.Contains(got, draft.Remaining) ||
 		!strings.Contains(got, draft.Next) {
