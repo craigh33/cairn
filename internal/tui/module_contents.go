@@ -20,7 +20,7 @@ func (m *Model) moduleMenu() []row {
 	memoryHint := memoryCount(item.ActiveMemories())
 	archiveHint := fmt.Sprintf("%d expired or held", item.Archived)
 	unavailable := item.Status == moduleDisabled || item.Status == moduleNeedsReview
-	recipients := cmp.Or(strings.Join(item.Providers, ", "), "Private")
+	recipients := cmp.Or(agentNames(item.Providers), "Private")
 	if item.Writable {
 		memoryHint += fmt.Sprintf(" · %d in .cairn", item.Portable)
 		if item.Automatic {
@@ -135,7 +135,7 @@ func (m *Model) contentRows() []row {
 	var rows []row
 	if m.page == moduleRules {
 		for i, item := range m.modules.rules {
-			hint := string(item.Kind) + " · " + item.Source.Tool + " · " + scopeLabel(item.Scope)
+			hint := string(item.Kind) + " · " + agentName(item.Source.Tool) + " · " + scopeLabel(item.Scope)
 			rows = append(rows, row{label: artifactLabel(item), hint: hint, index: i, open: func() tea.Cmd {
 				m.items = m.modules.rules
 				m.inspectRow()
@@ -144,12 +144,12 @@ func (m *Model) contentRows() []row {
 		}
 	} else {
 		for _, skill := range m.modules.skills {
-			hint := cmp.Or(strings.Join(skill.Installed, ", "), "No verified install")
+			hint := cmp.Or(agentNames(skill.Installed), "No verified install")
 			if len(skill.Stale) > 0 {
-				hint += " · Older copy " + strings.Join(skill.Stale, ", ")
+				hint += " · Older copy " + agentNames(skill.Stale)
 			}
 			if len(skill.Blocked) > 0 {
-				hint += " · Blocked " + strings.Join(skill.Blocked, ", ")
+				hint += " · Blocked " + agentNames(skill.Blocked)
 			}
 			rows = append(rows, row{label: path.Base(skill.Entry.Path), hint: hint, open: func() tea.Cmd {
 				m.showSkill(skill)
@@ -199,23 +199,23 @@ func (m *Model) showSkill(skill cli.ModuleSkill) {
 	detail := fmt.Sprintf(
 		"Module  %s\nSource  %s\nScope  %s\nPath  %s\nRevision  %d\nVerified installations  %s",
 		skill.Key,
-		entry.Source.Tool,
+		agentName(entry.Source.Tool),
 		scopeLabel(entry.Scope),
 		entry.Path,
 		entry.Revision,
-		cmp.Or(strings.Join(skill.Installed, ", "), "None"),
+		cmp.Or(agentNames(skill.Installed), "None"),
 	)
 	if len(skill.Stale) > 0 {
-		detail += "\nOlder copy  " + strings.Join(skill.Stale, ", ") + " · Check the backup directory and retry sync"
+		detail += "\nOlder copy  " + agentNames(skill.Stale) + " · Check the backup directory and retry sync"
 	}
 	if len(skill.Blocked) > 0 {
-		detail += "\nBlocked  " + strings.Join(skill.Blocked, ", ") + " · Check for a name collision or local edits"
+		detail += "\nBlocked  " + agentNames(skill.Blocked) + " · Check for a name collision or local edits"
 	}
 	if entry.Activation != "" {
 		detail += "\nActivation  " + entry.Activation
 	}
 	if len(entry.Targets) > 0 {
-		detail += "\nTargets  " + strings.Join(entry.Targets, ", ")
+		detail += "\nTargets  " + agentNames(entry.Targets)
 	}
 	m.show(path.Base(entry.Path), detail)
 }
@@ -241,7 +241,7 @@ func (m *Model) sharingRows() []row {
 		rows := []row{
 			{
 				label: "Agent access · All modules",
-				hint:  cmp.Or(strings.Join(m.receivers, ", "), "No connected agents"),
+				hint:  cmp.Or(agentNames(m.receivers), "No connected agents"),
 				open:  m.openSync,
 			},
 			{label: "How sharing works", open: func() tea.Cmd {
@@ -276,16 +276,19 @@ func (m *Model) sharingRows() []row {
 				connected = append(connected, tool)
 			}
 		}
-		rows = append(rows, row{label: mark(slices.Contains(m.choices, tool)) + tool, hint: hint, open: func() tea.Cmd {
-			m.toggleChoice(tool)
-			return nil
-		}})
+		rows = append(
+			rows,
+			row{label: mark(slices.Contains(m.choices, tool)) + agentName(tool), hint: hint, open: func() tea.Cmd {
+				m.toggleChoice(tool)
+				return nil
+			}},
+		)
 	}
-	selected := cmp.Or(strings.Join(m.choices, ", "), "Private")
+	selected := cmp.Or(agentNames(m.choices), "Private")
 	if m.page == moduleRecipients {
 		if len(connected) > 0 {
 			rows = append(rows, row{
-				label: "Use connected agents", hint: strings.Join(connected, ", "),
+				label: "Use connected agents", hint: agentNames(connected),
 				open: func() tea.Cmd {
 					m.choices = slices.Clone(connected)
 					return nil

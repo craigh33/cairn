@@ -56,7 +56,7 @@ func (m *Model) managedRows() []row {
 	rows := make([]row, 0, len(m.items))
 	for i, item := range m.items {
 		name := scopeLabel(item.Scope) + " · " + artifactLabel(item)
-		tools := strings.Join(cli.Destinations(item), ", ")
+		tools := agentNames(cli.Destinations(item))
 		if tools == "" {
 			tools = "Detached"
 		}

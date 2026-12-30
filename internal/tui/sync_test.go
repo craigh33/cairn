@@ -70,11 +70,11 @@ func TestAutoShareProject(t *testing.T) {
 	s.press('j')
 	s.press(tea.KeyEnter)
 	s.show("Repository directory")
-	s.show("Preview codex instructions")
+	s.show("Preview Codex instructions")
 	s.show("Example · ~/Repos/my-project")
 	s.model.Update(tea.PasteMsg{Content: repo})
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Write active guidance for codex?")
+	s.show("Write active guidance for Codex?")
 	s.show("AGENTS.md is shared")
 	s.press(tea.KeyEsc)
 	file := filepath.Join(repo, "AGENTS.md")
@@ -137,9 +137,9 @@ func TestAutoExistingCodex(t *testing.T) {
 	s.show("No notes")
 	s.show("Add memory")
 	s.complete(s.press('i'))
-	s.show("› [ ] codex")
+	s.show("› [ ] Codex")
 	s.press('f')
-	s.show("Reviewed .md file for codex")
+	s.show("Reviewed .md file for Codex")
 }
 
 func TestAutoPortableCopyDetails(t *testing.T) {

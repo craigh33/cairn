@@ -66,6 +66,35 @@ func (s session) assertLibrary(want int) {
 	}
 }
 
+func TestQueueSelectionManualAfterCompleted(t *testing.T) {
+	for _, key := range []rune{'r', tea.KeyEnter} {
+		t.Run(tea.KeyPressMsg{Code: key}.String(), func(t *testing.T) {
+			s, home := fresh(t)
+			fixture(t, home, "note.md", "Provider note")
+			fixture(t, home, "manual.md", "Second note")
+			s.startDiscovery()
+			s.addFile("note.md")
+			s.press('b')
+			s.complete(s.press(tea.KeyEnter))
+			s.complete(s.press('y'))
+			s.show("1 saved")
+			s.press(tea.KeyEsc)
+			s.press(tea.KeyPgUp)
+			s.press(tea.KeyEnter)
+			s.show("Markdown file")
+			s.model.Update(tea.PasteMsg{Content: "~/manual.md"})
+			s.complete(s.press(tea.KeyEnter))
+			s.press(' ')
+			if key == tea.KeyEnter {
+				s.press(tea.KeyDown)
+			}
+			s.complete(s.press(key))
+			s.show("Save private memories?")
+			s.show("Second note")
+		})
+	}
+}
+
 func TestImportGroupLocalSync(t *testing.T) {
 	s, home := fresh(t)
 	fixture(t, home, "note.md", "Garden decision")

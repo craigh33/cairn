@@ -73,7 +73,7 @@ func TestMemoryRows(t *testing.T) {
 		s.show("Another topic")
 		s.show("Check local changes")
 		s.show("Review translations")
-		s.show("Source claude · revision 1")
+		s.show("Source Claude Code · revision 1")
 		s.show("Private")
 		s.show("alpha-")
 		s.show("revision 1")
@@ -84,7 +84,7 @@ func TestMemoryRows(t *testing.T) {
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
 	s.press('j')
 	s.press('j')
-	s.show("Source claude · revision 1")
+	s.show("Source Claude Code · revision 1")
 	s.show("Private")
 	for line := range strings.SplitSeq(s.model.View().Content, "\n") {
 		if ansi.StringWidth(line) > 36 {
@@ -97,7 +97,7 @@ func TestMemoryRows(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.show("Use local fixtures")
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Source claude · revision 1")
+	s.show("Source Claude Code · revision 1")
 	s.show("name: example")
 	s.show("Keep tests isolated.")
 }
@@ -249,13 +249,13 @@ func TestReadNotes(t *testing.T) {
 	search("columns")
 	s.show("Review columns")
 	s.show("Add columns before removing old ones.")
-	s.show("Ready for codex")
+	s.show("Ready for Codex")
 	s.press(tea.KeyEsc)
 	memoryCommand(t, home, "agent", "portable", "codex")
 	fixture(t, home, ".local/state/cairn/module-skills.json", "broken")
 	search("columns")
 	s.show("Skills unavailable")
-	if view := ansi.Strip(s.model.View().Content); strings.Count(view, "Sent to codex") != 2 {
+	if view := ansi.Strip(s.model.View().Content); strings.Count(view, "Sent to Codex") != 2 {
 		t.Fatal("missing current delivery evidence for local or module notes", view)
 	}
 }
@@ -275,7 +275,7 @@ func TestReadNotesPendingCorrection(t *testing.T) {
 	s.show("Private correction")
 	s.show("Module change pending review")
 	s.complete(s.press(tea.KeyEnter))
-	s.show("codex · Withheld · Module change pending review")
+	s.show("Codex · Withheld · Module change pending review")
 	if got := memoryCommand(t, home, "agent", "portable", "codex"); strings.Contains(got, key) {
 		t.Fatal("pending revision sent to codex", got)
 	}
@@ -300,7 +300,7 @@ func TestWriteNoteSearchSkills(t *testing.T) {
 			s.complete(s.press(tea.KeyEnter))
 			s.show("Skill · check-migrations")
 			s.press(tea.KeyEnter)
-			s.show("Verified installations  cursor")
+			s.show("Verified installations  Cursor")
 			s.press(tea.KeyEsc)
 			s.press('a')
 			s.model.Update(tea.PasteMsg{Content: "Review migrations"})
@@ -383,7 +383,7 @@ func TestWriteNote(t *testing.T) {
 			s.show("Save private memory?")
 		} else {
 			s.show("Save memory for sync?")
-			s.show("codex")
+			s.show("Codex")
 		}
 		memoryCommand(t, home, "sync", "--to", tool, "--apply")
 		s.complete(s.press('y'))
@@ -404,9 +404,9 @@ func TestWriteNote(t *testing.T) {
 		}
 	}
 	s.press('\x13')
-	s.show("claude")
+	s.show("Claude Code")
 	s.complete(s.press('y'))
-	s.show("Ready for claude")
+	s.show("Ready for Claude Code")
 }
 
 func TestWriteNoteSharingChanged(t *testing.T) {
@@ -425,7 +425,7 @@ func TestWriteNoteSharingChanged(t *testing.T) {
 			s.press(tea.KeyEnter)
 			s.complete(s.press(tea.KeyEnter))
 			if tc.before == "codex" {
-				s.show("Ready for codex")
+				s.show("Ready for Codex")
 			}
 			s.press('a')
 			s.model.Update(tea.PasteMsg{Content: "Unsaved draft"})
@@ -442,7 +442,7 @@ func TestWriteNoteSharingChanged(t *testing.T) {
 			if strings.Count(view, "Private + .cairn") != 2 {
 				t.Fatal("stale portable copy labels", view)
 			}
-			if tc.after == "codex" && strings.Count(view, "Sent to codex") != 2 {
+			if tc.after == "codex" && strings.Count(view, "Sent to Codex") != 2 {
 				t.Fatal("missing delivery receipts", view)
 			}
 			if tc.after == "none" && strings.Contains(view, "codex") {
@@ -480,7 +480,7 @@ func TestWriteNoteModuleSharingChanged(t *testing.T) {
 	s.show("Sharing changed")
 	s.show("Local draft")
 	s.discardMemory()
-	s.show("Sent to codex")
+	s.show("Sent to Codex")
 }
 
 func TestMemoryDelivery(t *testing.T) {
@@ -495,13 +495,13 @@ func TestMemoryDelivery(t *testing.T) {
 	s.show("Save memory for sync?")
 	s.show("copies eligible memories")
 	s.complete(s.press('y'))
-	s.show("Ready for claude, codex")
+	s.show("Ready for Claude Code, Codex")
 	s.press(tea.KeyEsc)
 	s.complete(s.press('r'))
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Private + .cairn")
-	s.show("Ready for claude, codex")
+	s.show("Ready for Claude Code, Codex")
 	s.press(tea.KeyEsc)
 	for range 3 {
 		s.press(tea.KeyDown)
@@ -517,14 +517,14 @@ func TestMemoryDelivery(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Stored locally · Matches .cairn")
-	s.show("Sent to codex · startup hook response")
-	s.show("Ready for claude · awaiting a new session")
+	s.show("Sent to Codex · startup hook response")
+	s.show("Ready for Claude Code · awaiting a new session")
 	s.show("start a new session")
 	s.press(tea.KeyEnter)
 	s.show("Manage sharing")
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
-	s.show("Sent to codex · Ready for claude")
+	s.show("Sent to Codex · Ready for Claude Code")
 	s.press('e')
 	s.model.Update(tea.PasteMsg{Content: " again"})
 	s.press('\x13')
@@ -547,6 +547,7 @@ func TestModuleDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.press(tea.KeyDown)
@@ -567,7 +568,7 @@ func TestModuleDelivery(t *testing.T) {
 	s.complete(s.press('y'))
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Ready for codex")
+	s.show("Ready for Codex")
 
 	cmd := cli.Command(
 		"test",
@@ -584,13 +585,13 @@ func TestModuleDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Sent to codex · startup hook response")
+	s.show("Sent to Codex · startup hook response")
 	s.show("Module team/onboarding · Local snapshot")
 	if strings.Contains(s.model.View().Content, ".cairn") {
 		t.Fatal("claimed a portable copy for a module")
 	}
 	s.press(tea.KeyEsc)
-	s.show("Sent to codex")
+	s.show("Sent to Codex")
 
 	prefs, err := config.ReadSettings("")
 	if err != nil {
@@ -612,11 +613,11 @@ func TestModuleDelivery(t *testing.T) {
 	s.show("Sharing changed")
 	s.discardMemory()
 	s.show("Module team/onboarding")
-	if strings.Contains(s.model.View().Content, "Sent to codex") {
+	if strings.Contains(s.model.View().Content, "Sent to Codex") {
 		t.Fatal("stale delivery after excluding the module")
 	}
 	s.complete(s.press(tea.KeyEnter))
-	s.show("codex · Withheld · Source excluded")
+	s.show("Codex · Withheld · Source excluded")
 	s.press(tea.KeyEsc)
 	fixture(t, home, "team/modules/onboarding/memories/decision.md", "Changed upstream")
 	s.complete(s.model.Init())

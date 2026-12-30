@@ -88,7 +88,7 @@ func (m *Model) memoryPreview() string {
 		return "g Expand sources for sharing details"
 	}
 	n := m.memories[r.index]
-	preview := fmt.Sprintf("Source %s · revision %d", n.Source.Tool, n.Revision)
+	preview := fmt.Sprintf("Source %s · revision %d", agentName(n.Source.Tool), n.Revision)
 	if m.compactNotes {
 		if agents := deliveryLabel(m.delivery[n.ID], false); agents != "" {
 			preview += " · " + agents
@@ -194,7 +194,7 @@ func (m *Model) readerProgress(start, total int) string {
 		numbers := m.reader.numbers
 		start, end, total = max(0, numbers[start]-1), numbers[end-1], numbers[total-1]
 		if end < 1 {
-			return fmt.Sprintf("Sources · %d note lines", total)
+			return "Sources · " + countLabel(total, "note line")
 		}
 	}
 	label := fmt.Sprintf("Lines %d–%d of %d", start+1, end, total)

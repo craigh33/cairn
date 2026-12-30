@@ -44,9 +44,19 @@ func agentName(tool string) string {
 		return "Kiro"
 	case cursorName:
 		return "Cursor"
+	case manualSource:
+		return "Markdown file"
 	default:
 		return tool
 	}
+}
+
+func agentNames(tools []string) string {
+	names := make([]string, len(tools))
+	for i, tool := range tools {
+		names[i] = agentName(tool)
+	}
+	return strings.Join(names, ", ")
 }
 
 func (m *Model) openAgents() tea.Cmd {
@@ -306,7 +316,7 @@ func (m *Model) agentContents() []row {
 						skill.Key,
 						agentName(skill.Entry.Source.Tool),
 						scopeLabel(skill.Entry.Scope),
-						strings.Join(skill.Installed, ", "),
+						agentNames(skill.Installed),
 						skill.Entry.Path,
 					))
 					return nil

@@ -78,6 +78,9 @@ func (m *Model) importTotals() string {
 
 func (m *Model) queueSelection(open bool) tea.Cmd {
 	if m.workspace.Tool == manualSource {
+		if open && !m.pendingImports() {
+			return m.transfer()
+		}
 		m.status = "Press r to review this file"
 		return nil
 	}
@@ -148,9 +151,9 @@ func (g importSelection) outcome() string {
 func (m *Model) importRows() []row {
 	rows := make([]row, 0, len(m.groups))
 	for i, g := range m.groups {
-		label := g.destination() + " · " + g.tool
+		label := g.destination() + " · " + agentName(g.tool)
 		if m.width < narrow {
-			label = g.tool + " · " + g.destination()
+			label = agentName(g.tool) + " · " + g.destination()
 			if g.done {
 				label = "✓ " + label
 			}
@@ -307,7 +310,7 @@ func groupDetail(g importSelection, r cli.GroupReview) string {
 		&b,
 		"%s · %s\n%d new · %d unchanged · %d skipped\n",
 		g.destination(),
-		g.tool,
+		agentName(g.tool),
 		r.New,
 		r.Unchanged,
 		r.Skipped,
@@ -320,7 +323,10 @@ func groupDetail(g importSelection, r cli.GroupReview) string {
 		}
 	}
 	if g.private {
-		fmt.Fprintln(&b, cmp.Or(r.SyncNotice, "Inactive notes in your private database. No portable copies."))
+		fmt.Fprintln(
+			&b,
+			cmp.Or(r.SyncNoticeWithNames(agentNames), "Inactive notes in your private database. No portable copies."),
+		)
 	} else {
 		fmt.Fprintf(&b, "Configuration in %s. Agent files stay untouched.\n", r.Portable.Destination)
 	}
@@ -338,7 +344,7 @@ func groupDetail(g importSelection, r cli.GroupReview) string {
 			fmt.Fprintln(&b, r.Reason(item.ID))
 		}
 		if len(item.Targets) > 0 {
-			fmt.Fprintf(&b, "Targets  %s\n", strings.Join(item.Targets, ", "))
+			fmt.Fprintf(&b, "Targets  %s\n", agentNames(item.Targets))
 		}
 		if item.Activation != "" {
 			fmt.Fprintf(&b, "Activation  %s\n", item.Activation)

@@ -12,12 +12,15 @@ import (
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/discovery"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
 const (
-	firstRun = "Choose providers to sync"
-	adopt    = "Adopt configuration"
+	welcome       = "Welcome to Cairn"
+	firstRun      = "Review sharing"
+	privateReview = "Import privately?"
+	adopt         = "Adopt configuration"
 )
 
 func firstChoice(ctx context.Context, prefs config.Settings) result {
@@ -38,7 +41,7 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 		ui.savedFilters = filters
 		ui.prefs = prefs
 		ui.loadArtwork()
-		ui.providerPicker(firstRun)
+		ui.goTo(welcome)
 		ui.choices = nil
 		ui.sources = providers
 		for i, p := range providers {
@@ -59,19 +62,60 @@ func firstChoice(ctx context.Context, prefs config.Settings) result {
 	}}
 }
 
-func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
-	if len(m.choices) == 0 {
-		if m.importTopics {
-			return m.ask(
-				"Import Claude topics privately?",
-				"Read Claude Code project topics on refresh. No agent receives notes.",
-				func() tea.Cmd {
-					return m.startSync(prefs, nil)
-				},
-			)
-		}
-		return m.startSync(prefs, nil)
+func (m *Model) welcomeRows() []row {
+	return []row{
+		{label: "Start empty", hint: "No agent imports or sharing", open: m.startEmpty},
+		{label: "Import privately", hint: "Review sources · No sharing", open: m.reviewPrivate},
+		{label: firstRun, hint: "Choose agents and sources", open: m.chooseSharing},
 	}
+}
+
+func (m *Model) startEmpty() tea.Cmd {
+	prefs := cli.InitialPreferences(m.prefs, nil, false, true)
+	// An existing portable library still participates in local refresh.
+	if filesystem.NewPlan(prefs.Config.Root).Exists("cairn.json") {
+		return m.ask(
+			"Open existing library?",
+			"Read existing .cairn notes\nnow and on every refresh.\nNo agent imports or sharing.\nExisting notes stay in place.",
+			func() tea.Cmd { return m.startSync(prefs, nil) },
+		)
+	}
+	return m.startSync(prefs, nil)
+}
+
+func (m *Model) chooseSharing() tea.Cmd {
+	m.goTo(choose)
+	m.source = firstRun
+	return nil
+}
+
+func topicSummary(enabled bool) string {
+	if enabled {
+		return "Claude Code topics every refresh"
+	}
+	return "Claude Code topic import off"
+}
+
+func (m *Model) reviewPrivate() tea.Cmd {
+	prefs := cli.InitialPreferences(m.prefs, m.choices, m.importTopics, true)
+	detail := "Read .cairn · Claude Code off"
+	if prefs.Portable.ImportsClaudeTopics() {
+		detail = "Claude Code topics + .cairn"
+	}
+	detail += "\nNow and on every refresh\nNo agent receives notes."
+	if tools := prefs.Enabled(); len(tools) > 0 {
+		detail += "\nScan " + countLabel(len(tools), "profile") + " for review\n" + agentNames(tools)
+	}
+	detail += "\nNo startup hooks or new copies."
+	detail += "\n\nImport individual Markdown files later in Local → Import files."
+	return m.ask(privateReview, detail, func() tea.Cmd { return m.startSync(prefs, nil) })
+}
+
+func (m *Model) initialSync() tea.Cmd {
+	if len(m.choices) == 0 {
+		return m.reviewPrivate()
+	}
+	prefs := cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet)
 	open, filters := m.open, maps.Clone(m.filters)
 	recipients := slices.Clone(m.choices)
 	return m.run("Reviewing local sources and startup hooks", false, func(ctx context.Context) result {
@@ -82,17 +126,15 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 		if err = plan.Customise(filters); err != nil {
 			return result{err: err}
 		}
-		summary := plan.Summary()
-		if !prefs.Portable.ImportsClaudeTopics() {
-			summary = "Claude topic import off\n" + summary
-		}
+		summary := "Read .cairn now and each refresh\n" + topicSummary(prefs.Portable.ImportsClaudeTopics()) +
+			"\n" + plan.SummaryWithNames(agentNames)
 		return result{apply: func(ui *Model) {
-			ui.ask(
-				autoSync,
-				"y Connect  ·  p Import privately  ·  Esc Back\n"+summary,
-				func() tea.Cmd { return ui.startSync(prefs, &plan) },
-			)
-			ui.privateSetup = func() tea.Cmd { return ui.startSync(prefs, nil) }
+			ui.ask(autoSync, summary, func() tea.Cmd { return ui.startSync(prefs, &plan) })
+			ui.status = "Copy to .cairn · All projects"
+			ui.privateSetup = func() tea.Cmd {
+				ui.cancelPrompt()
+				return ui.reviewPrivate()
+			}
 		}}
 	})
 }
@@ -225,7 +267,13 @@ func (m *Model) reviewAdoption() tea.Cmd {
 		if m.selected[item.ID] {
 			ids = append(ids, item.ID)
 			bind = bind || item.Scope.Project != "" && prefs.Machine.Project == ""
-			fmt.Fprintf(&info, "%s · %s · %s\n", scopeLabel(item.Scope), item.Source.Tool, artifactLabel(item))
+			fmt.Fprintf(
+				&info,
+				"%s · %s · %s\n",
+				scopeLabel(item.Scope),
+				agentName(item.Source.Tool),
+				artifactLabel(item),
+			)
 			for _, warning := range item.Warnings {
 				fmt.Fprintln(&info, warning)
 			}
@@ -254,7 +302,7 @@ func (m *Model) reviewAdoption() tea.Cmd {
 func (m *Model) adoptionRows() []row {
 	rows := make([]row, 0, len(m.items))
 	for i, item := range m.items {
-		label := mark(m.selected[item.ID]) + item.Source.Tool + "  " + artifactLabel(item)
+		label := mark(m.selected[item.ID]) + agentName(item.Source.Tool) + "  " + artifactLabel(item)
 		hint := scopeLabel(item.Scope) + " · " + string(item.Kind)
 		rows = append(rows, row{label: label, hint: hint, index: i})
 	}

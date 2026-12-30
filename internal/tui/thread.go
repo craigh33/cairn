@@ -104,7 +104,7 @@ func (m *Model) turnRows() []row {
 		if m.query != "" && (t.Redacted || !m.matches(t.Text)) {
 			continue
 		}
-		label := fmt.Sprintf("%s#%d %s · %s", mark(m.selected[t.ID]), t.Position, t.Speaker, t.Origin)
+		label := fmt.Sprintf("%s#%d %s · %s", mark(m.selected[t.ID]), t.Position, t.Speaker, agentName(t.Origin))
 		if parent := m.discussions.parents[t.ParentID]; parent > 0 {
 			label += fmt.Sprintf(" ↳ #%d", parent)
 		}
@@ -128,7 +128,7 @@ func (m *Model) turnRows() []row {
 }
 
 func (m *Model) showTurn(t models.Turn) {
-	source := fmt.Sprintf("#%d · %s via %s", t.Position, t.Speaker, t.Origin)
+	source := fmt.Sprintf("#%d · %s via %s", t.Position, t.Speaker, agentName(t.Origin))
 	if t.Open {
 		source += " · Open question"
 	}

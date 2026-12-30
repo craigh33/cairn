@@ -21,6 +21,7 @@ const claudeName = "claude"
 const manualSource = "manual"
 const codexName = "codex"
 const scanPrompt = "Scan configuration files?"
+const projectAction = "Project"
 
 type discoveryState struct {
 	groups           []importSelection
@@ -45,22 +46,31 @@ type inventoryResult struct {
 
 func (m *Model) detect() tea.Cmd {
 	w, prefs, open := m.workspaceFor(""), m.prefs, m.open
-	if len(prefs.Enabled()) == 0 {
-		return m.importReviewed(manualSource)
-	}
 	return m.run("Finding providers", false, func(ctx context.Context) result {
 		state, err := providerInventory(ctx, w, prefs, open)
 		return result{err: err, apply: func(ui *Model) {
-			ui.goTo(providers)
-			ui.discoveryState = state
-			sources := state.sources
-			first := slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Configured })
-			if first < 0 {
-				first = slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Installed })
-			}
-			ui.pos = max(0, first)
+			ui.openSources(state)
 		}}
 	})
+}
+
+func (m *Model) openSources(state discoveryState) {
+	m.goTo(providers)
+	m.discoveryState = state
+	sources := state.sources
+	first := slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Configured })
+	if first < 0 {
+		first = slices.IndexFunc(sources, func(p discovery.Provider) bool { return p.Installed })
+	}
+	if first < 0 {
+		first = slices.IndexFunc(sources, func(p discovery.Provider) bool {
+			return p.Tool != manualSource && p.Tool != topicKey
+		})
+	}
+	m.pos = max(0, first)
+	if m.pos >= m.rowsPerPage() {
+		m.pos = 0
+	}
 }
 
 func (m *Model) returnToProviders() {
@@ -73,33 +83,69 @@ func (m *Model) returnToProviders() {
 	m.sourceNote = noteSource{}
 }
 
+type sourcePrompt struct {
+	hint, status, action string
+}
+
+func (m *Model) topicSource(needsProject bool) sourcePrompt {
+	if !slices.Contains(m.prefs.Enabled(), claudeName) {
+		return sourcePrompt{hint: "Automatic", status: "Automatic · Every refresh", action: "Providers"}
+	}
+	if needsProject {
+		return sourcePrompt{hint: "Choose a project", status: "Choose a project to see topics", action: projectAction}
+	}
+	return sourcePrompt{
+		hint:   "Review project topics",
+		status: "Select individual project topics",
+		action: "Review topics",
+	}
+}
+
 func (m *Model) sourceRows() []row {
 	rows := make([]row, 0, len(m.sources))
 	for i, p := range m.sources {
-		name := mark(m.selected[p.Tool]) + p.Tool
-		label := name + " · " + p.Status
-		hint := "Not scanned"
-		if p.NeedsProject {
-			hint = "Needs project"
+		switch p.Tool {
+		case manualSource:
+			rows = append(rows, row{label: "Markdown file…", hint: "One file · Manual import", section: "Memories"})
+			continue
+		case topicKey:
+			hint := m.topicSource(p.NeedsProject).hint
+			rows = append(rows, row{label: "Claude Code topics…", hint: hint})
+			continue
 		}
-		if r, ok := m.results[p.Tool]; ok {
-			hint = r.summary()
-			if m.width < narrow && r.err == nil {
-				hint = countLabel(len(r.items), "file")
-			}
-			if p.Tool == claudeName && r.err == nil && r.warnings != "" {
-				label = name + " · Partial scan"
-				if m.width < narrow {
-					hint = "Partial scan"
-				}
-			}
+		name, hint := m.configSource(p)
+		section := ""
+		if i > 0 && (m.sources[i-1].Tool == manualSource || m.sources[i-1].Tool == topicKey) {
+			section = "Configuration scans"
 		}
-		if m.width < narrow {
-			label = name + " · " + hint
-		}
-		rows = append(rows, row{label: label, hint: hint, index: i})
+		rows = append(rows, row{label: name, hint: hint, index: i, section: section})
 	}
 	return rows
+}
+
+func (m *Model) configSource(p discovery.Provider) (string, string) {
+	name := mark(m.selected[p.Tool]) + agentName(p.Tool)
+	label := name + " · " + p.Status
+	hint := "Not scanned"
+	if p.NeedsProject {
+		hint = "Needs project"
+	}
+	if r, ok := m.results[p.Tool]; ok {
+		hint = r.summary()
+		if m.width < narrow && r.err == nil {
+			hint = countLabel(len(r.items), "file")
+		}
+		if p.Tool == claudeName && r.err == nil && r.warnings != "" {
+			label = name + " · Partial scan"
+			if m.width < narrow {
+				hint = "Partial scan"
+			}
+		}
+	}
+	if m.width < narrow {
+		label = name + " · " + hint
+	}
+	return label, hint
 }
 
 func (r inventoryResult) summary() string {
@@ -128,13 +174,19 @@ func countLabel(count int, noun string) string {
 }
 
 func (m *Model) providerStatus() string {
+	p := m.sources[m.pos]
+	switch p.Tool {
+	case manualSource:
+		return "One file · No automatic rereads"
+	case topicKey:
+		return m.topicSource(p.NeedsProject).status
+	}
 	if len(m.groups) > 0 {
 		return fmt.Sprintf("b Review imports (%d) · Esc clears selections", len(m.groups))
 	}
 	if len(m.selected) > 0 {
 		return fmt.Sprintf("Enter to scan %d selected", len(m.selected))
 	}
-	p := m.sources[m.pos]
 	if r, ok := m.results[p.Tool]; ok {
 		if r.err != nil {
 			return "Enter for details and retry"
@@ -147,26 +199,45 @@ func (m *Model) providerStatus() string {
 	if m.width < narrow && m.saved[p.Tool] > 0 {
 		return "n Notes · " + countLabel(m.saved[p.Tool], "private note")
 	}
-	return "Configuration files only · Memories sync separately"
+	return "Scan configuration files only"
 }
 
 func (m *Model) providerFooter() string {
-	action := "Scan"
 	p := m.sources[m.pos]
-	if _, ok := m.results[p.Tool]; ok && len(m.selected) == 0 {
-		action = "Open"
-	} else if p.NeedsProject && len(m.selected) == 0 {
-		action = "Project"
+	action := "Scan"
+	switch {
+	case p.Tool == manualSource:
+		action = "Choose file"
+	case p.Tool == topicKey:
+		action = m.topicSource(p.NeedsProject).action
+	case p.NeedsProject && len(m.selected) == 0:
+		action = projectAction
+	case len(m.selected) == 0:
+		if _, ok := m.results[p.Tool]; ok {
+			action = "Open"
+		}
 	}
-	if m.width < narrow {
-		return "Enter " + action + "  Space Pick  Esc"
+	footer := "Enter " + action
+	if p.Tool != manualSource && p.Tool != topicKey {
+		footer += "  Space Pick  f Markdown file  n Notes  s Scan"
 	}
-	return "Enter " + action + "  Space Select  p Project  r Refresh  Esc Back"
+	if m.prefs.Portable.ImportsClaudeTopics() || slices.Contains(m.prefs.Enabled(), claudeName) {
+		footer += "  m Claude Code topics"
+	}
+	if len(m.groups) > 0 {
+		footer += "  b Review imports"
+	} else {
+		footer += "  p Project  r Refresh"
+	}
+	if !m.pendingImports() && len(m.selected) == 0 {
+		footer += "  g Sharing"
+	}
+	return footer + "  Esc Back"
 }
 
 func (m *Model) providerDetails(lines []string, count int) []string {
 	p := m.sources[m.pos]
-	if p.NeedsProject || len(lines) >= count {
+	if p.NeedsProject || p.Tool == manualSource || p.Tool == topicKey || len(lines) >= count {
 		return lines
 	}
 	var features []string
@@ -210,6 +281,13 @@ func (m *Model) providerKey(key string) tea.Cmd {
 		return nil
 	}
 	tool := m.sources[m.pos].Tool
+	if tool == manualSource || tool == topicKey {
+		switch key {
+		case keySpace, " ", "s", "n":
+			m.status = "Use Enter to review this source"
+			return nil
+		}
+	}
 	switch key {
 	case "n":
 		return m.providerNotes(tool)
@@ -237,10 +315,20 @@ func (m *Model) providerKey(key string) tea.Cmd {
 }
 
 func (m *Model) openSource() tea.Cmd {
+	p := m.sources[m.pos]
+	switch p.Tool {
+	case manualSource:
+		if m.pendingImports() || len(m.selected) > 0 {
+			m.status = "Finish selected imports first"
+			return nil
+		}
+		return m.chooseFile(manualSource)
+	case topicKey:
+		return m.findTopics()
+	}
 	if len(m.selected) > 0 {
 		return m.scanSelected()
 	}
-	p := m.sources[m.pos]
 	if p.NeedsProject {
 		return m.providerKey("p")
 	}
@@ -312,7 +400,7 @@ func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
 		}
 		w := m.workspaceFor(p.Tool)
 		work = append(work, w)
-		fmt.Fprintf(&detail, "%s  ·  %s\n", p.Tool, scanRoot(w))
+		fmt.Fprintf(&detail, "%s  ·  %s\n", agentName(p.Tool), scanRoot(w))
 	}
 	detail.WriteString(
 		"\nCompare instructions, rules and skills with your Portable Library. " +
@@ -386,7 +474,11 @@ func (m *Model) openInventory(w cli.Workspace, r inventoryResult, src noteSource
 			}
 		}
 	}
-	m.sourcePos = slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == w.Tool })
+	tool := w.Tool
+	if src.topics {
+		tool = topicKey
+	}
+	m.sourcePos = max(0, slices.IndexFunc(m.sources, func(p discovery.Provider) bool { return p.Tool == tool }))
 	m.goTo(scan)
 	m.workspace, m.items, m.diagnostics, m.sourceNote = w, r.items, r.warnings, src
 	m.estimates = r.estimates
@@ -421,11 +513,11 @@ func overviewLines(sources []discovery.Provider, report cli.SyncReport) []string
 		lines = append(lines, ".cairn  ·  "+countLabel(report.Portable, "portable note"))
 	}
 	if len(sources) == 0 {
-		return append(lines, "No providers · i Connect")
+		return append(lines, "i Import a Markdown file")
 	}
 	for _, p := range sources {
 		if p.Tool == claudeName && report.ClaudeTopics > 0 {
-			lines = append(lines, "Claude  ·  "+countLabel(report.ClaudeTopics, "topic")+" across projects")
+			lines = append(lines, "Claude Code  ·  "+countLabel(report.ClaudeTopics, "topic")+" across projects")
 			continue
 		}
 		if !p.Installed && !p.Configured {
@@ -433,11 +525,11 @@ func overviewLines(sources []discovery.Provider, report cli.SyncReport) []string
 		}
 		switch p.Tool {
 		case claudeName:
-			lines = append(lines, "Claude  ·  Automatic project scan")
+			lines = append(lines, "Claude Code  ·  Project topics")
 		case codexName:
 			lines = append(lines, "Codex  ·  Generated memory stays private")
 		default:
-			manual = append(manual, p.Tool)
+			manual = append(manual, agentName(p.Tool))
 		}
 	}
 	if len(manual) > 0 {
@@ -446,5 +538,5 @@ func overviewLines(sources []discovery.Provider, report cli.SyncReport) []string
 	if len(lines) == 0 {
 		return []string{"Open Memories to add a note.", "Press i to check agent profiles."}
 	}
-	return append(lines, "i Providers  →  f Import reviewed Markdown")
+	return append(lines, "i Import files  →  Markdown file…")
 }

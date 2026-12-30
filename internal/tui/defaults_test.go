@@ -51,7 +51,7 @@ func TestPersonalDefaults(t *testing.T) {
 	s.show("[✓] Codex")
 	s.press(tea.KeyEnter)
 	s.complete(s.press('y'))
-	s.show("codex · Always run tests.")
+	s.show("Codex · Always run tests.")
 	s.press('x')
 	s.show("Wording for this project")
 	s.press(tea.KeyBackspace)
@@ -62,7 +62,7 @@ func TestPersonalDefaults(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.show("Always run tests locally.")
 	s.complete(s.press('y'))
-	s.show("codex · Exception")
+	s.show("Codex · Exception")
 	s.press('f')
 	s.show("Stop using this default here")
 	s.complete(s.press('y'))
@@ -89,7 +89,7 @@ func TestDefaultSkippedAfterProjectApprovals(t *testing.T) {
 		s.press(tea.KeyEnter)
 		s.complete(s.press('y'))
 	}
-	s.show("codex · Include details.")
+	s.show("Codex · Include details.")
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	for i := range 6 {
@@ -110,7 +110,7 @@ func TestDefaultSkippedAfterProjectApprovals(t *testing.T) {
 	}
 	s.complete(s.press('p'))
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
-	s.show("Skipped for codex")
+	s.show("Skipped for Codex")
 	s.press(tea.KeyEnter)
 	s.show("2 KiB limit")
 	s.press(tea.KeyEsc)
@@ -122,8 +122,8 @@ func TestDefaultSkippedAfterProjectApprovals(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.show("Other defaults still skipped for codex")
 	s.complete(s.press('y'))
-	s.show("codex · Exception · List the checks.")
-	s.show("Skipped for codex")
+	s.show("Codex · Exception · List the checks.")
+	s.show("Skipped for Codex")
 }
 
 func TestPausedDefaultCanBeRevoked(t *testing.T) {
@@ -155,7 +155,7 @@ func TestPausedDefaultCanBeRevoked(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.complete(s.press('p'))
-	s.show("codex (paused)")
+	s.show("Codex (paused)")
 	s.press('f')
 	s.complete(s.press('y'))
 	s.show("Off here")

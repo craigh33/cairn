@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -54,9 +55,6 @@ func (m *Model) toggleProvider() {
 	m.toggleChoice(tool)
 	if picker && tool == claudeName && !m.topicsSet {
 		m.importTopics = slices.Contains(m.choices, tool)
-		if !m.importTopics {
-			m.status = topicsOffHint
-		}
 	}
 }
 
@@ -72,7 +70,7 @@ func (m *Model) toggleChoice(name string) {
 
 func (m *Model) saveProviders() tea.Cmd {
 	if m.source == firstRun {
-		return m.initialSync(cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet))
+		return m.initialSync()
 	}
 	value := strings.Join(m.choices, ",")
 	if value == "" {
@@ -95,7 +93,7 @@ func (m *Model) saveProviders() tea.Cmd {
 	summary := fmt.Sprintf(
 		"Library\n%s\n\nProviders\n%s\n\nLocal database  ·  %s\n\n%s\n%s\n\nSave settings and prepare the library. Your agent files stay untouched.",
 		prefs.Config.Root,
-		value,
+		cmp.Or(agentNames(m.choices), "No providers"),
 		prefs.Config.Driver,
 		filepath.Join(prefs.Config.Root, config.PreferencesFile),
 		filepath.Join(prefs.PrivateDir, "profile.toml"),
@@ -164,7 +162,7 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 		newValue = "Reset to default"
 	}
 	if key == config.ProvidersKey && len(m.receivers) > 0 {
-		newValue += "\n\nMemory sync stays on for " + strings.Join(m.receivers, ", ") +
+		newValue += "\n\nMemory sync stays on for " + agentNames(m.receivers) +
 			". Use g on Overview to change who receives notes."
 	}
 	open := m.open
@@ -186,8 +184,7 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 				state, err := providerInventory(ctx, w, s, open)
 				return result{err: err, apply: func(ui *Model) {
 					ui.project, ui.repo, ui.prefs = w.Project, w.Repo, s
-					ui.goTo(providers)
-					ui.discoveryState = state
+					ui.openSources(state)
 				}}
 			}
 			return refreshed(ctx, "Settings saved", cli.SyncReport{})

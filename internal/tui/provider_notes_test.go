@@ -39,11 +39,11 @@ func TestOpenProviderNotes(t *testing.T) {
 		t.Fatal("provider detection exposed note text")
 	}
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
-	s.show("claude · Not scanned")
+	s.show("Claude Code · Not scanned")
 	s.show("n Notes")
 	s.complete(s.press('n'))
 	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	s.show("Memories · claude")
+	s.show("Memories · Claude Code")
 	s.show("Personal example")
 	for _, other := range []string{"Mentions claude", "Different scope"} {
 		if strings.Contains(s.model.View().Content, other) {
@@ -146,7 +146,7 @@ func TestProviderNotesKeepScopeAfterChanges(t *testing.T) {
 	s.complete(s.press('n'))
 	checkScope := func() {
 		t.Helper()
-		s.show("Memories · claude")
+		s.show("Memories · Claude Code")
 		for _, other := range []string{"Different scope", "Module team/onboarding"} {
 			if strings.Contains(s.model.View().Content, other) {
 				t.Errorf("provider filter included %q", other)

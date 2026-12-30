@@ -39,8 +39,10 @@ func (m *Model) chooseDestination() tea.Cmd {
 }
 
 func (m *Model) shareDestination() tea.Cmd {
-	tool := m.rows()[m.pos].label
-	if tool == vaultPage {
+	tool := portable
+	if m.page == guidance {
+		tool = m.prefs.Enabled()[m.pos]
+	} else if m.pos > 0 {
 		return m.previewVaultPublication()
 	}
 	w := m.workspaceFor(tool)
@@ -52,7 +54,7 @@ func (m *Model) shareDestination() tea.Cmd {
 		return m.previewShare(w)
 	}
 	w.Project = project
-	return m.repositoryDirectory(w, "Preview "+tool+" instructions", func(dest cli.Workspace) tea.Cmd {
+	return m.repositoryDirectory(w, "Preview "+agentName(tool)+" instructions", func(dest cli.Workspace) tea.Cmd {
 		m.page = m.back
 		return m.previewShare(dest)
 	})
@@ -110,9 +112,10 @@ func (m *Model) previewShare(w cli.Workspace) tea.Cmd {
 					ui.status = shareCurrent
 					return
 				}
-				title, status := "Write active guidance for "+w.Tool+"?", "Saved to "+w.Tool+" instructions"
+				name := agentName(w.Tool)
+				title, status := "Write active guidance for "+name+"?", "Saved to "+name+" instructions"
 				if len(export.Files()) == 0 {
-					title, status = "Confirm existing guidance for "+w.Tool+"?", "Existing guidance confirmed"
+					title, status = "Confirm existing guidance for "+name+"?", "Existing guidance confirmed"
 				}
 				ui.ask(title, export.Details(), func() tea.Cmd {
 					return ui.applyShare(status, export.Apply)
@@ -132,7 +135,7 @@ func (m *Model) confirmShare(w cli.Workspace, plan cli.Review, note models.Memor
 		return
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s · %s\n%s\n", scopeLabel(note.Scope), w.Tool, plan.Destination)
+	fmt.Fprintf(&b, "%s · %s\n%s\n", scopeLabel(note.Scope), agentName(w.Tool), plan.Destination)
 	b.WriteString("Your dotfiles can share this memory. Connected providers can receive it on startup.\n")
 	for _, file := range files {
 		appendChange(&b, plan, file)

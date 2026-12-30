@@ -20,6 +20,7 @@ func TestOpenAgents(t *testing.T) {
 	fixture(t, home, ".codex/config.toml", "")
 	fixture(t, home, ".codex/memories/MEMORY.md", "Generated note")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	for range 3 {
@@ -72,7 +73,10 @@ func TestAgentRows(t *testing.T) {
 	s, home := firstSession(t)
 	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Use local fixtures")
 	s.complete(s.model.Init())
-	s.complete(s.press('p'))
+	s.press('g')
+	s.press('p')
+	s.show("Import privately?")
+	s.complete(s.press('y'))
 	s.complete(s.model.Init())
 	s.show("g Sharing")
 	for range 3 {
@@ -84,11 +88,11 @@ func TestAgentRows(t *testing.T) {
 	}
 	s.show("› Manage sharing")
 	s.press(tea.KeyEnter)
-	s.show("[✓] Import Claude topics")
+	s.show("[✓] Import Claude Code topics")
 	s.press(tea.KeyDown)
 	s.press(' ')
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Sync to codex")
+	s.show("Sync to Codex")
 	s.show("1 eligible")
 	s.complete(s.press('y'))
 	s.complete(s.model.Init())
@@ -101,7 +105,7 @@ func TestAgentRows(t *testing.T) {
 	}
 	s.show("› Stop sharing")
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Stop delivery to codex")
+	s.show("Stop delivery to Codex")
 	s.show("Import Claude Code project topics.")
 	s.press(tea.KeyEnter)
 	s.show("› Stop sharing")
@@ -112,7 +116,7 @@ func TestAgentRows(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.press(tea.KeyRight)
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Startup delivery off · Claude topics import privately")
+	s.show("Startup delivery off · Claude Code topics import privately")
 	s.complete(s.model.Init())
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
@@ -128,6 +132,7 @@ func TestAgentMenu(t *testing.T) {
 	s, home := firstSession(t)
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	for range 3 {
@@ -140,7 +145,7 @@ func TestAgentMenu(t *testing.T) {
 		s.press(tea.KeyDown)
 	}
 	s.press(tea.KeyEnter)
-	s.show("› [✓] codex")
+	s.show("› [✓] To Codex")
 	s.complete(s.press(tea.KeyEsc))
 	s.show("› Change access")
 	s.press(tea.KeyDown)
@@ -179,9 +184,9 @@ func TestAgentMenuConnect(t *testing.T) {
 	}
 	s.show("› Connect Codex")
 	s.press(tea.KeyEnter)
-	s.show("[ ] claude")
-	s.show("› [✓] codex")
-	s.show("[ ] antigravity")
+	s.show("[ ] To Claude Code")
+	s.show("› [✓] To Codex")
+	s.show("[ ] To Antigravity")
 	s.complete(s.press(tea.KeyEsc))
 	s.show("› Connect Codex")
 	prefs, err := config.ReadSettings("")
@@ -198,6 +203,7 @@ func TestRefreshAgent(t *testing.T) {
 	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Local first")
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	for range 3 {
@@ -235,6 +241,7 @@ func TestRefreshAgentSharing(t *testing.T) {
 	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Local first")
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	for range 3 {
@@ -274,15 +281,15 @@ func TestRefreshAgentSharing(t *testing.T) {
 	}
 	s.show("› Manage sharing")
 	s.press(tea.KeyEnter)
-	s.show("[ ] codex")
-	s.show("[ ] Import Claude topics")
+	s.show("[ ] To Codex")
+	s.show("[ ] Import Claude Code topics")
 	s.show("Only projects garden")
 	for range slices.Index(config.Providers(), "cursor") {
 		s.press(tea.KeyDown)
 	}
 	s.press(' ')
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Sync to claude, cursor")
+	s.show("Sync to Claude Code, Cursor")
 	s.complete(s.press('y'))
 	if got := cli.SyncProviders(prefs); !slices.Equal(got, []string{"claude", "cursor"}) {
 		t.Fatal(got)
@@ -299,6 +306,7 @@ func checkOfflineCommand(t *testing.T, edited bool) {
 	s, home := firstSession(t)
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	for range 3 {

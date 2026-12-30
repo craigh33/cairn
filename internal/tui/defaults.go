@@ -55,7 +55,7 @@ func (m *Model) defaultRows() []row {
 		label := "Off here"
 		if len(item.Targets) > 0 {
 			if len(item.OverBudget) > 0 {
-				label = "Skipped for " + strings.Join(item.OverBudget, ", ")
+				label = "Skipped for " + agentNames(item.OverBudget)
 			} else {
 				label = recipientLabels(m.defaults.Setup, item.Targets)
 			}
@@ -80,7 +80,7 @@ func (m *Model) defaultKey(key string) tea.Cmd {
 	case keyEnter:
 		detail := "Personal default\n" + item.Text
 		if len(item.OverBudget) > 0 {
-			detail = "Skipped for " + strings.Join(item.OverBudget, ", ") +
+			detail = "Skipped for " + agentNames(item.OverBudget) +
 				" · 2 KiB limit. Press Esc then x to shorten this default here, or free space in Project preferences.\n\n" + detail
 		}
 		if len(item.Targets) > 0 {

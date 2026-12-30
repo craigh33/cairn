@@ -192,7 +192,9 @@ func (m *Model) editor(existing bool) tea.Cmd {
 			title = "Save memory for sync?"
 			detail = "Saving also copies eligible memories to .cairn."
 			if sharing.Recipients != "" {
-				detail += "\nConnected agents · " + sharing.Recipients + " · Filters apply"
+				detail += "\nConnected agents · " + agentNames(
+					strings.Split(sharing.Recipients, ", "),
+				) + " · Filters apply"
 			}
 			detail += "\n\n" + value
 		}
@@ -448,7 +450,7 @@ func (m *Model) matchesMemory(n models.Memory) bool {
 	}
 	d := m.delivery[n.ID]
 	return m.matches(strings.Join([]string{
-		n.Content, scopeLabel(n.Scope), n.Source.Tool, n.Extensions["native.path"], n.ID,
+		n.Content, scopeLabel(n.Scope), n.Source.Tool, agentName(n.Source.Tool), n.Extensions["native.path"], n.ID,
 		strings.Join(d.Active, " "), strings.Join(d.Ready, " "), strings.Join(d.Deferred, " "),
 	}, " "))
 }
@@ -603,13 +605,13 @@ func deliveryLabel(d cli.MemoryDelivery, detail bool) string {
 		deferred = " · last startup byte limit\nOpen Agents, choose the agent and review Startup context."
 	}
 	if len(d.Active) > 0 {
-		labels = append(labels, "Sent to "+strings.Join(d.Active, ", ")+sent)
+		labels = append(labels, "Sent to "+agentNames(d.Active)+sent)
 	}
 	if len(d.Ready) > 0 {
-		labels = append(labels, "Ready for "+strings.Join(d.Ready, ", ")+ready)
+		labels = append(labels, "Ready for "+agentNames(d.Ready)+ready)
 	}
 	if len(d.Deferred) > 0 {
-		labels = append(labels, "Deferred for "+strings.Join(d.Deferred, ", ")+deferred)
+		labels = append(labels, "Deferred for "+agentNames(d.Deferred)+deferred)
 	}
 	return strings.Join(labels, separator)
 }
@@ -696,7 +698,7 @@ func describeSources(
 ) {
 	for _, n := range sources {
 		d := delivery[n.ID]
-		fmt.Fprintf(b, "Source %s · revision %d\n", n.Source.Tool, n.Revision)
+		fmt.Fprintf(b, "Source %s · revision %d\n", agentName(n.Source.Tool), n.Revision)
 		if n.Expiry != nil {
 			fmt.Fprintln(b, expiryLabel(*n.Expiry)+" · "+d.Expiry.Reason)
 		}
@@ -712,7 +714,7 @@ func describeSources(
 			fmt.Fprintln(b, status)
 		}
 		for _, blocked := range d.Withheld {
-			fmt.Fprintf(b, "%s · Withheld · %s · %s\n", blocked.Tool, blocked.Reason, memoryAction(blocked))
+			fmt.Fprintf(b, "%s · Withheld · %s · %s\n", agentName(blocked.Tool), blocked.Reason, memoryAction(blocked))
 		}
 		fmt.Fprintf(b, "%s  %s\n", n.ID, n.Extensions["native.path"])
 	}

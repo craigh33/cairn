@@ -65,13 +65,13 @@ func (m *Model) preferenceRows() []row {
 		if len(r.Targets) > 0 {
 			status = recipientLabels(m.rules.Setup, r.Targets)
 		}
-		rows = append(rows, row{label: status + " · " + r.Text, hint: r.Source, index: i})
+		rows = append(rows, row{label: status + " · " + r.Text, hint: agentName(r.Source), index: i})
 	}
 	for _, group := range m.foundRules {
 		r := group.selected().Proposal()
-		hint := r.Source
+		hint := agentName(r.Source)
 		if len(group.sources) > 1 {
-			hint = fmt.Sprintf("%s · %d/%d", r.Source, group.index+1, len(group.sources))
+			hint = fmt.Sprintf("%s · %d/%d", agentName(r.Source), group.index+1, len(group.sources))
 		}
 		rows = append(rows, row{label: "Found · " + r.Text, hint: hint, index: len(rows)})
 	}
@@ -86,7 +86,7 @@ func (m *Model) replacementRows(start int) []row {
 		if (len(rule.Targets) > 0) == fromRule {
 			continue
 		}
-		hint := rule.Source
+		hint := agentName(rule.Source)
 		if !fromRule {
 			hint = recipientLabels(m.rules.Setup, rule.Targets)
 		}
@@ -102,12 +102,12 @@ func preferenceSource(rule service.Preference) string {
 		}
 		return source
 	}
-	source := from(rule.Source, rule.Memory)
+	source := from(agentName(rule.Source), rule.Memory)
 	if rule.Portable {
 		source += " · portable"
 	}
 	if rule.CorrectedBy != "" {
-		source += " · Corrected by " + from(rule.CorrectedBy, rule.Correction)
+		source += " · Corrected by " + from(agentName(rule.CorrectedBy), rule.Correction)
 		if rule.PortableCorrection {
 			source += " · portable"
 		}
@@ -133,7 +133,7 @@ func (m *Model) reviewReplacement() tea.Cmd {
 		m.rules.Revision,
 	)
 	return m.decidePreference(prior.ID, "replace", proposal.ID, confirmReplacement,
-		detail+"\n\n"+cli.DeliveryWarning(targets))
+		detail+"\n\n"+cli.DeliveryWarning(strings.Join(prior.Targets, ",")))
 }
 
 // A write can succeed even if reloading the list fails. Only a fresh review can restore the count.
@@ -205,7 +205,7 @@ func (m *Model) preferenceKey(key string) tea.Cmd {
 		}
 		m.show(
 			"Project preference",
-			detail+"\n\n"+actions+"\n1 Claude · 2 Codex · 3 Claude and Codex · 4 Antigravity\nPress Esc before choosing an action.",
+			detail+"\n\n"+actions+"\n1 Claude Code · 2 Codex · 3 Claude Code and Codex · 4 Antigravity\nPress Esc before choosing an action.",
 		)
 	case "1", "2", "3", "4", keySave:
 		target := map[string]string{"1": claudeName, "2": codexName, "3": "claude,codex", "4": antigravityName}[key]

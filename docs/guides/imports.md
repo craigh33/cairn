@@ -14,24 +14,26 @@ Save just the decision in a separate Markdown file outside generated memory dire
 
 **Try a single file without an agent.** In an [empty private library](README.md#open-the-terminal-app), save a new file named `ferry.md` in your home folder with the text “The last ferry leaves Birch Pier at six.” Use a new filename if that file already exists.
 
-1. Press **i** on Overview. With no providers selected, enter `~/ferry.md` and press **Enter**.
+1. Open **Local → Import files** or press **i** on Overview. Choose **Markdown file…** with the arrows and **Enter**. Type `~/ferry.md` and press **Enter**.
 2. Press **Enter** again to inspect the text. Return with **Esc**, select the row with **Space** and press **r** to review.
 
-![Save private memories? The review shows one new manual personal note from ferry.md and says the portable library stays unchanged.](../images/file-review.png)
+![Save private memories? The review shows one new personal note from the Markdown file ferry.md and says the portable library stays unchanged.](../images/file-review.png)
 
-Check the text and scope. **Cancel** is selected. Press **→** then **Enter** to save or **Esc** to revise. Look for **1 imported** and **Source manual · Private**. The original file stays in place. [Removing the local note](memories.md#retire-a-memory) leaves that file intact.
+Check the text and scope. **Cancel** is selected. Press **→** then **Enter** to save or **Esc** to revise. Look for **1 imported**. The saved note shows **Private** and its preview reads **Source Markdown file · revision 1**. The original file stays in place. [Removing the local note](memories.md#retire-a-memory) leaves that file intact.
 
 **For a single file from a named provider**, keep the original source without enabling a provider. For example, from the folder containing a reviewed Claude Code excerpt, run `cairn import --private --from claude --file decision.md --report`. Check the [sharing settings and report](#import-private-memories-from-a-script) before repeating without `--report` to save.
 
 **To keep a provider available in the app**, press **s** on Overview and open **providers**. With no providers enabled, **a** on Overview also opens the provider list. Press **Space** to select a source and **Enter** to review. Saving triggers a refresh. Enabling Claude can import eligible topics across projects if you have no explicit topic preference. Choose **Apply** only if you want that refresh, or **Esc** to go back. Reopen **Import files** after saving. Return to the provider list to deselect a source. Existing notes remain.
 
-1. Open **Local → Import files**. With no providers selected, enter a Markdown path directly. Cairn records the source as **manual**. Otherwise check the scope with **p** and highlight the source provider.
-2. On a provider row, press **f** to open the file prompt. Enter an absolute path or a path starting with `~/`, then press **Enter**. For Claude Code topics in a project, press **m** on the Claude row instead and confirm the directory.
+1. Open **Local → Import files**. Check the scope with **p**. Choose **Markdown file…** for a manual source. To keep an enabled agent as the source, highlight its configuration row and press **f**.
+2. Enter an absolute path or a path starting with `~/`, then press **Enter**. For individual project topics, choose **Claude Code topics…** instead or press **m**. Set a project if prompted, then return to the topics row to confirm the directory.
 3. Press **Enter** to inspect the path, status, scope and text. **Esc** returns to the list. Use **/** to filter by filename, provider, scope or action. Start with nothing selected.
 4. Select with **Space** and press **r** to review. Selections hidden by the filter still count. Cairn skips repeated text only when the scope and sharing restrictions match. Press **d** to include duplicates or toggle back.
 5. Press **y** to confirm or **Esc** to revise. Cairn highlights the first saved note in **Memories**. An unchanged or fully skipped selection writes nothing. With provider sync enabled, eligible imports also go to your dotfiles and selected providers.
 
-To see the saved notes for one provider, highlight it in **Import files** and press **n**. Editing, sharing or deleting a note keeps that provider and scope selected. Open **All memories** to include connected modules.
+If **Claude Code topics…** shows **Automatic**, Cairn already imports eligible topics on every refresh. Press **g** to review automatic imports and sharing. To select topics individually, press **m** to open the provider list and review adding Claude Code. Return with **Esc** to leave your settings unchanged.
+
+To see the saved notes for one provider, highlight it in **Import files** and press **n**. Editing, sharing or deleting a note keeps that provider and scope selected. Open **Search all sources** to include connected modules.
 
 Cairn hides suspected secrets and blocks invalid topics. Fix or redact the original and press **s** in the results to rescan. This clears the selection and filter. For an unreadable file, check permissions and [open the file prompt again](#review-a-file-or-select-specific-topics). Automatic refresh leaves manual excerpts alone.
 

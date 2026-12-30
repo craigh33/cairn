@@ -49,7 +49,7 @@ func (m *Model) customiseSync(tool string) tea.Cmd {
 	prefs := m.prefs
 	s := syncOptions{provider: tool, page: m.page, pos: m.pos, pending: !slices.Contains(m.receivers, tool)}
 	if s.pending && !slices.Contains(m.choices, tool) {
-		m.status = "Press Space to select " + tool + " first"
+		m.status = "Press Space to select " + agentName(tool) + " first"
 		return nil
 	}
 	draft, ok := m.filters[tool]
@@ -68,7 +68,7 @@ func (m *Model) customiseSync(tool string) tea.Cmd {
 			if s.page == agentPage && ui.agentMenu()[s.pos].label == agentCommand {
 				ui.pos = slices.IndexFunc(s.rows(), func(r row) bool { return r.label == agentCommand })
 			}
-			ui.status = tool + " · Changes include future matches"
+			ui.status = agentName(tool) + " · Changes include future matches"
 			if s.pending {
 				ui.status = "Esc to return · Review before connecting"
 			}
@@ -246,7 +246,7 @@ func (s *syncOptions) populate(items map[string]cli.ModuleMemory, skills []cli.M
 	case sourceSelector:
 		for _, n := range items {
 			if tool := cmp.Or(n.Module, n.Note.Source.Tool); tool != "" {
-				s.labels[tool] = tool
+				s.labels[tool] = agentName(tool)
 			}
 		}
 	default:
@@ -344,7 +344,7 @@ func (m *Model) reviewFilters(s syncOptions) tea.Cmd {
 				text += "\nFuture matches are included. Exclusions take priority."
 			}
 			text += "\nRunning sessions can retain notes."
-			ui.ask(filterReview+s.provider+"?", text, func() tea.Cmd {
+			ui.ask(filterReview+agentName(s.provider)+"?", text, func() tea.Cmd {
 				return ui.run("Updating filters", true, func(ctx context.Context) result {
 					err := s.prior.Apply(ctx, prefs, open, s.filter)
 					return result{err: err, apply: func(next *Model) {
@@ -352,7 +352,7 @@ func (m *Model) reviewFilters(s syncOptions) tea.Cmd {
 						next.selection = s
 						next.savedFilters[s.provider] = s.filter
 						next.goTo(customise)
-						next.status = "Saved · " + s.provider
+						next.status = "Saved · " + agentName(s.provider)
 					}}
 				})
 			})
@@ -412,7 +412,7 @@ func (m *Model) reviewCommand(s syncOptions, action string) tea.Cmd {
 					return result{err: err, apply: func(next *Model) {
 						next.selection.enabled, next.selection.write = true, write
 						next.goTo(customise)
-						next.status = "Command configured · " + s.provider
+						next.status = "Command configured · " + agentName(s.provider)
 					}}
 				})
 			})

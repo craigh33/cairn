@@ -56,9 +56,12 @@ func (m *Model) scanTitle() string {
 	} else if m.width < narrow {
 		label = "Files"
 	}
-	title := m.workspace.Tool + " · " + label
+	title := agentName(m.workspace.Tool) + " · " + label
 	if m.query != "" {
 		return title + " / " + m.query
+	}
+	if m.workspace.Tool == manualSource {
+		return title
 	}
 	return title + fmt.Sprintf(" (%d)", len(m.items))
 }

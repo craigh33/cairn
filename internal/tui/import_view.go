@@ -94,7 +94,7 @@ func (m *Model) scanActions(rows []row) []row {
 			label: "Scan details",
 			hint:  summary,
 			open: func() tea.Cmd {
-				m.show("Scan details · "+m.workspace.Tool, m.diagnostics)
+				m.show("Scan details · "+agentName(m.workspace.Tool), m.diagnostics)
 				return nil
 			},
 		})
@@ -129,7 +129,7 @@ func (m *Model) noteReviewDetail(plan cli.GroupReview, items []models.Artifact) 
 	fmt.Fprintf(
 		&detail,
 		"%s · %s · Private Memories\n%d new · %d unchanged · %d skipped\n",
-		m.workspace.Tool,
+		agentName(m.workspace.Tool),
 		m.scopeName(),
 		plan.New, plan.Unchanged, plan.Skipped,
 	)
@@ -141,8 +141,8 @@ func (m *Model) noteReviewDetail(plan cli.GroupReview, items []models.Artifact) 
 	if hidden := m.hiddenSelections(); hidden > 0 {
 		fmt.Fprintf(&detail, "%d selected outside the filter. Review all selected notes below.\n", hidden)
 	}
-	if plan.SyncNotice != "" {
-		fmt.Fprintln(&detail, plan.SyncNotice)
+	if notice := plan.SyncNoticeWithNames(agentNames); notice != "" {
+		fmt.Fprintln(&detail, notice)
 	} else {
 		detail.WriteString("Notes stay inactive. The Portable Library stays unchanged.\n")
 	}

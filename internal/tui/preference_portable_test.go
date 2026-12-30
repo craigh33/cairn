@@ -53,7 +53,7 @@ func TestPortablePreferences(t *testing.T) {
 	s.complete(s.press('y'))
 	s.show("Review · always run tests")
 	s.press(tea.KeyEnter)
-	s.show("codex · portable")
+	s.show("Codex · portable")
 	s.press(tea.KeyEsc)
 	s.complete(s.press('o'))
 	s.press('d')

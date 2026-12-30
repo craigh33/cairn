@@ -16,8 +16,6 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 )
 
-const compactPickerWidth = 54
-
 const helpText = `↑ ↓ or j k   Move
 Enter        Open the selected row
 Space        Check or uncheck
@@ -30,7 +28,7 @@ Modules
 Local holds your own memories, skills and configuration. Only memories marked as copied are in your dotfiles. An external source can supply several modules.
 
 Across modules
-All memories searches personal and project notes. Agents shows access, exclusions and origin. Sync now refreshes approved sources. Import files scans configuration separately.
+Search all sources includes personal and project notes. Agents shows access, exclusions and origin. Sync now refreshes approved sources. Import files scans configuration separately.
 
 Optional shortcuts on Overview
 / Search memories   i Import files
@@ -92,7 +90,7 @@ func (m *Model) rows() []row {
 		moduleRules,
 		moduleOptions:
 		return m.moduleRows()
-	case home,
+	case welcome, home,
 		advanced,
 		projectConnections,
 		projectRecognition,
@@ -152,7 +150,7 @@ func (m *Model) libraryRows() []row {
 	var rows []row
 	for i, item := range m.items {
 		label := fmt.Sprintf("%s%s  %s", mark(m.selected[item.ID]), item.Kind, artifactLabel(item))
-		hint := item.Source.Tool + " " + item.Activation
+		hint := agentName(item.Source.Tool) + " " + item.Activation
 		if item.Kind == "note" {
 			label = "Inactive " + label
 		}
@@ -256,7 +254,16 @@ func (m *Model) detailLines() []string {
 	if m.page == confirm && m.prompt == reviewSetup && (m.width < narrow || m.bodyHeight() < 10) {
 		body = m.setupWarning() + body
 	}
-	summaries := []string{confirmReplacement, reviewSetup, autoSync, changeSync, stopSync, localSync, connectModules}
+	summaries := []string{
+		privateReview,
+		confirmReplacement,
+		reviewSetup,
+		autoSync,
+		changeSync,
+		stopSync,
+		localSync,
+		connectModules,
+	}
 	prose := slices.Contains(summaries, m.prompt) || strings.HasPrefix(m.prompt, filterReview)
 	if m.illustrated() || (m.page == confirm && prose) {
 		body = ansi.Wrap(body, m.bodyWidth(), "")
@@ -329,7 +336,7 @@ func (m *Model) listView(p palette) string {
 		lines = append(
 			lines,
 			"All projects · Current and future notes",
-			"p Import privately · No agent receives notes",
+			"p Review private import · No agent receives notes",
 		)
 	}
 	return strings.Join(lines, "\n")
@@ -474,10 +481,11 @@ func (m *Model) contextFooter() string {
 		return "Space Pick  s Skills only  r Review  n Details  Enter View  Esc Skip"
 	}
 	if m.page == choose && m.source == firstRun {
-		if len(m.choices) == 0 {
-			return "Space Toggle  Enter Continue  Esc Quit"
+		footer := "Enter Review  Space Pick"
+		if m.pos < len(config.Providers()) {
+			footer += "  c Customise"
 		}
-		return "Space Pick  c Customise  Enter Review  p Import privately  Esc Quit"
+		return footer + "  p Import privately  Esc Back"
 	}
 
 	if m.page == providers {
@@ -567,6 +575,8 @@ func (m *Model) footer() string {
 		return footer
 	}
 	switch m.page {
+	case welcome:
+		return "Enter Choose  p Import privately  g Review sharing  Esc Quit"
 	case share:
 		return m.shareFooter()
 	case unavailable:
@@ -627,6 +637,8 @@ func (m *Model) title() string {
 		return m.revisions.Revisions[m.revisionIndex].Summary()
 	case agentsPage, agentPage, agentItems, comparePage, compareItems, comparePick:
 		return m.agentTitle()
+	case healthPage:
+		return healthPage + " · " + m.prefs.Config.Driver
 	case healthItems:
 		return m.health.category + " · " + healthPage
 	case handoffPage, handoffDraft:
@@ -642,9 +654,9 @@ func (m *Model) title() string {
 		moduleOptions:
 		return m.moduleTitle()
 	case filterPicker:
-		return m.selection.groups()[m.selection.group].label + " · " + m.selection.provider
+		return m.selection.groups()[m.selection.group].label + " · " + agentName(m.selection.provider)
 	case customise:
-		return customise + " · " + m.selection.provider
+		return customise + " · " + agentName(m.selection.provider)
 	case home:
 		if m.pending.Count > 0 {
 			return home + " · v " + countLabel(m.pending.Count, "suggestion")
@@ -657,9 +669,11 @@ func (m *Model) title() string {
 		}
 	case share:
 		return "Save a portable memory"
+	case providerSync:
+		return providerSync + " · " + countLabel(len(m.choices), "recipient")
 	case choose:
 		if m.source == firstRun {
-			return firstRun
+			return firstRun + " · " + countLabel(len(m.choices), "recipient")
 		}
 	case confirm, inspect, entry, edit:
 		return m.prompt
@@ -699,7 +713,7 @@ func (m *Model) pageStatus() string {
 			if len(group.sources) > 1 {
 				return fmt.Sprintf(
 					"Unsaved · %s · Source %d/%d",
-					group.selected().Proposal().Source,
+					agentName(group.selected().Proposal().Source),
 					group.index+1,
 					len(group.sources),
 				)
@@ -727,9 +741,7 @@ func (m *Model) pageStatus() string {
 		return "Editing or removing a default affects all projects"
 	case settings:
 		return "Portable → settings.toml    Local → profile.toml"
-	case home:
-		return "Storage  ·  " + m.prefs.Config.Driver
-	case choose:
+	case welcome, providerSync, choose:
 		return m.choiceStatus()
 	}
 	return ""
@@ -745,13 +757,13 @@ func (m *Model) header(p palette) string {
 	switch m.page {
 	case projectRecognition:
 		scope = m.binding.Project
-	case home, agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems,
+	case welcome, home, agentsPage, agentPage, agentItems, comparePage, comparePick, compareItems,
 		healthPage, healthItems, healthReview,
 		modulesPage, moduleSkills, moduleRules, excludedPage, providerSync:
 		scope = allProjects
 	case choose, confirm:
 		if m.page == choose && m.source == firstRun || m.page == confirm &&
-			(m.askFrom == providerSync || m.askFrom == choose && m.source == firstRun) {
+			(m.askFrom == welcome || m.askFrom == providerSync || m.askFrom == choose && m.source == firstRun) {
 			scope = allProjects
 		}
 	case notes:
@@ -827,9 +839,9 @@ func (m *Model) View() tea.View {
 			projectRecognition,
 			handoffPage, handoffDraft,
 			cataloguePage, pinnedSourcesPage,
-			choose:
+			providers, providerSync, choose:
 			if n := len(m.rows()); n > m.rowsPerPage() {
-				progress = fmt.Sprintf("%d of %d · ↑↓ Scroll", m.pos+1, n)
+				progress = m.listPosition(n)
 			}
 		}
 	}
@@ -849,16 +861,7 @@ func (m *Model) View() tea.View {
 	} else {
 		status = p.alert.Render(clean(m.importStatus(status)))
 	}
-	var choices string
-	if m.page == notes {
-		choices = p.quiet.Render(clean(m.memoryPreview()))
-	}
-	if m.page == confirm {
-		labels := m.confirmChoices()
-		labels[m.confirmPos] = p.focus.Render("› " + labels[m.confirmPos])
-		choices = strings.Join(labels, "   ")
-	}
-	lines = append(lines, choices, status, rule, footer)
+	lines = append(lines, m.choiceLine(p), status, rule, footer)
 	for i, line := range lines {
 		lines[i] = "  " + ansi.Truncate(line, width, "…")
 	}
@@ -866,20 +869,55 @@ func (m *Model) View() tea.View {
 	return screen
 }
 
-func (m *Model) choiceStatus() string {
-	switch {
-	case m.source == firstRun && len(m.choices) == 0 && m.importTopics:
-		return "Private import · No recipients"
-	case len(m.choices) == 0:
-		return "No providers · Library only"
-	case m.source == firstRun:
-		if m.width < compactPickerWidth {
-			return "c Filters  p Private  Esc Quit"
-		}
-		return "All projects by default · g Sync setup on Overview"
-	default:
-		return "Order  ·  " + strings.Join(m.choices, ", ")
+func (m *Model) choiceLine(p palette) string {
+	if m.page == notes {
+		return p.quiet.Render(clean(m.memoryPreview()))
 	}
+	if m.page == providerSync || m.page == choose && m.source == firstRun {
+		return p.accent.Render(topicSummary(m.importTopics))
+	}
+	if m.page == confirm {
+		labels := m.confirmChoices()
+		labels[m.confirmPos] = p.focus.Render("› " + labels[m.confirmPos])
+		return strings.Join(labels, "   ")
+	}
+	return ""
+}
+
+func (m *Model) listPosition(total int) string {
+	if m.page == providerSync || m.page == choose && m.source == firstRun {
+		count := m.rowsPerPage()
+		start := max(0, m.pos-count+1)
+		var hidden []string
+		for i, tool := range config.Providers() {
+			if (i < start || i >= start+count) && slices.Contains(m.choices, tool) {
+				hidden = append(hidden, tool)
+			}
+		}
+		if len(hidden) > 0 {
+			return fmt.Sprintf("%d/%d · Also to %s", m.pos+1, total, agentNames(hidden))
+		}
+	}
+	return fmt.Sprintf("%d of %d · ↑↓ Scroll", m.pos+1, total)
+}
+
+func (m *Model) choiceStatus() string {
+	if m.page == welcome {
+		if m.width < narrow {
+			return m.welcomeRows()[m.pos].hint
+		}
+		return "Use ↑↓ to choose how to start"
+	}
+	if m.page == providerSync || m.source == firstRun {
+		if len(m.choices) == 0 {
+			return "No agents receive notes"
+		}
+		return "Startup access · All projects"
+	}
+	if len(m.choices) == 0 {
+		return "No providers · Library only"
+	}
+	return "Order  ·  " + agentNames(m.choices)
 }
 
 func (m *Model) providerRows() []row {
@@ -899,9 +937,9 @@ func (m *Model) providerRows() []row {
 		list = config.Providers()
 	}
 	for i, name := range list {
-		label := name
+		label := agentName(name)
 		if m.page == choose || m.page == destinations {
-			label = mark(slices.Contains(m.choices, name)) + name
+			label = mark(slices.Contains(m.choices, name)) + label
 		}
 		hint := map[string]string{kiroName: "v3", "antigravity": "CLI", cursorName: "Project · preview only"}[name]
 		if m.page == share || m.page == guidance {
@@ -942,6 +980,8 @@ func (m *Model) emptyList() string {
 
 func (m *Model) smallFooter() string {
 	switch m.page {
+	case welcome:
+		return "Enter Choose  Esc Quit"
 	case customise:
 		return "Enter Pick  e Type  Esc Back"
 	case recipients, defaultAgents:
@@ -963,13 +1003,7 @@ func (m *Model) smallFooter() string {
 		return "Space Pick  r Review  / Filter"
 	case choose:
 		if m.source == firstRun {
-			if len(m.choices) == 0 {
-				return "Space Pick  Enter Start  Esc Quit"
-			}
-			if m.width < compactPickerWidth {
-				return "Space  c Filter  Enter Review"
-			}
-			return "Space Pick  c Customise  Enter Review  p Private  Esc"
+			return m.contextFooter()
 		}
 		return "Space Pick  Enter Review  Esc"
 	case settings:

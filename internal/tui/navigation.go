@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/craigh33/cairn/internal/cli"
 )
@@ -135,6 +136,8 @@ func (m *Model) toolsRows() []row {
 
 func (m *Model) overviewRows() []row {
 	switch m.page {
+	case welcome:
+		return m.welcomeRows()
 	case teamPage, teamItems, teamReview:
 		return m.teamRows()
 	case healthPage, healthItems, healthReview:
@@ -160,12 +163,7 @@ func (m *Model) overviewRows() []row {
 		switch {
 		case item.Writable:
 			label = "Local"
-			if offline {
-				hint = fmt.Sprintf("Database offline · %d in .cairn", item.Portable)
-			}
-			if m.moduleProblem != "" {
-				hint = "Module data unavailable"
-			}
+			hint = m.localHint(item, offline, hint)
 		case offline:
 			hint = alias + " · " + item.Status + " · Offline"
 		case item.Status != "enabled":
@@ -188,7 +186,7 @@ func (m *Model) overviewRows() []row {
 		row{label: "Add source", hint: "Git repository or folder", open: m.addSource},
 		row{
 			section: "Across modules",
-			label:   "All memories",
+			label:   "Search all sources",
 			hint:    count,
 			open:    func() tea.Cmd { return m.searchNotes("") },
 		},
@@ -222,6 +220,22 @@ func (m *Model) overviewRows() []row {
 		})
 	}
 	return rows
+}
+
+func (m *Model) localHint(item cli.ModuleInfo, offline bool, count string) string {
+	const subtitle = "Your notes and skills"
+	switch {
+	case m.moduleProblem != "":
+		return "Module data unavailable"
+	case offline:
+		return fmt.Sprintf("Database offline · %d in .cairn", item.Portable)
+	case m.width < narrow:
+		return subtitle
+	case m.bodyWidth() < ansi.StringWidth("› Local   "+subtitle+" · "+count):
+		return "Your library · " + count
+	default:
+		return subtitle + " · " + count
+	}
 }
 
 func (m *Model) attentionRows(repair string) []row {

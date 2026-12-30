@@ -90,7 +90,7 @@ func (m *Model) transfer() tea.Cmd {
 
 func (m *Model) stage() tea.Cmd {
 	w := m.workspaceFor(m.prefs.Enabled()[m.pos])
-	return m.input("Stage for "+w.Tool+" in a separate directory", "", func(path string) tea.Cmd {
+	return m.input("Stage for "+agentName(w.Tool)+" in a separate directory", "", func(path string) tea.Cmd {
 		abs, err := filepath.Abs(path)
 		if err != nil || strings.TrimSpace(path) == "" {
 			m.status = "Choose a staging directory"
@@ -190,7 +190,7 @@ func (m *Model) inspectRow() {
 	fmt.Fprintf(
 		&b,
 		"%s · %s · %s\n%s\n%s",
-		item.Source.Tool,
+		agentName(item.Source.Tool),
 		item.Kind,
 		item.Activation,
 		artifactLabel(item),

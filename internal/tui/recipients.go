@@ -26,6 +26,7 @@ func recipientLabels(setup cli.ProjectSetup, targets []string) string {
 	labels := slices.Clone(targets)
 	for i, tool := range targets {
 		agent := recipient(setup, tool)
+		labels[i] = agentName(tool)
 		switch {
 		case !agent.Startup:
 			labels[i] += " (paused)"
@@ -55,7 +56,7 @@ func (m *Model) approveRecipients(id, target, detail string) tea.Cmd {
 		}
 	}
 	warning := "This replaces the recipient list. " + cli.DeliveryWarning(target)
-	return m.decidePreference(id, "approve", target, "Send to "+target+" on startup?",
+	return m.decidePreference(id, "approve", target, "Send to "+agentNames(targets)+" on startup?",
 		hookWarning(m.rules.Setup, targets)+detail+"\n\n"+warning)
 }
 

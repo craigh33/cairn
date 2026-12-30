@@ -17,6 +17,7 @@ func TestPreviewStartup(t *testing.T) {
 	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Plant two trees")
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	for range 3 {
