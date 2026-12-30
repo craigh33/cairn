@@ -32,7 +32,7 @@ func (m *Model) findTopics() tea.Cmd {
 			return nil
 		}
 		if m.pendingImports() || len(m.selected) > 0 {
-			m.status = "Finish selected imports first"
+			m.status = finishImports
 			return nil
 		}
 		m.providerPicker(settings)

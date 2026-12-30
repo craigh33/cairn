@@ -17,6 +17,8 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+const finishImports = "Finish selected imports first"
+
 const claudeName = "claude"
 const manualSource = "manual"
 const codexName = "codex"
@@ -178,7 +180,7 @@ func (m *Model) providerStatus() string {
 	switch p.Tool {
 	case manualSource:
 		if m.pendingImports() || len(m.selected) > 0 {
-			return "Finish selected imports first"
+			return finishImports
 		}
 		return "One file · No automatic rereads"
 	case topicKey:
@@ -340,7 +342,7 @@ func (m *Model) openSource() tea.Cmd {
 	switch p.Tool {
 	case manualSource:
 		if m.pendingImports() || len(m.selected) > 0 {
-			m.status = "Finish selected imports first"
+			m.status = finishImports
 			return nil
 		}
 		return m.chooseFile(manualSource)
