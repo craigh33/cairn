@@ -84,7 +84,7 @@ Review the paths and activation policy. Repeat with `apply` in place of `diff`. 
 
 | Destination | Target flags | Supported output |
 | --- | --- | --- |
-| Antigravity | `--to antigravity --client app` or `--client cli` | Original client and default locations. Manual rules require App. A [same-name workflow](../providers/antigravity.md#workflow-collisions) in the destination scope or an applicable ancestor blocks skill staging. |
+| Antigravity | `--to antigravity --client app` or `--client cli` | Original client and default locations. Manual rules require App. A [same-name workflow](../providers/antigravity.md#workflow-collisions) blocks skill staging up to the nearest Git root, even when `--output` points inside the checkout. |
 | Claude Code | `--to claude` | Guidance, native path rules and compatible skills |
 | Codex | `--to codex` | Guidance and compatible skills |
 | Cursor | `--to cursor` | Project MDC rules and skills in `diff` only |

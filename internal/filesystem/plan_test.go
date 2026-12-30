@@ -11,6 +11,34 @@ import (
 	"github.com/craigh33/cairn/pkg/models"
 )
 
+func TestHasRegularFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	plan := filesystem.NewPlan(dir)
+	if found, err := plan.HasRegularFile("review.md"); found || err != nil {
+		t.Fatal(found, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "review.md"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := plan.HasRegularFile("review.md"); !found || err != nil {
+		t.Fatal(found, err)
+	}
+	for _, name := range []string{"../review.md", ".git/review.md"} {
+		if _, err := plan.HasRegularFile(name); err == nil {
+			t.Error("accepted unsafe path", name)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink("review.md", filepath.Join(dir, "alias.md")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plan.HasRegularFile("alias.md"); err == nil {
+			t.Error("accepted a linked workflow")
+		}
+	}
+}
+
 func TestRequireDistinctFiles(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

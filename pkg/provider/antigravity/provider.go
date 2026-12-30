@@ -251,7 +251,7 @@ func workflowCollision(
 					return false, err
 				}
 				name := path.Join(level.Directory, base, dir, command+".md")
-				_, exists, err := plan.Read(name)
+				exists, err := plan.HasRegularFile(name)
 				if err != nil || exists {
 					return exists, err
 				}

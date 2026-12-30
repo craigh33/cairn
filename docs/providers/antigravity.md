@@ -73,6 +73,8 @@ Google’s [learn command](https://antigravity.google/docs/commands/learn/) prop
 
 The [migration guide](https://antigravity.google/docs/migration/workflows-to-skills/) says a skill wins over a same-name legacy workflow. Cairn checks for collisions from the selected workspace up to its nearest repository root. For example, a scan of `services/api` warns if its `review` skill would hide `.agents/workflows/review.md` at the root. Cairn skips staging that skill into a matching checkout. Choose a distinct name or leave the workflow in place.
 
+If you pass `--output ./checkout/services/api` directly, both `diff` and `apply` check for matching workflow paths up to the nearest Git root, including a worktree. This check uses file metadata only. Manifest reads and all writes stay inside the staging folder. A nested repository starts a separate search.
+
 Staging a skill at the repository root cannot detect workflows in child directories. Scan each nested workspace you use before installing a root skill. A scan of `services/api` can warn about its own workflow colliding with that root skill. Outside a repository only the selected folder applies. Check `~/.gemini/config/global_workflows/` and `~/.gemini/config/workflows/` separately in a personal scan.
 
 Google documents `/migrate-workflows` for the App from 2.12.0, excluding the CLI and IDE. [Dynamic Workflows](https://antigravity.google/docs/dynamic-workflows/) are executable orchestration scripts and fall outside this transfer.

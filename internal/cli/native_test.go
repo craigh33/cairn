@@ -133,6 +133,40 @@ func TestAntigravitySkill(t *testing.T) {
 	transfer(t, 1, args...)
 }
 
+func TestAntigravityNestedOutput(t *testing.T) {
+	t.Parallel()
+	for _, client := range []string{"app", "cli"} {
+		t.Run(client, func(t *testing.T) {
+			t.Parallel()
+			repo, root, dest := t.TempDir(), t.TempDir(), t.TempDir()
+			const file = ".agents/skills/review-map/SKILL.md"
+			fixture(t, repo, "antigravity/review-map.md", file)
+			fixture(t, repo, "antigravity/legend.md", ".agents/skills/review-map/legend.md")
+			id := importOne(t, repo, root, "antigravity", client)
+			write(t, dest, ".git/HEAD", "ref: refs/heads/main")
+			write(t, dest, ".agents/workflows/review-map.md", "existing")
+			output := filepath.Join(dest, "services", "api")
+			if err := os.MkdirAll(output, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"--root", root, "--to", "antigravity", "--client", client,
+				"--output", output, "--project", "demo", id}
+			transfer(t, 1, append([]string{"diff"}, args...)...)
+			transfer(t, 1, append([]string{"apply"}, args...)...)
+			if files, err := os.ReadDir(output); err != nil || len(files) != 0 {
+				t.Fatal("wrote a skill over a parent workflow", files, err)
+			}
+
+			// A nested checkout starts its own workflow search.
+			write(t, output, ".git", "gitdir: ../worktree")
+			transfer(t, 0, append([]string{"apply"}, args...)...)
+			if _, err := os.Stat(filepath.Join(output, file)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestUnexpectedBundleChanges(t *testing.T) {
 	t.Parallel()
 	repo, root, dest := t.TempDir(), t.TempDir(), t.TempDir()

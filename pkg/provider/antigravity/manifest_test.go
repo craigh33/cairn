@@ -219,6 +219,28 @@ func TestWorkflowCollision(t *testing.T) {
 	}
 }
 
+func TestNestedOutputWorkflow(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	put(t, dir, "services/api/.agents/skills/review/SKILL.md", "---\ndescription: Review\n---\nCheck.")
+	p, err := antigravity.New(filepath.Join(dir, "services", "api"), "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := p.Skills(t.Context(), models.Scope{Project: "demo"})
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	put(t, dir, "services/.agent/workflows/review.md", "parent")
+	if _, err := p.RenderSkill(t.Context(), items[0]); err != nil {
+		t.Fatal("outside a repository only the workspace applies", err)
+	}
+	put(t, dir, ".git", "worktree")
+	if _, err := p.RenderSkill(t.Context(), items[0]); err == nil || !strings.Contains(err.Error(), "workflow") {
+		t.Fatal("missed a workflow between the output and worktree root", err)
+	}
+}
+
 func TestWorkflowInspectionErrors(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
