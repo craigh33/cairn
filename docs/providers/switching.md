@@ -4,16 +4,16 @@
 
 For [automatic memory sync](README.md#automatic-memory-sync), press **g** on Overview. Each person can connect their own agents to a trusted `.cairn` library. The user hook returns synced personal notes and notes from every project, even outside a checkout. For on-demand search, skills, handoffs or preferences in a checkout, press **w** for **Switch agent**.
 
-[Connect several agents](../usage.md#set-up-several-agents) in one review or choose the agent you want to use next. [Switch agent](../usage.md#switch-agents) previews compatible skills and can give the receiving agent access to project decisions. You can use an imported note without installing the source agent. For example, [import a Cursor decision and look it up in Antigravity](../usage.md#try-a-cursor-decision-in-antigravity).
+[Connect several agents](../guides/projects.md#set-up-several-agents) in one review or choose the agent you want to use next. [Switch agent](../guides/projects.md#switch-agents) previews compatible skills and can give the receiving agent access to project decisions. You can use an imported note without installing the source agent. For example, [import a Cursor decision and look it up in Antigravity](../guides/projects.md#try-a-cursor-decision-in-antigravity).
 
 | Next agent | Ask about a decision | Optional project startup file |
 | --- | --- | --- |
 | [Antigravity](antigravity.md#project-memory-and-hooks) | `/cairn What did we decide about migrations?` | `.agents/hooks.json` |
 | [Claude Code](claude.md#optional-project-startup) | `/cairn What did we decide about migrations?` | `.claude/settings.local.json` |
 | [Codex](codex.md#optional-project-startup) | `$cairn What did we decide about migrations?` | `.codex/hooks.json` |
-| [Cursor](cursor.md) or [Kiro](kiro.md) | Search in Cairn with **/**. [Share a reviewed copy](../usage.md#share-a-memory) if the decision should become active guidance. | No Switch agent installer |
+| [Cursor](cursor.md) or [Kiro](kiro.md) | Search in Cairn with **/**. [Share a reviewed copy](../guides/configuration.md#share-a-memory) if the decision should become active guidance. | No Switch agent installer |
 
-For the three supported destinations, press **m** in Switch agent for memory access. Review [what the grant covers](../usage.md#project-memory-access) before applying. Run `cairn agent disconnect` in that checkout to revoke project access and hook approvals. The files and private notes remain. To stop user hooks from returning notes, separately clear the **g** selection or run `cairn sync --to none --apply`.
+For the three supported destinations, press **m** in Switch agent for memory access. Review [what the grant covers](../guides/projects.md#project-memory-access) before applying. Run `cairn agent disconnect` in that checkout to revoke project access and hook approvals. The files and private notes remain. To stop user hooks from returning notes, separately clear the **g** selection or run `cairn sync --to none --apply`.
 
 Approval depends on the checkout’s filesystem ID, project, library location and configured database. Editing files or switching branches in place keeps approval. Use absolute paths so an agent working in a subdirectory finds the same library and database. Check `cairn agent status` after replacing a checkout. Disconnect before reusing a directory or database location, since its identity can stay the same.
 
@@ -21,9 +21,9 @@ Approval depends on the checkout’s filesystem ID, project, library location an
 
 | Item | What carries across |
 | --- | --- |
-| Existing memories | [Import a reviewed excerpt](../usage.md#bring-in-existing-memories) from any supported agent. Launch or sync also imports supported topics from enabled Claude Code projects. A custom memory directory may need an explicit project selection. |
-| New decisions | The Cairn skill can save, search and correct private project notes. With automatic sync off, [share individual copies](../usage.md#share-a-memory) to `.cairn`. On another machine, [approve the restored project](../usage.md#restore-on-another-machine) for skill access. |
-| Project preferences | [Approve the rule and its recipients](../usage.md#project-preferences) for the next session. [Restore a portable copy](../usage.md#take-a-preference-to-another-machine) as a private suggestion on another machine. |
+| Existing memories | [Import a reviewed excerpt](../guides/imports.md#bring-in-existing-memories) from any supported agent. Launch or sync also imports supported topics from enabled Claude Code projects. A custom memory directory may need an explicit project selection. |
+| New decisions | The Cairn skill can save, search and correct private project notes. With automatic sync off, [share individual copies](../guides/configuration.md#share-a-memory) to `.cairn`. On another machine, [approve the restored project](../guides/restore.md#restore-on-another-machine) for skill access. |
+| Project preferences | [Approve the rule and its recipients](../guides/preferences.md#project-preferences) for the next session. [Restore a portable copy](../guides/preferences.md#take-a-preference-to-another-machine) as a private suggestion on another machine. |
 | Project skills | Cairn keeps the original bundle in the portable library and translates compatible skills between `.claude/skills/` and `.agents/skills/`. Antigravity can receive unrestricted Claude Code and Codex bundles. Review scripts before enabling a skill. Cairn never runs them. |
 | Manual invocation | Translate Claude's `disable-model-invocation: true` to `policy.allow_implicit_invocation: false` in Codex's `agents/openai.yaml`, and back. This preserves the requirement for an explicit request. |
 | Disabled skills and restrictions | Respect Codex profile exclusions. Skip incompatible permissions, unsupported activation controls, missing references and conflicting local edits. Leave target-only skills in place. |
@@ -33,7 +33,7 @@ The installed `cairn` skill contains usage instructions only. A copied file gran
 
 ## Handing work to the next session
 
-[Wrap up and resume](../usage.md#wrap-up-and-resume) keeps a private summary for each local branch in the approved checkout. Choose **s** for the skill and an optional SessionStart hook in [Antigravity](antigravity.md#project-memory-and-hooks), [Claude Code](https://code.claude.com/docs/en/hooks#sessionstart) or [Codex](https://developers.openai.com/codex/hooks/). Approve startup separately for each provider. Antigravity clients can share a workspace hook. Verify that the client trusts the command before relying on it.
+[Wrap up and resume](../guides/handoffs.md#wrap-up-and-resume) keeps a private summary for each local branch in the approved checkout. Choose **s** for the skill and an optional SessionStart hook in [Antigravity](antigravity.md#project-memory-and-hooks), [Claude Code](https://code.claude.com/docs/en/hooks#sessionstart) or [Codex](https://developers.openai.com/codex/hooks/). Approve startup separately for each provider. Antigravity clients can share a workspace hook. Verify that the client trusts the command before relying on it.
 
 Run `cairn agent handoff` before saving or clearing a handoff. A named branch requires the full `review` value. Older scripts that pass a number can only change an unassigned summary when Git is unavailable. The review covers the checkout, branch, commit, revision, pending reminders and working tree when comparison is available. If a file changes or another session ends, review the current state again.
 
@@ -51,7 +51,7 @@ In isolated Linux profiles on 15 December 2026, Claude Code 2.1.346 and Codex CL
 
 ## Project preferences
 
-Choose **c** to include local checks for explicit requests to remember a project preference. [Review the wording and choose recipients](../usage.md#project-preferences) before a suggestion becomes active. Antigravity checks the first model invocation through [PreInvocation](antigravity.md#project-memory-and-hooks). Claude Code and Codex use UserPromptSubmit and accept events up to 64 KiB for the current directory.
+Choose **c** to include local checks for explicit requests to remember a project preference. [Review the wording and choose recipients](../guides/preferences.md#project-preferences) before a suggestion becomes active. Antigravity checks the first model invocation through [PreInvocation](antigravity.md#project-memory-and-hooks). Claude Code and Codex use UserPromptSubmit and accept events up to 64 KiB for the current directory.
 
 On Linux, the [client test](#repeat-the-client-test) paired Claude Code 2.1.346 and Codex CLI 0.177.4 in both directions. Each request used a fresh process. Both clients proposed a rule starting with “When you open a PR for this project” and a correction under “Update my project preference” on a separate line. Repeating the correction with “Remember for this repo” kept one suggestion. Requests limited to the next PR and mixed multi-line prompts created none. To check delivery we asked only “Draft the PR description for this change.”
 
@@ -62,7 +62,7 @@ On Linux, the [client test](#repeat-the-client-test) paired Claude Code 2.1.346 
 | Unrelated checkout | Its own search hint and no rule from the first project |
 | Both agents selected, correction suggested | The original rule until review, then only the replacement in both clients |
 | Withdrawn | Neither client sent the rule in a fresh session. Existing sessions may retain earlier text. |
-| [Personal default](../usage.md#personal-defaults) | Only the selected recipient in the approved checkout. An exception and opt-out in a second checkout left the first unchanged. |
+| [Personal default](../guides/preferences.md#personal-defaults) | Only the selected recipient in the approved checkout. An exception and opt-out in a second checkout left the first unchanged. |
 | Restored from `.cairn` alone | Only the exported rule, after fresh approval. Private notes, handoffs and personal defaults stayed behind. |
 
 Codex needed native hook approval even in a trusted project. With automatic sync off, no private note or handoff text appeared in the initial requests. A [separate local experiment](#check-whether-a-local-model-follows-a-rule) checks the draft itself.

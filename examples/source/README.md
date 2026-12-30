@@ -41,6 +41,6 @@ cairn source init . --module review-notes --repair --approve CODE
 cairn source check . --json
 ```
 
-Inspect the diff before committing. Include the licence and attribution when copying the example. Replace the maintainer, contact, inventory, supported versions and reviewed commit with your own details before sharing. See [sharing a source](https://github.com/craigh33/cairn/blob/main/docs/community.md) for the README template. For a suspect copy, disable the module and report the repository, revision and entry ID privately to the maintainer or hosting service.
+Inspect the diff before committing. Include the licence and attribution when copying the example. Replace the maintainer, contact, inventory, supported versions and reviewed commit with your own details before sharing. See [sharing a source](https://github.com/craigh33/cairn/blob/main/docs/guides/community.md) for the README template. For a suspect copy, disable the module and report the repository, revision and entry ID privately to the maintainer or hosting service.
 
 With Cairn 0.5 or later, repeat the second `source add` command with the new full commit ID for `--ref`. Keep the source, alias and module unchanged. Omit `--to` and `--skills` so the update keeps existing access. In a clone with both commits, compare `git diff OLD NEW -- modules cairn.modules.json` before approving the update. Replace `OLD` and `NEW` with the commit IDs in the preview.

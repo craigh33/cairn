@@ -1,6 +1,8 @@
 # Provider evidence
 
-Start with the agent you already use. Pick a decision you want to keep, [import it](../usage.md#bring-in-existing-memories) and press **/** in Cairn to find it. For a complete example, [take a Cursor decision into Antigravity](../usage.md#try-a-cursor-decision-in-antigravity).
+[Documentation](../README.md) · [Add a provider reader](../architecture/README.md#adding-a-provider) · [Detection](detection.md)
+
+Start with the agent you already use. Pick a decision you want to keep, [import it](../guides/imports.md#bring-in-existing-memories) and press **/** in Cairn to find it. For a complete example, [take a Cursor decision into Antigravity](../guides/projects.md#try-a-cursor-decision-in-antigravity).
 
 ## Start with your agent
 
@@ -27,7 +29,7 @@ cairn sync --to codex,claude
 cairn sync --to codex,claude --apply
 ```
 
-**Review who can read your dotfiles.** Enabling sync copies eligible current and future memories into `.cairn` before offering them to agents. This includes eligible notes saved with `import --private`. Anyone with the files can read them. [Git backup](../backup.md) and [two-way Git sync](../backup.md#sync-two-machines) each require separate approval. A hosted model may receive the text.
+**Review who can read your dotfiles.** Enabling sync copies eligible current and future memories into `.cairn` before offering them to agents. This includes eligible notes saved with `import --private`. Anyone with the files can read them. [Git backup](../guides/backup.md) and [two-way Git sync](../guides/backup.md#sync-two-machines) each require separate approval. A hosted model may receive the text.
 
 Cairn adds a command to each selected user file above. It leaves project files and instructions alone. Keep a trusted `cairn` on the client's PATH, check the linked approval steps and start a new session. If a hook file conflicts with the command, review the file before trying again.
 
@@ -42,15 +44,15 @@ To stop automatic copies and delivery, press **g**, **x**, **Enter**, **y** on O
 
 ## Project access and guidance
 
-For checkout-only access, leave automatic sync off. [Switch agent](../usage.md#switch-agents) can install a skill to look up eligible notes on demand. The receiving agent can use the same project library regardless of which provider supplied the note. Review [who can run the commands](../usage.md#project-memory-access) before granting access.
+For checkout-only access, leave automatic sync off. [Switch agent](../guides/projects.md#switch-agents) can install a skill to look up eligible notes on demand. The receiving agent can use the same project library regardless of which provider supplied the note. Review [who can run the commands](../guides/projects.md#project-memory-access) before granting access.
 
-To make one decision apply as a rule, [share a memory](../usage.md#share-a-memory) and approve the destination and diff. Cairn can write project guidance for all five providers and personal guidance for all except Cursor. Sharing writes an active copy. The original remains a memory.
+To make one decision apply as a rule, [share a memory](../guides/configuration.md#share-a-memory) and approve the destination and diff. Cairn can write project guidance for all five providers and personal guidance for all except Cursor. Sharing writes an active copy. The original remains a memory.
 
 [Obsidian](obsidian.md) is an optional source and destination for inactive notes. Review imports, agent search and individual publications separately.
 
 ## Moving between agents
 
-Open **Adopt configuration** to [review skills and rules](../usage.md#import-instructions-skills-and-reviewed-notes). The Library can [stage files in a separate directory](../usage.md#restore-into-a-staging-directory) before installation. The table covers that workflow. [Switch agent](switching.md) installs compatible project skills directly after review.
+Open **Adopt configuration** to [review skills and rules](../guides/imports.md#import-instructions-skills-and-reviewed-notes). The Library can [stage files in a separate directory](../guides/configuration.md#restore-into-a-staging-directory) before installation. The table covers that workflow. [Switch agent](switching.md) installs compatible project skills directly after review.
 
 | Provider | Rules and skills | Verification on Linux |
 | --- | --- | --- |
@@ -60,7 +62,7 @@ Open **Adopt configuration** to [review skills and rules](../usage.md#import-ins
 | Cursor | Discover project MDC rules and skills. Preview only. | [Agent CLI 2026.12.10-bbb5732](cursor.md#installed-cli-check) required sign-in. |
 | Kiro | Read native steering and skills. Opt in to shared skill discovery. Stage native bundles and v3 steering. | [CLI 3.10.2](kiro.md#installed-cli-check) required sign-in. |
 
-The file checks use local fixtures. Verify activation in your own client. On a [new machine](../usage.md#restore-on-another-machine), portable notes are searchable without installing the source agent. Enable project access again in the receiving checkout.
+The file checks use local fixtures. Verify activation in your own client. On a [new machine](../guides/restore.md#restore-on-another-machine), portable notes are searchable without installing the source agent. Enable project access again in the receiving checkout.
 
 On 14 December 2026 the personal and project skill checks below also passed with Claude Code 2.1.346 and Codex CLI 0.177.4 on Linux. That Codex version advertised the ordinary skill by name and path. The manual-only skill remained absent until explicitly requested. The checks inspect requests sent to a local test endpoint and do not measure model behaviour.
 

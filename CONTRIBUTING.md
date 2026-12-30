@@ -2,7 +2,7 @@
 
 Start from `main` and work on a branch. Keep each pull request focused on one change. Use [Conventional Commits](https://www.conventionalcommits.org/) for commits and the squash title so Release Please can prepare the changelog.
 
-New to the codebase? Follow a [project memory from import to agent search](docs/architecture/README.md#a-transfer-through-the-system) or [trace a provider reader](docs/architecture/README.md#adding-a-provider) with two fixture tests. The [package diagram](docs/architecture/README.md#dependency-direction) shows where each change belongs.
+New to the codebase? [Build and test in isolation](docs/development/README.md) or follow a [project memory from import to agent search](docs/architecture/README.md#a-transfer-through-the-system) or [trace a provider reader](docs/architecture/README.md#adding-a-provider) with two fixture tests. The [package diagram](docs/architecture/README.md#dependency-direction) shows where each change belongs.
 
 ## Local setup
 

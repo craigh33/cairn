@@ -1,6 +1,6 @@
 # Google Antigravity
 
-[Sharing a memory](../usage.md#share-a-memory) creates a reviewed copy as authored guidance. The original stays inactive. Cairn leaves generated memory stores untouched.
+[Sharing a memory](../guides/configuration.md#share-a-memory) creates a reviewed copy as authored guidance. The original stays inactive. Cairn leaves generated memory stores untouched.
 
 Reviewed Google’s live documentation on 12 December 2026. The sources describe the App, CLI (`agy`), IDE and extensions. They do not pin a common build. Live discovery remains unverified. Cairn has a fixture-tested App and CLI inventory. The table describes proposed behaviour for local profiles.
 
@@ -20,7 +20,7 @@ Cairn requires matching root and current conversation IDs. It skips subagents an
 
 ## Project memory and hooks
 
-[Switch agent](../usage.md#use-antigravity) installs the project skill at `.agents/skills/cairn/SKILL.md`. Codex can read the same file. Ordinary project decisions and the handoff remain in Cairn. Keep a trusted `cairn` on PATH. Review any competing personal skill through `/skills`. CLI-only global skills can shadow the workspace. Custom hooks, competing local skill paths and excluded or conflicting destinations require review.
+[Switch agent](../guides/projects.md#use-antigravity) installs the project skill at `.agents/skills/cairn/SKILL.md`. Codex can read the same file. Ordinary project decisions and the handoff remain in Cairn. Keep a trusted `cairn` on PATH. Review any competing personal skill through `/skills`. CLI-only global skills can shadow the workspace. Custom hooks, competing local skill paths and excluded or conflicting destinations require review.
 
 [Google’s hooks reference](https://antigravity.google/docs/hooks/) documents a shared workspace file, `.agents/hooks.json`. Cairn uses a named group with direct command handlers. The CLI, App and other clients reading this file share the Antigravity grant when they supply the required fields. Only opt in for a trusted workspace. A copied file alone cannot grant access.
 
@@ -33,7 +33,7 @@ Both events require matching nonempty `conversationId` and `rootConversationId`,
 
 For compatible project skills, Cairn can render plain Claude Code or Codex bundles to the default shared root. It skips manual-only, disabled, target-restricted and tool-dependent bundles. When the exact same portable skill targets Codex and Antigravity, Cairn writes identical files once and records both approvals. Existing shared files may already be visible in other clients. Check those clients separately. Antigravity-specific bundles retain their original destination restrictions.
 
-On 15 December 2026, synthetic hook events tested context delivery, rejection of unrelated workspaces and subagents, opt-in capture, repeated invocations and revocation. Linux CLI 1.5.30 required authentication before listing hooks or skills in a disposable checkout. Signed-in hook execution, invocation numbering over multiple turns, model adherence and the App remain unverified. To check, follow the [setup steps](../usage.md#use-antigravity), approve a synthetic preference for Antigravity only, open a fresh session and compare with another client. Withdraw it and repeat in a new session.
+On 15 December 2026, synthetic hook events tested context delivery, rejection of unrelated workspaces and subagents, opt-in capture, repeated invocations and revocation. Linux CLI 1.5.30 required authentication before listing hooks or skills in a disposable checkout. Signed-in hook execution, invocation numbering over multiple turns, model adherence and the App remain unverified. To check, follow the [setup steps](../guides/projects.md#use-antigravity), approve a synthetic preference for Antigravity only, open a fresh session and compare with another client. Withdraw it and repeat in a new session.
 
 ## Discovery and precedence
 

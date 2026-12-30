@@ -8,7 +8,7 @@ Suppose your vault contains `Personal/Journal.md` and `Work/Decisions/Migrations
 
 1. Press **Enter** to read a note, **Esc** to return and **Space** to pick individual notes. **a** toggles all listed notes.
 2. Keep the default personal scope, or press **p** and enter `.` for the current Git project or a project name. Clear the field to return to personal.
-3. For the current project, **g** optionally allows search by agents with [project memory access](../usage.md#project-memory-access). This covers any agent with that access in this checkout. A hosted model can receive matches. Changing scope resets this choice.
+3. For the current project, **g** optionally allows search by agents with [project memory access](../guides/projects.md#project-memory-access). This covers any agent with that access in this checkout. A hosted model can receive matches. Changing scope resets this choice.
 4. Press **r** to review paths, scope and access. Press **y** to import and refresh those paths on subsequent launches and syncs. **Esc** cancels.
 
 The equivalent command for a single project decision is below. Omit `--agents` for private search only. Omit both `--here` and `--agents` for personal notes. Use `--project NAME` for a named project. Repeat `--note` for additional paths, or omit it to select every eligible note present when applying.

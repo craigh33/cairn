@@ -1,8 +1,8 @@
 # Codex
 
-[Switch a project](../usage.md#switch-from-claude-code-to-codex) between Claude Code and Codex with compatible skills and optional access to Cairn memories. See [what carries across](switching.md).
+[Switch a project](../guides/projects.md#switch-from-claude-code-to-codex) between Claude Code and Codex with compatible skills and optional access to Cairn memories. See [what carries across](switching.md).
 
-[Sharing a memory](../usage.md#share-a-memory) creates a reviewed copy as authored guidance. The original stays inactive. Cairn leaves generated memory stores untouched.
+[Sharing a memory](../guides/configuration.md#share-a-memory) creates a reviewed copy as authored guidance. The original stays inactive. Cairn leaves generated memory stores untouched.
 
 **Research status (12 December 2026).** The local binary reported `codex-cli 0.172.0-alpha.2` via `codex --version`. The rules below come from OpenAI's rolling documentation. See the isolated client checks below for the tested subset.
 
@@ -16,7 +16,7 @@ Choose `codex` under [**g** on Overview](README.md#automatic-memory-sync). Cairn
 
 ## Optional project startup
 
-Use [Switch agent](../usage.md#wrap-up-and-resume) to preview the local grant and the `.codex/hooks.json` SessionStart hook. For [project preferences](../usage.md#project-preferences), **c** also installs a UserPromptSubmit hook. Review each command in `/hooks`. The [client checks](switching.md#handing-work-to-the-next-session) describe what the agent receives and how to retrieve a handoff.
+Use [Switch agent](../guides/handoffs.md#wrap-up-and-resume) to preview the local grant and the `.codex/hooks.json` SessionStart hook. For [project preferences](../guides/preferences.md#project-preferences), **c** also installs a UserPromptSubmit hook. Review each command in `/hooks`. The [client checks](switching.md#handing-work-to-the-next-session) describe what the agent receives and how to retrieve a handoff.
 
 ## Proposed support
 
@@ -79,7 +79,7 @@ python3 -B docs/providers/check_codex_summary.py --codex /path/to/codex-0.177.4 
 
 ## Claude Code memory import
 
-To use an existing [Claude Code auto-memory topic](https://code.claude.com/docs/en/memory#auto-memory) in Codex, [enable project memory access](../usage.md#switch-from-claude-code-to-codex) and ask `$cairn` about the decision. This searches Cairn’s private project notes, including reviewed copies restored from `.cairn`. Sharing a note as guidance makes its text an active instruction.
+To use an existing [Claude Code auto-memory topic](https://code.claude.com/docs/en/memory#auto-memory) in Codex, [enable project memory access](../guides/projects.md#switch-from-claude-code-to-codex) and ask `$cairn` about the decision. This searches Cairn’s private project notes, including reviewed copies restored from `.cairn`. Sharing a note as guidance makes its text an active instruction.
 
 **Keep the native one-time migration out of Cairn sync.** The [Codex migration reader](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/external-agent-migration/src/memory.rs) uses Claude session evidence to find the workspace. The [importer](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/external-agent-migration/src/memory_import.rs) accepts a project key and reads the live Markdown files again. It cannot limit the transfer to the files and versions approved in Cairn. A portable checkout alone lacks the required session evidence.
 
@@ -135,7 +135,7 @@ Before marking the provider verified, compare these expectations with a fresh se
 
 Cairn tests local profiles with synthetic data. Personal discovery uses `CODEX_HOME` or `~/.codex`. Project discovery reads the profile's root markers, ordered fallback names and document budget. The reader falls through blank personal files, blocks ambiguous blank project candidates, reports shadowed candidates alongside a selected document and warns about over-budget documents without truncating them. Layered client settings and effective session behaviour still need client verification.
 
-Generated `memories` and `memories_v2` directories are checked by name only. Cairn does not support writing native memories. Prepare a separate, reviewed Markdown excerpt outside both trees. For a database-only copy, keep [automatic memory sync](#automatic-memory-sync) off and use [private import](../usage.md#import-private-memories-from-a-script). Supply a project name to preserve its origin. If you enable automatic sync later, the note can reach other projects.
+Generated `memories` and `memories_v2` directories are checked by name only. Cairn does not support writing native memories. Prepare a separate, reviewed Markdown excerpt outside both trees. For a database-only copy, keep [automatic memory sync](#automatic-memory-sync) off and use [private import](../guides/imports.md#import-private-memories-from-a-script). Supply a project name to preserve its origin. If you enable automatic sync later, the note can reach other projects.
 
 ```sh
 cairn import --private --from codex --file reviewed.md --project demo --dry-run
