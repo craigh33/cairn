@@ -114,7 +114,7 @@ func (m *Model) startLibrary(prefs config.Settings) tea.Cmd {
 		if err := prefs.Save(config.RootKey); err != nil {
 			return result{err: err}
 		}
-		return synced(ctx, prefs, open, true)
+		return synced(ctx, prefs, open)
 	})
 }
 
@@ -175,7 +175,7 @@ func (m *Model) changeSetting(key, value string) tea.Cmd {
 				return result{err: err}
 			}
 			if key == config.ProvidersKey {
-				return synced(ctx, prefs, open, true)
+				return synced(ctx, prefs, open)
 			}
 			if fromProviders {
 				s, err := config.ReadSettings("")

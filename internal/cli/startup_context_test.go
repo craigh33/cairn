@@ -42,11 +42,40 @@ func TestPreviewStartup(t *testing.T) {
 			offline.Records[0] != preview.Records[0] {
 			t.Fatal(tt.tool, offline, err)
 		}
-		limit := strconv.Itoa(preview.Bytes)
-		runProject(t, 0, "agent", "context", tt.tool, "--bytes", limit, "--apply")
-		if next := portableStart(t, tt.tool, tt.event); next != got {
-			t.Fatalf("%s changed at exact limit", tt.tool)
+		checkStartupLimits(t, tt.tool, tt.event, got, preview)
+	}
+}
+
+func checkStartupLimits(t *testing.T, tool, event, full string, preview cli.StartupPreview) {
+	t.Helper()
+	apply := func(limit int) (cli.StartupPreview, string) {
+		t.Helper()
+		result := runProject(t, 0, "agent", "context", tool, "--bytes", strconv.Itoa(limit), "--apply", "--json")
+		var p cli.StartupPreview
+		if err := json.Unmarshal([]byte(result), &p); err != nil {
+			t.Fatal(err)
 		}
+		got := portableStart(t, tool, event)
+		if p.Bytes != len(got) || p.Bytes > limit {
+			t.Fatalf("%s preview %d, output %d, limit %d", tool, p.Bytes, len(got), limit)
+		}
+		return p, got
+	}
+	if p, got := apply(preview.Bytes); p.Deferred != 0 || got != full {
+		t.Fatalf("%s changed at exact limit", tool)
+	}
+	p, partial := apply(preview.Bytes - 1)
+	first, last := preview.Records[0], preview.Records[1]
+	if p.Deferred != 1 || !strings.Contains(partial, first.ID) || strings.Contains(partial, last.ID) ||
+		len(full)-len(partial) != last.Bytes {
+		t.Fatalf("%s failed to defer one complete record", tool)
+	}
+	limit, empty := 3, "{}\n"
+	if tool == "kiro" {
+		limit, empty = 1, ""
+	}
+	if p, got := apply(limit); p.Deferred != 2 || got != empty {
+		t.Fatalf("%s returned %q with all records deferred", tool, got)
 	}
 }
 

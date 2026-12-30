@@ -144,6 +144,10 @@ go test -count=1 -run '^TestKiroModes$' ./internal/cli
 
 ## Refresh and startup
 
+On first launch, [the terminal](../../internal/tui/onboarding.go) collects the user's choices and displays the review. [`cli.StartProviders`](../../internal/cli/provider_sync.go) rechecks the plan, saves preferences, refreshes the local library and prepares the Overview before it connects any recipients. A private start skips the connection. If a refresh is already running or the database is unavailable, the user must review setup again.
+
+The [startup planner](../../internal/cli/startup_context.go) chooses eligible records in order. The [response encoder](../../internal/cli/startup_response.go) measures whole records in the client's format and supplies the output bytes for delivery. Kiro receives text and the other clients receive JSON. A receipt requires a successful write.
+
 ```mermaid
 flowchart LR
     T[Launch, manual sync or schedule] --> S[SyncMemories]

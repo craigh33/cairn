@@ -443,8 +443,8 @@ func (p *ProviderPlan) candidates() map[string]ModuleMemory {
 	return items
 }
 
-// Unchanged checks the source and hook preview before first-time setup.
-func (p *ProviderPlan) Unchanged(other ProviderPlan) bool {
+// unchanged checks the source and hook preview before first-time setup.
+func (p *ProviderPlan) unchanged(other ProviderPlan) bool {
 	return slices.Equal(p.providers, other.providers) &&
 		slices.Equal(p.prefs.Portable.Providers, other.prefs.Portable.Providers) &&
 		p.prefs.Portable.ImportsClaudeTopics() == other.prefs.Portable.ImportsClaudeTopics() &&
@@ -564,6 +564,63 @@ func (p *ProviderPlan) Apply(ctx context.Context, open OpenStore) error {
 	return reconcileAfterApproval(ctx, p.prefs, open, p.withdrawal)
 }
 
+// ProviderSetup keeps the first local refresh usable even when installation
+// fails. An adoption scan is advisory and never grants access.
+type ProviderSetup struct {
+	Report                     SyncReport
+	Menu                       Overview
+	Offline                    bool
+	Adoption                   Adoption
+	ScanError, ConnectionError error
+}
+
+// StartProviders saves a reviewed first-run choice and imports locally before
+// connecting any recipients. A nil review keeps imports private.
+func StartProviders(
+	ctx context.Context, prefs config.Settings, open OpenStore, review *ProviderPlan,
+) (ProviderSetup, error) {
+	var setup ProviderSetup
+	if ProviderSyncEnabled(prefs) {
+		return setup, errors.New("sync settings changed, reopen Cairn to review access")
+	}
+	if review != nil {
+		check, err := PrepareProviderSync(ctx, prefs, open, review.requested)
+		if err != nil {
+			return setup, err
+		}
+		if !review.unchanged(check) {
+			return setup, errors.New("sources changed, press Esc and review again")
+		}
+	}
+	if err := prefs.Save(config.ProvidersKey); err != nil {
+		return setup, err
+	}
+	var err error
+	setup.Report, setup.Menu, err = LocalOverview(ctx, prefs, open, false)
+	if setup.Report.Coalesced {
+		return setup, errors.New("refresh already running, review setup again")
+	}
+	setup.Offline = errors.Is(err, repository.ErrDatabaseUnavailable)
+	if err != nil && !setup.Offline {
+		return setup, err
+	}
+	if err = setup.Menu.Detect(ctx); err != nil {
+		return setup, err
+	}
+	if review == nil && len(prefs.Enabled()) == 0 {
+		return setup, nil
+	}
+	w := Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: prefs.Machine.Project}
+	setup.Adoption, setup.ScanError = w.Adoption(ctx, prefs.Enabled())
+	if review != nil && setup.Offline {
+		// A later open could succeed without importing the reviewed sources.
+		setup.ConnectionError = fmt.Errorf("%w, review again after recovery", repository.ErrDatabaseUnavailable)
+	} else if review != nil {
+		setup.ConnectionError = review.applyAfterRefresh(ctx, open)
+	}
+	return setup, nil
+}
+
 // After consent, recheck the sources before the first write. Narrowing stays
 // available even when a provider, source repository or database is offline.
 func (p *ProviderPlan) connect(ctx context.Context, open OpenStore) error {
@@ -579,7 +636,7 @@ func (p *ProviderPlan) connect(ctx context.Context, open OpenStore) error {
 	if err != nil {
 		return err
 	}
-	if !p.Unchanged(check) {
+	if !p.unchanged(check) {
 		return errors.New("sources changed, review connections again")
 	}
 	if p.withdrawal && p.storage == "" && len(p.access.Providers) == 0 {
@@ -629,11 +686,11 @@ func (p *ProviderPlan) refreshConnections(ctx context.Context, open OpenStore) e
 	if report.Coalesced {
 		return errors.New("refresh already in progress, review connections again")
 	}
-	return p.ApplyAfterRefresh(ctx, open)
+	return p.applyAfterRefresh(ctx, open)
 }
 
-// ApplyAfterRefresh installs the reviewed selection after the first import.
-func (p *ProviderPlan) ApplyAfterRefresh(ctx context.Context, open OpenStore) error {
+// applyAfterRefresh installs the reviewed selection after the first import.
+func (p *ProviderPlan) applyAfterRefresh(ctx context.Context, open OpenStore) error {
 	next, err := PrepareProviderSync(ctx, p.prefs, open, p.requested)
 	if err != nil {
 		return err

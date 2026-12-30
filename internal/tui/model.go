@@ -214,30 +214,27 @@ func openLibrary(ctx context.Context, open cli.OpenStore) result {
 	return syncResult(ctx, report, menu, err)
 }
 
-func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore, publish bool) result {
-	report, menu, err := cli.LocalOverview(ctx, prefs, open, publish)
-	if !publish && report.Coalesced {
-		return result{err: errors.New("refresh already running, review setup again")}
-	}
-	if err == nil && !report.Coalesced && !report.GitUnavailable {
-		state, issue := cli.GitSyncStatus(prefs)
-		report.GitUnavailable = issue != nil
-		report.GitPending = len(state.Pending)
-	}
+func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) result {
+	report, menu, err := cli.LocalOverview(ctx, prefs, open, true)
 	return syncResult(ctx, report, menu, err)
 }
 
 func syncResult(ctx context.Context, report cli.SyncReport, menu cli.Overview, err error) result {
-	if errors.Is(err, repository.ErrDatabaseUnavailable) {
-		return refreshed(ctx, "Database offline · g Manage access · r Retry", report)
-	}
-	if err != nil {
+	offline := errors.Is(err, repository.ErrDatabaseUnavailable)
+	if err != nil && !offline {
 		return result{err: err}
 	}
-	next := refreshed(ctx, refreshStatus(report), report)
-	if next.err != nil {
-		return next
+	if err = menu.Detect(ctx); err != nil {
+		return result{err: err}
 	}
+	return syncView(ctx, report, menu, offline)
+}
+
+func syncView(ctx context.Context, report cli.SyncReport, menu cli.Overview, offline bool) result {
+	if offline {
+		return showOverview(ctx, "Database offline · g Manage access · r Retry", report, menu)
+	}
+	next := showOverview(ctx, refreshStatus(report), report, menu)
 	return result{modules: menu.Modules, moduleError: menu.ModuleError, apply: func(ui *Model) {
 		ui.pending = menu.Pending
 		next.apply(ui)
@@ -335,14 +332,15 @@ func (m *Model) reload() tea.Cmd {
 }
 
 func refreshed(ctx context.Context, message string, report cli.SyncReport) result {
-	prefs, err := config.ReadSettings("")
-	if err != nil {
+	var menu cli.Overview
+	if err := menu.Detect(ctx); err != nil {
 		return result{err: err}
 	}
-	sources, err := (cli.Workspace{}).Detect(ctx, prefs.Enabled())
-	if err != nil {
-		return result{err: err}
-	}
+	return showOverview(ctx, message, report, menu)
+}
+
+func showOverview(ctx context.Context, message string, report cli.SyncReport, menu cli.Overview) result {
+	prefs, sources := menu.Settings, menu.Sources
 	receivers, filters, enabled := cli.SyncSettings(prefs)
 	last, offline := cli.DeliveryStatus(prefs)
 	if !last.IsZero() {

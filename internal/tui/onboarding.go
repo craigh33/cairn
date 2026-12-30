@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -99,60 +98,30 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 }
 
 func (m *Model) startSync(prefs config.Settings, review *cli.ProviderPlan) tea.Cmd {
-	open, recipients := m.open, slices.Clone(m.choices)
+	open := m.open
 	return m.run("Setting up and syncing memories", true, func(ctx context.Context) result {
-		if cli.ProviderSyncEnabled(prefs) {
-			return result{err: errors.New("sync settings changed, reopen Cairn to review access")}
-		}
-		if review != nil {
-			check, err := cli.PrepareProviderSync(ctx, prefs, open, recipients)
-			if err != nil {
-				return result{err: err}
-			}
-			if !review.Unchanged(check) {
-				return result{err: errors.New("sources changed, press Esc and review again")}
-			}
-		}
-		if err := prefs.Save(config.ProvidersKey); err != nil {
+		setup, err := cli.StartProviders(ctx, prefs, open, review)
+		if err != nil {
 			return result{err: err}
 		}
-		out := synced(ctx, prefs, open, false)
-		if out.err != nil || review == nil && len(prefs.Enabled()) == 0 {
+		out := syncView(ctx, setup.Report, setup.Menu, setup.Offline)
+		if review == nil && len(prefs.Enabled()) == 0 {
 			return out
 		}
-		return finishSetup(ctx, prefs, open, review, out)
+		hint := configurationHint(setup.Adoption, setup.ScanError)
+		return result{apply: func(ui *Model) {
+			out.apply(ui)
+			ui.reviewHint = hint
+			switch {
+			case setup.ConnectionError != nil:
+				ui.status = "g Review sync · " + setup.ConnectionError.Error()
+			case review != nil:
+				ui.status = "Sync configured · Review hook trust and start a new session"
+			default:
+				ui.status += " · Private only"
+			}
+		}}
 	})
-}
-
-func finishSetup(
-	ctx context.Context,
-	prefs config.Settings,
-	open cli.OpenStore,
-	review *cli.ProviderPlan,
-	out result,
-) result {
-	w := cli.Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: prefs.Machine.Project}
-	a, scanErr := w.Adoption(ctx, prefs.Enabled())
-	var syncErr error
-	if review != nil {
-		syncErr = review.ApplyAfterRefresh(ctx, open)
-	}
-	receivers, filters, enabled := cli.SyncSettings(prefs)
-	return result{apply: func(ui *Model) {
-		out.apply(ui)
-		ui.reviewHint = configurationHint(a, scanErr)
-		if syncErr != nil {
-			ui.status = "g Review sync · " + syncErr.Error()
-			return
-		}
-		if review != nil {
-			ui.receivers, ui.savedFilters = receivers, filters
-			ui.syncEnabled = enabled
-			ui.status = "Sync configured · Review hook trust and start a new session"
-		} else {
-			ui.status += " · Private only"
-		}
-	}}
 }
 
 // Keep only counts on Overview. A later review always reads the latest files.
