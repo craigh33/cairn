@@ -79,14 +79,15 @@ func loadedMemories(
 	list []models.Memory,
 	after func(*Model),
 ) result {
-	return memoryList{memories: list}.display(ctx, prefs, db, false, after)
+	current := memoryList{memories: list}
+	return current.display(ctx, prefs, db, false, after)
 }
 
-func (l memoryList) searchesSkills() bool {
+func (l *memoryList) searchesSkills() bool {
 	return !l.archive && l.noteModule == "" && l.noteProvider == ""
 }
 
-func (l memoryList) display(
+func (l *memoryList) display(
 	ctx context.Context, prefs config.Settings, db *repository.Notes, withSkills bool, after func(*Model),
 ) result {
 	view, err := l.refreshDelivery(ctx, prefs, db, withSkills)
