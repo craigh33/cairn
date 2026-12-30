@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"testing"
 
 	"github.com/craigh33/cairn/pkg/provider/claude"
@@ -11,7 +12,21 @@ import (
 
 func testProject(t *testing.T) (string, string, string) {
 	t.Helper()
-	home, err := filepath.EvalSymlinks(t.TempDir())
+	// A long TMPDIR plus t.TempDir's random suffix can cross Claude's 200-byte key limit.
+	base := "/tmp"
+	if runtime.GOOS == "windows" {
+		base = ""
+	}
+	dir, err := os.MkdirTemp(base, "cairn-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	home, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -22,11 +22,12 @@ func TestRetirementMarker(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			db := open(t, driver)
-			id := models.StableID("command", models.Scope{}, "old decision")
+			text := "Old decision " + uuid.NewString()
+			id := models.StableID("command", models.Scope{}, strings.ToLower(text))
 			n := models.Memory{Entry: models.Entry{
 				ID: id, Kind: models.Note, Path: "personal/notes/" + id + ".md",
 				Source: models.Origin{Tool: "codex", Format: "cairn-command"}, Revision: 1, Updated: time.Now().UTC(),
-			}, Content: "Old decision"}
+			}, Content: text}
 			h := repository.History{Channel: repository.ReviewedFilePrefix + "command", Root: "command", ID: id}
 			c := service.Comparison{Change: &service.Change{Memory: n}, Next: service.Agreement{Accepted: id}}
 			if err := db.CommitComparison(ctx, h, c); err != nil {

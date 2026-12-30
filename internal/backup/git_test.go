@@ -1,6 +1,7 @@
 package backup_test
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,9 +27,11 @@ func git(t *testing.T, dir string, args ...string) string {
 		"GIT_AUTHOR_EMAIL=test@example.org",
 		"GIT_COMMITTER_EMAIL=test@example.org",
 	}
-	out, err := cmd.CombinedOutput()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("git %v: %s, %v", args, out, err)
+		t.Fatalf("git %v: %s, %v", args, stderr.String(), err)
 	}
 	return strings.TrimSpace(string(out))
 }
