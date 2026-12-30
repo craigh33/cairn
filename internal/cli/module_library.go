@@ -127,7 +127,7 @@ func (s *subscription) approvedNotes() []models.Memory {
 	var notes []models.Memory
 	for id := range s.State.Current.Entries {
 		n, ok := s.State.Memory(id)
-		if _, pending := s.State.Pending[id]; ok && !pending && portableCandidate(n) {
+		if ok && !s.State.MemoryPending(id) && portableCandidate(n) {
 			notes = append(notes, n)
 		}
 	}
@@ -143,7 +143,9 @@ func deliveryModules(ctx context.Context, prefs config.Settings, db *repository.
 	var result []ModuleMemory
 	if db == nil {
 		a, _, readErr := readAccess(prefs)
-		if readErr != nil {
+		// Old offline grants can contain notes awaiting source repair. Only
+		// a publication checked against the database can restore delivery.
+		if readErr != nil || !a.ModulesChecked {
 			return nil, readErr
 		}
 		l.store = a.Store
@@ -225,7 +227,7 @@ func (l *moduleLibrary) memories() []ModuleMemory {
 			if !ok {
 				continue
 			}
-			_, pending := s.State.Pending[id]
+			pending := s.State.MemoryPending(id)
 			items = append(
 				items,
 				ModuleMemory{Note: n, Module: s.key(), Providers: s.Choice.Providers, Pending: pending},

@@ -262,3 +262,39 @@ func TestOfflineVerification(t *testing.T) {
 		t.Fatal("inherited an unrelated store")
 	}
 }
+
+func TestOfflineModuleUpgrade(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	file := noteFile(t, home, "one.md", "Module guidance")
+	approvedSource(t, "source", "init", dir, "--module", "tools", "--file", "first="+file)
+	runProject(t, 0, "memory", "add", "Local note")
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "tools", "--to", "codex")
+	path := filepath.Join(home, ".local/state/cairn/memory-sync.json")
+	raw, err := os.ReadFile(path)
+	var prior map[string]json.RawMessage
+	if err != nil || json.Unmarshal(raw, &prior) != nil {
+		t.Fatal("missing delivery settings", err)
+	}
+	delete(prior, "module_reviews_checked")
+	raw, err = json.Marshal(prior)
+	if err != nil || os.WriteFile(path, raw, 0o600) != nil {
+		t.Fatal("cannot prepare legacy approval", err)
+	}
+	if got := startWithStore(
+		t,
+		"codex",
+		unavailable,
+	); strings.Contains(got, "Module guidance") ||
+		!strings.Contains(got, "Local note") {
+		t.Fatal("legacy offline selection", got)
+	}
+	if got := startWithStore(t, "codex", testStore); !strings.Contains(got, "Module guidance") {
+		t.Fatal("database review withheld an approved note", got)
+	}
+	runRefresh(t)
+	if got := startWithStore(t, "codex", unavailable); !strings.Contains(got, "Module guidance") {
+		t.Fatal("failed to rebuild offline approval", got)
+	}
+}

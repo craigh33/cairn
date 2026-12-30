@@ -386,7 +386,7 @@ func (m *Model) updateRows() []row {
 			})
 		}
 	}
-	if item.Memories > 0 && item.Commit != "" && item.Status != moduleDisabled {
+	if item.HasMemoryRevision() && item.Status != moduleDisabled {
 		mode := map[bool]choice{
 			false: {reviewRevisions, "review-revisions"},
 			true:  {"Allow automatic memory updates", "auto-update"},

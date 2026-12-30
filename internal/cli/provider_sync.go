@@ -44,6 +44,7 @@ type providerAccess struct {
 	SyncedAt           time.Time                         `json:"synced_at,omitzero"`
 	Records            map[string]ModuleMemory           `json:"records,omitempty"`
 	Filters            map[string]service.DeliveryFilter `json:"filters,omitempty"`
+	ModulesChecked     bool                              `json:"module_reviews_checked,omitempty"`
 	SeparateSkills     bool                              `json:"separate_skills,omitempty"`
 	Skills             map[string]bool                   `json:"command_skills,omitempty"`
 	CommandBundles     map[string]string                 `json:"command_bundles,omitempty"`
@@ -362,6 +363,7 @@ func (p *ProviderPlan) prepareHooks() error {
 // setRecords publishes only eligible records with an actual recipient. The
 // private copy and its approved fingerprints move together with the grant.
 func (a *providerAccess) setRecords(notes []models.Memory, modules []ModuleMemory) error {
+	a.ModulesChecked = true
 	a.Notes = make(map[string]string, len(notes)+len(modules))
 	a.Records = make(map[string]ModuleMemory, len(notes)+len(modules))
 	for _, n := range notes {

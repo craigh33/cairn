@@ -246,6 +246,10 @@ Each command previews a separate change. Repeat it with the displayed `--approve
 
 By default, Cairn accepts compatible memory updates automatically. Choose **Review each memory revision** before **Review selection**, or add `--review-revisions` to both preview and approval with `source add` or `source review --fetch`. This choice stays on this machine. Changed memories remain searchable at the last accepted revision and are withheld from new sessions until you review them in **Source & updates**. Other approved memories continue to sync.
 
+After upgrading, run `cairn sync` once with the private database available. Older offline copies lack module review information, so offline startup skips module memories until Cairn has checked them. Local memories remain available.
+
+If a catalogue check fails while a revision awaits review, the memory stays withheld. Run `cairn module list` to see entries awaiting repair. After the author repairs the source, sync and review the revision again.
+
 Change the policy for one module in **Source & updates** or preview `cairn module review-revisions team/style` or `cairn module auto-update team/style` and repeat with `--approve CODE`. Returning to automatic updates leaves existing changes pending. Skill approvals are separate.
 
 On a new machine, open a module marked **review source** and choose **Source & updates → Review source**. Check the host and saved selection before fetching. For a local source, choose its folder on this machine. Review the revision and recipients before connecting. **Esc** cancels the review. Disabled modules stay off.
@@ -261,7 +265,7 @@ cairn source review team/style --fetch HOST_CODE --approve REVISION_CODE
 Replace `team/style` with the key from `cairn module list`. Use the codes printed at each step. For a local source, add `--folder /absolute/path/to/catalogue` to both commands with `--fetch`. Only agents already [approved on this machine](#sync-to-your-providers) can receive the selected content.
 
 - Open a module’s **Sharing** to review its recipients. Check the effect on approved skills before applying. **Skills** shows installations and lets you review changes from the source.
-- Open **Source & updates** to inspect the revision, review pending changes, pause refresh, roll back, disable or remove a module. Pausing refresh keeps approved content available. Check for edited copies if Cairn reports manual cleanup.
+- Open **Source & updates** to inspect the revision, review pending changes, pause refresh, roll back, disable or remove a module. Pausing refresh keeps approved content available. Rolling back an accepted entry can leave a local snapshot that differs from the configured pin. Resume the module and review any changes before exporting that pin for sharing. Check for edited copies if Cairn reports manual cleanup.
 - Open a module memory and press **Enter** for actions. Corrections stay on this machine and can reach approved agents. **Exclude** hides the entry from search and future sessions on this machine. **Copy to Local** creates an independent copy that survives removing the module.
 - [Try a pinned example](community.md) or [publish your own catalogue](architecture/catalogue.md). To move local notes and selected references to another machine, see [backup and export](backup.md).
 
