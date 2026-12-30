@@ -110,11 +110,10 @@ func (p Provider) checkTarget(item models.Artifact) error {
 		return err
 	}
 	plan := filesystem.NewPlan(p.root)
-	item.Warnings = nil
-	if err := workflows(plan, &item); err != nil || len(item.Warnings) > 0 {
+	levels := p.levels(item.Scope)
+	if conflict, err := workflowCollision(plan, levels, path.Base(item.Path)); err != nil || conflict {
 		return errors.New("a skill would replace a same-name workflow command")
 	}
-	levels := p.levels(item.Scope)
 	inv, err := p.discover(plan, levels, skills)
 	if err != nil {
 		return err

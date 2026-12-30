@@ -176,3 +176,43 @@ func TestDestinationExclusions(t *testing.T) {
 		t.Fatal("ignored destination manifest")
 	}
 }
+
+func TestWorkflowCollision(t *testing.T) {
+	t.Parallel()
+	for _, client := range []string{"app", "cli"} {
+		dir := t.TempDir()
+		p, err := antigravity.New(dir, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := models.Scope{Project: "demo", Directory: "repo/api"}
+		put(t, dir, "repo/.git", "worktree")
+		put(t, dir, "repo/api/.agents/skills/review/SKILL.md", "---\ndescription: Review\n---\nCheck.")
+		put(t, dir, ".agents/workflows/review.md", "outside this repository")
+		put(t, dir, "repo/web/.agents/workflows/review.md", "another workspace")
+		items, err := p.Skills(t.Context(), scope)
+		if err != nil || len(items) != 1 {
+			t.Fatal(items, err)
+		}
+		if _, err := p.RenderSkill(t.Context(), items[0]); err != nil {
+			t.Fatal(err)
+		}
+
+		put(t, dir, "repo/.agents/workflows/review.md", "ancestor workflow")
+		_, err = p.RenderSkill(t.Context(), items[0])
+		if err == nil || !strings.Contains(err.Error(), "workflow") {
+			t.Error(client, "a nested skill would mask the repository workflow", err)
+		}
+		put(t, dir, "repo/.agents/skills/summary/SKILL.md", "---\ndescription: Summary\n---\nSummarise.")
+		put(t, dir, "repo/api/.agent/workflows/summary.md", "workspace workflow")
+		items, err = p.Skills(t.Context(), scope)
+		if err != nil || len(items) != 2 {
+			t.Fatal(items, err)
+		}
+		for _, item := range items {
+			if !strings.Contains(strings.Join(item.Warnings, " "), "workflow") {
+				t.Errorf("%s %s has no warning about the overlapping workflow", client, item.Path)
+			}
+		}
+	}
+}

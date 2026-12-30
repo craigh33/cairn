@@ -198,8 +198,12 @@ func (p Provider) bundles(
 				return nil, err
 			}
 			p.describeSkill(&item, name, personal, seen)
-			if err := workflows(plan, &item); err != nil {
+			conflict, err := workflowCollision(plan, levels, path.Base(item.Path))
+			if err != nil {
 				return nil, err
+			}
+			if conflict {
+				item.Warnings = append(item.Warnings, "Skill shadows a legacy workflow. Review before installation.")
 			}
 			items = append(items, item)
 		}
@@ -233,20 +237,20 @@ func (p Provider) skillNames(plan *filesystem.Plan, scope models.Scope, inv inve
 	}
 	return names, nil
 }
-func workflows(plan *filesystem.Plan, item *models.Artifact) error {
-	for _, base := range locations(item.Scope) {
-		for _, dir := range []string{"workflows", "global_workflows"} {
-			name := path.Join(item.Scope.Directory, base, dir, path.Base(item.Path)+".md")
-			_, exists, err := plan.Read(name)
-			if err != nil {
-				return err
-			}
-			if exists {
-				item.Warnings = append(item.Warnings, "Skill shadows a legacy workflow. Review before installation.")
+
+func workflowCollision(plan *filesystem.Plan, levels []models.Scope, command string) (bool, error) {
+	for _, level := range levels {
+		for _, base := range locations(level) {
+			for _, dir := range []string{"workflows", "global_workflows"} {
+				name := path.Join(level.Directory, base, dir, command+".md")
+				_, exists, err := plan.Read(name)
+				if err != nil || exists {
+					return exists, err
+				}
 			}
 		}
 	}
-	return nil
+	return false, nil
 }
 
 func (p Provider) describeSkill(item *models.Artifact, name string, personal bool, seen map[string]string) {
