@@ -102,5 +102,5 @@ Use `cairn detect --repo . --project demo` to [check available sources](../provi
 | Antigravity | `--from antigravity --client cli` or `--client app` |
 | Claude Code | `--from claude` for configuration. Add `--memory` to locate project topics. |
 | Codex | `--from codex` with optional `--directory services/api` |
-| Cursor | `--from cursor --repo . --project demo` for project rules and skills |
+| Cursor | `--from cursor --repo . --project demo` for project rules and skills. Check [activation fields](../providers/cursor.md#cairn-reader) if a rule is unresolved or a skill blocks the scan. |
 | Kiro | `--from kiro` for native skills. Add `--client cli-3.7.1+` for shared CLI roots or [inspect a custom agent](../providers/kiro.md#check-a-custom-agent). |

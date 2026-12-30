@@ -19,8 +19,18 @@ const (
 	manual = "---\nname: check\ndescription: Check docs\ndisable-model-invocation: true\n---\nRead docs."
 )
 
-func writeCheckout(t *testing.T, entry models.Entry, doc string) string {
+func writeCheckout(t *testing.T, source, activation, doc string) (string, models.Entry) {
 	t.Helper()
+	entry := models.Entry{
+		ID: "check", Kind: models.Bundle, Path: "personal/skills/check",
+		Source:     models.Origin{Tool: source, Format: "agent-skills"},
+		Activation: activation, Revision: 1, Updated: time.Unix(1, 0).UTC(),
+	}
+	if source == "cursor" {
+		entry.Scope = models.Scope{Project: "demo"}
+		entry.Path = "projects/demo/skills/check"
+		entry.Targets = []string{"cursor"}
+	}
 	dir := t.TempDir()
 	data, err := json.Marshal(models.Manifest{Version: 1, Entries: []models.Entry{entry}})
 	if err != nil {
@@ -36,7 +46,7 @@ func writeCheckout(t *testing.T, entry models.Entry, doc string) string {
 	if err = os.WriteFile(filepath.Join(bundle, "SKILL.md"), []byte(doc), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return dir
+	return dir, entry
 }
 
 func TestVerifySource(t *testing.T) {
@@ -49,17 +59,15 @@ func TestVerifySource(t *testing.T) {
 		{"manual", "claude", "manual", manual, false, false},
 		{"removed restriction", "claude", "manual", plain, true, false},
 		{"new restriction", "claude", "", manual, true, false},
+		{"Cursor manual", "cursor", "manual", manual, false, false},
+		{"Cursor removed restriction", "cursor", "manual", plain, true, false},
+		{"Cursor new restriction", "cursor", "", manual, true, false},
 		{"generic source", "cairn", "", manual, false, false},
 		{"broken reference", "cairn", "", plain + " [missing](missing.md)", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			entry := models.Entry{
-				ID: "check", Kind: models.Bundle, Path: "personal/skills/check",
-				Source:     models.Origin{Tool: tc.source, Format: "agent-skills"},
-				Activation: tc.activation, Revision: 1, Updated: time.Unix(1, 0).UTC(),
-			}
-			dir := writeCheckout(t, entry, tc.doc)
+			dir, entry := writeCheckout(t, tc.source, tc.activation, tc.doc)
 			item, err := dotfiles.ReadEntry(t.Context(), dir, entry)
 			if (err != nil) != tc.changed || (err != nil && !strings.Contains(err.Error(), "policy changed")) ||
 				(len(item.Warnings) > 0) != tc.broken || item.Activation != tc.activation {

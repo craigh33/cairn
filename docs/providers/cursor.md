@@ -79,9 +79,9 @@ use neutral source directories to avoid accidental discovery in this repository.
    roots with the same skill name and different descriptions. Record which
    entries appear, any shadowing and whether a second tool sees them.
 4. Use [the sample excerpt](testdata/cursor/reviewed-note.md) as explicit
-   input in future reader tests. Expect one project note, no automatic rule
+   input. Expect one project note, no automatic rule
    and no discovery of private state. Test a second project for leakage.
-5. Once implemented, run the standalone `pkg/provider/cursor` reader without
+5. Run the standalone `pkg/provider/cursor` reader without
    CLI or database setup. Compare canonical scope, metadata and companion
    files before and after rendering to a fresh directory. A repeat operation
    must produce an empty diff. An external edit must surface as a conflict.
@@ -95,6 +95,10 @@ separately for each tested version.
 ## Cairn reader
 
 Project scans inspect local MDC rules, legacy and shared guidance and project Cursor skills. The reader labels agent-selected, manual and path-based candidates and keeps the original bytes. Unverified or malformed metadata stays restricted. Personal and shared skill roots, native installation and activation in the editor or CLI remain unverified. Supply only a reviewed Markdown excerpt with an explicit project for memory notes.
+
+Use unquoted `true` or `false` for `alwaysApply` and for a skill’s optional `disable-model-invocation`. Values such as `yes` or `on` leave a rule unresolved and block a skill scan. Quote a rule description if YAML would otherwise treat it as a number or boolean. Check the intended activation in the original file before changing these fields and scanning again.
+
+When reopening an imported Cursor skill, Cairn checks the invocation flag against the reviewed policy. A mismatch stops inventory and excludes that skill from a catalogue. Restore the reviewed `SKILL.md` to undo an accidental edit. For an intentional change, review the project source and import it into a fresh checkout before replacing the old one.
 
 ## Preview check
 
