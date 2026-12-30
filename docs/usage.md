@@ -343,6 +343,8 @@ For a partial Claude Code scan, open **Scan details** to review skipped items. Y
 
 ### Review memories and skills together
 
+Grouping requires a provider row. With no providers selected, use **r** to review the manual file on its own.
+
 1. Select notes as above and press **b** to return to **Import files** with your picks. Nothing has been saved.
 2. Highlight a provider or check several with **Space**. Press **Enter** and choose **Scan**. Select rules or skills with **Space**. Press **b** to collect another group or **r** to open **Review imports**. From **Import files**, **b** opens the same list.
 3. **Enter** previews one group. Check the destination, scope and changes. Notes go to **Private Memories** and configuration to **Portable Library**. Press **d** to change the duplicate policy, **y** to confirm that group or **Esc** to go back.

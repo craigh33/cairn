@@ -33,6 +33,10 @@ func TestReviewedFileWithoutProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.press('a')
+	s.show("Choose providers")
+	s.press(tea.KeyEsc)
+	s.show("Overview")
 	s.press('i')
 	s.show("Markdown file")
 	s.press(tea.KeyEsc)
