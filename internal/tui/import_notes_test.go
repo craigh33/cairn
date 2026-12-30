@@ -22,6 +22,51 @@ func (s session) reviewFile(path string) {
 	s.complete(s.press('r'))
 }
 
+func TestReviewedFileWithoutProviders(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, "ferry.md", "The ferry stops at Birch Pier.")
+	s.complete(s.model.Init())
+	s.complete(s.press('p'))
+	s.show("Overview")
+	manifest := filepath.Join(home, ".cairn", "cairn.json")
+	before, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.press('a')
+	s.show("Choose providers")
+	s.press(tea.KeyEsc)
+	s.show("Overview")
+	s.press('i')
+	s.show("Markdown file")
+	s.press(tea.KeyEsc)
+	s.show("Overview")
+	s.press('i')
+	s.model.Update(tea.PasteMsg{Content: "~/ferry.md"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Space Pick  r Review")
+	s.press(' ')
+	s.press('b')
+	s.show("Press r to review this file")
+	s.complete(s.press('r'))
+	s.show("Save private memories?")
+	s.show("The ferry stops at Birch Pier.")
+	s.complete(s.press('y'))
+	s.show("1 imported")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("The ferry stops at Birch Pier.")
+	s.show("manual")
+	prefs, err := config.ReadSettings("")
+	if err != nil || len(prefs.Enabled()) != 0 {
+		t.Fatal("manual import changed provider selection", err)
+	}
+	if after, err := os.ReadFile(manifest); err != nil || string(before) != string(after) {
+		t.Fatal("private import touched the portable library", err)
+	}
+}
+
 func TestReviewedFileRequiresUnchangedSource(t *testing.T) {
 	s, home := fresh(t)
 	path := filepath.Join(home, "excerpt.md")

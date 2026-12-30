@@ -122,6 +122,33 @@ func TestGroupBindsReviewedFileAndSettings(t *testing.T) {
 	}
 }
 
+func TestGroupManualFile(t *testing.T) {
+	home := privateHome(t)
+	write(t, home, ".cairn/settings.toml", "version=1\nproviders=[]\n")
+	path := noteFile(t, home, "decision.md", "Original decision")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := cli.Workspace{Root: prefs.Config.Root, Tool: "manual"}
+	items, err := w.ReviewedFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := w.GroupImport(prefs, items, []string{items[0].ID}, path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := group.Preview(t.Context(), testStore, false)
+	if err != nil || plan.New != 1 || plan.SyncNotice != "" {
+		t.Fatal("expected one private note", err)
+	}
+	write(t, home, "decision.md", "Changed after review")
+	if err := plan.Save(t.Context(), testStore); err == nil || !strings.Contains(err.Error(), "source changed") {
+		t.Fatal("manual import did not recheck the source", err)
+	}
+}
+
 func TestGroupLimitsClaudeTopics(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "memory")

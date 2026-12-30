@@ -18,6 +18,7 @@ import (
 )
 
 const claudeName = "claude"
+const manualSource = "manual"
 const codexName = "codex"
 const scanPrompt = "Scan configuration files?"
 
@@ -45,9 +46,7 @@ type inventoryResult struct {
 func (m *Model) detect() tea.Cmd {
 	w, prefs, open := m.workspaceFor(""), m.prefs, m.open
 	if len(prefs.Enabled()) == 0 {
-		m.providerPicker(settings)
-		m.status = "Connect a provider to import"
-		return nil
+		return m.importReviewed(manualSource)
 	}
 	return m.run("Finding providers", false, func(ctx context.Context) result {
 		state, err := providerInventory(ctx, w, prefs, open)
@@ -265,7 +264,7 @@ func (m *Model) importReviewed(tool string) tea.Cmd {
 		sources: []discovery.Provider{{Tool: tool}},
 		results: map[string]inventoryResult{}, directScan: true,
 	}
-	return m.chooseNote(m.workspaceFor(tool), "Reviewed .md file for "+tool+" · "+m.scopeName(), "", false)
+	return m.chooseFile(tool)
 }
 
 func (m *Model) scanSelected() tea.Cmd {

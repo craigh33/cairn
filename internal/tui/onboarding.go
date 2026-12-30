@@ -185,7 +185,9 @@ func configurationHint(a cli.Adoption, err error) string {
 func (m *Model) discoverConfig() tea.Cmd {
 	w, enabled := m.workspaceFor(""), m.prefs.Enabled()
 	if len(enabled) == 0 {
-		return m.detect()
+		m.providerPicker(settings)
+		m.status = "Choose providers to review configuration files"
+		return nil
 	}
 	return m.run("Finding existing configuration", false, func(ctx context.Context) result {
 		a, err := w.Adoption(ctx, enabled)

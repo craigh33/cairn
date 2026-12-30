@@ -82,8 +82,9 @@ type GroupReview struct {
 func (g ImportGroup) current(ctx context.Context) (config.Settings, error) {
 	prefs, err := config.ReadSettings("")
 	w := g.workspace
+	manual := w.Tool == manualTool && g.source != "" && !g.topics
 	if err != nil || prefs.StorageID() != g.storage || w.Root != prefs.Config.Root ||
-		!slices.Contains(prefs.Enabled(), w.Tool) {
+		(!manual && !slices.Contains(prefs.Enabled(), w.Tool)) {
 		return config.Settings{}, errors.New("settings changed, reopen Providers")
 	}
 	project, repo := prefs.Machine.Project, prefs.Machine.Repository
