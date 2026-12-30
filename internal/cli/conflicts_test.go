@@ -461,3 +461,46 @@ func TestReviewedFileRestoreBlockedByAnotherProvider(t *testing.T) {
 		t.Fatal("other provider note changed")
 	}
 }
+
+func TestResolveNativeExpiry(t *testing.T) {
+	home, _ := switchHome(t)
+	write(t, home, topicFixture, "Original")
+	runProject(t, 0, "sync", "--to", "codex", "--claude-topics", "--apply")
+	prefs := checkSyncProviders(t, "codex")
+	db, err := switchStore(t.Context(), prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	notes, err := db.ListAll(t.Context())
+	if err != nil || len(notes) != 1 {
+		t.Fatal("expected one topic", err)
+	}
+	id := notes[0].ID
+	approvedSource(t, "memory", "expiry", id, "--at", "2100-01-01T00:00:00Z")
+	before := privateVersion(t, id)
+	for _, choice := range []string{"mine", "incoming"} {
+		write(t, home, topicFixture, "Topic edit "+choice)
+		runRefresh(t)
+		m := pendingMemory(t)
+		if m.Blocked {
+			t.Fatal(m.Reason)
+		}
+		runProject(t, 0, approvalArgs(t, m.Key, "--keep", choice)...)
+		for range 2 {
+			if r := runRefresh(t); len(r.Conflicts) != 0 {
+				t.Fatal("review did not settle")
+			}
+		}
+		after := privateVersion(t, id)
+		want := "Topic edit incoming"
+		if choice == "mine" {
+			want = before.Content
+		}
+		if after.Content != want || after.Expiry == nil || *after.Expiry != *before.Expiry ||
+			after.Scope != before.Scope ||
+			!strings.Contains(startWithStore(t, "codex", switchStore), want) {
+			t.Fatal("lost the reviewed topic or expiry")
+		}
+	}
+}
