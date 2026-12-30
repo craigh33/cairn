@@ -17,7 +17,9 @@ cairn source add craigh33/cairn --as sample --path "$folder" --ref "$revision"
 cairn source add craigh33/cairn --as sample --path "$folder" --ref "$revision" --module review-notes
 ```
 
-Look for the full commit above, `sample/review-notes/checks`, `personal`, `private` and `skills off`. Review any manifest upgrade. Stop here to leave your subscriptions unchanged. To subscribe, replace `CODE` with the code from the second preview.
+Look for the full commit above, `sample/review-notes/checks`, `personal`, `private` and `skills off`. Stop here to leave your subscriptions unchanged.
+
+Approval keeps the note private and saves the source address, pin and selection in the [portable manifest](../architecture/manifest.md#subscriptions-in-v2). Anyone you share that file with can see those details. Review any manifest upgrade. To subscribe, replace `CODE` with the code from the second preview.
 
 ```sh
 cairn source add craigh33/cairn --as sample --path "$folder" --ref "$revision" --module review-notes --approve CODE
@@ -26,7 +28,7 @@ cairn memory show sample/review-notes/checks
 
 A pinned module stays on that commit during sync. With Cairn 0.5 or later, repeat the selection preview with the new full `--ref`. Keep the source, alias, path and module unchanged. Compare the two commits on the Git host or run `git diff OLD NEW -- examples/source` in a Cairn clone with both commits. Substitute the full IDs from the preview. Review the files before approving the new pin.
 
-To stop using the note, preview `cairn module disable sample/review-notes` and repeat with its own approval code. Check for `disabled` in `cairn module list --json`.
+To stop using the note, preview `cairn module disable sample/review-notes` and repeat with its own approval code. Check for `disabled` in `cairn module list --json`. This keeps the reference. To forget it, save any local corrections you want to keep, then preview `cairn module remove sample/review-notes` and approve that change separately.
 
 ## Publish your own
 
@@ -56,13 +58,16 @@ The review-notes module contains [one personal memory](NOTE_URL), no skills and 
     cairn source add OWNER/REPO --as handbook --ref FULL_COMMIT --module review-notes
 
 Use an unused alias. Expect a private preview with skills off.
+Anyone who reads your portable manifest can see the source, pin and selection.
 Check the note, commit and recipients before substituting the preview code below.
 
     cairn source add OWNER/REPO --as handbook --ref FULL_COMMIT --module review-notes --approve CODE
     cairn memory show handbook/review-notes/checks
 
-To stop using the note, run `cairn module disable handbook/review-notes`
-and confirm its preview with a new code.
+To stop using the note and keep the reference, preview
+`cairn module disable handbook/review-notes`. To forget the reference,
+save any corrections first and preview `cairn module remove handbook/review-notes`.
+Confirm your choice with the code from that preview.
 ```
 
 ## Report or withdraw a source
