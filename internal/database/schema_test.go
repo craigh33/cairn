@@ -66,28 +66,46 @@ func checkSupports(t *testing.T, driver, dsn string) {
 
 func TestEmpty(t *testing.T) {
 	t.Parallel()
+	checkEmpty(t, "sqlite", filepath.Join(t.TempDir(), "partial.sqlite"))
+}
+
+func checkEmpty(t *testing.T, driver, dsn string) {
+	t.Helper()
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "partial.sqlite")
-	db, err := database.Connect("sqlite", path)
+	db, err := database.Connect(driver, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if empty, err := database.Empty(ctx, db, "sqlite"); err != nil || !empty {
+	if empty, err := database.Empty(ctx, db, driver); err != nil || !empty {
 		t.Fatal("uninitialised store", empty, err)
 	}
-	for _, statement := range []string{
-		"CREATE TABLE cairn_notes (id TEXT PRIMARY KEY)",
-		"CREATE TABLE cairn_schema (version INTEGER PRIMARY KEY); INSERT INTO cairn_schema VALUES (999)",
+	view, err := repository.Preview(ctx, driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer view.DB.Close()
+	if id, err := view.StoreID(ctx); err != nil || id != "" {
+		t.Fatal("preview assigned an identity to an empty store", err)
+	}
+	checkTables(t, db, driver, "")
+	for _, step := range []struct{ sql, tables string }{
+		{"CREATE TABLE cairn_notes (id TEXT PRIMARY KEY)", "cairn_notes"},
+		{"CREATE TABLE cairn_schema (version INTEGER PRIMARY KEY); INSERT INTO cairn_schema VALUES (999)", "cairn_notes,cairn_schema"},
 	} {
-		if _, err = db.ExecContext(ctx, statement); err != nil {
+		if _, err = db.ExecContext(ctx, step.sql); err != nil {
 			t.Fatal(err)
 		}
-		if view, err := repository.Preview(ctx, "sqlite", path); !errors.Is(err, database.ErrPreviewSchema) {
+		if view, err := repository.Preview(ctx, driver, dsn); !errors.Is(err, database.ErrPreviewSchema) {
 			if view != nil {
 				_ = view.DB.Close()
 			}
 			t.Fatal("expected unsupported schema", err)
 		}
+		checkTables(t, db, driver, step.tables)
+	}
+	var version int
+	if err := db.QueryRowContext(ctx, "SELECT version FROM cairn_schema").Scan(&version); err != nil || version != 999 {
+		t.Fatal("preview changed the future schema version", version, err)
 	}
 }
