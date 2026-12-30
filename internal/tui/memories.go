@@ -103,7 +103,7 @@ func (l *memoryList) display(
 	return result{apply: func(ui *Model) {
 		ui.goTo(notes)
 		ui.noteResults, ui.reader = nil, memoryReader{}
-		ui.currentNote, ui.outside = models.Memory{}, models.Memory{}
+		ui.currentNote = models.Memory{}
 		ui.memories, ui.delivery, ui.syncEnabled = l.memories, l.delivery, view.SyncEnabled
 		ui.moduleNotes, ui.searchSkills = l.moduleNotes, l.searchSkills
 		after(ui)

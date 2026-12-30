@@ -425,6 +425,7 @@ func (m *Model) goTo(page string) {
 	m.offset = 0
 	m.status = ""
 	m.query = ""
+	m.outside = models.Memory{}
 	m.selected = make(map[string]bool)
 }
 
