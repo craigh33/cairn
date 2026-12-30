@@ -111,7 +111,9 @@ Usage: cairn [--help | --version]
 
 In filters, --project garden excludes garden. Use --only-project garden to include only garden.
 Run cairn filters --help or cairn skill ACTION --help for all options.
-Place --json, --driver and --database before positional arguments.
+For memory add, search, show, update, delete, backup, restore, pull and push,
+put --json, --driver and --database before the text, ID or path.
+For import, diff and apply, put --json before any IDs.
 
   -h, --help     Show this help
   -v, --version  Print the build version

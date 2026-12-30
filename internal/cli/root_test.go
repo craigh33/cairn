@@ -20,6 +20,9 @@ func TestRunHelp(t *testing.T) {
 		"cairn team accept KEY --from FOLDER [--to PROVIDER] [--approve CODE]",
 		"cairn team keep KEY --from FOLDER [--approve CODE]",
 		"In filters, --project garden excludes garden. Use --only-project garden to include only garden.",
+		"For memory add, search, show, update, delete, backup, restore, pull and push,",
+		"put --json, --driver and --database before the text, ID or path.",
+		"For import, diff and apply, put --json before any IDs.",
 	} {
 		if !strings.Contains(stdout.String(), line+"\n") {
 			t.Errorf("missing %q", line)
@@ -29,6 +32,10 @@ func TestRunHelp(t *testing.T) {
 	filters, _, err := root.Find([]string{"filters"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err = filters.ParseFlags([]string{"codex", "--json"}); err != nil || !filters.Flags().Changed("json") ||
+		filters.Flags().NArg() != 1 || filters.Flags().Arg(0) != "codex" {
+		t.Fatal("expected filters to accept --json after the provider", err)
 	}
 	for _, line := range []string{
 		"cairn filters PROVIDER [--json]",
