@@ -175,11 +175,15 @@ func TestDisconnectStorage(t *testing.T) {
 }
 
 func TestDisconnectLabels(t *testing.T) {
-	home, repo := switchHome(t)
-	other := filepath.Join(home, "other")
+	_, repo := switchHome(t)
+	// Both checkout bindings must use the physical path, even when TMPDIR is a symlink.
+	other := filepath.Join(filepath.Dir(repo), "other")
 	write(t, other, ".git/HEAD", "fixture")
 	t.Chdir(other)
 	runProject(t, 0, "setup", "codex:startup", "--project", "garden", "--apply")
+	if !projectStatus(t).Access {
+		t.Fatal("second checkout was never connected")
+	}
 	t.Chdir(repo)
 	approvedSource(t, "project", "bind", "garden")
 	runProject(t, 0, "setup", "claude:startup", "codex:capture", "--apply")
