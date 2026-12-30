@@ -46,7 +46,7 @@ Google’s [customisation discovery guide](https://antigravity.google/docs/custo
 | CLI additions | Enabled plugin rules can also apply. | `~/.gemini/antigravity-cli/skills/` and `~/.gemini/skills/` |
 | IDE legacy | Verify workspace traversal in the installed IDE and extension independently. | `~/.gemini/antigravity/skills/` |
 
-The normal scan is one level deep. The discovery guide also recognises `.agent/`, `_agents/` and `_agent/`. Prefer `.agents/` for new files. A shared `.agents/skills/` can expose a bundle to other clients, including Codex. Resolve duplicate paths before planning a write.
+The normal scan is one level deep. The discovery guide also recognises `.agent/`, `_agents/` and `_agent/`. Prefer `.agents/` for new files. Cairn flags `.agents/skills/` because Codex, Cursor, Kiro and Antigravity may discover a bundle there. Resolve duplicate paths before planning a write.
 
 * **Rules accumulate.** Keep each origin. A nearby file does not replace a parent rule.
 * **Skills compete by name.** A repository’s configured personal customisation directory wins over the workspace, followed by personal configuration and built-ins. The two extra CLI roots take priority over those sources and bypass manifest exclusions. Verify ties between the two CLI roots on the target build.

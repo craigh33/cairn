@@ -145,8 +145,13 @@ enabled = false
 	reader := codex.New(repo).WithHome(home)
 	scope := models.Scope{Project: "demo", Directory: "sub"}
 	items, err := reader.Skills(t.Context(), scope)
-	if err != nil || len(items) != 2 || items[1].Activation != "disabled" || len(items[1].Warnings) != 2 {
+	if err != nil || len(items) != 2 || items[1].Activation != "disabled" || len(items[1].Warnings) != 3 {
 		t.Fatal(items, err)
+	}
+	for _, item := range items {
+		if !strings.Contains(strings.Join(item.Warnings, " "), "Codex, Cursor, Kiro and Antigravity may discover") {
+			t.Fatal(item.Warnings)
+		}
 	}
 	if _, err := reader.RenderSkill(t.Context(), items[0]); err == nil {
 		t.Fatal("disabled bundle rendered")

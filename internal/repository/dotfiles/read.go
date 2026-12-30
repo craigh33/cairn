@@ -8,9 +8,8 @@ import (
 	"strings"
 
 	"github.com/craigh33/cairn/internal/agentskills"
+	"github.com/craigh33/cairn/internal/agentskills/policy"
 	"github.com/craigh33/cairn/internal/filesystem"
-	"github.com/craigh33/cairn/internal/mappers/claude"
-	"github.com/craigh33/cairn/internal/mappers/codex"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -88,7 +87,10 @@ func readOne(ctx context.Context, plan *filesystem.Plan, root *os.Root, entry mo
 			return models.Artifact{}, err
 		}
 		item.Files = files
-		return verifyBundle(item)
+		if err := agentskills.ValidateReferences(item.Files); err != nil {
+			item.Warnings = append(item.Warnings, err.Error())
+		}
+		return item, policy.VerifySource(item)
 	}
 	data, exists, err := plan.Read(entry.Path)
 	if err != nil || !exists || len(data) == 0 {
@@ -96,25 +98,4 @@ func readOne(ctx context.Context, plan *filesystem.Plan, root *os.Root, entry mo
 	}
 	item.Files = []models.File{{Path: path.Base(entry.Path), Data: data}}
 	return item, nil
-}
-
-func verifyPolicy(item models.Artifact) error {
-	switch item.Source.Tool {
-	case "claude":
-		return agentskills.VerifyPolicy(item, claude.ApplyPolicy)
-	case "codex":
-		if item.Activation == "disabled" {
-			return nil
-		}
-		return agentskills.VerifyPolicy(item, codex.ApplyPolicy)
-	default:
-		return nil
-	}
-}
-
-func verifyBundle(item models.Artifact) (models.Artifact, error) {
-	if err := agentskills.ValidateReferences(item.Files); err != nil {
-		item.Warnings = append(item.Warnings, err.Error())
-	}
-	return item, verifyPolicy(item)
 }

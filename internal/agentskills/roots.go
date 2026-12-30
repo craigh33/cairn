@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path"
-	"strings"
 
 	"github.com/craigh33/cairn/pkg/models"
 )
@@ -29,12 +28,6 @@ func Roots(ctx context.Context, base, tool string, scope models.Scope, roots []s
 					"Competing skill of the same name. Verify precedence before selecting.",
 				)
 			}
-			if strings.HasPrefix(dir, ".agents/") {
-				item.Warnings = append(
-					item.Warnings,
-					"Shared skill directory. Check Codex, Kiro and Antigravity discovery.",
-				)
-			}
 			seen[name] = true
 			items = append(items, item)
 		}
@@ -42,10 +35,8 @@ func Roots(ctx context.Context, base, tool string, scope models.Scope, roots []s
 	for i, item := range items {
 		name := item.Extensions["native.path"]
 		if alias, ok := d.aliases[name]; ok {
-			items[i].Warnings = append(
-				items[i].Warnings,
-				"Also visible at "+alias+". Check Kiro, Codex, Cursor and Antigravity discovery.",
-			)
+			items[i].Warnings = append(items[i].Warnings, "Also visible at "+alias+".")
+			warnShared(&items[i], alias)
 			delete(d.aliases, name)
 		}
 	}
