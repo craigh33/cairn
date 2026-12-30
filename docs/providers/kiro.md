@@ -34,10 +34,11 @@ guidance in `.kiro/steering/` priority over conflicting personal guidance in
 `~/.kiro/steering/`. Keep both origins. Do not overwrite the personal copy when
 importing a project override.
 
-YAML frontmatter must start at the beginning of a steering file. A file with no
-frontmatter defaults to `always`. Flag malformed or misplaced controls for
-review because treating a broken selector as absent could activate a rule
-everywhere.
+YAML frontmatter must start at the beginning of a steering file. Omitting
+`inclusion` and `fileMatchPattern` defaults to `always`. Cairn marks a blank
+or null `inclusion` as unresolved. It also blocks `fileMatchPattern` unless
+`inclusion` is `fileMatch`. Correct the controls in the source file and scan
+again before staging.
 
 | Inclusion | Preserve on transfer |
 | --- | --- |
