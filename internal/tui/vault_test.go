@@ -16,6 +16,7 @@ func TestOptionalVault(t *testing.T) {
 	fixture(t, home, "Work Notes/Plan.md", "Hill plan")
 	s.complete(s.model.Init())
 	s.press('s')
+	s.press('s')
 	s.show("o Obsidian")
 	s.press('o')
 	s.show("Obsidian folder")
@@ -48,6 +49,7 @@ func TestOptionalVault(t *testing.T) {
 	s.show("Pending · Obsidian · 1 change")
 	s.show("Pending · 1 skipped")
 	s.press(tea.KeyEsc)
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.press('j')
@@ -188,6 +190,7 @@ func vaultConflict(t *testing.T) (session, string) {
 	fixture(t, home, "Hill/Plan.md", "original")
 	s.complete(s.model.Init())
 	s.press('s')
+	s.press('s')
 	s.press('o')
 	s.model.Update(tea.PasteMsg{Content: "Hill"})
 	s.complete(s.press(tea.KeyEnter))
@@ -207,6 +210,7 @@ func vaultConflict(t *testing.T) (session, string) {
 
 func TestVaultReviewFromSettings(t *testing.T) {
 	s, _ := vaultConflict(t)
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.press('j')
@@ -271,6 +275,7 @@ func TestOverviewContinuesWithinVault(t *testing.T) {
 		fixture(t, home, "Hill/"+file, "original "+file)
 	}
 	s.complete(s.model.Init())
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.model.Update(tea.PasteMsg{Content: "Hill"})

@@ -170,6 +170,9 @@ func TestSetupAndCancellation(t *testing.T) {
 	s, home := fresh(t)
 	s.setup(home)
 	s.press('?')
+	s.show("Keyboard shortcuts")
+	s.press(tea.KeyEsc)
+	s.show("Finish setup?")
 	s.press(tea.KeyEsc)
 	s.show("Choose providers")
 	prefs, err := config.ReadSettings("")
@@ -188,7 +191,8 @@ func TestSetupAndCancellation(t *testing.T) {
 	s.complete(s.press('y'))
 	s.show("Ready")
 	s.press('s')
-	s.show("portable")
+	s.press('s')
+	s.show("SOURCES · SETTINGS.TOML")
 	s.press(tea.KeyEnter)
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
@@ -338,7 +342,7 @@ func TestCancelledReadAndResize(t *testing.T) {
 		}
 	}
 	s.model.Update(tea.WindowSizeMsg{Width: 25, Height: 10})
-	s.show("Enlarge")
+	s.show("Need 36 × 13\nCtrl+C quits")
 }
 
 func TestDefaultStart(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -32,9 +33,11 @@ const (
 type boundRepo struct {
 	backup.Binding
 
-	Storage string            `json:"storage"`
-	GitHub  string            `json:"github,omitempty"`
-	Heads   map[string]string `json:"heads,omitempty"`
+	PushedAt     int64             `json:"pushedAt,omitempty"`
+	PushedBranch string            `json:"pushedBranch,omitempty"`
+	Storage      string            `json:"storage"`
+	GitHub       string            `json:"github,omitempty"`
+	Heads        map[string]string `json:"heads,omitempty"`
 }
 
 func (b boundRepo) save(dir string, prior []byte) error {
@@ -123,6 +126,17 @@ func readRepo(prefs config.Settings) (boundRepo, []byte, error) {
 		return b, nil, errors.New("library changed, review the destination with cairn repo set")
 	}
 	return b, data, nil
+}
+
+// LastRepoPush reports the most recent changed Git backup for this binding.
+// A successful push does not imply a pull request was created or merged.
+func LastRepoPush(prefs config.Settings) string {
+	b, _, err := readRepo(prefs)
+	if err != nil || b.PushedAt <= 0 || b.PushedBranch == "" {
+		return "No Git push recorded here"
+	}
+	return fmt.Sprintf("Last push %s · %s · %s/%s", time.Unix(b.PushedAt, 0).UTC().Format("2006-01-02 15:04 UTC"),
+		b.PushedBranch, b.Remote, b.Folder)
 }
 
 // RepoPush is one reviewed backup of a local library to a non-base branch.
@@ -344,6 +358,17 @@ func (p *RepoPush) Apply(ctx context.Context, allowDelete bool) error {
 	if err != nil {
 		return err
 	}
+	p.recordPush(&b, head)
+	if err = b.save(prefs.PrivateDir, prior); err != nil {
+		return errors.New("push completed, check remote and review the local binding again")
+	}
+	if b.Review {
+		return p.finishReview(ctx, head)
+	}
+	return nil
+}
+
+func (p *RepoPush) recordPush(b *boundRepo, head string) {
 	if b.Review {
 		if b.Heads == nil {
 			b.Heads = make(map[string]string)
@@ -352,13 +377,10 @@ func (p *RepoPush) Apply(ctx context.Context, allowDelete bool) error {
 	} else {
 		b.Published = head
 	}
-	if err = b.save(prefs.PrivateDir, prior); err != nil {
-		return errors.New("push completed, check remote and review the local binding again")
+	if !p.Empty() {
+		b.PushedAt = time.Now().Unix()
+		b.PushedBranch = p.binding.Branch
 	}
-	if b.Review {
-		return p.finishReview(ctx, head)
-	}
-	return nil
 }
 
 func (p *RepoPush) finishReview(ctx context.Context, head string) error {

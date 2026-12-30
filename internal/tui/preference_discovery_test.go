@@ -50,9 +50,10 @@ func TestPreferenceDiscovery(t *testing.T) {
 	s.complete(s.press(tea.KeyEsc))
 	s.show("Found · Always")
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
-	s.show("Enter View g Source d Hide o p ?")
+	s.show("Enter Preview  g Source  Esc  ?")
 	s.press('?')
 	s.show("Open portable copies")
+	s.press(tea.KeyDown)
 	s.show("Personal defaults")
 	s.press(tea.KeyEsc)
 	s.model.Update(tea.WindowSizeMsg{Width: 92, Height: 26})
@@ -95,5 +96,5 @@ func TestPreferenceDiscovery(t *testing.T) {
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
 	s.show("No preferences yet")
 	s.show("p for personal defaults")
-	s.show("o Portable  p Defaults  Esc Back")
+	s.show("o Portable  p Defaults  Esc")
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
 )
 
 func TestRepoBackup(t *testing.T) {
@@ -39,18 +40,16 @@ func TestRepoBackup(t *testing.T) {
 	runProject(t, 1, "repo", "set", "https://fake:SECRET@example.org/repo")
 	runProject(t, 0, "repo", "set", remote, "--branch", "working")
 	preview := runProject(t, 0, "repo", "push", "--dry-run", "--json")
-	var p cli.RepoPush
-	if err := json.Unmarshal(
-		[]byte(preview),
-		&p,
-	); err != nil || p.Approval == "" || p.Route != "direct" || p.Source != "~/.cairn" ||
-		strings.Contains(preview, home) || strings.Contains(preview, remote) ||
-		strings.Contains(preview, note.Content) || !strings.Contains(preview, preference) ||
-		!strings.Contains(preview, "inactive") || strings.Contains(preview, "Check formatting") {
-		t.Fatal(preview, err)
-	}
+	p := checkBackupPreview(t, preview, home, remote, note.Content, preference)
 	runProject(t, 1, "repo", "push", "--approve", "wrong")
+	prefs, err := config.ReadSettings("")
+	if err != nil || cli.LastRepoPush(prefs) != "No Git push recorded here" {
+		t.Fatal("preview or rejected approval recorded as a push", err)
+	}
 	result := runProject(t, 0, "repo", "push", "--approve", p.Approval)
+	if last := cli.LastRepoPush(prefs); !strings.Contains(last, "UTC · working · "+remote+"/.cairn") {
+		t.Fatal("missing Git backup time or destination", last)
+	}
 	if !strings.Contains(result, "Working branch working") || !strings.Contains(result, note.Path) ||
 		!strings.Contains(result, "Direct Git backup · ~/.cairn") {
 		t.Fatal(result)
@@ -64,7 +63,7 @@ func TestRepoBackup(t *testing.T) {
 	var revision struct {
 		Commit string `json:"commit"`
 	}
-	err := json.Unmarshal([]byte(preview), &revision)
+	err = json.Unmarshal([]byte(preview), &revision)
 	if err != nil || revision.Commit == "" || strings.Contains(preview, note.Content) ||
 		strings.Contains(preview, home) || strings.Contains(preview, remote) {
 		t.Fatal("invalid restore preview", err)
@@ -97,6 +96,21 @@ func TestRepoBackup(t *testing.T) {
 	checkFile(t, filepath.Join(target, preference), rule)
 	checkFile(t, filepath.Join(target, privateVersion(t, second).Path), "Remember fir")
 	requireNoSetupFiles(t, target, "repo.json")
+}
+
+func checkBackupPreview(t *testing.T, preview, home, remote, content, preference string) cli.RepoPush {
+	t.Helper()
+	var p cli.RepoPush
+	if err := json.Unmarshal(
+		[]byte(preview),
+		&p,
+	); err != nil || p.Approval == "" || p.Route != "direct" || p.Source != "~/.cairn" ||
+		strings.Contains(preview, home) || strings.Contains(preview, remote) ||
+		strings.Contains(preview, content) || !strings.Contains(preview, preference) ||
+		!strings.Contains(preview, "inactive") || strings.Contains(preview, "Check formatting") {
+		t.Fatal(preview, err)
+	}
+	return p
 }
 
 const repoSSH = `#!/bin/sh

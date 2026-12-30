@@ -224,29 +224,35 @@ func (m *Model) resizeWindow(width, height int) {
 
 func (m *Model) memoryFooter() string {
 	res := m.filteredMemories()
-	action := "View"
+	var keys []string
 	switch {
-	case m.pos >= len(res.rows):
-		return "/ Filter  ? Help  Esc Back"
-	case m.pos >= res.matches:
-		action = res.rows[m.pos].label
+	case m.pos < res.matches:
+		keys = append(keys, "Enter View")
+	case m.pos < len(res.rows):
+		keys = append(keys, "Enter "+res.rows[m.pos].label)
 	}
-	if m.width < narrow {
-		if m.outside.ID != "" && m.pos == res.matches {
-			return "Enter View note  c Clear  ?  Esc"
-		}
-		return "Enter " + action + "  ?  Esc"
-	}
-	keys := "Enter " + action
 	if m.query != "" {
-		keys += "  c Clear filter"
+		keys = append(keys, "c Clear filter")
 	}
-	switch {
-	case m.archive:
-	case m.noteModule != "" && m.noteModule != cli.LocalModule:
-		keys += "  e Correct"
-	case m.noteProvider == "":
-		keys += "  a Add"
+	if !m.archive && m.noteProvider == "" && (m.noteModule == "" || m.noteModule == cli.LocalModule) {
+		keys = append(keys, "a Add")
 	}
-	return keys + "  / Filter  t Layout  ? Help  Esc Back"
+	keys = append(keys, "/ Filter", "t Layout")
+	if res.notes > 0 {
+		if m.expanded {
+			keys = append(keys, "g Group")
+		} else {
+			keys = append(keys, "g Expand sources")
+		}
+	}
+	if !m.archive && m.pos < res.notes && res.rows[m.pos].copies == 1 {
+		if strings.Contains(m.memories[res.rows[m.pos].index].ID, "/") {
+			keys = append(keys, "e Correct", "d Exclude", "s Copy to Local")
+		} else {
+			keys = append(keys, "e Edit", "d Remove", "s Share")
+		}
+		keys = append(keys, "v Suggest")
+	}
+	keys = append(keys, "i Import", escBack)
+	return strings.Join(keys, "  ")
 }

@@ -23,7 +23,7 @@ Check the text and scope. **Cancel** is selected. Press **→** then **Enter** t
 
 **For a single file from a named provider**, keep the original source without enabling a provider. For example, from the folder containing a reviewed Claude Code excerpt, run `cairn import --private --from claude --file decision.md --report`. Check the [sharing settings and report](#import-private-memories-from-a-script) before repeating without `--report` to save.
 
-**To keep a provider available in the app**, press **s** on Overview and open **providers**. With no providers enabled, **a** on Overview also opens the provider list. Press **Space** to select a source and **Enter** to review. Saving triggers a refresh. Enabling Claude can import eligible topics across projects if you have no explicit topic preference. Choose **Apply** only if you want that refresh, or **Esc** to go back. Reopen **Import files** after saving. Return to the provider list to deselect a source. Existing notes remain.
+**To keep a provider available in the app**, open **Settings → Import sources & storage → Providers** from Overview. With no providers enabled, **a** on Overview also opens the provider list. Press **Space** to select a source and **Enter** to review. Saving triggers a refresh. Enabling Claude can import eligible topics across projects if you have no explicit topic preference. Choose **Apply** only if you want that refresh, or **Esc** to go back. Reopen **Import files** after saving. Return to the provider list to deselect a source. Existing notes remain.
 
 1. Open **Local → Import files**. Check the scope with **p**. Choose **Markdown file…** for a manual source. To keep an enabled agent as the source, highlight its configuration row and press **f**.
 2. Enter an absolute path or a path starting with `~/`, then press **Enter**. For individual project topics, choose **Claude Code topics…** instead or press **m**. Set a project if prompted, then return to the topics row to confirm the directory.
@@ -52,7 +52,7 @@ If a group fails, correct the problem and press **Enter** to retry. The new outc
 
 ## Connect an optional Obsidian folder
 
-Press **s** on Overview, then **o**. Choose a folder such as `~/Notes/Work/Decisions` and select notes with **Space**. Personal scope is the default. For agent search, press **p**, enter `.` for this checkout and enable **g**. Review paths and access with **r** and confirm with **y**.
+On Overview, open **Settings → Import sources & storage** and press **o** for Obsidian. Choose a folder such as `~/Notes/Work/Decisions` and select notes with **Space**. Personal scope is the default. For agent search, press **p**, enter `.` for this checkout and enable **g**. Review paths and access with **r** and confirm with **y**.
 
 The database receives complete Markdown, including properties. **x** on Overview includes [vault changes](../providers/obsidian.md#review-changes-at-the-end-of-the-day). Choosing **Local** there can write to the vault. See [Obsidian setup and recovery](../providers/obsidian.md) for CLI previews, publication and disconnect.
 

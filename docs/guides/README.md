@@ -35,7 +35,11 @@ Cairn saves your provider list and topic preference in `~/.cairn/settings.toml`.
 
 Leave the project blank for personal notes. **Settings → Project** sets a project for new memories and file imports. You can browse all projects from Overview.
 
-Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. **Esc** returns one step or cancels a preview. On confirmation screens, scroll with **↑ ↓**, choose with **← →** and press **Enter**. **Cancel** starts selected. **?** shows help and **q** quits.
+Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. **Esc** returns one step or cancels a preview. On confirmation screens, scroll with **↑ ↓**, choose with **← →** and press **Enter**. **Cancel** starts selected, or **Keep editing** if you leave a changed draft. **q** quits from a menu.
+
+Press **?** to see all available actions, including any that did not fit in the footer. Use **/** to search, **Enter** to finish typing and **Esc** to clear the search or close help. In a text field or editor, press **F1** for help so you can type a question mark.
+
+Press **F2** to read the full status message. **?** shows the controls for scrolling through it. Close help and then the message with **Esc** to return to your selection or draft.
 
 ### What happens when you open Cairn
 

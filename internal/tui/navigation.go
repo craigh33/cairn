@@ -118,8 +118,8 @@ func (m *Model) toolsRows() []row {
 		{label: preferences, hint: "Review project rules", open: m.openPreferences},
 		{label: handoffPage, hint: "Wrap up or resume work", open: m.openHandoff},
 		{
-			label: "Import sources & storage",
-			hint:  "Preferences on this machine",
+			label: sourceSettings,
+			hint:  "Theme, import sources, storage and default project",
 			open:  func() tea.Cmd { m.goTo(settings); return nil },
 		},
 		{label: "Library location", hint: "Change local directory", open: m.setupRoot},

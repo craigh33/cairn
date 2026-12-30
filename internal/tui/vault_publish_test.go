@@ -13,6 +13,7 @@ func TestVaultPublishFromShare(t *testing.T) {
 	fixture(t, home, "Hill/Plan.md", "original")
 	s.complete(s.model.Init())
 	s.press('s')
+	s.press('s')
 	s.press('o')
 	s.model.Update(tea.PasteMsg{Content: "Hill"})
 	s.complete(s.press(tea.KeyEnter))
@@ -65,6 +66,7 @@ func TestVaultPublishEmptyFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.complete(s.model.Init())
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.model.Update(tea.PasteMsg{Content: "Empty"})

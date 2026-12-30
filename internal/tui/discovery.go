@@ -177,6 +177,9 @@ func (m *Model) providerStatus() string {
 	p := m.sources[m.pos]
 	switch p.Tool {
 	case manualSource:
+		if m.pendingImports() || len(m.selected) > 0 {
+			return "Finish selected imports first"
+		}
 		return "One file · No automatic rereads"
 	case topicKey:
 		return m.topicSource(p.NeedsProject).status
@@ -204,22 +207,25 @@ func (m *Model) providerStatus() string {
 
 func (m *Model) providerFooter() string {
 	p := m.sources[m.pos]
-	action := "Scan"
-	switch {
-	case p.Tool == manualSource:
-		action = "Choose file"
-	case p.Tool == topicKey:
-		action = m.topicSource(p.NeedsProject).action
-	case p.NeedsProject && len(m.selected) == 0:
-		action = projectAction
-	case len(m.selected) == 0:
-		if _, ok := m.results[p.Tool]; ok {
-			action = "Open"
+	free := !m.pendingImports() && len(m.selected) == 0
+	var footer string
+	switch p.Tool {
+	case manualSource:
+		if free {
+			footer = "Enter Choose file  f Markdown file"
+		} else {
+			footer = "↑↓ Move"
 		}
-	}
-	footer := "Enter " + action
-	if p.Tool != manualSource && p.Tool != topicKey {
-		footer += "  Space Pick  f Markdown file  n Notes  s Scan"
+	case topicKey:
+		footer = "Enter " + m.topicSource(p.NeedsProject).action
+		if slices.Contains(m.prefs.Enabled(), claudeName) {
+			footer += "  f Markdown file"
+		}
+	default:
+		footer = m.configurationActions(p)
+		if !m.pendingImports() {
+			footer += "  n Notes"
+		}
 	}
 	if m.prefs.Portable.ImportsClaudeTopics() || slices.Contains(m.prefs.Enabled(), claudeName) {
 		footer += "  m Claude Code topics"
@@ -229,10 +235,25 @@ func (m *Model) providerFooter() string {
 	} else {
 		footer += "  p Project  r Refresh"
 	}
-	if !m.pendingImports() && len(m.selected) == 0 {
+	if free {
 		footer += "  g Sharing"
 	}
 	return footer + "  Esc Back"
+}
+
+func (m *Model) configurationActions(p discovery.Provider) string {
+	if p.NeedsProject && len(m.selected) == 0 {
+		return "Enter Project  Space Pick"
+	}
+	action := "Enter Scan"
+	if _, ok := m.results[p.Tool]; ok && len(m.selected) == 0 {
+		action = "Enter Open"
+	}
+	action += "  Space Pick"
+	if !p.NeedsProject {
+		action += "  f Markdown file"
+	}
+	return action + "  s Scan"
 }
 
 func (m *Model) providerDetails(lines []string, count int) []string {

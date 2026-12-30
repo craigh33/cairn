@@ -4,7 +4,7 @@ Cairn can read selected Markdown files and publish individual memories while Obs
 
 ## Choose what to bring in
 
-Suppose your vault contains `Personal/Journal.md` and `Work/Decisions/Migrations.md`. From your Git checkout, open Cairn and press **s** for Settings, then **o** for Obsidian. Enter the path to `Work/Decisions`. The adjacent journal stays outside the scan.
+Suppose your vault contains `Personal/Journal.md` and `Work/Decisions/Migrations.md`. From your Git checkout, open **Settings → Import sources & storage** in Cairn and press **o** for Obsidian. The shortcut sequence from Overview is **s**, **s**, **o**. Enter the path to `Work/Decisions`. The adjacent journal stays outside the scan.
 
 1. Press **Enter** to read a note, **Esc** to return and **Space** to pick individual notes. **a** toggles all listed notes.
 2. Keep the default personal scope, or press **p** and enter `.` for the current Git project or a project name. Clear the field to return to personal.
@@ -29,7 +29,7 @@ Search in Memories with **/**. If you also approved the memory skill in Switch a
 
 Open **Memories**, highlight one memory and press **s**. Choose **Obsidian** to see its scope, relative destination and Markdown diff. A vault sync service may share the result with other devices or people. Check the diff for private details. Press **y** to publish or **Esc** to cancel. The destination is available only for the connected scope.
 
-To publish without importing anything, enter an existing folder in Settings, leave all notes unchecked and review with **r**. You can also connect an empty folder. The CLI flag `--publish-only` skips scanning the folder altogether. Skip the connection commands below if you already import notes and want to keep that selection.
+To publish without importing anything, enter an existing folder in **Obsidian**, leave all notes unchecked and review with **r**. You can also connect an empty folder. The CLI flag `--publish-only` skips scanning the folder altogether. Skip the connection commands below if you already import notes and want to keep that selection.
 
 ```sh
 cairn vault connect "$HOME/Notes/Work/Decisions" --publish-only --here
@@ -52,7 +52,7 @@ Cairn makes a private backup of a replaced file under `~/.local/state/cairn/back
 
 Press **r** on Overview or run `cairn sync`. Cairn checks the last agreed private revision and vault bytes. A clean private copy takes eligible changes from its selected path. Local edits, a deleted private copy or simultaneous changes need your decision. Sync never writes to the vault.
 
-Press **x** on Overview. Cairn opens the vault changes directly if only Obsidian needs review. If other memories need attention too, highlight **Obsidian** and press **Enter**. You can also open **Settings → Obsidian → Review changes**.
+Press **x** on Overview. Cairn opens the vault changes directly if only Obsidian needs review. If other memories need attention too, highlight **Obsidian** and press **Enter**. You can also open **Settings → Import sources & storage → Obsidian → Review changes**.
 
 Choose a path and press **Enter** to compare the copies. Pick an action, check the preview and press **y** to confirm. **Esc** cancels.
 
@@ -99,7 +99,7 @@ Cairn keeps one connection per machine in `~/.local/state/cairn/obsidian.toml`. 
 | Moved or missing file | The private copy remains. Agent search requires matching current source text. Review the new path with `--moved-to` or leave the decision pending. |
 | Offline folder or changed storage | Sync reports the connection unavailable and continues other sources. Check `cairn vault status`, remount the folder or review a new connection. |
 | Different folder, scope or machine | Connect again. Review the complete replacement selection. Previously imported private copies remain. |
-| Disconnect | Use Settings → Obsidian → Disconnect or preview `cairn vault disconnect` and repeat with `--apply`. Refresh and agent recall stop even if the folder is offline. Private memories, backups, comparison hashes, publication receipts and any explicitly exported copies remain. |
+| Disconnect | Use Settings → Import sources & storage → Obsidian → Disconnect or preview `cairn vault disconnect` and repeat with `--apply`. Refresh and agent recall stop even if the folder is offline. Private memories, backups, comparison hashes, publication receipts and any explicitly exported copies remain. |
 
 To recover a replaced file, compare its private `.bak` with the current file, preserve the current version and copy the chosen backup back to the same path. Run `cairn sync` and review any outstanding conflict. The database and local selection are separate writes. If Cairn reports that the selection changed during a move, reconnect the new path after checking both copies.
 

@@ -140,22 +140,13 @@ func (m *Model) conflictStatus() string {
 
 func (m *Model) conflictFooter() string {
 	if m.pos >= len(m.conflicts) {
-		if m.width < narrow {
-			return "Enter Review  Esc Back"
-		}
 		return "Enter Review Obsidian changes  Esc Back"
 	}
 	if m.conflicts[m.pos].Blocked {
 		return "Enter Inspect  Esc Back"
 	}
 	if m.conflicts[m.pos].Deleted() {
-		if m.width < narrow {
-			return "Enter Inspect  Esc Defer"
-		}
 		return "Enter Inspect  m Keep deleted  i Restore  e Merge  Esc Defer"
-	}
-	if m.width < narrow {
-		return "Enter Diff  f Full  Esc Defer"
 	}
 	return "Enter Diff  f Full  m Mine  i Incoming  e Merge  Esc Defer"
 }

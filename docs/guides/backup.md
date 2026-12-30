@@ -2,7 +2,16 @@
 
 [Documentation](../README.md) · [Task index](../usage.md)
 
-Open **Settings → Backup & automation** on Overview. Choose **Export** for a separate local library, **Preview Git backup** for a one-way snapshot or **Two-way Git sync** to keep machines in step. Publishing to Git is off by default.
+Open **Settings → Backup & automation** or press **b** on Overview. The list shows your position and the current section. Use **Page Up** and **Page Down** to move through it or **Home** and **End** for the first and last entries. Press **Enter** to open the selected action.
+
+| Section | What you can do |
+| --- | --- |
+| **Publish** | Export a separate local configuration, publish a module or refresh shared pins. |
+| **Back up** | Choose a Git destination, preview a one-way snapshot or configure two-way sync. Publishing to Git is off by default. |
+| **Restore** | Review the source branch, commit and files before writing to a new or empty directory. The active library stays unchanged. |
+| **Schedule** | Review the background sync status, change the interval, run once, pause, resume or disable the schedule. |
+
+Press **l** in the main backup list to see the last successful backup push for the current destination, including its UTC time, working branch and repository folder. Cairn records this locally when a push changes the branch. A preview or an unchanged backup leaves the time alone. For GitHub, check the pull request separately to see whether it was created or merged.
 
 | Goal | Start with |
 | --- | --- |
