@@ -81,11 +81,11 @@ use neutral source directories to avoid accidental discovery in this repository.
 4. Use [the sample excerpt](testdata/cursor/reviewed-note.md) as explicit
    input. Expect one project note, no automatic rule
    and no discovery of private state. Test a second project for leakage.
-5. Run the standalone `pkg/provider/cursor` reader without
-   CLI or database setup. Compare canonical scope, metadata and companion
-   files before and after rendering to a fresh directory. A repeat operation
-   must produce an empty diff. An external edit must surface as a conflict.
-   Verify no writes for untested modes and no execution of bundle contents.
+5. Run the standalone `pkg/provider/cursor` reader without a CLI or database.
+   Compare the preview with the original scope, metadata and companion files.
+   Cairn cannot apply a Cursor preview. To check a repeat diff, copy the
+   matching fixture files into an empty destination yourself. Expect an empty
+   diff, then edit one file and check for a conflict. Leave scripts untouched.
 
 Keep native representations in `internal/models/cursor`, conversions in
 `internal/mappers/cursor` and common skill parsing in `internal/agentskills`.
