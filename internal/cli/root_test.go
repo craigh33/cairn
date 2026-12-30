@@ -19,7 +19,48 @@ func TestRunHelp(t *testing.T) {
 		"cairn module copy|keep|accept|exclude|include KEY [--approve CODE]",
 		"cairn team accept KEY --from FOLDER [--to PROVIDER] [--approve CODE]",
 		"cairn team keep KEY --from FOLDER [--approve CODE]",
+		"In filters, --project garden excludes garden. Use --only-project garden to include only garden.",
 	} {
+		if !strings.Contains(stdout.String(), line+"\n") {
+			t.Errorf("missing %q", line)
+		}
+	}
+	root := cli.Command("dev", &stdout, &stderr, nil, nil)
+	filters, _, err := root.Find([]string{"filters"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		"cairn filters PROVIDER [--json]",
+		"cairn filters PROVIDER (--project NAME | --source NAME | --entry ID | --clear) [--apply]",
+		"cairn filters PROVIDER (--only-project NAME | --only-source NAME | --only-entry ID) [--apply]",
+		"cairn filters PROVIDER (--skill BINDING/MODULE/ID | --only-skill BINDING/MODULE/ID | --clear-skills) [--apply]",
+		"cairn filters PROVIDER (--pause | --resume) [--apply]",
+	} {
+		if !strings.Contains(stdout.String(), line+"\n") {
+			t.Errorf("missing %q", line)
+		}
+		for word := range strings.FieldsSeq(line) {
+			name, flag := strings.CutPrefix(strings.Trim(word, "()[]"), "--")
+			if flag && filters.Flags().Lookup(name) == nil {
+				t.Errorf("unregistered filter --%s", name)
+			}
+		}
+	}
+
+	for _, action := range []string{"status", "enable", "disable", "remove", "recall", "remember", "refresh"} {
+		cmd, _, findErr := root.Find([]string{"skill", action})
+		if findErr != nil {
+			t.Fatal(findErr)
+		}
+		usage := []string{"cairn skill", cmd.Use}
+		for _, option := range []string{"write", "apply", "project NAME"} {
+			name, _, _ := strings.Cut(option, " ")
+			if cmd.Flags().Lookup(name) != nil {
+				usage = append(usage, "[--"+option+"]")
+			}
+		}
+		line := strings.Join(usage, " ")
 		if !strings.Contains(stdout.String(), line+"\n") {
 			t.Errorf("missing %q", line)
 		}

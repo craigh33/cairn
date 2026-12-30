@@ -132,6 +132,7 @@ type Memory struct {
 }
 
 // Instruction is guidance active throughout the entry's scope.
+// Use [Artifact] for provider transfers.
 type Instruction struct {
 	Entry
 
@@ -139,6 +140,7 @@ type Instruction struct {
 }
 
 // Rule retains the native activation expression alongside its text.
+// Use [Artifact] for provider transfers.
 type Rule struct {
 	Entry
 
@@ -146,6 +148,7 @@ type Rule struct {
 }
 
 // Skill represents a complete bundle with relative filenames.
+// Use [Artifact] for provider transfers.
 type Skill struct {
 	Entry
 

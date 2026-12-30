@@ -22,8 +22,11 @@ Usage: cairn [--help | --version]
        cairn vault review ID (--keep local|vault|both|unselect|defer | --moved-to RELATIVE.md) [--approve CODE]
        cairn vault status | disconnect [--apply]
        cairn sync [--json] | sync --to PROVIDERS|local|none [--apply]
-       cairn filters PROVIDER [--project NAME | --source NAME | --entry ID] [--apply]
-       cairn filters PROVIDER [--pause | --resume | --skill MODULE/ID | --only-skill MODULE/ID | --clear-skills] [--apply]
+       cairn filters PROVIDER [--json]
+       cairn filters PROVIDER (--project NAME | --source NAME | --entry ID | --clear) [--apply]
+       cairn filters PROVIDER (--only-project NAME | --only-source NAME | --only-entry ID) [--apply]
+       cairn filters PROVIDER (--skill BINDING/MODULE/ID | --only-skill BINDING/MODULE/ID | --clear-skills) [--apply]
+       cairn filters PROVIDER (--pause | --resume) [--apply]
        cairn source add REPOSITORY [--module IDS] [--to PROVIDERS] [--skills] [--review-revisions] [--approve CODE]
        cairn source review ALIAS/MODULE [--fetch CODE] [--folder PATH] [--review-revisions] [--approve CODE]
        cairn source init|check DIRECTORY
@@ -45,7 +48,13 @@ Usage: cairn [--help | --version]
        cairn thread resume ID --to AGENT --anchor N --turns RANGE [--mode quotes|recap|both] [--approve CODE]
        cairn thread reply ID --from AGENT --anchor N --retry NAME [--pair] [--approve CODE]
        cairn memory history ID [--diff A,B | --restore VERSION | --clear] [--approve CODE] [--json]
-       cairn skill status|enable|disable|remove PROVIDER [--write] [--apply]
+       cairn skill status PROVIDER
+       cairn skill enable PROVIDER [--write] [--apply]
+       cairn skill disable PROVIDER [--apply]
+       cairn skill remove PROVIDER [--apply]
+       cairn skill recall PROVIDER QUERY [--project NAME]
+       cairn skill remember PROVIDER TEXT [--project NAME]
+       cairn skill refresh PROVIDER
        cairn schedule status|enable|pause|resume|run|disable
        cairn config export DESTINATION
        cairn repo set|push|restore
@@ -100,6 +109,8 @@ Usage: cairn [--help | --version]
        cairn inventory [--root PATH] [--json]
        cairn diff|apply --to PROVIDER [--client CLIENT] [--agent NAME] --output STAGING [--project NAME] ID...
 
+In filters, --project garden excludes garden. Use --only-project garden to include only garden.
+Run cairn filters --help or cairn skill ACTION --help for all options.
 Place --json, --driver and --database before positional arguments.
 
   -h, --help     Show this help
