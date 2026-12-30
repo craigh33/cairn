@@ -16,6 +16,17 @@ import (
 	"github.com/craigh33/cairn/internal/repository"
 )
 
+// Run successful handoff writes and startup checks without charging Git process
+// startup to their deadlines. Timeout and cancellation tests use the real clock.
+func handoffCommand(t *testing.T, open cli.OpenStore, args ...string) string {
+	t.Helper()
+	var out string
+	synctest.Test(t, func(t *testing.T) {
+		out = execute(t, open, 0, append([]string{"agent"}, args...)...)
+	})
+	return out
+}
+
 func TestRefreshOnStart(t *testing.T) {
 	home, repo := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
@@ -35,7 +46,7 @@ func TestRefreshOnStart(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Untrusted progress")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Untrusted progress")
 	key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(repo, "-")
 	base := ".claude/projects/" + key + "/memory/"
 	write(t, home, base+"current.md", "Migration uses cedar")
@@ -46,7 +57,7 @@ func TestRefreshOnStart(t *testing.T) {
 	if out := runProject(t, 0, "agent", "search", "migration"); strings.Contains(out, "cedar") {
 		t.Fatal("unapproved refresh")
 	}
-	out := runProject(t, 0, "agent", "session-start", "codex")
+	out := handoffCommand(t, switchStore, "session-start", "codex")
 	if strings.Contains(out, "cedar") || strings.Contains(out, "Untrusted") ||
 		!strings.Contains(out, "handoff is available") || strings.Count(out, "cairn agent search") != 1 {
 		t.Fatal(out)
@@ -128,17 +139,17 @@ func TestHandoffNotice(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Private progress")
 	if err := os.Symlink(home, filepath.Join(repo, "outside")); err != nil {
 		t.Skip("requires symlinks")
 	}
-	out := runProject(t, 0, "agent", "session-start", "codex")
+	out := handoffCommand(t, switchStore, "session-start", "codex")
 	if !strings.Contains(out, "handoff is available") || !strings.Contains(out, "comparison unavailable") ||
 		strings.Contains(out, "Private progress") || strings.Contains(out, "outside") || strings.Contains(out, home) {
 		t.Fatal(out)
 	}
 	sourceGit(t, repo, "checkout", "--detach", "HEAD")
-	if out = runProject(t, 0, "agent", "session-start", "codex"); strings.Contains(out, "handoff") {
+	if out = handoffCommand(t, switchStore, "session-start", "codex"); strings.Contains(out, "handoff") {
 		t.Fatal(out)
 	}
 }
@@ -215,7 +226,7 @@ func TestSessionRevocationDuringRefresh(t *testing.T) {
 			submitPrompt(t, "codex", repo, "For this repo, always run tests.")
 			runProject(t, 0, "preferences", "approve", suggestions(t).Items[0].ID, "1", "codex")
 			runProject(t, 0, "agent", "remember", "Private project decision")
-			runProject(t, 0, "agent", "wrap-up", "0", "Private handoff")
+			handoffCommand(t, switchStore, "wrap-up", "0", "Private handoff")
 			revoke := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 				switch change {
 				case "disconnect", "disconnect during timeout":
@@ -282,7 +293,7 @@ func TestSessionRefreshInterrupted(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Private progress")
 	runProject(t, 0, "memory", "add", "Private personal decision")
 	runProject(t, 0, "memory", "add", "--project", "other", "Private unrelated decision")
 	runProject(t, 0, "memory", "add", "--project", rules.Project, "token=excluded")

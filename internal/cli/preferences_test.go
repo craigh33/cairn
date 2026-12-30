@@ -2,8 +2,8 @@ package cli_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,7 +11,6 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
-	"github.com/craigh33/cairn/internal/repository"
 )
 
 func TestSwitchPreferenceCorrection(t *testing.T) {
@@ -217,22 +216,24 @@ func TestSwitchPreferencesSurviveIncompleteRefresh(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
-	brokenNotes := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
-		db, err := switchStore(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-		if _, err = db.DB.ExecContext(
-			ctx,
-			"INSERT INTO cairn_notes(id,project,directory,revision,payload) VALUES('broken',$1,'',1,'invalid')",
-			r.Project,
-		); err != nil {
-			t.Fatal(err)
-		}
-		return db, nil
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Private progress")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
 	}
-	out := execute(t, brokenNotes, 0, "agent", "session-start", "codex")
+	db, err := switchStore(t.Context(), prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.DB.ExecContext(
+		t.Context(),
+		"INSERT INTO cairn_notes(id,project,directory,revision,payload) VALUES('broken',$1,'',1,'invalid')",
+		r.Project,
+	)
+	if err = errors.Join(err, db.DB.Close()); err != nil {
+		t.Fatal(err)
+	}
+	out := handoffCommand(t, switchStore, "session-start", "codex")
 	if !strings.Contains(out, "incomplete") || !strings.Contains(out, "always run tests") ||
 		!strings.Contains(out, "handoff is available") ||
 		strings.Contains(out, "Private progress") ||

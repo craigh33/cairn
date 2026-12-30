@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/craigh33/cairn/internal/cli"
 )
@@ -46,9 +47,11 @@ func gravityHook(t *testing.T, action, repo string, extra map[string]any) string
 	cmd := cli.Command("test", &out, &diag, switchStore, nil)
 	cmd.SetIn(bytes.NewReader(data))
 	cmd.SetArgs([]string{"agent", action, gravity})
-	if err = cmd.ExecuteContext(t.Context()); err != nil {
-		t.Fatal(err, diag.String())
-	}
+	synctest.Test(t, func(t *testing.T) {
+		if err = cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err, diag.String())
+		}
+	})
 	if !json.Valid(out.Bytes()) {
 		t.Fatal("invalid hook response", out.String())
 	}
@@ -95,7 +98,7 @@ func TestSwitchAntigravityMemory(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Private progress")
 	if !strings.Contains(runProject(t, 0, "agent", "search", "memory"), "Private memory") {
 		t.Fatal("recall failed")
 	}
@@ -154,7 +157,7 @@ func TestAntigravityHook(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Private progress")
 	approvedSource(t, "project", "separate")
 	if projectStatus(t).Access {
 		t.Fatal("separate project inherited access")
@@ -184,7 +187,7 @@ func TestSwitchAntigravityScope(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Synthetic")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Synthetic")
 	for _, fields := range []map[string]any{
 		{"hookEventName": "PostInvocation"}, {"cwd": home}, {"cwd": ""}, {"workspacePaths": []string{repo, home}},
 		{"workspacePaths": []string{home}}, {"workspacePaths": nil}, {"rootConversationId": "another"}, {"rootConversationId": nil},

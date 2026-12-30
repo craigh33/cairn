@@ -49,7 +49,7 @@ func TestProjectBinding(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private handoff")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Private handoff")
 	runProject(t, 0, "memory", "add", "--project", "garden", "Portable decision")
 	runProject(t, 0, "sync", "--to", "codex", "--apply")
 	root := filepath.Join(home, ".cairn")
@@ -117,7 +117,7 @@ func TestProjectReapproval(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private handoff")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Private handoff")
 	cancelled, err := cli.PrepareProjectBinding(t.Context(), "undo", "")
 	if err != nil || !projectStatus(t).Access {
 		t.Fatal("preview disabled access", err)
