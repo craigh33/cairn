@@ -8,6 +8,14 @@ A source is a folder or Git repository. Choose the modules to subscribe to, then
 
 Open **Add source** and enter a Git repository or local folder. Select modules with **Space**. New modules start private with skills off.
 
+For a first preview, try the [pinned Review notes example](community.md#inspect-a-published-example) without choosing recipients. Check for `skills off` and this memory line before approving.
+
+```text
+Memory  sample/review-notes/checks · manual · personal · r1 · private
+```
+
+Stop at the preview to leave your subscriptions unchanged. The following steps are optional if you want an agent to receive notes.
+
 Press **Enter** on a module and open **Recipients**. Pick individual agents or choose **Use connected agents** to select the listed agents with memory delivery on. Choose **Done** to keep the selection for this module. Only agents approved on this machine can receive memories.
 
 Changing **Branch, tag or commit** keeps your choices for module IDs still in the catalogue. Choose **Review selection** to check the revision, scope, recipients, skills and any manifest upgrade before applying.
