@@ -146,11 +146,7 @@ func (p Provider) stagingWorkflow(ctx context.Context, levels []models.Scope, co
 	if scope.Project == "" || len(levels) > 1 {
 		return workflowCollision(ctx, filesystem.NewPlan(p.root), levels, command)
 	}
-	output, err := filepath.EvalSymlinks(p.root)
-	if err != nil {
-		return false, err
-	}
-	output, err = filepath.Abs(output)
+	output, err := stagingPath(p.root)
 	if err != nil {
 		return false, err
 	}
@@ -168,6 +164,23 @@ func (p Provider) stagingWorkflow(ctx context.Context, levels []models.Scope, co
 	}
 	scope.Directory = filepath.ToSlash(rel)
 	return workflowCollision(ctx, filesystem.NewPlan(root), scope.Levels(), command)
+}
+
+// A preview can target a new folder. Resolve its existing parent without
+// creating the output or treating a dangling link as a new directory.
+func stagingPath(dir string) (string, error) {
+	output, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(output); errors.Is(err, os.ErrNotExist) {
+		parent, err := filepath.EvalSymlinks(filepath.Dir(output))
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(parent, filepath.Base(output)), nil
+	}
+	return filepath.EvalSymlinks(output)
 }
 
 func workflowRoot(ctx context.Context, workspace string) (string, error) {

@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,6 +165,37 @@ func TestAntigravityNestedOutput(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestAntigravityNewOutput(t *testing.T) {
+	t.Parallel()
+	repo, root, dest := t.TempDir(), t.TempDir(), t.TempDir()
+	const skill = ".agents/skills/review/SKILL.md"
+	write(t, repo, skill, "---\nname: review\ndescription: Review\n---\nCheck.")
+	id := importOne(t, repo, root, "antigravity", "app")
+	write(t, dest, ".git", "worktree")
+	output := filepath.Join(dest, "new")
+	stage := func(want int, action, dir string) {
+		t.Helper()
+		transfer(t, want, action, "--root", root, "--to", "antigravity", "--client", "app",
+			"--output", dir, "--project", "demo", id)
+	}
+	stage(0, "diff", output)
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("preview created output", err)
+	}
+	write(t, dest, ".agents/workflows/review.md", "existing")
+	stage(1, "diff", output)
+	stage(1, "apply", output)
+	if _, err := os.Stat(output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("collision created output", err)
+	}
+	write(t, dest, "nested/.git/HEAD", "ref: refs/heads/main")
+	nested := filepath.Join(dest, "nested", "new")
+	stage(0, "apply", nested)
+	if _, err := os.Stat(filepath.Join(nested, skill)); err != nil {
+		t.Fatal(err)
 	}
 }
 
