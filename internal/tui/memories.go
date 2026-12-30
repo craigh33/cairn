@@ -52,6 +52,7 @@ func (m *Model) readNotes(module, query string, archive bool) tea.Cmd {
 			skills, skillErr = cli.ModuleSkills(ctx, prefs, open)
 		}
 		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+			ui.updateLocalCounts(list)
 			ui.searchSkills = skills
 			if skillErr != nil && query != "" {
 				ui.status = "Skills unavailable · Showing memories only"
@@ -61,6 +62,23 @@ func (m *Model) readNotes(module, query string, archive bool) tea.Cmd {
 			ui.query = query
 		})
 	})
+}
+
+func (m *Model) updateLocalCounts(notes []models.Memory) {
+	i := slices.IndexFunc(m.modules.items, func(item cli.ModuleInfo) bool { return item.Key == cli.LocalModule })
+	if i < 0 {
+		return
+	}
+	local := &m.modules.items[i]
+	local.Memories, local.Archived = len(notes), 0
+	for _, note := range notes {
+		if m.delivery[note.ID].Expiry.Withheld {
+			local.Archived++
+		}
+	}
+	if m.modules.current.Key == cli.LocalModule {
+		m.modules.current = *local
+	}
 }
 
 func loadedMemories(
