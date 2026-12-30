@@ -24,8 +24,9 @@ Copy the [sample catalogue](../internal/repository/modules/testdata/catalogue) t
 1. **First use.** “Bring in the ferry decision and keep it private. Quit, reopen Cairn and find it. Where did it come from?” Time the first launch through finding the note again.
 2. **Delivery.** “Let one agent use this decision. Tell me what that agent will receive now and after you add a note. Start a fresh session. Show me which agent received this version. Stop sharing and check again.”
 3. **Return.** “These projects already have notes. Share both projects with one agent and just Garden with the other. Find out when to water the cedars. Show me how you know what each agent received.” Start outside a checkout.
-4. **Modules.** “Connect the team folder. Use Onboarding and Go standards. Leave Review skills out. Find the database and column decisions. Share one module with one agent. Show me what stays local.”
-5. **Withdrawal.** “Try making the migration skill available to one client. Check who else could see it. Turn it off again. Can you still find the decision?” Take the source offline. “Stop using Go standards. Find the onboarding decision and your own two notes again.”
+4. **Modules.** “Connect the team folder. Use Onboarding and Go standards. Leave Review skills out. Find the database and column decisions. Share only Go standards with the agent that gets both projects. Start a fresh session and show me which decision it received. What stayed local?”
+5. **Skills.** “Try making the migration skill available to that client alone. Check who else could see it. Turn it off again. Can the agent still receive the column decision?” If single-client discovery worked, ask the participant to turn the skill back on and check again.
+6. **Withdrawal.** Record the baseline below, then take the source offline. “Stop using Go standards. Start a new session and show me what changed. Find the onboarding decision and your own two notes again.”
 
 ## Observer checks
 
@@ -33,7 +34,8 @@ Copy the [sample catalogue](../internal/repository/modules/testdata/catalogue) t
 * Compare the participant's prediction with the note's source, project, revision and delivery indicators. Separate a configured hook, the revision actually sent to a fresh client, skill discovery and the model's answer. Check an unselected client and start new sessions after withdrawal. Old sessions can retain earlier context.
 * For the returning profile, expect both local notes for the first agent and only the cedar note for the second. If the result is reversed, check [the difference between including and excluding a project](usage.md#automate-delivery) after the trial.
 * Confirm the two local IDs and note hashes survive the reviewed upgrade. The configuration should now be v2 with the same two local entries. Both selected modules contain an entry called `decision`. Verify each by its full module key. Check that no upstream note or skill was copied into the subscriber's tracked library.
-* A shared skill directory may prevent single-client installation. Record the explanation and verify no broader write occurred. Confirm the offline disable stops new delivery and managed discovery without changing the other module or local notes.
+* A shared skill directory may prevent single-client installation. Record the explanation and verify no broader write occurred. Leave discovery withdrawal unverified in this case. Do not widen the audience to make the test pass.
+* Before disconnecting the source, check a fresh session of the unrestricted agent for the revision of `team/go-standards/decision` and, if re-enabled, discovery of `check-migrations`. Neither should reach the Garden-only agent. After offline disable, repeat in new sessions. Count withdrawal only for items observed beforehand. Confirm Onboarding and both local notes remain available in Cairn.
 * Keep only the outcomes and sanitised observations. Remove the temporary profiles and source folder after the session.
 
 | Task | Unaided, assisted, failed or unverified | Elapsed | Expected and observed recipients | Evidence and first point of friction |
@@ -42,6 +44,7 @@ Copy the [sample catalogue](../internal/repository/modules/testdata/catalogue) t
 | Delivery and withdrawal | | | | |
 | Existing projects | | | | |
 | Subscribe and search | | | | |
-| Skills and offline disable | | | | |
+| Skill discovery and removal | | | | |
+| Offline disable | | | | |
 
 After the session, use the [subscriber restore checks](architecture/catalogue.md#check-a-subscriber-restore) to investigate discrepancies. Keep technical test results separate from the observation record.
