@@ -64,6 +64,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(path.name, "cairn-rc.rb")
         content = path.read_text()
         self.assertIn('from v0.1.0-rc.5 release', content)
+        self.assertIn('conflicts_with "cairn"', content)
         self.assertEqual(content.count("using: ReleaseDownloadStrategy"), 4)
         self.assertNotIn("windows", content)
         for asset in self.release["assets"][:4]:

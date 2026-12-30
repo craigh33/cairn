@@ -12,7 +12,7 @@ Check `cairn --version`. This guide follows `main`. If you use 0.1.0, see the [v
 
 ### Try a release candidate
 
-Version 0.2.0 includes switching agents, handoffs and project preferences. To test upcoming changes, use a [release candidate](https://github.com/craigh33/cairn/releases). If you already use the stable formula, [switch channels](releases/homebrew.md#switch-channels) before installing the candidate.
+To test upcoming changes, use a [release candidate](https://github.com/craigh33/cairn/releases). If you already use the stable formula, check `brew info craigh33/cairn/cairn-rc` before you [switch channels](releases/homebrew.md#switch-channels). The tap may still offer a candidate older than your installation.
 
 ```sh
 brew tap craigh33/cairn https://github.com/craigh33/cairn.git

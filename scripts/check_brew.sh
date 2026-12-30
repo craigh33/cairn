@@ -6,7 +6,8 @@ tag=${2:?expected the published tag}
 previous=${3:-}
 name=$(basename "$formula" .rb)
 case "$name" in
-  cairn|cairn-rc) ;;
+  cairn) sibling=cairn-rc ;;
+  cairn-rc) sibling=cairn ;;
   *) echo "Unexpected formula name" >&2; exit 1 ;;
 esac
 tap=craigh33/cairn-ci
@@ -45,6 +46,7 @@ tapped=1
 target="$(brew --repository "$tap")/Formula/$name.rb"
 chmod a+r "$target"
 # Trust only this regenerated, verified formula on the disposable runner.
+export XDG_CONFIG_HOME="$work/config"
 brew trust --formula "$package"
 
 run_cairn() {
@@ -59,6 +61,9 @@ fi
 
 brew style "$target"
 brew audit --formula "$package"
+# Reproduce the public tap layout without granting trust to the other channel.
+cp "Formula/$sibling.rb" "${target%/*}/"
+brew info "$package" | grep -F "stable ${tag#v} "
 if [[ -n "$previous" ]]; then
   brew upgrade "$package"
   run_cairn memory search upgrade | grep -F 'Before upgrade'
