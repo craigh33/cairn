@@ -88,3 +88,28 @@ func TestSyncTopicsRejectsLinks(t *testing.T) {
 		t.Fatal("manual scan accepted links")
 	}
 }
+
+func TestSyncTopicsIndexAlias(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	put(t, root, "plan.md", "Note")
+	put(t, root, "MEMORY.md", "- [plan](plan.md)")
+	original := filepath.Join(root, "plan.md")
+	alias := filepath.Join(root, "Plan.md")
+	if _, err := os.Stat(alias); os.IsNotExist(err) {
+		if err = os.Link(original, alias); err != nil {
+			t.Skip("requires hard links")
+		}
+	} else if err = os.Rename(original, alias); err != nil {
+		t.Fatal(err)
+	}
+	items, _, err := claude.New(root).SyncTopics(t.Context(), "demo")
+	if err != nil || len(items) == 0 {
+		t.Fatal(err)
+	}
+	for _, n := range items {
+		if n.Extensions["claude.index"] != "linked" {
+			t.Fatal("missed index link", n.Path)
+		}
+	}
+}

@@ -305,3 +305,40 @@ func checkRefreshHistories(t *testing.T, db *repository.Notes) {
 		t.Fatal("full refresh missed other scopes")
 	}
 }
+
+func TestDeleteHistory(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), open(t, driver)
+			scope := models.Scope{Project: uuid.NewString()}
+			const name = "memory/Plan.md"
+			id := models.StableID("claude", scope, name)
+			topic := models.Memory{
+				Entry: models.Entry{
+					ID: id, Scope: scope, Kind: models.Note, Path: scope.Prefix() + "/notes/" + id + ".md",
+					Source:     models.Origin{Tool: "claude", Format: "auto-memory"},
+					Extensions: map[string]string{"native.path": name},
+				},
+				Content: "Original",
+			}
+			h := repository.History{Channel: "claude", Root: t.TempDir(), ID: id}
+			c, err := service.CompareMemory(topic, models.Memory{}, h.Agreement, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = db.CommitComparison(ctx, h, c); err != nil {
+				t.Fatal(err)
+			}
+			if err = db.Delete(ctx, id, 1); err != nil {
+				t.Fatal(err)
+			}
+			list, err := db.SourceHistories(ctx, "claude", id)
+			if err != nil || len(list) != 1 || list[0].Topic != name || list[0].Agreement.Deleted != 1 ||
+				list[0].Agreement.Base.Content != "" || list[0].Agreement.Accepted != c.Next.Accepted {
+				t.Fatal("expected only the topic spelling, revision and fingerprint", err)
+			}
+		})
+	}
+}

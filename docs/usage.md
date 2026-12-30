@@ -294,7 +294,7 @@ Launch, **r** on Overview and `cairn sync` refresh the private database across p
 | Source | What refreshes |
 | --- | --- |
 | Trusted `.cairn/cairn.json` | Inactive notes in the portable library |
-| [Claude Code](providers/claude.md#learned-memory), when enabled | Local project topics, including files missing from the index. Each store gets a project label with a short digest. |
+| [Claude Code](providers/claude.md#learned-memory), when enabled | Local project topics, including files missing from the index. Each store gets a project label with a short digest. Moving the Claude profile preserves local deletions. Review changed copies with `cairn conflicts`. |
 | Approved modules | Enabled, unpaused branches refresh into private snapshots. Pinned Git revisions stay fixed. |
 | [Obsidian](#connect-an-optional-obsidian-folder), if connected | Only the paths you selected |
 | [Codex](providers/codex.md), [Cursor](providers/cursor.md), [Kiro](providers/kiro.md) and [Antigravity](providers/antigravity.md) | Bring in reviewed Markdown excerpts manually. Generated stores, session histories and JSONL exports stay outside the scan. |

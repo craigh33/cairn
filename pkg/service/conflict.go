@@ -36,7 +36,7 @@ func CompareMemory(source, local models.Memory, prior Agreement, legacy string) 
 	if _, err := Reconcile(source, models.Memory{}, ""); err != nil {
 		return c, err
 	}
-	key, err := sourceFingerprint(source)
+	key, err := SourceFingerprint(source)
 	if err != nil {
 		return c, err
 	}
@@ -162,7 +162,7 @@ func MatchesRetirement(marker models.Retirement, n models.Memory) bool {
 
 // RetirementFingerprints recognises a first native import even if its local timestamp changes.
 func RetirementFingerprints(n models.Memory) ([]string, error) {
-	hash, err := sourceFingerprint(n)
+	hash, err := SourceFingerprint(n)
 	if err != nil {
 		return nil, err
 	}
@@ -170,11 +170,12 @@ func RetirementFingerprints(n models.Memory) ([]string, error) {
 		return []string{hash}, nil
 	}
 	n.Revision, n.Updated = 0, time.Time{}
-	native, err := sourceFingerprint(n)
+	native, err := SourceFingerprint(n)
 	return []string{hash, native}, err
 }
 
-func sourceFingerprint(n models.Memory) (string, error) {
+// SourceFingerprint compares native topics without inventing a new timestamp on each read.
+func SourceFingerprint(n models.Memory) (string, error) {
 	if n.Revision == 0 && n.Updated.IsZero() {
 		n.Revision = 1
 		n.Updated = time.Unix(0, 0).UTC()
@@ -188,7 +189,7 @@ func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 	if c.Reason == "" || c.Blocked {
 		return c, errors.New("review the source and scope first")
 	}
-	key, err := sourceFingerprint(c.Incoming)
+	key, err := SourceFingerprint(c.Incoming)
 	if err != nil {
 		return c, err
 	}

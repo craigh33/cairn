@@ -234,9 +234,8 @@ func checkWrite(result sql.Result) error {
 // Delete removes the expected version and keeps the deletion revision without the note text.
 func (s *Notes) Delete(ctx context.Context, id string, revision int64) error {
 	return s.write(ctx, []string{id}, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE cairn_memory_history
-			SET version=version+1,deleted=$1,payload='{}' WHERE id=$2`, revision, id); err != nil {
-			return failure(ctx)
+		if err := deleteHistory(ctx, tx, id, revision); err != nil {
+			return err
 		}
 		// Older baselines record a fingerprint but cannot retain the deleted revision.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO cairn_memory_history
