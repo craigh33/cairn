@@ -74,3 +74,9 @@ To check both directions with Cairn, add the [continuation check](check_continua
 The approved exchange reached Claude Code, then Codex received that exchange plus Claude's visible question and reply. Both actual requests excluded the withheld turns, control project, approval codes and private identifiers. Repeating either reply added zero turns. The receiving clients also supplied their own system or environment context.
 
 The endpoint returned fixed answers. This verifies delivery. Hosted model behaviour, macOS clients, existing profiles and cross-version history remain unverified.
+
+### Check the answer separately
+
+On 30 December 2026, both transfers and reply retries passed in the isolated Linux ARM64 setup above. We also gave the exact two synthetic excerpts to separate, tool-free sessions of the on-device Apple model on macOS 27.3. The first answer did not identify which readers to check. The second recalled the two-release compatibility window but did not give a rollout order.
+
+For a real handoff, select the messages that establish the decision, the affected readers and any agreed rollout steps. Mark unresolved questions as open. Ask the recipient to distinguish the agreed plan from its own recommendation. If the excerpt is insufficient, review more evidence before acting. A successful copy alone cannot establish that the next agent understood the plan.
