@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
@@ -328,7 +329,7 @@ exec "$REAL_GIT" "$@"
 	t.Setenv("PATH", bin+":"+path)
 	t.Setenv("CHECK", "slow")
 	write(t, bin, "probes", "")
-	handoffCommand(t, switchStore, "clear-handoff", saved.Review)
+	runProject(t, 0, "agent", "clear-handoff", saved.Review)
 }
 
 func TestHandoffTargetDisconnect(t *testing.T) {
@@ -506,7 +507,7 @@ exec "$REAL_GIT" "$@"
 	if raw := runProject(t, 0, "agent", "session-start", "codex"); !strings.Contains(raw, "unavailable") {
 		t.Fatal("startup retried the comparison", raw)
 	}
-	handoffCommand(t, switchStore, "wrap-up", view.Review, "Second step")
+	runProject(t, 0, "agent", "wrap-up", view.Review, "Second step")
 	view, err = cli.ReadHandoff(t.Context(), switchStore)
 	if err != nil || view.Text != "Second step" {
 		t.Fatal(view, err)
@@ -542,7 +543,7 @@ exec "$REAL_GIT" "$@"
 		t.Fatal("expected a timeout", err)
 	}
 	t.Setenv("CHECK", "slow")
-	handoffCommand(t, switchStore, "clear-handoff", view.Review)
+	runProject(t, 0, "agent", "clear-handoff", view.Review)
 }
 
 func TestHandoffSave(t *testing.T) {
@@ -644,12 +645,14 @@ func TestHandoffChange(t *testing.T) {
 		t.Fatal("applied on another branch")
 	}
 	sourceGit(t, repo, "checkout", "main")
-	if _, err = change.Apply(ctx, switchStore); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = change.Apply(ctx, switchStore); err == nil {
-		t.Fatal("reused stale review")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		if _, err := change.Apply(t.Context(), switchStore); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := change.Apply(t.Context(), switchStore); err == nil {
+			t.Fatal("reused stale review")
+		}
+	})
 	got := runProject(t, 0, "agent", "handoff")
 	if !strings.Contains(got, draft.Decision) || !strings.Contains(got, draft.Remaining) ||
 		!strings.Contains(got, draft.Next) {
@@ -718,7 +721,7 @@ func TestEarlierHandoffRead(t *testing.T) {
 			t.Fatal(got, readErr)
 		}
 	}
-	if strings.Contains(runProject(t, 0, "agent", "session-start", "codex"), "handoff") ||
+	if strings.Contains(handoffCommand(t, switchStore, "session-start", "codex"), "handoff") ||
 		strings.Contains(runProject(t, 0, "agent", "handoff"), "progress") {
 		t.Fatal("disclosed an unassigned handoff")
 	}
@@ -799,7 +802,7 @@ func TestBranchHandoff(t *testing.T) {
 		}
 		runProject(t, 1, "agent", "clear-handoff", prior.Review)
 	}
-	raw := runProject(t, 0, "agent", "session-start", "codex")
+	raw := handoffCommand(t, switchStore, "session-start", "codex")
 	if strings.Contains(raw, v.Text) || !strings.Contains(raw, "stale") && !strings.Contains(raw, "unavailable") {
 		t.Fatal(raw)
 	}
@@ -844,7 +847,7 @@ func TestHandoffKey(t *testing.T) {
 		t.Fatal("ignored the checkout lookup deadline", err)
 	}
 	write(t, repo, "private.txt", "new work")
-	raw := runProject(t, 0, "agent", "session-start", "codex")
+	raw := handoffCommand(t, switchStore, "session-start", "codex")
 	if !strings.Contains(raw, "stale") || strings.Contains(raw, "private.txt") ||
 		strings.Contains(raw, "Private step") {
 		t.Fatal(raw)
@@ -871,7 +874,7 @@ func TestHandoffKey(t *testing.T) {
 		t.Fatal(got)
 	}
 	t.Setenv("PATH", "")
-	if got := runProject(t, 0, "agent", "session-start", "codex"); strings.Contains(got, "handoff") {
+	if got := handoffCommand(t, switchStore, "session-start", "codex"); strings.Contains(got, "handoff") {
 		t.Fatal(got)
 	}
 	if got := runProject(

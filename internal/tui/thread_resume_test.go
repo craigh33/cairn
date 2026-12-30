@@ -77,17 +77,9 @@ func TestReviewThreadCopy(t *testing.T) {
 	const question = "What about rollback?"
 	s.model.Update(tea.PasteMsg{Content: question})
 	s.press('\x13')
-	// Each transfer rechecks the branch with a one-second Git deadline.
-	transfer := func(key rune) {
-		t.Helper()
-		cmd := s.press(key)
-		synctest.Test(t, func(t *testing.T) {
-			session{t, s.model}.complete(cmd)
-		})
-	}
 
 	s.show("› Review and copy")
-	transfer(tea.KeyEnter)
+	s.completeGit(s.press(tea.KeyEnter))
 	s.show("Copy to the clipboard?")
 	s.show("Fresh claude session")
 	s.show("Omitted turns [2]")
@@ -100,7 +92,7 @@ func TestReviewThreadCopy(t *testing.T) {
 		t.Fatal("default action copied data")
 	}
 	s.show("› Review and copy")
-	transfer(tea.KeyEnter)
+	s.completeGit(s.press(tea.KeyEnter))
 	cmd := s.press('y')
 	batch := cmd().(tea.BatchMsg)
 	var copied tea.Msg
@@ -126,7 +118,7 @@ func TestReviewThreadCopy(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.model.Update(tea.PasteMsg{Content: "Keep both readers.\r\n\tThen migrate."})
 	s.show("› Review and save reply")
-	transfer(tea.KeyEnter)
+	s.completeGit(s.press(tea.KeyEnter))
 	s.show("Save reply in this discussion?")
 	s.show(question)
 	s.show("Keep both readers.")
@@ -135,18 +127,18 @@ func TestReviewThreadCopy(t *testing.T) {
 	if err != nil || prior.Revision != thread.Revision {
 		t.Fatal("saved on cancel", err)
 	}
-	transfer(tea.KeyEnter)
+	s.completeGit(s.press(tea.KeyEnter))
 	prior.Title, prior.Revision = "Updated in another session", prior.Revision+1
 	if err = db.SaveThread(t.Context(), prior, thread.Revision); err != nil {
 		t.Fatal(err)
 	}
-	transfer('y')
+	s.completeGit(s.press('y'))
 	s.show("review the reply again")
 	s.show("› Review and save reply")
-	transfer(tea.KeyEnter)
+	s.completeGit(s.press(tea.KeyEnter))
 	s.show(question)
 	s.show("Keep both readers.")
-	transfer('y')
+	s.completeGit(s.press('y'))
 	s.show("Reply saved")
 	saved, err := db.Thread(t.Context(), thread.Project, thread.ID)
 	if err != nil || len(saved.Turns) != 5 {

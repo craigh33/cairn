@@ -18,6 +18,15 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+// Branch checks use a one-second deadline. Keep real Git process latency out
+// of handoff and discussion assertions without changing command execution.
+func (s session) completeGit(cmd tea.Cmd) {
+	s.t.Helper()
+	synctest.Test(s.t, func(t *testing.T) {
+		session{t, s.model}.complete(cmd)
+	})
+}
+
 func TestReviewHandoff(t *testing.T) {
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -84,7 +93,7 @@ func TestReviewHandoff(t *testing.T) {
 	s.show("› Review and save")
 	s.press(tea.KeyEnter)
 	fixture(t, repo, "docs.md", "During the draft")
-	s.complete(s.press('y'))
+	s.completeGit(s.press('y'))
 	s.show("working tree changed")
 	s.press(tea.KeyDown)
 	s.show("› Refresh branch")
@@ -124,7 +133,7 @@ func TestReviewHandoff(t *testing.T) {
 	s.show("Check links")
 	s.show("Review the examples")
 	s.press(tea.KeyRight)
-	s.complete(s.press(tea.KeyEnter))
+	s.completeGit(s.press(tea.KeyEnter))
 	s.show("Branch handoff saved")
 	if strings.Contains(s.model.View().Content, "Keep the index") {
 		t.Fatal("handoff text on Overview")
@@ -167,7 +176,7 @@ func TestReviewHandoff(t *testing.T) {
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.press(tea.KeyEnter)
-	s.complete(s.press('y'))
+	s.completeGit(s.press('y'))
 	s.show("Branch handoff cleared")
 }
 
@@ -309,7 +318,7 @@ func TestDismissReminder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.complete(s.press('y'))
+	s.completeGit(s.press('y'))
 	if err = lock.Close(); err != nil {
 		t.Fatal(err)
 	}
