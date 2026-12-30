@@ -45,17 +45,9 @@ func (m *Model) readNotes(module, query string, archive bool) tea.Cmd {
 		if module == cli.LocalModule {
 			db = nil
 		}
-		current := memoryList{memories: list}
-		view, err := current.refreshDelivery(ctx, prefs, db, module == "")
-		if err != nil {
-			return result{err: err}
-		}
-		return current.display(view.SyncEnabled, func(ui *Model) {
+		current := memoryList{memories: list, noteModule: module, archive: archive}
+		return current.display(ctx, prefs, db, current.searchesSkills(), func(ui *Model) {
 			ui.updateLocalCounts(list)
-			ui.searchSkills = view.Skills
-			if view.SkillsUnavailable && query != "" {
-				ui.status = "Skills unavailable · Showing memories only"
-			}
 			ui.noteModule = module
 			ui.archive = archive
 			ui.query = query
@@ -87,20 +79,32 @@ func loadedMemories(
 	list []models.Memory,
 	after func(*Model),
 ) result {
-	current := memoryList{memories: list}
-	view, err := current.refreshDelivery(ctx, prefs, db, false)
+	return memoryList{memories: list}.display(ctx, prefs, db, false, after)
+}
+
+func (l memoryList) searchesSkills() bool {
+	return !l.archive && l.noteModule == "" && l.noteProvider == ""
+}
+
+func (l memoryList) display(
+	ctx context.Context, prefs config.Settings, db *repository.Notes, withSkills bool, after func(*Model),
+) result {
+	view, err := l.refreshDelivery(ctx, prefs, db, withSkills)
 	if err != nil {
 		return result{err: err}
 	}
-	return current.display(view.SyncEnabled, after)
-}
-
-func (l memoryList) display(enabled bool, after func(*Model)) result {
 	return result{apply: func(ui *Model) {
 		ui.goTo(notes)
-		ui.memories, ui.delivery, ui.syncEnabled = l.memories, l.delivery, enabled
-		ui.moduleNotes = l.moduleNotes
+		ui.memories, ui.delivery, ui.syncEnabled = l.memories, l.delivery, view.SyncEnabled
+		ui.moduleNotes, ui.searchSkills = l.moduleNotes, l.searchSkills
 		after(ui)
+		if view.SkillsUnavailable && ui.query != "" {
+			if ui.status == "" {
+				ui.status = "Skills unavailable · Showing memories only"
+			} else {
+				ui.status += " · Skills unavailable"
+			}
+		}
 	}}
 }
 
@@ -112,7 +116,7 @@ func (l *memoryList) refreshDelivery(
 		l.memories = slices.Clip(l.memories[:i])
 	}
 	view, err := cli.ReadMemoryView(ctx, prefs, db, l.memories, withSkills)
-	l.delivery = view.Delivery
+	l.delivery, l.searchSkills = view.Delivery, view.Skills
 	l.moduleNotes = nil
 	if err != nil || db == nil {
 		return view, err
@@ -219,6 +223,7 @@ func (m *Model) retireNote() tea.Cmd {
 
 func (m *Model) applyMemoryChange(message string, apply func(context.Context, cli.OpenStore) error) tea.Cmd {
 	prefs, open, query, pos, tool, module := m.prefs, m.open, m.query, m.pos, m.noteProvider, m.noteModule
+	withSkills := m.searchesSkills()
 	scope := models.Scope{Project: m.project}
 	return m.run("Updating memory", true, func(ctx context.Context) result {
 		applyErr := apply(ctx, open)
@@ -242,7 +247,8 @@ func (m *Model) applyMemoryChange(message string, apply func(context.Context, cl
 		if err != nil {
 			return result{err: cmp.Or(applyErr, err)}
 		}
-		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+		current := memoryList{memories: list}
+		return current.display(ctx, prefs, db, withSkills, func(ui *Model) {
 			ui.query, ui.noteProvider, ui.noteModule = query, tool, module
 			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
 			ui.status = message
@@ -286,7 +292,8 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 			list, err = db.ListAll(ctx)
 		}
 		if err == nil {
-			next := loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+			current := memoryList{memories: list}
+			next := current.display(ctx, prefs, db, displayed.searchesSkills(), func(ui *Model) {
 				ui.query = query
 				ui.pos = max(0, min(pos, len(ui.noteRows())-1))
 				ui.status = message
@@ -310,7 +317,7 @@ func (l *memoryList) sharingChanged(ctx context.Context, prefs config.Settings, 
 	if l.moduleNotes == nil {
 		db = nil
 	}
-	_, err := l.refreshDelivery(ctx, prefs, db, false)
+	view, err := l.refreshDelivery(ctx, prefs, db, l.searchesSkills())
 	receivers, filters, enabled := cli.SyncSettings(prefs)
 	return result{moduleError: err, apply: func(ui *Model) {
 		ui.cancelPrompt()
@@ -320,6 +327,8 @@ func (l *memoryList) sharingChanged(ctx context.Context, prefs config.Settings, 
 		ui.status = "Sharing changed · Press Ctrl+S to review the draft again"
 		if err != nil {
 			ui.status = "Sharing changed · Modules unavailable · Press Ctrl+S to review again"
+		} else if view.SkillsUnavailable && ui.query != "" {
+			ui.status = "Sharing changed · Skills unavailable · Press Ctrl+S to review again"
 		}
 	}}
 }
@@ -410,7 +419,7 @@ func (m *Model) memoryRows() []row {
 		return rows
 	}
 	switch {
-	case m.query != "" && m.noteModule == "" && m.noteProvider == "":
+	case m.query != "" && m.searchesSkills():
 		for _, skill := range m.searchSkills {
 			if m.matches(skill.Key + " " + skill.Entry.Path + " " + strings.Join(skill.Installed, " ")) {
 				rows = append(

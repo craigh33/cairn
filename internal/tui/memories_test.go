@@ -191,7 +191,18 @@ func memoryCommand(t *testing.T, home string, args ...string) string {
 	return output.String()
 }
 
-func TestReadNotes(t *testing.T) {
+func approveMemoryCommand(t *testing.T, home string, args ...string) {
+	t.Helper()
+	review := memoryCommand(t, home, args...)
+	_, code, ok := strings.Cut(review, "--approve ")
+	if !ok {
+		t.Fatal(review)
+	}
+	memoryCommand(t, home, append(args, "--approve", strings.TrimSpace(code))...)
+}
+
+func searchModule(t *testing.T, tool string) (session, string) {
+	t.Helper()
 	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
 	if err != nil {
 		t.Fatal(err)
@@ -201,15 +212,14 @@ func TestReadNotes(t *testing.T) {
 	if err = os.CopyFS(dir, os.DirFS(catalogue)); err != nil {
 		t.Fatal(err)
 	}
+	memoryCommand(t, home, "sync", "--to", tool, "--apply")
+	approveMemoryCommand(t, home, "source", "add", dir, "--module", "go-standards", "--to", tool, "--skills")
+	return s, home
+}
+
+func TestReadNotes(t *testing.T) {
+	s, home := searchModule(t, "codex")
 	memoryCommand(t, home, "memory", "add", "Review columns")
-	memoryCommand(t, home, "sync", "--to", "codex", "--apply")
-	args := []string{"source", "add", dir, "--module", "go-standards", "--to", "codex", "--skills"}
-	review := memoryCommand(t, home, args...)
-	_, code, ok := strings.Cut(review, "--approve ")
-	if !ok {
-		t.Fatal(review)
-	}
-	memoryCommand(t, home, append(args, "--approve", strings.TrimSpace(code))...)
 	opens := 0
 	s.model = tui.New(t.Context(), "test", func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 		opens++
@@ -243,6 +253,73 @@ func TestReadNotes(t *testing.T) {
 	s.show("Skills unavailable")
 	if view := ansi.Strip(s.model.View().Content); strings.Count(view, "Sent to codex") != 2 {
 		t.Fatal("missing current delivery evidence for local or module notes", view)
+	}
+}
+
+func TestReadNotesPendingCorrection(t *testing.T) {
+	s, home := searchModule(t, "codex")
+	const key = "team/go-standards/decision"
+	approveMemoryCommand(t, home, "module", "correct", key, "--text", "Private correction")
+	if got := memoryCommand(t, home, "agent", "portable", "codex"); !strings.Contains(got, "Private correction") {
+		t.Fatal("missing approved correction before upstream change", got)
+	}
+	fixture(t, home, "team/modules/go-standards/memories/decision.md", "Changed upstream")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "correction"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Private correction")
+	s.show("Module change pending review")
+	s.complete(s.press(tea.KeyEnter))
+	s.show("codex · Withheld · Module change pending review")
+	if got := memoryCommand(t, home, "agent", "portable", "codex"); strings.Contains(got, key) {
+		t.Fatal("pending revision sent to codex", got)
+	}
+}
+
+func TestWriteNoteSearchSkills(t *testing.T) {
+	for _, action := range []string{"save", "cancel", "unavailable"} {
+		t.Run(action, func(t *testing.T) {
+			s, home := searchModule(t, "cursor")
+			s.complete(s.model.Init())
+			s.press('/')
+			s.model.Update(tea.PasteMsg{Content: "migrations"})
+			s.complete(s.press(tea.KeyEnter))
+			s.show("Skill · check-migrations")
+			s.press(tea.KeyEnter)
+			s.show("Verified installations  cursor")
+			s.press(tea.KeyEsc)
+			s.press('a')
+			s.model.Update(tea.PasteMsg{Content: "Review migrations"})
+			s.press('\x13')
+			s.show("Save memory for sync?")
+			switch action {
+			case "save":
+				approveMemoryCommand(t, home, "module", "disable-skills", "team/go-standards")
+			case "cancel":
+				memoryCommand(t, home, "sync", "--to", "local", "--apply")
+			case "unavailable":
+				fixture(t, home, ".local/state/cairn/module-skills.json", "broken")
+			}
+			s.complete(s.press('y'))
+			if action == "cancel" {
+				s.show("Sharing changed")
+				s.show("Review migrations")
+				s.press(tea.KeyEsc)
+				s.show("Skill · check-migrations")
+				s.press(tea.KeyEnter)
+				s.show("Verified installations  None")
+				return
+			}
+			s.show("Memory saved")
+			s.show("Review migrations")
+			if action == "unavailable" {
+				s.show("Skills unavailable")
+			}
+			if strings.Contains(s.model.View().Content, "check-migrations") {
+				t.Fatal("skill from a stale inspection still visible")
+			}
+		})
 	}
 }
 
@@ -372,16 +449,7 @@ func TestWriteNoteModuleSharingChanged(t *testing.T) {
 	if err = os.CopyFS(dir, os.DirFS(catalogue)); err != nil {
 		t.Fatal(err)
 	}
-	approve := func(args ...string) {
-		t.Helper()
-		review := memoryCommand(t, home, args...)
-		_, code, ok := strings.Cut(review, "--approve ")
-		if !ok {
-			t.Fatal(review)
-		}
-		memoryCommand(t, home, append(args, "--approve", strings.TrimSpace(code))...)
-	}
-	approve("source", "add", dir, "--module", "onboarding")
+	approveMemoryCommand(t, home, "source", "add", dir, "--module", "onboarding")
 	s.complete(s.model.Init())
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
@@ -390,7 +458,7 @@ func TestWriteNoteModuleSharingChanged(t *testing.T) {
 	s.model.Update(tea.PasteMsg{Content: "Local draft"})
 	s.press('\x13')
 	s.show("Save private memory?")
-	approve("module", "share", "team/onboarding", "--to", "codex")
+	approveMemoryCommand(t, home, "module", "share", "team/onboarding", "--to", "codex")
 	memoryCommand(t, home, "sync", "--to", "codex", "--apply")
 	if !strings.Contains(memoryCommand(t, home, "agent", "portable", "codex"), "team/onboarding") {
 		t.Fatal("module absent from startup")
