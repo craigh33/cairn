@@ -1,14 +1,17 @@
-"""Verify GoReleaser output on the Linux amd64 build runner."""
+"""Verify release archives and native installations in disposable homes."""
 
 import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 from check_memories import check_memories
@@ -21,8 +24,26 @@ def require(condition, message):
         raise SystemExit(message)
 
 
+@contextmanager
+def smoke_home():
+    home = tempfile.mkdtemp(prefix="cairn smoke ")
+    try:
+        yield home
+    finally:
+        # Windows can briefly keep the installed executable open after the CLI exits.
+        retries = 5
+        for attempt in range(retries + 1):
+            try:
+                shutil.rmtree(home)
+                break
+            except PermissionError as error:
+                if getattr(error, "winerror", None) != 32 or attempt == retries:
+                    raise
+                time.sleep(0.05 * 2**attempt)
+
+
 def check_cli(binary, tag):
-    with tempfile.TemporaryDirectory(prefix="cairn smoke ") as home:
+    with smoke_home() as home:
         windows = os.name == "nt"
         env = {"HOME": home, "USERPROFILE": home, "LOCALAPPDATA": home}
         if windows:
