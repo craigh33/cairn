@@ -78,6 +78,9 @@ func (m *Model) importTotals() string {
 
 func (m *Model) queueSelection(open bool) tea.Cmd {
 	if m.workspace.Tool == manualSource {
+		if open && !m.pendingImports() {
+			return m.transfer()
+		}
 		m.status = "Press r to review this file"
 		return nil
 	}

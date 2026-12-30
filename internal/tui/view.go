@@ -841,7 +841,7 @@ func (m *Model) View() tea.View {
 			cataloguePage, pinnedSourcesPage,
 			providers, providerSync, choose:
 			if n := len(m.rows()); n > m.rowsPerPage() {
-				progress = fmt.Sprintf("%d of %d · ↑↓ Scroll", m.pos+1, n)
+				progress = m.listPosition(n)
 			}
 		}
 	}
@@ -884,14 +884,8 @@ func (m *Model) choiceLine(p palette) string {
 	return ""
 }
 
-func (m *Model) choiceStatus() string {
-	if m.page == welcome {
-		if m.width < narrow {
-			return m.welcomeRows()[m.pos].hint
-		}
-		return "Use ↑↓ to choose how to start"
-	}
-	if m.page == providerSync || m.source == firstRun {
+func (m *Model) listPosition(total int) string {
+	if m.page == providerSync || m.page == choose && m.source == firstRun {
 		count := m.rowsPerPage()
 		start := max(0, m.pos-count+1)
 		var hidden []string
@@ -901,8 +895,20 @@ func (m *Model) choiceStatus() string {
 			}
 		}
 		if len(hidden) > 0 {
-			return "Also to " + agentNames(hidden)
+			return fmt.Sprintf("%d/%d · Also to %s", m.pos+1, total, agentNames(hidden))
 		}
+	}
+	return fmt.Sprintf("%d of %d · ↑↓ Scroll", m.pos+1, total)
+}
+
+func (m *Model) choiceStatus() string {
+	if m.page == welcome {
+		if m.width < narrow {
+			return m.welcomeRows()[m.pos].hint
+		}
+		return "Use ↑↓ to choose how to start"
+	}
+	if m.page == providerSync || m.source == firstRun {
 		if len(m.choices) == 0 {
 			return "No agents receive notes"
 		}

@@ -516,7 +516,7 @@ func (p *ProviderPlan) SummaryWithNames(names func([]string) string) string {
 		return b.String() + direction + "Stop automatic copies. Existing .cairn copies stay in place."
 	}
 	if p.withdrawal {
-		return b.String() + direction + "Keep delivery to " + names(p.providers) +
+		return b.String() + direction + "Keep delivery to " + names(slices.Clone(p.providers)) +
 			". Existing filters and portable copies stay in place."
 	}
 	p.writeDeliverySummary(&b, names)
@@ -540,7 +540,7 @@ func (p *ProviderPlan) SummaryWithNames(names func([]string) string) string {
 
 func (p *ProviderPlan) writeDeliverySummary(b *strings.Builder, names func([]string) string) {
 	items := p.candidates()
-	fmt.Fprintf(b, "Sync to %s\n", names(p.providers))
+	fmt.Fprintf(b, "Sync to %s\n", names(slices.Clone(p.providers)))
 	for _, tool := range p.providers {
 		fmt.Fprintf(b, "%s · %s\n", names([]string{tool}), p.access.preview(tool, p.filters[tool], items))
 	}

@@ -26,6 +26,7 @@ func TestCustomiseSync(t *testing.T) {
 	s.press('j')
 	s.complete(s.press('c'))
 	s.show("Customise sync · Codex")
+	s.show("Codex · Changes include future matches")
 	s.press('e')
 	s.model.Update(tea.PasteMsg{Content: "@personal"})
 	s.complete(s.press(tea.KeyEnter))

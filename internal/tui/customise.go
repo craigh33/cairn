@@ -68,7 +68,7 @@ func (m *Model) customiseSync(tool string) tea.Cmd {
 			if s.page == agentPage && ui.agentMenu()[s.pos].label == agentCommand {
 				ui.pos = slices.IndexFunc(s.rows(), func(r row) bool { return r.label == agentCommand })
 			}
-			ui.status = tool + " · Changes include future matches"
+			ui.status = agentName(tool) + " · Changes include future matches"
 			if s.pending {
 				ui.status = "Esc to return · Review before connecting"
 			}

@@ -872,7 +872,10 @@ func TestSummaryWithNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	summary := plan.SummaryWithNames(func(tools []string) string {
-		return strings.ToUpper(strings.Join(tools, ", "))
+		for i := range tools {
+			tools[i] = strings.ToUpper(tools[i])
+		}
+		return strings.Join(tools, ", ")
 	})
 	for _, want := range []string{"Sync to CODEX", "CODEX ·", "~/.codex/hooks.json", "cairn agent portable codex"} {
 		if !strings.Contains(summary, want) {
