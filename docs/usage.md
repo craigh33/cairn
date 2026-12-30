@@ -646,7 +646,9 @@ For a manual excerpt append `--from codex --file decision.md` to each command, s
 
 The generated README example starts new subscriptions with no agents selected. Subscribers can [choose recipients per module](#follow-a-shared-module). To share an exact commit, [generate a pinned example](community.md#publish-your-own) after committing.
 
-For Markdown files, edits or removals, see [catalogue commands](architecture/catalogue.md#publish-a-decision). Removing a file leaves past commits and existing copies intact. To republish a removed skill, select its bundle again. Cairn can reuse empty directories and stops if other files remain.
+For Markdown files, edits or removals, see [catalogue commands](architecture/catalogue.md#publish-a-decision). With `cairn source init`, add `--licence "Internal use"` to review usage terms and include them in the README example printed after saving. Copy the example yourself if you want to publish it.
+
+Removing a file leaves past commits and existing copies intact. To republish a removed skill, select its bundle again. Cairn can reuse empty directories and stops if other files remain.
 
 ## Share a memory
 

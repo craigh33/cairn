@@ -11,12 +11,14 @@ Skills are optional.
 Start a clean repository for the audience you intend. Anyone with Git access can read all files and history, including modules they never select. Keep personal dotfiles in another repository.
 
 ```sh
-cairn source init ./team --module go-standards --file decision=./migration.md
-cairn source init ./team --module go-standards --file decision=./migration.md --approve CODE
+cairn source init ./team --module go-standards --file decision=./migration.md --licence "Internal use"
+cairn source init ./team --module go-standards --file decision=./migration.md --licence "Internal use" --approve CODE
 cairn source check ./team --repo acme/team --author "Engineering" --licence "Internal use" --description "Team decisions"
 ```
 
-The first command previews the proposed paths, contents, origins and restrictions. Review scripts, redistribution rights and any detached content before repeating the command with its approval code. Use `--json` for an inventory without the text. Check the generated setup example before copying it into the README. You control the commit, visibility and push.
+The first command previews the destination, paths, contents, origins, restrictions and optional licence. Review scripts, redistribution rights and any detached content. Repeat the same command with the approval code. Changing or dropping the licence requires a fresh preview.
+
+After saving, Cairn prints a README example for that module. The licence applies only to the example. Cairn leaves the README and Git history untouched. Commit the reviewed files before trying the setup command in a Git checkout. Use `source check` to generate an example for the entire catalogue with a repository address. The `--json` review omits the directory, licence and file contents.
 
 * Omit content flags to create an empty module. Change `--module` to add a sibling.
 * Use `--file [ID=]PATH` for Markdown, `--bundle DIR` for a complete skill and `--project NAME` to scope these inputs. Select individual portable entries with `--memory ID` or `--skill ID`. Select private notes explicitly with `--private ID`.

@@ -39,6 +39,8 @@ Automatic recall is experimental. To look up a decision directly, run `cairn age
 
 Press **a** on Overview to review skills and configuration, **x** to [compare conflicts](https://github.com/craigh33/cairn/blob/main/docs/usage.md#review-a-memory-conflict) or **?** for help. [Project preferences](https://github.com/craigh33/cairn/blob/main/docs/usage.md#project-preferences) and [Obsidian sync](https://github.com/craigh33/cairn/blob/main/docs/providers/obsidian.md) are optional.
 
+To [publish a module](https://github.com/craigh33/cairn/blob/main/docs/architecture/catalogue.md#publish-a-decision), preview the destination and selected files with `cairn source init`. Optional `--licence` terms appear in the review and the printed README example. Cairn leaves the README and Git history untouched.
+
 ## Update or remove a manual installation
 
 Close the app. From a newly verified download, run the install command again with `--replace` and the same optional `--dir`. Check the installed copy with `cairn --version`. To uninstall, remove only the installed executable. Your library, preferences and private notes stay in your user account.

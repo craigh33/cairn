@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -221,6 +222,49 @@ func TestSourceAuthorCommands(t *testing.T) {
 	runProject(t, 1, append(args, "--approve", draft.Approval)...)
 	write(t, home, "migration.md", "password=sanitised")
 	runProject(t, 1, args...)
+}
+
+func TestSourceInitLicence(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	file := noteFile(t, home, "migration.md", "Add columns first")
+	args := []string{"source", "init", dir, "--module", "migration", "--file", file}
+	terms := slices.Concat(args, []string{"--licence", "Internal use"})
+	preview := runProject(t, 0, terms...)
+	for _, want := range []string{"Local directory", "Internal use", "README only", "Settings, subscriptions, caches and grants stay local."} {
+		if !strings.Contains(preview, want) {
+			t.Fatal("missing", want, preview)
+		}
+	}
+	raw := runProject(t, 0, append(terms, "--json")...)
+	var review struct {
+		Approval string `json:"approval"`
+	}
+	if json.Unmarshal([]byte(raw), &review) != nil || review.Approval == "" {
+		t.Fatal(raw)
+	}
+	for _, private := range []string{"Internal use", "Add columns first", home} {
+		if strings.Contains(raw, private) {
+			t.Fatal("unredacted review", raw)
+		}
+	}
+	runProject(t, 1, append(args, "--licence", "Different", "--approve", review.Approval)...)
+	runProject(t, 1, append(args, "--approve", review.Approval)...)
+	runProject(t, 1, append(args, "--licence", "password=synthetic", "--json")...)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("unapproved publication", err)
+	}
+	saved := runProject(t, 0, append(terms, "--approve", review.Approval)...)
+	if !strings.Contains(saved, "Internal use") ||
+		!strings.Contains(saved, "cairn source add ./ --as team --module migration") {
+		t.Fatal(saved)
+	}
+	for _, name := range []string{"cairn.modules.json", "modules/migration/cairn.json"} {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || strings.Contains(string(raw), "Internal use") {
+			t.Fatal("README terms in catalogue", name, err)
+		}
+	}
 }
 
 func TestAuthorBundle(t *testing.T) {

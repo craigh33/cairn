@@ -154,29 +154,17 @@ func PreparePublication(
 		return Publication{}, err
 	}
 	defer draft.Close()
-	var b, example strings.Builder
-	fmt.Fprintf(
-		&b,
-		"Local directory %q\nLicence %q (README only)\n",
-		draft.Directory,
-		cmp.Or(o.licence, "unspecified"),
-	)
-	fmt.Fprintf(
-		&b,
-		"Selected %d of %d · Settings, subscriptions, caches and grants stay local.\n",
-		len(items),
-		len(choices),
-	)
-	example.WriteString("Saved locally. In a Git repository, review and commit the module before subscribing.\n\n")
-	fmt.Fprintf(&example, "README example · Run from %q\n", draft.Directory)
-	if err = o.snippet(&example, []authorInventory{inventoryOf(draft.Module)}); err != nil {
+	example, err := o.readmeExample(draft)
+	if err != nil {
 		return Publication{}, err
 	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Selected %d of %d\n", len(items), len(choices))
 	o.describe(&b, draft, items)
 	o.approval = draft.Code
 	return Publication{
 		Preview:  b.String(),
-		Example:  example.String(),
+		Example:  "Saved locally. In a Git repository, review and commit the module before subscribing.\n\n" + example,
 		Updating: draft.Updating,
 		author:   o,
 		open:     open,
@@ -210,6 +198,7 @@ func sourceAuthorCommands(open OpenStore) []*cobra.Command {
 	f := create.Flags()
 	f.StringVar(&publish.module, "module", "", "module ID")
 	f.StringVar(&publish.name, "name", "", "display name")
+	f.StringVar(&publish.licence, "licence", "", "licence or usage terms for the README example only")
 	f.StringVar(&publish.project, "project", "", "project for supplied files")
 	f.StringArrayVar(&publish.files, "file", nil, "reviewed Markdown path, optionally ID=path")
 	f.StringArrayVar(&publish.bundles, "bundle", nil, "complete local skill directory")
@@ -275,6 +264,7 @@ func (o sourceAuthor) prepare(
 		Dir:     target,
 		ID:      o.module,
 		Name:    o.name,
+		Licence: o.licence,
 		Entries: items,
 		Remove:  o.remove,
 		Repair:  o.repair,
@@ -289,6 +279,10 @@ func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, o
 		return err
 	}
 	defer draft.Close()
+	example, err := o.readmeExample(draft)
+	if err != nil {
+		return err
+	}
 	if o.approval != "" {
 		if err = draft.Apply(ctx, o.approval); err != nil {
 			return err
@@ -308,10 +302,11 @@ func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, o
 	if o.approval != "" {
 		_, err = fmt.Fprintf(
 			out,
-			"Module %q · %s/cairn.json · cairn.modules.json\nSaved locally. Review with cairn source check %q before committing.\n",
+			"Module %q · %s/cairn.json · cairn.modules.json\nSaved locally. Review with cairn source check %q before committing.\n\n%s",
 			draft.Module.Name,
 			draft.Module.Path,
 			dir,
+			example,
 		)
 		return err
 	}
@@ -321,7 +316,18 @@ func (o sourceAuthor) publish(ctx context.Context, dir string, open OpenStore, o
 	return err
 }
 
+func (o sourceAuthor) readmeExample(draft modules.Draft) (string, error) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "README example · Run from %q\n", draft.Directory)
+	if err := o.snippet(&b, []authorInventory{inventoryOf(draft.Module)}); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
 func (o sourceAuthor) describe(b *strings.Builder, draft modules.Draft, items []models.Artifact) {
+	fmt.Fprintf(b, "Local directory %q\nLicence %q (README only)\n", draft.Directory, cmp.Or(o.licence, "unspecified"))
+	b.WriteString("Settings, subscriptions, caches and grants stay local.\n")
 	fmt.Fprintf(b, "Module %q · %s/cairn.json · cairn.modules.json\n", draft.Module.Name, draft.Module.Path)
 	b.WriteString(
 		"Review all text, scripts, attribution and redistribution rights. Git readers can see the whole repository and its history.\n",
