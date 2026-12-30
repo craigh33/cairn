@@ -167,12 +167,12 @@ func TestMemoryCopy(t *testing.T) {
 	s.show("No notes")
 }
 
-func memoryCommand(t *testing.T, home string, args ...string) {
+func memoryCommand(t *testing.T, home string, args ...string) string {
 	t.Helper()
-	var diagnostics strings.Builder
+	var output, diagnostics strings.Builder
 	cmd := cli.Command(
 		"test",
-		io.Discard,
+		&output,
 		&diagnostics,
 		func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
 			if cfg.ReadOnly {
@@ -187,6 +187,7 @@ func memoryCommand(t *testing.T, home string, args ...string) {
 	if err := cmd.ExecuteContext(t.Context()); err != nil {
 		t.Fatal(err, diagnostics.String())
 	}
+	return output.String()
 }
 
 func TestWriteNote(t *testing.T) {
@@ -269,6 +270,46 @@ func TestWriteNoteSharingChanged(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWriteNoteModuleSharingChanged(t *testing.T) {
+	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, home := fresh(t)
+	dir := filepath.Join(home, "team")
+	if err = os.CopyFS(dir, os.DirFS(catalogue)); err != nil {
+		t.Fatal(err)
+	}
+	approve := func(args ...string) {
+		t.Helper()
+		review := memoryCommand(t, home, args...)
+		_, code, ok := strings.Cut(review, "--approve ")
+		if !ok {
+			t.Fatal(review)
+		}
+		memoryCommand(t, home, append(args, "--approve", strings.TrimSpace(code))...)
+	}
+	approve("source", "add", dir, "--module", "onboarding")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Module team/onboarding")
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Local draft"})
+	s.press('\x13')
+	s.show("Save private memory?")
+	approve("module", "share", "team/onboarding", "--to", "codex")
+	memoryCommand(t, home, "sync", "--to", "codex", "--apply")
+	if !strings.Contains(memoryCommand(t, home, "agent", "portable", "codex"), "team/onboarding") {
+		t.Fatal("module absent from startup")
+	}
+	s.complete(s.press('y'))
+	s.show("Sharing changed")
+	s.show("Local draft")
+	s.press(tea.KeyEsc)
+	s.show("Sent to codex")
 }
 
 func TestMemoryDelivery(t *testing.T) {
