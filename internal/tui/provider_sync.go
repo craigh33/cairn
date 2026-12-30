@@ -20,7 +20,7 @@ const changeSync = "Change memory sync?"
 const stopSync = "Stop delivery and new copies?"
 const localSync = "Sync to .cairn only?"
 const filterReview = "Change delivery to "
-const topicsOffHint = "Import off · Space on last row to keep importing Claude topics"
+const topicsOffHint = "Import off · Space on last row"
 
 func (m *Model) openSync() tea.Cmd {
 	prefs, err := config.ReadSettings("")
@@ -53,7 +53,7 @@ func (m *Model) syncRows() []row {
 	for i, tool := range config.Providers() {
 		selected := slices.Contains(m.choices, tool)
 		active := slices.Contains(m.receivers, tool)
-		label := mark(selected) + tool
+		label := mark(selected) + "To " + agentName(tool)
 		hint := syncOff
 		switch {
 		case m.page == choose:
@@ -84,7 +84,7 @@ func (m *Model) syncRows() []row {
 		rows,
 		row{
 			section: "Import into Cairn",
-			label:   mark(m.importTopics) + "Import Claude topics",
+			label:   mark(m.importTopics) + "Import Claude Code topics",
 			hint:    importHint,
 		},
 	)
@@ -148,7 +148,7 @@ func (m *Model) confirmSync(plan cli.ProviderPlan, tools []string, topics bool) 
 		title = stopSync
 		message = "Startup delivery off · Automatic copies off"
 		if topics {
-			message = "Startup delivery off · Claude topics import privately on refresh"
+			message = "Startup delivery off · Claude Code topics import privately on refresh"
 		}
 	case slices.Contains(tools, cli.LocalModule):
 		title = localSync
@@ -157,7 +157,8 @@ func (m *Model) confirmSync(plan cli.ProviderPlan, tools []string, topics bool) 
 		title = changeSync
 		message = "Sync updated · Start a new session"
 	}
-	m.ask(title, plan.Summary(), func() tea.Cmd {
+	summary := topicSummary(topics) + "\n" + plan.SummaryWithNames(agentNames)
+	m.ask(title, summary, func() tea.Cmd {
 		open := m.open
 		return m.run("Saving memory sync settings", true, func(ctx context.Context) result {
 			if err := plan.Apply(ctx, open); err != nil {

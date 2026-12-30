@@ -169,7 +169,7 @@ func TestScanProvider(t *testing.T) {
 	s.show("CLAUDE.md")
 	s.show("0 selected · 0 hidden")
 	s.press(tea.KeyEsc)
-	s.show("All memories")
+	s.show("Search all sources")
 	if strings.Contains(s.model.View().Content, "Claude Code · File scan") {
 		t.Fatal("successful retry did not clear attention")
 	}

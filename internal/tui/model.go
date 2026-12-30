@@ -602,7 +602,7 @@ func (m *Model) keys(key string) tea.Cmd {
 	case "home", "end":
 		m.jump(key == "end")
 	case keyRight:
-		if m.page == choose && m.source == firstRun {
+		if m.page == welcome || m.page == choose && m.source == firstRun {
 			return nil
 		}
 		return m.enter()
@@ -705,6 +705,14 @@ func (m *Model) shortcut(key string) tea.Cmd {
 
 func (m *Model) actionKey(key string) tea.Cmd {
 	switch m.page {
+	case welcome:
+		switch key {
+		case "p":
+			return m.reviewPrivate()
+		case "g":
+			return m.chooseSharing()
+		}
+		return nil
 	case threadsPage, threadMessages:
 		return m.threadKey(key)
 	case conflictPage:
@@ -796,7 +804,7 @@ func (m *Model) homeKey(key string) tea.Cmd {
 	case "g":
 		return m.openSync()
 	case "/":
-		return m.input("Search memories and skills", "", func(v string) tea.Cmd {
+		return m.input("Search all sources", "", func(v string) tea.Cmd {
 			m.page = home
 			return m.searchNotes(strings.TrimSpace(v))
 		})
@@ -812,7 +820,7 @@ func (m *Model) enter() tea.Cmd {
 	switch m.page {
 	case customise, filterPicker:
 		return m.filterKey(keyEnter)
-	case home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
+	case welcome, home, advanced, memoryActions, agentsPage, agentPage, agentItems, modulesPage,
 		threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat,
 		memoryHistory, revisionOptions,
 		healthPage, healthItems, healthReview,
@@ -934,7 +942,7 @@ func (m *Model) pickKey(key string) tea.Cmd {
 		return m.customiseSync(config.Providers()[m.pos])
 	}
 	if key == "p" && m.page == choose && m.source == firstRun {
-		return m.startSync(cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet), nil)
+		return m.reviewPrivate()
 	}
 	if key == keySpace || key == " " {
 		m.toggleProvider()
@@ -952,7 +960,7 @@ func (m *Model) tooSmall() bool { return m.width < minWidth || m.height < minHei
 
 func (m *Model) escapeInput() tea.Cmd {
 	if m.page == edit && m.back == notes && m.area.Value() != m.currentNote.Content {
-		return m.ask(discardDraft, "Your changes have not been saved.", func() tea.Cmd {
+		return m.ask(discardDraft, "Your changes are unsaved.", func() tea.Cmd {
 			m.cancelPrompt()
 			m.cancelInput()
 			return nil
@@ -981,13 +989,14 @@ func (m *Model) escape() tea.Cmd {
 	switch m.page {
 	case filterPicker, customise:
 		return m.filterKey(keyEsc)
-	case unavailable:
+	case welcome, unavailable:
 		return tea.Quit
 	case confirm:
 		m.cancelPrompt()
 	case choose:
 		if m.source == firstRun {
-			return tea.Quit
+			m.page, m.pos, m.status = welcome, 2, ""
+			return nil
 		}
 		if m.back == setup {
 			return m.reload()

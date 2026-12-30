@@ -45,13 +45,13 @@ On Windows or without Homebrew, [verify and run the binary](docs/releases/README
 
 ### First launch
 
-Run `cairn` in a terminal. For an empty [first launch](docs/guides/README.md#open-the-terminal-app), clear every box with **Space**, including **Import Claude topics**, then press **p**. Open **Local** to [save a decision](docs/guides/README.md#save-your-first-note) or [import a Markdown file](docs/guides/imports.md).
+Run `cairn` in a terminal. On [first launch](docs/guides/README.md#open-the-terminal-app), choose **Start empty** to skip agent imports and sharing. **Import privately** and **Review sharing** show what will change before you approve. Open **Local** to [save a decision](docs/guides/README.md#save-your-first-note) or [import a Markdown file](docs/guides/imports.md).
 
 Prefer the command line? [Try a note, search and restore in a temporary home](docs/guides/restore.md#try-it-offline) on macOS or Linux.
 
 ![Cairn Overview with Local selected, one memory and no agents connected.](docs/images/overview.png)
 
-*After you save your first note, **Local** and **All memories** both count it. Press **/** on Overview to find it again.*
+*After you save your first note, **Local** and **Search all sources** both count it. Press **/** on Overview to find it again.*
 
 Want a portable copy of just that note? With sync off, highlight it and press **s** to [copy it to `.cairn`](docs/guides/delivery.md#copy-one-note). To [review ongoing sharing](docs/guides/delivery.md#preview-one-recipient), press **g** on Overview. Agent filters limit delivery. Automatic sync still copies all eligible local notes into `.cairn`.
 

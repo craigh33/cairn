@@ -13,6 +13,7 @@ func TestNoteReviewDetail(t *testing.T) {
 	fixture(t, home, ".claude/settings.json", "{}")
 	fixture(t, home, "excerpt.md", "Reviewed excerpt")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.complete(s.press('i'))

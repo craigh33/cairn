@@ -148,9 +148,9 @@ func (g importSelection) outcome() string {
 func (m *Model) importRows() []row {
 	rows := make([]row, 0, len(m.groups))
 	for i, g := range m.groups {
-		label := g.destination() + " · " + g.tool
+		label := g.destination() + " · " + agentName(g.tool)
 		if m.width < narrow {
-			label = g.tool + " · " + g.destination()
+			label = agentName(g.tool) + " · " + g.destination()
 			if g.done {
 				label = "✓ " + label
 			}
@@ -307,7 +307,7 @@ func groupDetail(g importSelection, r cli.GroupReview) string {
 		&b,
 		"%s · %s\n%d new · %d unchanged · %d skipped\n",
 		g.destination(),
-		g.tool,
+		agentName(g.tool),
 		r.New,
 		r.Unchanged,
 		r.Skipped,
@@ -338,7 +338,7 @@ func groupDetail(g importSelection, r cli.GroupReview) string {
 			fmt.Fprintln(&b, r.Reason(item.ID))
 		}
 		if len(item.Targets) > 0 {
-			fmt.Fprintf(&b, "Targets  %s\n", strings.Join(item.Targets, ", "))
+			fmt.Fprintf(&b, "Targets  %s\n", agentNames(item.Targets))
 		}
 		if item.Activation != "" {
 			fmt.Fprintf(&b, "Activation  %s\n", item.Activation)

@@ -17,10 +17,11 @@ func TestProviderSync(t *testing.T) {
 	fixture(t, home, ".claude/projects/example/memory/decision.md", "Use local fixtures")
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
-	s.show("[✓] codex")
+	s.press('g')
+	s.show("[✓] To Codex")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Enable automatic memory sync?")
-	s.show("Sync to claude, codex")
+	s.show("Sync to Claude Code, Codex")
 	s.show("1 eligible")
 	for _, name := range []string{".codex/hooks.json", ".claude/settings.json"} {
 		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
@@ -31,18 +32,18 @@ func TestProviderSync(t *testing.T) {
 	s.show("Sync configured")
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Source claude")
+	s.show("Source Claude Code")
 	s.show("Private + .cairn")
-	s.show("Ready for claude, codex")
+	s.show("Ready for Claude Code, Codex")
 	s.press(tea.KeyEsc)
 	s.complete(s.model.Init())
 	s.show("Overview")
 	s.press('g')
-	s.show("[✓] codex")
+	s.show("[✓] To Codex")
 	s.press('x')
 	s.show("Import off · Space on last row")
 	s.press('a')
-	s.show("[✓] Import Claude topics")
+	s.show("[✓] Import Claude Code topics")
 	if strings.Contains(s.model.View().Content, "Import off") {
 		t.Fatal("import hint remained after selecting all recipients")
 	}
@@ -70,7 +71,11 @@ func TestSyncProviders(t *testing.T) {
 	s.press('j')
 	s.press(' ')
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Sync to codex")
+	s.show("Sync to Codex")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("Claude Code topics every refresh")
+	s.show("Sync to Codex")
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	s.complete(s.press('y'))
 	s.show("Sync configured")
 	for _, name := range []string{"AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".agents/hooks.json"} {
@@ -80,7 +85,7 @@ func TestSyncProviders(t *testing.T) {
 	}
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Ready for codex")
+	s.show("Ready for Codex")
 }
 
 func TestProviderSyncRestore(t *testing.T) {
@@ -96,18 +101,19 @@ func TestProviderSyncRestore(t *testing.T) {
 	s.complete(s.model.Init())
 	s.show("Overview")
 	s.press('g')
-	s.show("[✓] codex")
-	s.show("[ ] claude")
+	s.show("[✓] To Codex")
+	s.show("[ ] To Claude Code")
 }
 
 func TestReviewSync(t *testing.T) {
 	s, home := firstSession(t)
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.press('g')
-	s.show("[✓] codex")
+	s.show("[✓] To Codex")
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		t.Fatal(err)
@@ -123,5 +129,5 @@ func TestReviewSync(t *testing.T) {
 	s.show("connections changed")
 	s.press(tea.KeyEsc)
 	s.press('g')
-	s.show("[ ] codex")
+	s.show("[ ] To Codex")
 }

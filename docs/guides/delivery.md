@@ -61,11 +61,11 @@ To stop all startup sharing, choose **Agents → Stop sharing**. Review **Stop d
 
 ## Sync to your providers
 
-On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents → Manage sharing**. This works from any directory.
+On first launch, open **Review sharing** to choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents → Manage sharing**. This works from any directory.
 
 Press **r** on **Agents** to refresh connections and filters. If another session changes recipients while you are choosing, reopen **Manage sharing** and select any agent you want to reconnect. Review the entire list before applying. Clearing a connected recipient disconnects it. For an existing connection, finishing a filter change opens a separate review. **Esc** cancels that review.
 
-On first launch, clearing Claude also turns off topic import unless you already chose an import setting. To send Claude Code topics only to Codex and Antigravity, select those two agents, leave Claude unchecked and tick **Import Claude topics** on the last row. Check the incoming count before connecting. Press **p** to keep the import private instead.
+On first launch, clearing Claude also turns off topic import unless you already chose an import setting. To send Claude Code topics only to Codex and Antigravity, select those two agents, leave Claude unchecked and tick **Import Claude Code topics** on the last row. Check the incoming count before connecting. Press **p** to review private import instead. Choose **Apply** on the private review to save without delivery.
 
 1. Choose who receives memories on **this machine**. Press **Space** to toggle. Each agent starts with all eligible notes across projects. To limit one, press **c**, open **Only projects**, select with **Space** and press **Enter**. Press **Esc** to return.
 2. Press **Enter** to review the selection and count for each agent. **y** connects them and includes future matches. **Esc** goes back. Cairn saves all eligible local notes to your dotfiles, even those filtered out for an agent. Anyone with access to your dotfiles can read the copies. Hosted models may receive the notes sent to their clients.
@@ -94,7 +94,7 @@ cairn sync --to codex,antigravity --claude-topics --apply
 
 Cairn publishes eligible changes on refresh and when saving a memory. Future sessions use the latest synced copies. Choose **Agents → Stop sharing** and review before applying. This stops startup delivery and new automatic copies for all agents. Your import settings, existing copies and inactive hooks remain. You can remove the `cairn agent portable` entries in [your provider settings](../providers/README.md).
 
-To change imports as well, use **Manage sharing**. Clearing Claude turns off topic import by default. Check **Import Claude topics** before applying. In the CLI, preview `cairn sync --to none` and read the import line. If you want to keep importing Claude topics, specify `--claude-topics`. To stop both, specify `--claude-topics=false`. Repeat your chosen preview with `--apply`. Project access has separate controls.
+To change imports as well, use **Manage sharing**. Clearing Claude turns off topic import by default. Check **Import Claude Code topics** before applying. In the CLI, preview `cairn sync --to none` and read the import line. If you want to keep importing Claude topics, specify `--claude-topics`. To stop both, specify `--claude-topics=false`. Repeat your chosen preview with `--apply`. Project access has separate controls.
 
 ```sh
 cairn filters codex --only-project @personal

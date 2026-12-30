@@ -14,6 +14,7 @@ func TestOpenAgentAccess(t *testing.T) {
 	s, home := firstSession(t)
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	for range 3 {
@@ -37,7 +38,7 @@ func TestOpenAgentAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.press(tea.KeyEnter)
-	s.show("› [ ] codex")
+	s.show("› [ ] To Codex")
 }
 
 func TestCompareAgents(t *testing.T) {
@@ -45,6 +46,7 @@ func TestCompareAgents(t *testing.T) {
 	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Use local fixtures")
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	for range 3 {
@@ -99,7 +101,7 @@ func TestCompareAgents(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.show("Comparison details")
 	s.press(tea.KeyEnter)
-	s.show("› [✓] cursor")
+	s.show("› [✓] To Cursor")
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	s.complete(s.press(tea.KeyEsc))
@@ -122,6 +124,7 @@ func TestReviewDifference(t *testing.T) {
 	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Local first")
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	for range 3 {
@@ -156,13 +159,13 @@ func TestReviewDifference(t *testing.T) {
 	}
 	s.show("Enter Review filters")
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Customise sync · codex")
+	s.show("Customise sync · Codex")
 	s.show("@personal")
 	for range 6 {
 		s.press(tea.KeyDown)
 	}
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Change delivery to codex?")
+	s.show("Change delivery to Codex?")
 	s.press(tea.KeyEsc)
 	s.show("@personal")
 	s.complete(s.press(tea.KeyEnter))
@@ -191,6 +194,7 @@ func TestComparisonItems(t *testing.T) {
 	fixture(t, home, ".claude/skills/check/SKILL.md", "---\nname: check\ndescription: Check docs\n---\nReview.")
 	fixture(t, home, ".codex/config.toml", "")
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.complete(s.press('a'))

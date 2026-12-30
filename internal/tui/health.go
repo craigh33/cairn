@@ -145,7 +145,7 @@ func (m *Model) findingRows() []row {
 		for _, item := range f.Items {
 			fmt.Fprintf(&b, "%s · %s · revision %d\nSource %s · Agents %s\n\n", item.Module,
 				scopeLabel(item.Note.Scope), item.Note.Revision, agentName(item.Note.Source.Tool),
-				cmp.Or(strings.Join(item.Agents, ", "), "None"))
+				cmp.Or(agentNames(item.Agents), "None"))
 		}
 		m.show("Private comparison", b.String()+f.Diff())
 		return nil

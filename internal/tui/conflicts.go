@@ -116,7 +116,7 @@ func (m *Model) showConflicts(list []cli.MemoryConflict) {
 func (m *Model) conflictRows() []row {
 	var rows []row
 	for _, c := range m.conflicts {
-		label := fmt.Sprintf("%.6s · %s · %s", c.ID, c.Source, scopeLabel(c.Scope()))
+		label := fmt.Sprintf("%.6s · %s · %s", c.ID, agentName(c.Source), scopeLabel(c.Scope()))
 		rows = append(rows, row{label: label, hint: c.Reason})
 	}
 	if n := len(m.vault.changes); n > 0 {

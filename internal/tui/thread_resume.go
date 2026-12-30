@@ -39,7 +39,7 @@ func (m *Model) threadTransferRows() []row {
 			if !slices.Contains(m.prefs.Portable.Providers, agent) {
 				continue
 			}
-			rows = append(rows, row{label: agent, open: func() tea.Cmd {
+			rows = append(rows, row{label: agentName(agent), open: func() tea.Cmd {
 				if d.agent != agent {
 					d.reply = ""
 				}
@@ -77,7 +77,7 @@ func (m *Model) threadTransferRows() []row {
 		answer = fmt.Sprintf("%d bytes · Paste to replace", len(d.reply))
 	}
 	return []row{
-		{label: "Agent", hint: cmp.Or(d.agent, "Choose"), open: func() tea.Cmd {
+		{label: "Agent", hint: cmp.Or(agentName(d.agent), "Choose"), open: func() tea.Cmd {
 			m.goTo(threadAgent)
 			return nil
 		}},
@@ -165,7 +165,7 @@ func (m *Model) reviewThreadCopy() tea.Cmd {
 			}
 			summary := fmt.Sprintf(
 				"Fresh %s session · %d bytes · about %d tokens\nClipboard history may keep this text. Nothing is sent automatically.\n\n%s",
-				plan.To,
+				agentName(plan.To),
 				plan.Bytes,
 				plan.Tokens,
 				strings.ReplaceAll(plan.Payload, "\t", "    "),
@@ -179,7 +179,7 @@ func (m *Model) reviewThreadCopy() tea.Cmd {
 					}
 					return result{next: tea.SetClipboard(text.String()), apply: func(done *Model) {
 						done.pos++
-						done.status = "Check clipboard · Paste in a fresh " + plan.To + " session"
+						done.status = "Check clipboard · Paste in a fresh " + agentName(plan.To) + " session"
 					}}
 				})
 			})
@@ -217,11 +217,11 @@ func (m *Model) reviewThreadReply() tea.Cmd {
 				ui.status = "Discussion changed · Reopen before saving"
 				return
 			}
-			body := fmt.Sprintf("Reply to #%d · %s\n\n", anchor, d.agent)
+			body := fmt.Sprintf("Reply to #%d · %s\n\n", anchor, agentName(d.agent))
 			if d.question != "" {
 				body += "User\n" + d.question + "\n\n"
 			}
-			body += d.agent + "\n" + d.reply
+			body += agentName(d.agent) + "\n" + d.reply
 			ui.ask("Save reply in this discussion?", strings.ReplaceAll(body, "\t", "    "), func() tea.Cmd {
 				return ui.applyThread(current.ID, "Reply saved", plan.Apply)
 			})

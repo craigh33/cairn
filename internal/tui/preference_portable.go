@@ -33,7 +33,7 @@ func (m *Model) copyRows() []row {
 	items := m.copies.Items()
 	rows := make([]row, 0, len(items))
 	for i, rule := range items {
-		rows = append(rows, row{label: rule.Text, hint: rule.Source, index: i})
+		rows = append(rows, row{label: rule.Text, hint: agentName(rule.Source), index: i})
 	}
 	return rows
 }

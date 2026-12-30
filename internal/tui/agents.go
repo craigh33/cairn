@@ -49,6 +49,14 @@ func agentName(tool string) string {
 	}
 }
 
+func agentNames(tools []string) string {
+	names := make([]string, len(tools))
+	for i, tool := range tools {
+		names[i] = agentName(tool)
+	}
+	return strings.Join(names, ", ")
+}
+
 func (m *Model) openAgents() tea.Cmd {
 	open, tool := m.open, m.agents.current.Tool
 	return m.run("Checking agent access", false, func(ctx context.Context) result {
@@ -306,7 +314,7 @@ func (m *Model) agentContents() []row {
 						skill.Key,
 						agentName(skill.Entry.Source.Tool),
 						scopeLabel(skill.Entry.Scope),
-						strings.Join(skill.Installed, ", "),
+						agentNames(skill.Installed),
 						skill.Entry.Path,
 					))
 					return nil

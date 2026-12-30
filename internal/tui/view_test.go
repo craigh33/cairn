@@ -13,6 +13,7 @@ func TestSyncReviewScrolling(t *testing.T) {
 	fixture(t, home, ".codex/config.toml", "")
 	s.model.Update(tea.WindowSizeMsg{Width: 60, Height: 19})
 	s.complete(s.model.Init())
+	s.press('g')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Lines 1–10 of")
 	s.show("PgUp/PgDn")

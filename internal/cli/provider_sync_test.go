@@ -863,3 +863,23 @@ func TestProviderSyncMissingCheckout(t *testing.T) {
 		t.Fatal("lost saved filter")
 	}
 }
+
+func TestSummaryWithNames(t *testing.T) {
+	privateHome(t)
+	prefs := checkSyncProviders(t)
+	plan, err := cli.PrepareProviderSync(t.Context(), prefs, switchStore, []string{"codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := plan.SummaryWithNames(func(tools []string) string {
+		return strings.ToUpper(strings.Join(tools, ", "))
+	})
+	for _, want := range []string{"Sync to CODEX", "CODEX ·", "~/.codex/hooks.json", "cairn agent portable codex"} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("missing %q in %s", want, summary)
+		}
+	}
+	if !strings.Contains(plan.Summary(), "Sync to codex") {
+		t.Fatal("display name changed the provider identifier")
+	}
+}

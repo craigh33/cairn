@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -25,21 +26,20 @@ type noteSource struct {
 }
 
 func (m *Model) findTopics() tea.Cmd {
-	w := m.workspaceFor(m.sources[m.pos].Tool)
-	if w.Tool != claudeName {
-		m.status = "Use f for a reviewed Markdown file"
+	w := m.workspaceFor(claudeName)
+	if !slices.Contains(m.prefs.Enabled(), claudeName) {
+		m.status = "Enable Claude Code in Settings"
 		return nil
 	}
 	if w.Project == "" {
-		m.status = "Press p to choose a project for Claude topics"
-		return nil
+		return m.providerKey("p")
 	}
 	return m.run("Locating Claude memories", false, func(_ context.Context) result {
 		path, err := w.TopicRoot()
 		return result{apply: func(ui *Model) {
-			label := "Confirm Claude memory directory for " + w.Project
+			label := "Confirm Claude Code memory directory for " + w.Project
 			if err != nil || path == "" {
-				label = "Choose Claude memory directory for " + w.Project
+				label = "Choose Claude Code memory directory for " + w.Project
 			}
 			ui.chooseNote(w, label, path, true)
 			if err != nil {
@@ -55,6 +55,12 @@ func (m *Model) reviewedFile() tea.Cmd {
 		index = m.sourcePos
 	}
 	p := m.sources[index]
+	if p.Tool == manualSource && m.page == providers {
+		return m.openSource()
+	}
+	if p.Tool == topicKey {
+		return m.chooseFile(claudeName)
+	}
 	if p.NeedsProject {
 		m.status = "Press p to choose a project first"
 		return nil
@@ -63,7 +69,7 @@ func (m *Model) reviewedFile() tea.Cmd {
 }
 
 func (m *Model) chooseFile(tool string) tea.Cmd {
-	label := "Reviewed .md file for " + tool
+	label := "Reviewed .md file for " + agentName(tool)
 	if tool == manualSource {
 		label = "Markdown file · Absolute path or ~/"
 	}

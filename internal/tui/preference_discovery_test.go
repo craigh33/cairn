@@ -64,7 +64,7 @@ func TestPreferenceDiscovery(t *testing.T) {
 	s.show("Source 2/2")
 	s.press(tea.KeyEnter)
 	s.show("Suggest project preference?")
-	s.show("claude · memory")
+	s.show("Claude Code · memory")
 	s.show("No agent receives")
 	if strings.Contains(s.model.View().Content, "Private metadata") {
 		t.Fatal("included private topic metadata")
@@ -86,7 +86,7 @@ func TestPreferenceDiscovery(t *testing.T) {
 	s.press('d')
 	s.show("Hide from discovery?")
 	s.complete(s.press('y'))
-	s.show("codex · Always")
+	s.show("Codex · Always")
 	if strings.Contains(s.model.View().Content, "Found ·") {
 		t.Fatal("hidden entry reappeared")
 	}

@@ -194,7 +194,7 @@ func TestSetupAndCancellation(t *testing.T) {
 	s.press(tea.KeyEsc)
 	s.complete(s.model.Init())
 	s.complete(s.press('i'))
-	s.show("› [ ] codex")
+	s.show("› [ ] Codex")
 }
 
 func TestSynced(t *testing.T) {
@@ -268,8 +268,8 @@ func TestCancelledReadAndResize(t *testing.T) {
 func TestDefaultStart(t *testing.T) {
 	s, home := firstSession(t)
 	s.complete(s.model.Init())
-	s.show("Choose providers to sync")
-	s.show("No providers")
+	s.show("Welcome to Cairn")
+	s.show("› Start empty")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Ready")
 	if _, err := os.Stat(filepath.Join(home, ".cairn", "settings.toml")); err != nil {

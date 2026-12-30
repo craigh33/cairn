@@ -37,7 +37,7 @@ func TestConflictDiffNarrow(t *testing.T) {
 	s.complete(s.press('x'))
 	const width = 36
 	s.model.Update(tea.WindowSizeMsg{Width: width, Height: 16})
-	s.show("claude · hill-")
+	s.show("Claude Code · hill-")
 	s.show("Enter Diff  f Full  Esc Defer")
 	s.show("m Mine  i Incoming  e Merge")
 	s.press(tea.KeyEnter)
@@ -109,7 +109,7 @@ func TestConflictInspectionAndRestore(t *testing.T) {
 	s.press(tea.KeyEsc)
 	fixture(t, home, topic, "later")
 	s.complete(s.press('x'))
-	s.show("claude · hill-")
+	s.show("Claude Code · hill-")
 	s.show("i Restore")
 	s.press('m')
 	s.show("Keep private deletion")

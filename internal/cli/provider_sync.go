@@ -458,6 +458,11 @@ func (p *ProviderPlan) unchanged(other ProviderPlan) bool {
 
 // Summary describes the receiving providers, their scope and publication policy.
 func (p *ProviderPlan) Summary() string {
+	return p.SummaryWithNames(func(tools []string) string { return strings.Join(tools, ", ") })
+}
+
+// SummaryWithNames labels recipients for display while preserving hook paths and command arguments.
+func (p *ProviderPlan) SummaryWithNames(names func([]string) string) string {
 	direction := ""
 	if p.initial != nil {
 		switch {
@@ -474,7 +479,7 @@ func (p *ProviderPlan) Summary() string {
 		return slices.Contains(p.providers, tool)
 	})
 	if len(removed) > 0 {
-		fmt.Fprintf(&b, "Stop delivery to %s. Their hooks stay installed and inactive.\n", strings.Join(removed, ", "))
+		fmt.Fprintf(&b, "Stop delivery to %s. Their hooks stay installed and inactive.\n", names(removed))
 	}
 	if len(p.portable.retired) > 0 {
 		fmt.Fprintf(&b, "Copy retirement records to .cairn without note text · %d\n", len(p.portable.retired))
@@ -511,13 +516,13 @@ func (p *ProviderPlan) Summary() string {
 		return b.String() + direction + "Stop automatic copies. Existing .cairn copies stay in place."
 	}
 	if p.withdrawal {
-		return b.String() + direction + "Keep delivery to " + strings.Join(p.providers, ", ") +
+		return b.String() + direction + "Keep delivery to " + names(p.providers) +
 			". Existing filters and portable copies stay in place."
 	}
 	items := p.candidates()
-	fmt.Fprintf(&b, "Sync to %s\n", strings.Join(p.providers, ", "))
+	fmt.Fprintf(&b, "Sync to %s\n", names(p.providers))
 	for _, tool := range p.providers {
-		fmt.Fprintf(&b, "%s · %s\n", tool, p.access.preview(tool, p.filters[tool], items))
+		fmt.Fprintf(&b, "%s · %s\n", names([]string{tool}), p.access.preview(tool, p.filters[tool], items))
 	}
 	b.WriteString("Active recipients get future matches in every session, across projects.\n")
 	changes := fmt.Sprintf("%d to copy", p.portable.Changed)

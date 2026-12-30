@@ -35,7 +35,7 @@ When running directly from that folder, replace `cairn` in the examples with `./
 
 ## First launch
 
-Run `cairn` in a terminal. For an empty first launch, use **↑ ↓** and **Space** to clear every box, including **Import Claude topics**, then press **p**. Selected topics still import privately if left checked. With saved settings, Cairn immediately refreshes portable notes and any enabled topic imports.
+Run `cairn` in a terminal. On first launch, select **Start empty** to leave agent imports and delivery off. Choose **Import privately** to review incoming sources without sharing, or **Review sharing** to choose startup recipients. With saved settings, Cairn immediately refreshes portable notes and any enabled topic imports.
 
 1. **Save a personal note.** Open **Local → Memories → Add memory**. Type “Water the cedar on Tuesdays.” and press **Ctrl+S**. Check the review. Press **→** to move from **Cancel** to **Apply**, then **Enter** to save.
 2. **Find it.** Return to Overview with **Esc**. Press **/**, type `cedar` and press **Enter**. With sync off, the new note stays in the private database. To remove this example, open it, press **Enter** for actions and review **Remove on this machine**. This deletes its private history too.
@@ -44,7 +44,7 @@ Prefer the shell? With sync off, run `cairn memory add "Water the cedar on Tuesd
 
 ### Bring in a file
 
-For a project note, press **p** on Overview to set a project. Cursor requires one. Open **Local → Import files**. If providers are listed, highlight the source and press **f**. Otherwise Cairn opens the file prompt directly and records a manual source. Enter an absolute path or a home-relative path such as `~/ferry.md` to a [reviewed Markdown file](https://github.com/craigh33/cairn/blob/main/docs/guides/imports.md#review-a-file-or-select-specific-topics). Select with **Space**, review with **r** and save with **y**. In the shell, preview a manual file with `cairn import --private --file ferry.md --report` from its folder. For a Claude Code excerpt, include `--from claude` to record its origin without enabling topic import. Check your sharing settings and omit `--report` to save.
+For a project note, press **p** on Overview to set a project. Cursor requires one. Open **Local → Import files**. Choose **Markdown file…** for a manual source. To keep an enabled provider as the source, highlight it and press **f**. Enter an absolute path or a home-relative path such as `~/ferry.md` to a [reviewed Markdown file](https://github.com/craigh33/cairn/blob/main/docs/guides/imports.md#review-a-file-or-select-specific-topics). Select with **Space**, review with **r** and save with **y**. In the shell, preview a manual file with `cairn import --private --file ferry.md --report` from its folder. For a Claude Code excerpt, include `--from claude` to record its origin without enabling topic import. Check your sharing settings and omit `--report` to save.
 
 ### Optional sharing and checkout access
 

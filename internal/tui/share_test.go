@@ -30,10 +30,10 @@ func TestRepositoryDirectory(t *testing.T) {
 	s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 24})
 	s.show("› " + repo)
 	s.complete(s.press(tea.KeyEnter))
-	s.show("Write active guidance for claude?")
+	s.show("Write active guidance for Claude Code?")
 	s.show(repo + "\n")
 	s.complete(s.press('y'))
-	s.show("Saved to claude instructions")
+	s.show("Saved to Claude Code instructions")
 
 	const target = ".claude/rules/cairn.md"
 	file := filepath.Join(repo, target)
@@ -68,7 +68,7 @@ func TestRepositoryDirectoryMismatch(t *testing.T) {
 	s.press('j')
 	s.press(tea.KeyEnter)
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
-	s.show("Preview codex instructions")
+	s.show("Preview Codex instructions")
 	s.show("Example · ~/Repos/my-project")
 	s.press(tea.KeyEnter)
 	s.show("Enter an absolute path or use ~/")
@@ -76,7 +76,7 @@ func TestRepositoryDirectoryMismatch(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.show("choose a repository separate")
 	s.press(tea.KeyEsc)
-	s.show("› codex")
+	s.show("› Codex")
 	s.press(tea.KeyEsc)
 	s.show("› .cairn")
 }

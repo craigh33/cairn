@@ -251,7 +251,7 @@ func (m *Model) catalogueRows() []row {
 				hint:  "Review eligible installations",
 				open:  func() tea.Cmd { s.draft.Skills = !s.draft.Skills; return nil },
 			},
-			{label: "Recipients", hint: cmp.Or(strings.Join(s.draft.Providers, ", "), "Private"), open: func() tea.Cmd {
+			{label: "Recipients", hint: cmp.Or(agentNames(s.draft.Providers), "Private"), open: func() tea.Cmd {
 				m.goTo(moduleRecipients)
 				m.choices = slices.Clone(s.draft.Providers)
 				return nil
@@ -270,7 +270,7 @@ func (m *Model) catalogueRows() []row {
 		hint := s.descriptions[id]
 		if m.selected[id] || choice.Skills || len(choice.Providers) > 0 {
 			hint = cmp.Or(
-				strings.Join(choice.Providers, ", "),
+				agentNames(choice.Providers),
 				"Private",
 			) + " · " + map[bool]string{false: "skills off", true: "skills on"}[choice.Skills]
 		}

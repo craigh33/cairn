@@ -2,11 +2,13 @@ package tui
 
 import (
 	"context"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/discovery"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -16,8 +18,13 @@ func providerInventory(
 	prefs config.Settings,
 	open cli.OpenStore,
 ) (discoveryState, error) {
-	sources, err := w.Detect(ctx, prefs.Enabled())
-	state := discoveryState{sources: sources, results: map[string]inventoryResult{}}
+	enabled := prefs.Enabled()
+	agents, err := w.Detect(ctx, enabled)
+	sources := []discovery.Provider{{Tool: manualSource}}
+	if slices.Contains(enabled, claudeName) {
+		sources = append(sources, discovery.Provider{Tool: topicKey, NeedsProject: w.Project == ""})
+	}
+	state := discoveryState{sources: append(sources, agents...), results: map[string]inventoryResult{}}
 	if err != nil || open == nil {
 		return state, err
 	}
@@ -42,7 +49,7 @@ func (m *Model) providerNotes(tool string) tea.Cmd {
 		return nil
 	}
 	if m.saved[tool] == 0 {
-		m.status = "No saved notes here for " + tool
+		m.status = "No saved notes here for " + agentName(tool)
 		return nil
 	}
 	prefs, open := m.prefs, m.open
@@ -61,7 +68,7 @@ func (m *Model) providerNotes(tool string) tea.Cmd {
 		if len(list) == 0 {
 			return result{apply: func(ui *Model) {
 				ui.saved[tool] = 0
-				ui.status = "No saved notes here for " + tool
+				ui.status = "No saved notes here for " + agentName(tool)
 			}}
 		}
 		return loadedMemories(ctx, prefs, nil, list, func(ui *Model) { ui.noteProvider = tool })
@@ -75,11 +82,11 @@ func (m *Model) libraryTitle() string {
 		case m.archive:
 			title = archivePage + " · Local"
 		case m.noteModule == cli.LocalModule:
-			title += " · local · Your writable notes"
+			title += " · Local · Your notes"
 		case m.noteModule != "":
 			title += " · " + m.noteModule
 		case m.noteProvider != "":
-			title += " · " + m.noteProvider
+			title += " · " + agentName(m.noteProvider)
 		case m.query == "":
 			return "Memories · All projects and personal"
 		}

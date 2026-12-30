@@ -23,15 +23,13 @@ brew install craigh33/cairn/cairn-rc
 
 On a new machine, [restore your trusted library](restore.md#restore-on-another-machine) first. Run `cairn` from any directory. With a saved provider list, [refresh starts immediately](refresh.md#automatic-memory-sync).
 
-On first launch, Cairn may preselect agents it detects. Use **↑ ↓** and **Space** to change the selection.
+On first launch, choose how to start.
 
-![Choose providers to sync with all five agents and Import Claude topics unchecked. The status reads “No providers · Library only”.](../images/first-launch.png)
+- **Start empty** opens a private library with agent imports and delivery off. Existing notes stay in place. If Cairn finds a portable library, it asks once before enabling refreshes from that library.
+- **Import privately** (**p**) shows which sources Cairn will read now and on future refreshes. Check the Claude Code topic setting and the agent profiles to scan for configuration. **Apply** saves the list and refreshes your private library. No agent receives your notes. You can review any configuration separately.
+- **Review sharing** (**g**) lets you choose who receives notes at startup. Cairn suggests detected agents. Use **Space** to check each recipient and **c** to limit their access. The last row controls incoming Claude Code topics. Press **Enter** to preview [automatic sync](delivery.md#sync-to-your-providers), including the copies in `.cairn`. **Apply** connects agents. **Private** opens the private import review. **Cancel** goes back.
 
-*For an empty library, clear every box, including **Import Claude topics**, then press **p** or **Enter**. Pressing **p** with topics checked still imports them privately.*
-
-To [set up automatic sync](delivery.md#sync-to-your-providers), select the agents you want. You can limit the highlighted agent’s access with **c**. From the provider list, press **Enter** to preview what each agent can receive.
-
-Choose **Apply** to connect, **Private** (or press **p**) to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
+Cairn saves your provider list and topic preference in `~/.cairn/settings.toml`. Delivery approval stays on this machine. To stop future imports, press **g** on Overview, clear **Import Claude Code topics** and review with **Enter**. To stop sharing too, clear the recipients. Already imported notes stay in your library.
 
 Leave the project blank for personal notes. **Settings → Project** sets a project for new memories and file imports. You can browse all projects from Overview.
 
@@ -39,7 +37,7 @@ Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. *
 
 ### What happens when you open Cairn
 
-Overview lists **Local** and each external module with its source. Opening a module shows its memories, skills and sharing settings. **All memories** searches across modules. **Agents** shows what each connected agent can receive.
+Overview lists **Local** and each external module with its source. Opening a module shows its memories, skills and sharing settings. **Search all sources** covers personal and project notes across modules. **Agents** shows what each connected agent can receive.
 
 **Private Memories** uses a local, unencrypted SQLite database by default. If you choose PostgreSQL, that server receives the notes. **Portable Library** is the `.cairn` folder containing settings, imported configuration and the notes you choose to put there. Enabling sync installs user-level startup hooks. [Git backup and two-way sync](backup.md) each need separate approval.
 
