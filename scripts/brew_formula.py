@@ -121,7 +121,11 @@ class {"CairnRc" if rc else "Cairn"} < Formula
 '''
         ruby += "  end\n"
     ruby += f'''
-  if (Pathname(__dir__)/"{conflict}.rb").exist?
+  # brew info loads each conflict. Keep install checks even if the other channel is untrusted.
+  sibling = Pathname(__dir__)/"{conflict}.rb"
+  check_trust = Homebrew.respond_to?(:running_command) && Homebrew.running_command == "info" &&
+                defined?(Homebrew::Trust.trusted_formula_file?)
+  if sibling.exist? && (!check_trust || Homebrew::Trust.trusted_formula_file?(sibling))
     conflicts_with "{conflict}", because: "both install a cairn executable"
   end
 

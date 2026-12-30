@@ -43,18 +43,20 @@ brew "craigh33/cairn/cairn"
 
 ## Switch channels
 
-[Back up the full database](../architecture/storage.md#upgrades-and-concurrent-edits) first. Both channels use the same data. The next launch can upgrade the database. Version 0.1.0 rejects newer schemas.
+[Back up the full database, library and settings](../architecture/storage.md#upgrades-and-concurrent-edits) first. Both channels use the same data. The next launch can upgrade the database.
+
+The tap can lag GitHub releases. Before removing your current version, compare `cairn --version` with the version offered by the other channel. If prompted, review and trust only the formula you want to check. You can check its version without installing it or trusting the whole tap.
+
+**Keep your current installation if the offered version is older.** Older versions can reject an upgraded database. See [rollback instructions](#roll-back-or-remove) before downgrading.
 
 ### From a release candidate to stable
-
-The tap can lag GitHub releases. Check the stable version first.
 
 ```sh
 brew update
 brew info craigh33/cairn/cairn
 ```
 
-**Only continue if Homebrew reports stable 0.2.0 or later.** If it still offers 0.1.0, keep `cairn-rc` installed. Version 0.1.0 cannot open the upgraded database.
+If an older tap checkout reports an untrusted `cairn-rc`, run `brew info --json=v2 craigh33/cairn/cairn` and check `formulae[0].versions.stable`. Leave the RC installed until you confirm the stable version.
 
 ```sh
 brew uninstall craigh33/cairn/cairn-rc
@@ -66,6 +68,12 @@ cairn --version
 
 ```sh
 brew update
+brew info craigh33/cairn/cairn-rc
+```
+
+Check the version for the `-rc.` suffix. Homebrew labels the packaged version `stable` even for the candidate formula.
+
+```sh
 brew uninstall craigh33/cairn/cairn
 brew install craigh33/cairn/cairn-rc
 cairn --version
