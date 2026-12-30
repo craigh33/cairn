@@ -4,7 +4,7 @@ Open **Settings → Backup & automation** on Overview. Choose **Export** for a s
 
 ## Export a new configuration
 
-Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings. **x** clears the selection. Select references, private notes and detached corrections individually. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
+Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings. **x** clears the selection. Select references, private notes and detached corrections individually. If a selected private note or correction changes, Cairn clears the selection. Press **e** to review the latest copies. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
 
 ```sh
 cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings

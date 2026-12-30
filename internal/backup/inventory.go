@@ -36,6 +36,7 @@ type Selection struct {
 	Entries, Modules, Private, Corrections []string
 	Pin, Share                             bool
 	Accepted                               map[string]string
+	Reviewed                               map[string]string // Private entry fingerprints selected in the picker.
 }
 
 // CheckSharing keeps implicit selections and private material out of shared pins.
