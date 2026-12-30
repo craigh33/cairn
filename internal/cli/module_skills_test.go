@@ -477,3 +477,26 @@ func TestModuleSkillUpgrade(t *testing.T) {
 		t.Fatal("rolled back skill retained an asset")
 	}
 }
+
+func TestReconcileModuleSkillsMissingCheckout(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "team")
+	if err := os.CopyFS(dir, os.DirFS("../repository/modules/testdata/catalogue")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(home)
+	runProject(t, 0, "sync", "--to", "claude,cursor", "--apply")
+	approvedSource(t, "source", "add", dir, "--module", "go-standards", "--skills", "--to", "claude,cursor")
+	skill := filepath.Join(home, ".claude/skills/check-migrations/SKILL.md")
+	if _, err := os.Stat(skill); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, ".cairn")
+	if err := os.Rename(root, root+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, unavailable, 0, "sync", "--to", "none", "--apply")
+	if _, err := os.Stat(skill); !os.IsNotExist(err) {
+		t.Fatal("retained managed skill", err)
+	}
+}

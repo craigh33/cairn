@@ -637,13 +637,14 @@ func (s *subscription) describe(b *strings.Builder, recipients map[string][]stri
 			cmp.Or(entry.Scope.Project, "personal"),
 			entry.Revision,
 		)
-		if !s.Choice.Enabled {
+		switch {
+		case !s.Choice.Enabled:
 			b.WriteString(" · disabled")
-		} else if s.State.Excluded[id] {
+		case s.State.Excluded[id]:
 			b.WriteString(" · excluded")
-		} else if _, pending := s.State.Pending[id]; pending {
+		case s.State.MemoryPending(id):
 			b.WriteString(" · needs review")
-		} else {
+		default:
 			if s.State.Overrides[id] != "" {
 				b.WriteString(" · local correction")
 			}

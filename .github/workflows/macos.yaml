@@ -34,7 +34,7 @@ jobs:
       - name: Check native SQLite paths
         run: go test ./internal/repository/sqlite
       - name: Check first launch, project switching and sharing on macOS
-        run: go test ./internal/tui ./internal/cli ./pkg/provider/claude -run 'Test(Auto|Adoption|Managed|InstallFromKeg|Share|MemoryRoots|SyncTopics|DefaultStart|Switch|ProjectMemoryAccess)'
+        run: go test ./internal/tui ./internal/cli ./pkg/provider/claude -run 'Test(Auto|Adoption|Managed|InstallFromKeg|Share|MemoryRoots|SyncTopics|SyncClaudeTopicName|DefaultStart|Switch|ProjectMemoryAccess)'
       - name: Build native executable
         run: go build -o cairn-native ./cmd
       - name: Install, remove the original and use SQLite

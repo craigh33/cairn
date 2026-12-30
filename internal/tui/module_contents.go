@@ -17,7 +17,8 @@ import (
 
 func (m *Model) moduleMenu() []row {
 	item := m.modules.current
-	memoryHint := memoryCount(item.Memories)
+	memoryHint := memoryCount(item.ActiveMemories())
+	archiveHint := fmt.Sprintf("%d expired or held", item.Archived)
 	unavailable := item.Status == moduleDisabled || item.Status == moduleNeedsReview
 	recipients := cmp.Or(strings.Join(item.Providers, ", "), "Private")
 	if item.Writable {
@@ -29,6 +30,7 @@ func (m *Model) moduleMenu() []row {
 		}
 		if item.Status == moduleOffline {
 			memoryHint = fmt.Sprintf("Offline · %d in .cairn", item.Portable)
+			archiveHint = "Expired or held memories"
 		}
 	} else if unavailable {
 		recipients = item.Status
@@ -72,7 +74,7 @@ func (m *Model) moduleMenu() []row {
 			row{label: pinnedSourcesPage, hint: "Pinned modules from a checkout", open: m.reviewSources},
 			row{
 				label: archivePage,
-				hint:  "Expired or held memories",
+				hint:  archiveHint,
 				open:  func() tea.Cmd { return m.readNotes(cli.LocalModule, "", true) },
 			},
 			row{
@@ -384,7 +386,7 @@ func (m *Model) updateRows() []row {
 			})
 		}
 	}
-	if item.Memories > 0 && item.Commit != "" && item.Status != moduleDisabled {
+	if item.HasMemoryRevision() && item.Status != moduleDisabled {
 		mode := map[bool]choice{
 			false: {reviewRevisions, "review-revisions"},
 			true:  {"Allow automatic memory updates", "auto-update"},

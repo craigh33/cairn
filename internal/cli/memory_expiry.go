@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,15 +23,17 @@ import (
 
 // ExpiryPlan reviews a change to an owned memory's expiry or its local Git checkout.
 type ExpiryPlan struct {
-	ID           string        `json:"id"`
-	Revision     int64         `json:"revision"`
-	Project      string        `json:"project,omitempty"`
-	Condition    models.Expiry `json:"condition,omitzero"`
-	Status       ExpiryStatus  `json:"status"`
-	Recipients   []string      `json:"eligible,omitempty"`
-	Elsewhere    string        `json:"other_machines,omitempty"`
-	CheckoutOnly bool          `json:"checkout_only,omitempty"`
-	Code         string        `json:"approval,omitempty"`
+	ID                string        `json:"id"`
+	Revision          int64         `json:"revision"`
+	Project           string        `json:"project,omitempty"`
+	Condition         models.Expiry `json:"condition,omitzero"`
+	Status            ExpiryStatus  `json:"status"`
+	Recipients        []string      `json:"eligible,omitempty"`
+	CommandRecipients []string      `json:"command_recipients,omitempty"`
+	ProjectRecipients []string      `json:"project_recipients,omitempty"`
+	Elsewhere         string        `json:"other_machines,omitempty"`
+	CheckoutOnly      bool          `json:"checkout_only,omitempty"`
+	Code              string        `json:"approval,omitempty"`
 
 	note     models.Memory
 	incoming *models.Memory
@@ -78,8 +79,10 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 		return errors.New("run cairn sync before setting an expiry")
 	}
 	p.note, p.Revision, p.Project = n, n.Revision, n.Scope.Project
-	if p.Condition == (models.Expiry{}) && n.Expiry == nil {
-		return errors.New("this memory is already permanent")
+	if incoming, readErr := dotfiles.SelectedNote(filesystem.NewPlan(prefs.Config.Root), p.ID); readErr == nil {
+		if err = p.matchingExpiry(incoming); err != nil {
+			return err
+		}
 	}
 	if err = p.event(ctx, prefs); err != nil {
 		return err
@@ -88,19 +91,56 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 	if err != nil || a.Store != "" && a.Store != store {
 		return errors.New("review memory sync access first")
 	}
-	p.Recipients = a.recipients(ModuleMemory{Note: n})
+	access := p.reviewRecipients(prefs, a)
+	p.Code = digestJSON([]any{cmdExpiry, store, prefs.StorageID(), n, p, p.incoming, p.binding, p.previous, raw, access})[:16]
+	return ctx.Err()
+}
+
+func (p *ExpiryPlan) reviewRecipients(prefs config.Settings, a providerAccess) ProjectSetup {
+	if p.Status.Withheld {
+		return ProjectSetup{}
+	}
+	n := p.note
+	p.Recipients, p.CommandRecipients = a.recipients(ModuleMemory{Note: n})
 	var access ProjectSetup
 	if p.Project != "" && prefs.Machine.Project == p.Project && eligibleMemory(n, models.Scope{Project: p.Project}) {
 		w := Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: p.Project}
 		access = projectSetup(prefs, w)
 	}
 	for _, agent := range access.Agents {
-		if access.Access && agent.Skill == fileCurrent && !slices.Contains(p.Recipients, agent.Tool) {
-			p.Recipients = append(p.Recipients, agent.Tool)
+		if access.Access && agent.Skill == fileCurrent {
+			p.ProjectRecipients = append(p.ProjectRecipients, agent.Tool)
 		}
 	}
-	p.Code = digestJSON([]any{cmdExpiry, store, prefs.StorageID(), n, p, p.incoming, p.binding, p.previous, raw, access})[:16]
-	return ctx.Err()
+	return access
+}
+
+// Match the portable generation only for the reviewed change to the same note.
+// Text conflicts still need their own review.
+func (p *ExpiryPlan) matchingExpiry(incoming models.Memory) error {
+	if incoming.Revision <= p.Revision || reflect.DeepEqual(incoming.Expiry, p.note.Expiry) {
+		return nil
+	}
+	local := p.note.Entry
+	local.Revision, local.Updated, local.Expiry = incoming.Revision, incoming.Updated, incoming.Expiry
+	if !reflect.DeepEqual(local, incoming.Entry) {
+		return nil
+	}
+	var event models.Expiry
+	if incoming.Expiry != nil {
+		event = *incoming.Expiry
+		event.Generation = ""
+	}
+	if event != p.Condition && !p.Condition.SameDeadline(incoming.Expiry) {
+		return nil
+	}
+	if incoming.Content != p.note.Content {
+		return errors.New(
+			"incoming text and expiry both changed, publish the expiry separately with the original text, then sync and review again",
+		)
+	}
+	p.incoming = &incoming
+	return nil
 }
 
 func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
@@ -109,6 +149,12 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 	p.Elsewhere = "Other machines still require their own access approvals."
 	switch {
 	case e == (models.Expiry{}):
+		if p.note.Expiry == nil {
+			return errors.New("this memory is already permanent")
+		}
+		if p.incoming != nil {
+			p.Elsewhere = "Use the reviewed permanent revision. Other machines keep their own approvals."
+		}
 		return nil
 	case !e.Valid(p.Project) || service.Sensitive(models.File{Data: []byte(e.Release + " " + e.Branch + " " + e.Target)}):
 		return errors.New("choose one RFC3339 instant with zone, project release tag, or source and target branch")
@@ -118,20 +164,10 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 		if e.Due(time.Now()) {
 			p.Status = ExpiryStatus{Expired: true, Withheld: true, Reason: "Archive immediately"}
 		}
-		incoming, err := dotfiles.SelectedNote(filesystem.NewPlan(prefs.Config.Root), p.ID)
-		if err != nil || incoming.Expiry == nil || reflect.DeepEqual(incoming.Expiry, p.note.Expiry) {
-			return nil
-		}
-		requested, requestErr := time.Parse(time.RFC3339Nano, e.At)
-		published, publishErr := time.Parse(time.RFC3339Nano, incoming.Expiry.At)
-		local := p.note.Entry
-		local.Revision, local.Updated, local.Expiry = incoming.Revision, incoming.Updated, incoming.Expiry
-		if requestErr == nil && publishErr == nil && requested.Equal(published) &&
-			reflect.DeepEqual(local, incoming.Entry) {
-			p.incoming = &incoming
-			p.Elsewhere = "Use the reviewed portable deadline. Keep the local text."
+		if p.incoming != nil {
+			p.Elsewhere = "Use the reviewed portable deadline for the unchanged text."
 			prefs.Config.ReadOnly = true
-			p.Status = MemoryExpiries(ctx, prefs, []models.Memory{incoming})[p.ID]
+			p.Status = MemoryExpiries(ctx, prefs, []models.Memory{*p.incoming})[p.ID]
 		}
 		return nil
 	}
@@ -147,20 +183,35 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 		return errors.New("check the associated Git checkout and both branch names")
 	}
 	p.Elsewhere = "The Git names travel with this note. Delivery on another machine waits for a reviewed checkout."
-	if p.note.Expiry == nil {
+	n := p.note
+	if p.incoming != nil {
+		n = *p.incoming
+		p.Elsewhere = "Use the reviewed portable revision and bind this checkout only."
+	} else if n.Expiry != nil {
+		e.Generation = n.Expiry.Generation
+		p.CheckoutOnly = e == *n.Expiry
+	}
+	if p.incoming == nil && !p.CheckoutOnly {
 		return nil
 	}
-	e.Generation = p.note.Expiry.Generation
-	p.CheckoutOnly = e == *p.note.Expiry
-	if !p.CheckoutOnly {
-		return nil
-	}
+	return p.reviewBinding(prefs, n)
+}
+
+func (p *ExpiryPlan) reviewBinding(prefs config.Settings, n models.Memory) error {
 	plan := filesystem.NewPlan(prefs.PrivateDir)
-	base := expiryPath(p.note)
-	if _, ended, readErr := plan.ReadLimit(base+".ended", setupFileLimit); readErr != nil || ended {
+	base := expiryPath(n)
+	_, ended, err := plan.ReadLimit(base+".ended", setupFileLimit)
+	if err != nil || ended && p.incoming == nil {
 		return errors.New("cannot rebind this expiry, choose a new condition or make the memory permanent")
 	}
-	p.Elsewhere = "Review this checkout only. The portable expiry and other machines stay unchanged."
+	if ended {
+		// A prior attempt can persist the event before the note transaction
+		// fails. Finish importing that generation without reopening delivery.
+		p.Status = ExpiryStatus{Expired: true, Withheld: true, Reason: "Expired · review in Archive"}
+	}
+	if p.CheckoutOnly {
+		p.Elsewhere = "Review this checkout only. The portable expiry and other machines stay unchanged."
+	}
 	p.previous, _, err = plan.ReadLimit(base+".json", setupFileLimit)
 	return err
 }
@@ -177,8 +228,12 @@ func (p *ExpiryPlan) Summary() string {
 	case e.Branch != "":
 		event = "Expire when " + reviewText(e.Branch) + " is merged into " + reviewText(e.Target)
 	}
+	project := ""
+	if len(p.ProjectRecipients) > 0 {
+		project = "\nProject recall · " + strings.Join(p.ProjectRecipients, ", ")
+	}
 	return fmt.Sprintf(
-		"%s · %s r%d\n%s · %s\nAffected agents · %s\n%s",
+		"%s · %s r%d\n%s · %s\nStartup delivery · %s\nExplicit command recall · %s%s\n%s",
 		cmp.Or(
 			p.Project,
 			"Personal",
@@ -188,6 +243,8 @@ func (p *ExpiryPlan) Summary() string {
 		event,
 		p.Status.Reason,
 		cmp.Or(strings.Join(p.Recipients, ", "), "none"),
+		cmp.Or(strings.Join(p.CommandRecipients, ", "), "none"),
+		project,
 		p.Elsewhere,
 	)
 }

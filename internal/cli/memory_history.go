@@ -67,7 +67,7 @@ func memoryHistory(ctx context.Context, prefs config.Settings, db *repository.No
 			return h, errors.New("no such enabled module memory")
 		}
 		h.live = ModuleMemory{Module: sub.key(), Note: n, Providers: sub.Choice.Providers}
-		_, h.live.Pending = sub.State.Pending[n.ID]
+		h.live.Pending = sub.State.MemoryPending(n.ID)
 		h.stream = sub.historyStream(h.library.storage)
 		version = sub.Version
 	default:
@@ -142,14 +142,15 @@ func (h MemoryHistory) Diff(ctx context.Context, open OpenStore, from, to int64)
 
 // RevisionPlan binds a restore or clear operation to one exact review.
 type RevisionPlan struct {
-	ID            string   `json:"id"`
-	Version       int64    `json:"restore,omitempty"`
-	Clear         bool     `json:"clear,omitempty"`
-	Recipients    []string `json:"eligible,omitempty"`
-	ProjectRecall string   `json:"project_recall,omitempty"`
-	Portable      bool     `json:"portable,omitempty"`
-	Code          string   `json:"approval"`
-	summary       string
+	ID                string   `json:"id"`
+	Version           int64    `json:"restore,omitempty"`
+	Clear             bool     `json:"clear,omitempty"`
+	Recipients        []string `json:"eligible,omitempty"`
+	CommandRecipients []string `json:"command_recipients,omitempty"`
+	ProjectRecall     string   `json:"project_recall,omitempty"`
+	Portable          bool     `json:"portable,omitempty"`
+	Code              string   `json:"approval"`
+	summary           string
 }
 
 // Summary shows the local effect and possible future delivery, including a private diff on restore.
@@ -222,14 +223,21 @@ func (h MemoryHistory) plan(ctx context.Context, prefs config.Settings, version 
 		effect += "\nProject recall · " + checkout.Project + " · Any local process in the approved checkout can search this note after sync."
 	}
 	if eligible {
-		p.Recipients = a.recipients(candidate)
+		p.Recipients, p.CommandRecipients = a.recipients(candidate)
 	}
 	diff, err := h.compare(h.Revisions[0].Version, version)
 	if err != nil {
 		return p, err
 	}
-	p.summary = fmt.Sprintf("Restore %s from v%d?\n%s\nEligible for future sessions after sync · %s\n%s",
-		p.ID, p.Version, effect, cmp.Or(strings.Join(p.Recipients, ", "), "none"), diff)
+	p.summary = fmt.Sprintf(
+		"Restore %s from v%d?\n%s\nStartup delivery after sync · %s\nExplicit command recall · %s\n%s",
+		p.ID,
+		p.Version,
+		effect,
+		cmp.Or(strings.Join(p.Recipients, ", "), "none"),
+		cmp.Or(strings.Join(p.CommandRecipients, ", "), "none"),
+		diff,
+	)
 	p.Code = digestJSON([]any{h.key, p, raw, checkout, checkout.grant.access})[:16]
 	return p, nil
 }

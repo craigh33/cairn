@@ -168,14 +168,41 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 	return c, nil
 }
 
+// Reviewing a single entry advances the accepted bytes after the source
+// commit has advanced. Rolling it back cannot claim that commit for export.
+func (s *subscription) rollbackSnapshot() service.ModuleVersion {
+	previous := *s.State.Previous
+	// Rolling back another entry cannot approve a revision awaiting repair.
+	if len(s.State.Current.ReviewAfterRepair) > 0 {
+		markers := make(map[string]bool)
+		maps.Copy(markers, previous.ReviewAfterRepair)
+		for id, pending := range s.State.Current.ReviewAfterRepair {
+			if pending {
+				markers[id] = true
+			}
+		}
+		previous.ReviewAfterRepair = markers
+	}
+	if !s.State.Current.LocalSnapshot && previous.Commit == s.State.Current.Commit &&
+		!reflect.DeepEqual(previous.Entries, s.State.Current.Entries) {
+		previous.LocalSnapshot = true
+	}
+	return previous
+}
+
 func (c ModuleChange) revisionReview(ctx context.Context, sub subscription) (ModuleChange, error) {
 	before := sub.State.Current
 	pending := sub.State.Pending
 	switch c.Action {
 	case rollbackModule:
-		c.detail = "Return to " + sub.State.Previous.Commit + " and pause refresh. Pending changes stay in review."
-		if isPin(sub.Plugin.Ref) && !strings.EqualFold(sub.State.Previous.Commit, sub.Plugin.Ref) {
-			c.detail += "\nThe configured pin stays at " + sub.Plugin.Ref + ". Resume to review it again."
+		previous := sub.rollbackSnapshot()
+		label := previous.Commit
+		if previous.LocalSnapshot {
+			label = "the previous local snapshot"
+		}
+		c.detail = "Return to " + label + " and pause refresh. Pending changes stay in review."
+		if pin := sub.inactivePin(previous); pin != "" {
+			c.detail += "\nThe configured pin stays at " + pin + ". Resume to review it again."
 		}
 	case resumeModule:
 		if c.Info.ConfiguredPin == "" {
@@ -463,7 +490,10 @@ func (c ModuleChange) update(s *subscription) error {
 	case reviewRevisions, autoUpdate:
 		s.State.ReviewRevisions = c.Action == reviewRevisions
 	case rollbackModule:
-		s.State.Current = *s.State.Previous
+		if s.State.PendingCommit == "" && (len(s.State.Pending) > 0 || len(s.State.ExcludedChanges) > 0) {
+			s.State.PendingCommit = s.State.Current.Commit
+		}
+		s.State.Current = s.rollbackSnapshot()
 		s.State.Previous = nil
 		if s.State.Removed {
 			s.State.Paused = false

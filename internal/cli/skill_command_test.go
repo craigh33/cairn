@@ -38,7 +38,7 @@ func TestRememberDecisionRetirement(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h, err := db.SourceHistories(ctx, repository.ReviewedFilePrefix+"command", id)
+		h, err := db.SourceHistories(ctx, repository.CommandSource, id)
 		if err != nil || len(h) != 1 || h[0].Agreement.Accepted != hash {
 			t.Error("command did not record the memory fingerprint", err)
 		}
@@ -113,4 +113,32 @@ func TestSkillRecall(t *testing.T) {
 		!strings.Contains(after, "Unchanged note") {
 		t.Fatal("unexpected offline delivery after recall", after)
 	}
+}
+
+func TestRememberDecisionImportedDeletion(t *testing.T) {
+	first := privateHome(t)
+	t.Chdir(first)
+	const text = "Use branch larch"
+	id := models.StableID("command", models.Scope{}, strings.ToLower(text))
+	execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+	execute(t, testStore, 0, "skill", "enable", "codex", "--write", "--apply")
+	execute(t, testStore, 0, "skill", "remember", "codex", text)
+	historyDrivers(t, func(t *testing.T, home string) {
+		t.Chdir(home)
+		if err := os.CopyFS(filepath.Join(home, ".cairn"), os.DirFS(filepath.Join(first, ".cairn"))); err != nil {
+			t.Fatal(err)
+		}
+		execute(t, testStore, 0, "sync", "--to", "codex", "--apply")
+		execute(t, testStore, 0, "skill", "enable", "codex", "--write", "--apply")
+		execute(t, testStore, 0, "memory", "delete", "--revision", "1", id)
+		execute(t, testStore, 0, "sync")
+		got := execute(t, testStore, 0, "skill", "remember", "codex", "USE   branch larch")
+		if !strings.Contains(got, "previously deleted") {
+			t.Fatal("recreated a deleted import", got)
+		}
+		execute(t, testStore, 1, "memory", "show", id)
+		if _, err := os.Stat(filepath.Join(home, ".cairn", "personal/notes", id+".md")); err != nil {
+			t.Fatal("retired a local deletion", err)
+		}
+	})
 }

@@ -45,7 +45,7 @@ func TestMemoryHistory(t *testing.T) {
 		}
 		restore := []string{"memory", "history", id, "--restore", "1"}
 		preview := execute(t, testStore, 0, restore...)
-		if !strings.Contains(preview, "Eligible for future sessions after sync · codex") {
+		if !strings.Contains(preview, "Startup delivery after sync · codex") {
 			t.Fatal(preview)
 		}
 		if got := startWithStore(
@@ -309,4 +309,42 @@ func TestRevisionPlan(t *testing.T) {
 	backup := filepath.Join(home, "backup")
 	execute(t, testStore, 0, "memory", "backup", backup)
 	checkFile(t, filepath.Join(backup, h.Revisions[0].Note.Path), "Concurrent choice")
+}
+
+func TestRevisionPlanCommandRecall(t *testing.T) {
+	home, _ := switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Maple"))[0]
+	runProject(t, 0, "sync", "--to", "codex,claude", "--apply")
+	for _, tool := range []string{"codex", "claude"} {
+		runProject(t, 0, "skill", "enable", tool, "--apply")
+	}
+	runProject(t, 0, "filters", "claude", "--only-project", "garden", "--apply")
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Elm")
+	write(t, home, ".codex/hooks.json", "{}")
+	restore := []string{"memory", "history", id, "--restore", "1"}
+	if got := runProject(t, 0, restore...); !strings.Contains(got, "Explicit command recall · codex") ||
+		strings.Contains(got, "claude") {
+		t.Fatal(got)
+	}
+	var p struct {
+		Recipients []string `json:"eligible"`
+		Commands   []string `json:"command_recipients"`
+	}
+	raw := runProject(t, 0, append(restore, "--json")...)
+	if json.Unmarshal([]byte(raw), &p) != nil || len(p.Recipients) != 0 || strings.Join(p.Commands, ",") != "codex" {
+		t.Fatal(raw)
+	}
+	stale := reviewedSource(t, restore...)
+	bundle := filepath.Join(home, ".codex/skills/cairn")
+	if err := os.Rename(bundle, bundle+".away"); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 1, stale...)
+	if err := os.Rename(bundle+".away", bundle); err != nil {
+		t.Fatal(err)
+	}
+	approvedSource(t, restore...)
+	if got := runProject(t, 0, "skill", "recall", "codex", "Maple"); !strings.Contains(got, "Maple") {
+		t.Fatal(got)
+	}
 }

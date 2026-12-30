@@ -28,6 +28,7 @@ type subscription struct {
 	Version  int64
 	bound    bool
 	trusted  bool
+	grantErr error
 	mismatch bool
 	resuming bool
 	snapshot string
@@ -126,7 +127,7 @@ func (s *subscription) approvedNotes() []models.Memory {
 	var notes []models.Memory
 	for id := range s.State.Current.Entries {
 		n, ok := s.State.Memory(id)
-		if _, pending := s.State.Pending[id]; ok && !pending && portableCandidate(n) {
+		if ok && !s.State.MemoryPending(id) && portableCandidate(n) {
 			notes = append(notes, n)
 		}
 	}
@@ -142,7 +143,9 @@ func deliveryModules(ctx context.Context, prefs config.Settings, db *repository.
 	var result []ModuleMemory
 	if db == nil {
 		a, _, readErr := readAccess(prefs)
-		if readErr != nil {
+		// Old offline grants can contain notes awaiting source repair. Only
+		// a publication checked against the database can restore delivery.
+		if readErr != nil || !a.ModulesChecked {
 			return nil, readErr
 		}
 		l.store = a.Store
@@ -162,6 +165,8 @@ func deliveryModules(ctx context.Context, prefs config.Settings, db *repository.
 	return result, nil
 }
 
+var errCorrectionMissing = errors.New("no such local correction")
+
 // ModuleCorrection returns an explicitly selected correction as an independent portable note.
 func ModuleCorrection(
 	ctx context.Context,
@@ -175,14 +180,20 @@ func ModuleCorrection(
 	}
 	for _, s := range l.items {
 		id := strings.TrimPrefix(key, s.key()+"/")
-		if !s.trusted || id == key || s.State.Overrides[id] == "" {
+		if id == key {
+			continue
+		}
+		if s.grantErr != nil {
+			return models.Memory{}, s.grantErr
+		}
+		if !s.trusted || s.State.Overrides[id] == "" {
 			continue
 		}
 		if n, ok := s.State.Memory(id); ok {
 			return detachedMemory(key, n), nil
 		}
 	}
-	return models.Memory{}, errors.New("no such local correction")
+	return models.Memory{}, errCorrectionMissing
 }
 
 func detachedMemory(key string, n models.Memory) models.Memory {
@@ -216,7 +227,7 @@ func (l *moduleLibrary) memories() []ModuleMemory {
 			if !ok {
 				continue
 			}
-			_, pending := s.State.Pending[id]
+			pending := s.State.MemoryPending(id)
 			items = append(
 				items,
 				ModuleMemory{Note: n, Module: s.key(), Providers: s.Choice.Providers, Pending: pending},
@@ -304,6 +315,7 @@ func (s *subscription) verify(store string, r repository.ModuleRecord) {
 
 func (s *subscription) loadGrant(local *filesystem.Plan, path string) {
 	raw, found, err := local.Read(path)
+	s.grantErr = err
 	if err == nil && found && json.Unmarshal(raw, &s.Grant) == nil {
 		s.trusted = s.Grant.Store != "" && s.Grant.Policy == s.policy() &&
 			(s.Grant.Binding == "" || s.Grant.Binding == s.binding())

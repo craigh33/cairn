@@ -82,12 +82,8 @@ func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repos
 		return skillCounts{}, err
 	}
 	defer lock.Close()
-	access, _, err := readAccess(prefs)
-	if err != nil {
-		return skillCounts{}, err
-	}
-	s := moduleSkills{access: access}
-	before, err := s.plan(ctx, prefs, db)
+	var s moduleSkills
+	before, err := s.reconcilePlan(ctx, prefs, db)
 	if err != nil {
 		return skillCounts{}, err
 	}
@@ -100,6 +96,26 @@ func reconcileModuleSkills(ctx context.Context, prefs config.Settings, db *repos
 		err = filesystem.ReplacePrivate(prefs.PrivateDir, moduleReceipts, data, before)
 	}
 	return s.counts, errors.Join(applyErr, err)
+}
+
+func (s *moduleSkills) reconcilePlan(ctx context.Context, prefs config.Settings, db *repository.Notes) ([]byte, error) {
+	if db == nil {
+		access, raw, err := savedAccess(prefs)
+		if err != nil {
+			return nil, err
+		}
+		// With no recipients, verified receipts suffice to withdraw managed
+		// copies even if the checkout containing the manifest is unavailable.
+		if raw != nil && len(access.Providers) == 0 {
+			return s.load(prefs)
+		}
+	}
+	var err error
+	s.access, _, err = readAccess(prefs)
+	if err != nil {
+		return nil, err
+	}
+	return s.plan(ctx, prefs, db)
 }
 
 func (s *moduleSkills) plan(ctx context.Context, prefs config.Settings, db *repository.Notes) ([]byte, error) {

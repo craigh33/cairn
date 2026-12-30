@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -51,6 +52,7 @@ func (m *Model) readNotes(module, query string, archive bool) tea.Cmd {
 			skills, skillErr = cli.ModuleSkills(ctx, prefs, open)
 		}
 		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+			ui.updateLocalCounts(list)
 			ui.searchSkills = skills
 			if skillErr != nil && query != "" {
 				ui.status = "Skills unavailable · Showing memories only"
@@ -60,6 +62,23 @@ func (m *Model) readNotes(module, query string, archive bool) tea.Cmd {
 			ui.query = query
 		})
 	})
+}
+
+func (m *Model) updateLocalCounts(notes []models.Memory) {
+	i := slices.IndexFunc(m.modules.items, func(item cli.ModuleInfo) bool { return item.Key == cli.LocalModule })
+	if i < 0 {
+		return
+	}
+	local := &m.modules.items[i]
+	local.Memories, local.Archived = len(notes), 0
+	for _, note := range notes {
+		if m.delivery[note.ID].Expiry.Withheld {
+			local.Archived++
+		}
+	}
+	if m.modules.current.Key == cli.LocalModule {
+		m.modules.current = *local
+	}
 }
 
 func loadedMemories(
@@ -111,7 +130,6 @@ func (m *Model) editor(existing bool) tea.Cmd {
 			label = "Private correction"
 		}
 	}
-	m.page, m.back, m.prompt = edit, notes, label
 	m.area = textarea.New()
 	m.area.Prompt = "  "
 	m.area.MaxHeight = 0
@@ -122,6 +140,14 @@ func (m *Model) editor(existing bool) tea.Cmd {
 	}
 	m.resize()
 	m.area.SetValue(note.Content)
+	if m.area.Value() != note.Content {
+		m.status = "Use cairn memory update to preserve formatting"
+		if strings.Contains(note.ID, "/") {
+			m.status = "Use cairn module correct to preserve formatting"
+		}
+		return nil
+	}
+	m.page, m.back, m.prompt = edit, notes, label
 	m.submit = func(value string) tea.Cmd {
 		if strings.TrimSpace(value) == "" {
 			m.status = "Write a note before saving"
@@ -130,12 +156,21 @@ func (m *Model) editor(existing bool) tea.Cmd {
 		if strings.Contains(note.ID, "/") {
 			return m.reviewModule(cli.ModuleChange{Action: "correct", Key: note.ID, Text: value})
 		}
-		title, detail := "Save private memory?", value
-		if m.syncEnabled {
-			title = "Save memory for sync?"
-			detail = "Saving also copies eligible memories to .cairn.\n\n" + value
+		sharing, err := cli.ReviewMemorySharing(m.prefs.Config)
+		if err != nil {
+			m.status = err.Error()
+			return nil
 		}
-		return m.ask(title, detail, func() tea.Cmd { return m.writeNote(note, value) })
+		title, detail := "Save private memory?", value
+		if sharing.Enabled {
+			title = "Save memory for sync?"
+			detail = "Saving also copies eligible memories to .cairn."
+			if sharing.Recipients != "" {
+				detail += "\nConnected agents · " + sharing.Recipients + " · Filters apply"
+			}
+			detail += "\n\n" + value
+		}
+		return m.ask(title, detail, func() tea.Cmd { return m.writeNote(note, value, sharing) })
 	}
 	return m.area.Focus()
 }
@@ -150,7 +185,7 @@ func (m *Model) removeNote() tea.Cmd {
 	}
 	detail := "Remove this memory and its private history here. A portable or source copy can return on a later import or restore.\n\n" + note.Content
 	return m.ask("Remove on this machine?", detail, func() tea.Cmd {
-		return m.writeNote(note, "")
+		return m.writeNote(note, "", cli.MemorySharing{})
 	})
 }
 
@@ -208,7 +243,7 @@ func (m *Model) applyMemoryChange(message string, apply func(context.Context, cl
 	})
 }
 
-func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
+func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySharing) tea.Cmd {
 	prefs, open := m.prefs, m.open
 	tool, query, pos := m.noteProvider, m.query, m.pos
 	return m.run("Saving memory changes", true, func(ctx context.Context) result {
@@ -217,6 +252,7 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 			return result{err: err}
 		}
 		defer db.DB.Close()
+		sharing.Guard(db, prefs.Config)
 		svc := service.NewMemories(db)
 		switch {
 		case value == "":
@@ -226,13 +262,20 @@ func (m *Model) writeNote(note models.Memory, value string) tea.Cmd {
 		default:
 			_, err = svc.Update(ctx, note.ID, note.Revision, value)
 		}
+		if errors.Is(err, cli.ErrSharingChanged) {
+			return result{apply: func(ui *Model) {
+				ui.cancelPrompt()
+				ui.status = "Sharing changed · Press Ctrl+S to review the draft again"
+			}}
+		}
 		if err != nil {
 			return result{err: err}
 		}
-		syncErr := cli.SyncAfterSave(ctx, prefs.Config, db)
+		syncErr := sharing.SyncAfterSave(ctx, prefs.Config, db)
 		var list []models.Memory
 		if tool != "" {
 			list, err = db.ListBySource(ctx, note.Scope, tool)
+			db = nil
 		} else {
 			list, err = db.ListAll(ctx)
 		}
@@ -527,6 +570,18 @@ func (m *Model) inspectNote() tea.Cmd {
 		describeSources(&b, sources, delivery)
 		return result{apply: func(ui *Model) {
 			maps.Copy(ui.delivery, delivery)
+			// Expiry and delivery filters can move or hide the inspected row.
+			rows := ui.noteRows()
+			pos := slices.IndexFunc(rows, func(r row) bool {
+				current := ui.memories[r.index]
+				return current.ID == note.ID && current.Revision == note.Revision
+			})
+			if pos < 0 {
+				ui.pos = max(0, min(ui.pos, len(rows)-1))
+				ui.show("Memory no longer in this list", b.String()+"\n"+note.Content)
+				return
+			}
+			ui.pos = pos
 			ui.actionGroup = len(sources) > 1
 			ui.actionExternal = len(modules) > 0
 			ui.actionOwned = len(modules) == 0 && note.Source.Tool != obsidian.Tool

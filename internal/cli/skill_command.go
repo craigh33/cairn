@@ -131,13 +131,21 @@ func runSkill(ctx context.Context, open OpenStore, out io.Writer, action, tool, 
 	if err != nil {
 		return err
 	}
-	a, prior, err := readAccess(prefs)
+	saved, prior, err := savedAccess(prefs)
+	if err != nil {
+		return err
+	}
+	a, err := saved.currentAccess(prefs)
 	if err != nil {
 		return err
 	}
 	enabled, write := a.commandStatus(tool)
 	if action == cmdStatus {
-		return writeJSON(out, map[string]any{"enabled": enabled, "personal_write": write})
+		personal, granted := saved.Skills[tool]
+		return writeJSON(out, map[string]bool{
+			"enabled": enabled, "personal_write": write,
+			"saved_grant": granted, "saved_personal_write": personal,
+		})
 	}
 	if !enabled {
 		return errors.New("review the optional command for this agent first")
@@ -295,7 +303,6 @@ func rememberDecision(
 	scope models.Scope,
 	text string,
 ) (agentResult, error) {
-	const channel = repository.ReviewedFilePrefix + "command"
 	key := strings.ToLower(strings.Join(strings.Fields(text), " "))
 	id := models.StableID("command", scope, key)
 	result := agentResult{Project: scope.Project, Status: "already recorded", Notes: []agentNote{}}
@@ -303,11 +310,16 @@ func rememberDecision(
 	if err != nil {
 		return result, err
 	}
-	previous, err := db.SourceHistories(ctx, channel, id)
+	previous, err := db.SourceHistories(ctx, repository.CommandSource, id)
 	if err != nil {
 		return result, err
 	}
-	if _, retired := markers[id]; retired || len(previous) > 0 && previous[0].Agreement.Deleted > 0 {
+	// On a receiving machine only the portable source knows about a local deletion.
+	deleted, err := db.PortableDeletions(ctx, id)
+	if err != nil {
+		return result, err
+	}
+	if _, retired := markers[id]; retired || deleted[id].Revision > 0 {
 		result.Status = "previously deleted"
 		return result, nil
 	}
@@ -334,10 +346,15 @@ func rememberDecision(
 	if err != nil {
 		return result, err
 	}
-	h := repository.History{ID: id, Channel: channel, Root: "command"}
+	h := repository.History{ID: id, Channel: repository.CommandSource, Root: "command"}
 	comparison := service.Comparison{Change: &service.Change{Memory: note}, Next: service.Agreement{Accepted: hash}}
 	if err = db.CommitComparison(ctx, h, comparison); err != nil {
-		if current, readErr := db.SourceHistories(ctx, channel, id); readErr == nil && len(current) > 0 {
+		if current, readErr := db.SourceHistories(
+			ctx,
+			repository.CommandSource,
+			id,
+		); readErr == nil &&
+			len(current) > 0 {
 			return result, nil
 		}
 		return result, err

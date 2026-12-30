@@ -46,6 +46,7 @@ func TestOpenMemoryHistory(t *testing.T) {
 	s.show("Restore v2")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Restore memory?")
+	s.show("Explicit command recall · none")
 	s.press(tea.KeyEsc)
 	s.show("Restore v2")
 	s.complete(s.press(tea.KeyEnter))

@@ -100,7 +100,6 @@ func (m *Model) initialSync(prefs config.Settings) tea.Cmd {
 
 func (m *Model) startSync(prefs config.Settings, review *cli.ProviderPlan) tea.Cmd {
 	open, recipients := m.open, slices.Clone(m.choices)
-	m.privateSetup = nil
 	return m.run("Setting up and syncing memories", true, func(ctx context.Context) result {
 		if cli.ProviderSyncEnabled(prefs) {
 			return result{err: errors.New("sync settings changed, reopen Cairn to review access")}

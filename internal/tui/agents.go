@@ -249,18 +249,8 @@ func (m *Model) agentMenu() []row {
 			},
 		)
 	}
-	if a.Connected && (a.Tool == codexName || a.Tool == claudeName) {
-		hint := syncOff
-		if a.Command {
-			hint = "Recall + refresh"
-		}
-		if a.Remember {
-			hint += " + remember"
-		}
-		rows = append(
-			rows,
-			row{label: agentCommand, hint: hint, open: func() tea.Cmd { return m.customiseSync(a.Tool) }},
-		)
+	if a.Tool == codexName || a.Tool == claudeName {
+		rows = append(rows, m.commandRows(a)...)
 	}
 	if a.Hook && !a.Paused {
 		rows = append(
@@ -271,6 +261,30 @@ func (m *Model) agentMenu() []row {
 				open:  func() tea.Cmd { return m.previewStartup(nil) },
 			},
 		)
+	}
+	return rows
+}
+
+func (m *Model) commandRows(a cli.AgentInfo) []row {
+	var rows []row
+	if a.Connected {
+		hint := syncOff
+		if a.Command {
+			hint = "Recall + refresh"
+		}
+		if a.Remember {
+			hint += " + remember"
+		}
+		return []row{{label: agentCommand, hint: hint, open: func() tea.Cmd { return m.customiseSync(a.Tool) }}}
+	}
+	if a.SavedCommand || a.ManagedCommand {
+		s := syncOptions{provider: a.Tool, enabled: a.SavedCommand, pending: true}
+		if a.SavedCommand {
+			rows = append(rows, row{label: "Disable saved command", hint: "Keep installed files",
+				open: func() tea.Cmd { return m.reviewCommand(s, agentCommand) }})
+		}
+		rows = append(rows, row{label: removeCommand, hint: "Review and revoke command access",
+			open: func() tea.Cmd { return m.reviewCommand(s, removeCommand) }})
 	}
 	return rows
 }
