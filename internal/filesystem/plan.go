@@ -78,22 +78,49 @@ func read(root *os.Root, name string) ([]byte, bool, error) {
 }
 
 func readLimit(root *os.Root, name string, limit int64, identities map[string]string) ([]byte, bool, error) {
-	if slices.Contains(strings.Split(name, "/"), ".git") {
-		return nil, false, errors.New("refusing Git metadata path")
+	if _, err := regularFile(root, name); err != nil {
+		return nil, false, err
 	}
+	return readFile(root, name, limit, identities)
+}
+
+// HasRegularFile checks a confined path without reading its contents.
+func (p *Plan) HasRegularFile(name string) (bool, error) {
+	if !models.ValidPath(name) {
+		return false, errors.New("unsafe relative path")
+	}
+	root, err := os.OpenRoot(p.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, errors.New("cannot open selected root")
+	}
+	defer root.Close()
+	return regularFile(root, name)
+}
+
+func regularFile(root *os.Root, name string) (bool, error) {
+	if slices.Contains(strings.Split(name, "/"), ".git") {
+		return false, errors.New("refusing Git metadata path")
+	}
+	var exists bool
 	for element := name; element != "."; element = path.Dir(element) {
 		info, err := root.Lstat(element)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil || info.Mode()&fs.ModeSymlink != 0 {
-			return nil, false, errors.New("unsafe link or inaccessible file")
+			return false, errors.New("unsafe link or inaccessible file")
 		}
-		if element == name && !info.Mode().IsRegular() {
-			return nil, false, errors.New("expected regular file")
+		if element == name {
+			if !info.Mode().IsRegular() {
+				return false, errors.New("expected regular file")
+			}
+			exists = true
 		}
 	}
-	return readFile(root, name, limit, identities)
+	return exists, nil
 }
 
 func readFile(root *os.Root, name string, limit int64, identities map[string]string) ([]byte, bool, error) {

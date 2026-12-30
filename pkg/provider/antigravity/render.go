@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 
 	"go.yaml.in/yaml/v3"
@@ -111,7 +113,7 @@ func (p Provider) checkTarget(ctx context.Context, item models.Artifact) error {
 	}
 	plan := filesystem.NewPlan(p.root)
 	levels := p.levels(item.Scope)
-	conflict, err := workflowCollision(ctx, plan, levels, path.Base(item.Path))
+	conflict, err := p.stagingWorkflow(ctx, levels, path.Base(item.Path))
 	if err != nil {
 		return err
 	}
@@ -135,6 +137,68 @@ func (p Provider) checkTarget(ctx context.Context, item models.Artifact) error {
 		}
 	}
 	return nil
+}
+
+// The output may itself be a subdirectory of a checkout. Only workflow
+// metadata can be checked above it. Manifest reads and writes stay inside.
+func (p Provider) stagingWorkflow(ctx context.Context, levels []models.Scope, command string) (bool, error) {
+	scope := levels[0]
+	if scope.Project == "" || len(levels) > 1 {
+		return workflowCollision(ctx, filesystem.NewPlan(p.root), levels, command)
+	}
+	output, err := stagingPath(p.root)
+	if err != nil {
+		return false, err
+	}
+	workspace := filepath.Join(output, scope.Directory)
+	root, err := workflowRoot(ctx, workspace)
+	if err != nil {
+		return false, err
+	}
+	if root == "" || root == workspace {
+		return workflowCollision(ctx, filesystem.NewPlan(p.root), levels, command)
+	}
+	rel, err := filepath.Rel(root, workspace)
+	if err != nil {
+		return false, err
+	}
+	scope.Directory = filepath.ToSlash(rel)
+	return workflowCollision(ctx, filesystem.NewPlan(root), scope.Levels(), command)
+}
+
+// A preview can target a new folder. Resolve its existing parent without
+// creating the output or treating a dangling link as a new directory.
+func stagingPath(dir string) (string, error) {
+	output, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(output); errors.Is(err, os.ErrNotExist) {
+		parent, err := filepath.EvalSymlinks(filepath.Dir(output))
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(parent, filepath.Base(output)), nil
+	}
+	return filepath.EvalSymlinks(output)
+}
+
+func workflowRoot(ctx context.Context, workspace string) (string, error) {
+	for dir := workspace; ; dir = filepath.Dir(dir) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		marker, err := os.Lstat(filepath.Join(dir, ".git"))
+		if err == nil && (marker.IsDir() || marker.Mode().IsRegular()) {
+			return dir, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", errors.New("cannot verify enclosing repository for workflow checks")
+		}
+		if dir == filepath.Dir(dir) {
+			return "", nil
+		}
+	}
 }
 
 func (p Provider) checkCompetition(plan *filesystem.Plan, scope models.Scope, inv inventory, target string) error {
