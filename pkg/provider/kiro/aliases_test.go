@@ -77,8 +77,10 @@ func verifyAliases(t *testing.T, p kiro.Provider, physical, link string) {
 		if err != nil || len(items) != 1 {
 			t.Fatal(items, err)
 		}
+		warnings := strings.Join(items[0].Warnings, " ")
 		if items[0].Extensions["native.path"] != physical+"/review" ||
-			!strings.Contains(strings.Join(items[0].Warnings, " "), link+"/review") {
+			!strings.Contains(warnings, link+"/review") ||
+			strings.Count(warnings, "Codex, Cursor, Kiro and Antigravity may discover") != 1 {
 			t.Fatal(items)
 		}
 	}

@@ -9,7 +9,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/craigh33/cairn/internal/agentskills"
 	"github.com/craigh33/cairn/internal/filesystem"
@@ -260,8 +259,5 @@ func (p Provider) describeSkill(item *models.Artifact, name string, personal boo
 		item.Warnings = append(item.Warnings, "Competing skill. Check priority of "+winner+".")
 	} else {
 		seen[path.Base(name)] = name
-	}
-	if strings.Contains(name, ".agents/skills/") {
-		item.Warnings = append(item.Warnings, "Shared skill root. Check Codex and Kiro discovery.")
 	}
 }

@@ -3,6 +3,7 @@ package antigravity_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/craigh33/cairn/pkg/models"
@@ -41,6 +42,11 @@ func TestManifestSkills(t *testing.T) {
 	items, err := reader.Skills(t.Context(), models.Scope{Project: "demo"})
 	if err != nil || len(items) != 2 || items[1].Extensions["native.path"] != ".agents/skills/database/migrate" {
 		t.Fatal(items, err)
+	}
+	for _, item := range items {
+		if strings.Count(strings.Join(item.Warnings, " "), "Codex, Cursor, Kiro and Antigravity may discover") != 1 {
+			t.Fatal(item.Warnings)
+		}
 	}
 	if _, err := reader.RenderSkill(t.Context(), items[1]); err == nil {
 		t.Fatal("nested bundle flattened")

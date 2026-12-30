@@ -80,7 +80,9 @@ skills. Within a scope, Kiro's own directory wins over a shared directory.
 
 Do not infer IDE support for the additional CLI directories. Report the
 effective bundle and each shadowed path. If two paths resolve to the same
-bundle, show the other readers and import it once.
+bundle, show the other readers and import it once. Cairn flags shared paths
+and aliases because Codex, Cursor, Kiro and Antigravity may discover a skill
+under `.agents/skills/`. The warning does not confirm activation in any client.
 
 With both CLI roots selected, Cairn recognises a direct same-name relative link such as
 `.agents/skills/review` pointing to `../../.kiro/skills/review`, or the reverse.

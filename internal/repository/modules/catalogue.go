@@ -20,9 +20,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/craigh33/cairn/internal/agentskills"
+	"github.com/craigh33/cairn/internal/agentskills/policy"
 	"github.com/craigh33/cairn/internal/filesystem"
-	"github.com/craigh33/cairn/internal/mappers/claude"
-	"github.com/craigh33/cairn/internal/mappers/codex"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -409,15 +408,7 @@ func validateSkill(item models.Artifact) error {
 	if err := agentskills.ValidateReferences(item.Files); err != nil {
 		return err
 	}
-	switch item.Source.Tool {
-	case "claude":
-		return agentskills.VerifyPolicy(item, claude.ApplyPolicy)
-	case "codex":
-		if item.Activation != "disabled" {
-			return agentskills.VerifyPolicy(item, codex.ApplyPolicy)
-		}
-	}
-	return nil
+	return policy.VerifySource(item)
 }
 
 func (r *reader) file(name string) ([]byte, bool, error) {

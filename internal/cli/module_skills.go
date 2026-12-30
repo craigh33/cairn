@@ -15,10 +15,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/craigh33/cairn/internal/agentskills"
+	"github.com/craigh33/cairn/internal/agentskills/policy"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
-	claudemapper "github.com/craigh33/cairn/internal/mappers/claude"
-	codexmapper "github.com/craigh33/cairn/internal/mappers/codex"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/provider/claude"
@@ -267,11 +266,7 @@ func portableBundle(entry service.ModuleEntry) (models.Artifact, bool) {
 			}
 		}
 	}
-	// A generic source label does not rule out a native execution policy.
-	defaults := models.Artifact{Files: item.Files}
-	return item, agentskills.ValidateReferences(item.Files) == nil &&
-		agentskills.VerifyPolicy(defaults, claudemapper.ApplyPolicy) == nil &&
-		agentskills.VerifyPolicy(defaults, codexmapper.ApplyPolicy) == nil
+	return item, agentskills.ValidateReferences(item.Files) == nil && policy.Unrestricted(item.Files)
 }
 
 func (s *moduleSkills) stage(ctx context.Context, module, tool string, item models.Artifact, existingOnly bool) bool {

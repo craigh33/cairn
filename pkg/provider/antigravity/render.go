@@ -10,10 +10,9 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/craigh33/cairn/internal/agentskills"
+	"github.com/craigh33/cairn/internal/agentskills/policy"
 	"github.com/craigh33/cairn/internal/filesystem"
 	mapper "github.com/craigh33/cairn/internal/mappers/antigravity"
-	claudepolicy "github.com/craigh33/cairn/internal/mappers/claude"
-	codexpolicy "github.com/craigh33/cairn/internal/mappers/codex"
 	"github.com/craigh33/cairn/internal/mappers/markdown"
 	"github.com/craigh33/cairn/pkg/models"
 )
@@ -162,9 +161,7 @@ func (p Provider) portableSkill(item models.Artifact) ([]models.File, error) {
 		item.Extensions["antigravity.personal"] != "" || len(item.Targets) != 0 || item.Activation != "" {
 		return nil, errors.New("choose an unrestricted project skill in a standard location for Antigravity")
 	}
-	check := models.Artifact{Files: item.Files}
-	if claudepolicy.ApplyPolicy(&check) != nil || codexpolicy.ApplyPolicy(&check) != nil ||
-		check.Activation != "" || len(check.Warnings) > 0 {
+	if !policy.Unrestricted(item.Files) {
 		return nil, errors.New("cannot preserve this invocation or tool policy in Antigravity")
 	}
 	item.Extensions = map[string]string{"native.path": path.Join(item.Scope.Directory, dir, name)}

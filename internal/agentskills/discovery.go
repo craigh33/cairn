@@ -8,15 +8,10 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/craigh33/cairn/pkg/models"
 )
-
-// Discover inventories user-owned bundles at a single scope.
-func Discover(ctx context.Context, base, tool, dir string, scope models.Scope) ([]models.Artifact, error) {
-	d := discovery{tool: tool, scope: scope}
-	return d.scan(ctx, base, dir)
-}
 
 type discovery struct {
 	tool    string
@@ -139,6 +134,13 @@ func (d *discovery) checkAlias(root *os.Root, prefix, name string) error {
 	return errors.New("skill link leaves the selected directory or needs review")
 }
 
+func warnShared(item *models.Artifact, name string) {
+	const message = "Shared skill directory. Codex, Cursor, Kiro and Antigravity may discover this skill."
+	if strings.Contains("/"+name, "/.agents/skills/") && !slices.Contains(item.Warnings, message) {
+		item.Warnings = append(item.Warnings, message)
+	}
+}
+
 func warn(item *models.Artifact, meta Metadata) {
 	if err := ValidateReferences(item.Files); err != nil {
 		item.Warnings = append(item.Warnings, err.Error())
@@ -172,6 +174,7 @@ func Bundle(ctx context.Context, root *os.Root, tool, relative string, scope mod
 		Path: path.Join(scope.Prefix(), "skills", scope.Directory, meta.Name),
 	}, Files: files}
 	warn(&item, meta)
+	warnShared(&item, relative)
 
 	return item, nil
 }
