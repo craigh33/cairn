@@ -14,7 +14,8 @@ type File struct {
 	Executable bool   `json:"executable,omitempty"`
 }
 
-// Artifact holds one content file or an entire skill bundle.
+// Artifact is the preferred type for transferring instructions, rules and skills
+// between providers. It holds one content file or an entire skill bundle.
 // Files contain paths relative to the bundle, or the basename for a single file.
 type Artifact struct {
 	Entry
