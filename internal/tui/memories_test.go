@@ -228,6 +228,49 @@ func TestWriteNote(t *testing.T) {
 	s.show("Ready for claude")
 }
 
+func TestWriteNoteSharingChanged(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after string
+	}{
+		{"enable", "none", "codex"},
+		{"withdraw", "codex", "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, home := fresh(t)
+			memoryCommand(t, home, "memory", "add", "First note")
+			memoryCommand(t, home, "memory", "add", "Second note")
+			memoryCommand(t, home, "sync", "--to", tc.before, "--apply")
+			s.complete(s.model.Init())
+			s.press(tea.KeyEnter)
+			s.complete(s.press(tea.KeyEnter))
+			if tc.before == "codex" {
+				s.show("Ready for codex")
+			}
+			s.press('a')
+			s.model.Update(tea.PasteMsg{Content: "Unsaved draft"})
+			s.press('\x13')
+			memoryCommand(t, home, "sync", "--to", tc.after, "--apply")
+			memoryCommand(t, home, "agent", "portable", "codex")
+			s.complete(s.press('y'))
+			s.show("Sharing changed")
+			s.show("Unsaved draft")
+			s.press(tea.KeyEsc)
+			s.show("First note")
+			s.show("Second note")
+			view := ansi.Strip(s.model.View().Content)
+			if strings.Count(view, "Private + .cairn") != 2 {
+				t.Fatal("stale portable copy labels", view)
+			}
+			if tc.after == "codex" && strings.Count(view, "Sent to codex") != 2 {
+				t.Fatal("missing delivery receipts", view)
+			}
+			if tc.after == "none" && strings.Contains(view, "codex") {
+				t.Fatal("withdrawn recipient still shown", view)
+			}
+		})
+	}
+}
+
 func TestMemoryDelivery(t *testing.T) {
 	s, home := fresh(t)
 	memoryCommand(t, home, "sync", "--to", "claude,codex", "--apply")
@@ -341,6 +384,10 @@ func TestModuleDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Local draft"})
+	s.press('\x13')
+	s.show("Save memory for sync?")
 	filter := service.DeliveryFilter{Sources: []string{"team/onboarding"}}
 	current, err := cli.ProviderFilters(prefs, "codex")
 	if err != nil {
@@ -349,12 +396,16 @@ func TestModuleDelivery(t *testing.T) {
 	if err = current.Apply(t.Context(), prefs, nil, filter); err != nil {
 		t.Fatal(err)
 	}
-	s.complete(s.press(tea.KeyEnter))
-	s.show("codex · Withheld · Source excluded")
+	s.complete(s.press('y'))
+	s.show("Sharing changed")
 	s.press(tea.KeyEsc)
+	s.show("Module team/onboarding")
 	if strings.Contains(s.model.View().Content, "Sent to codex") {
 		t.Fatal("stale delivery after excluding the module")
 	}
+	s.complete(s.press(tea.KeyEnter))
+	s.show("codex · Withheld · Source excluded")
+	s.press(tea.KeyEsc)
 	fixture(t, home, "team/modules/onboarding/memories/decision.md", "Changed upstream")
 	s.complete(s.model.Init())
 	s.press('/')

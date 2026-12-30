@@ -38,7 +38,7 @@ Overview lists **Local** and each external module with its source. Opening a mod
 
 | Task | From Overview |
 | --- | --- |
-| Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review sharing and choose **Apply**. If sharing changes, Cairn keeps your draft open. Press **Ctrl+S** to review again. |
+| Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review sharing and choose **Apply**. If sharing changes during review, Cairn keeps your draft open and refreshes the delivery labels for saved memories. Press **Ctrl+S** to review again or **Esc** to discard the draft. |
 | Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
 | Edit or remove a note | Open the memory, then press **Enter** for actions. Choose **Remove on this machine** or [**Retire from my library**](#retire-a-memory). Expand identical sources before changing one copy. |
 | Compare or restore a version | Open a memory in **Memories → Enter → History**. Choose an earlier version to compare or restore. |

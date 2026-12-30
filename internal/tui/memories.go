@@ -81,6 +81,14 @@ func (m *Model) updateLocalCounts(notes []models.Memory) {
 	}
 }
 
+// Local memories precede the qualified module rows in the displayed list.
+func localMemories(list []models.Memory) []models.Memory {
+	if i := slices.IndexFunc(list, func(n models.Memory) bool { return strings.Contains(n.ID, "/") }); i >= 0 {
+		return slices.Clip(list[:i])
+	}
+	return list
+}
+
 func loadedMemories(
 	ctx context.Context,
 	prefs config.Settings,
@@ -88,10 +96,7 @@ func loadedMemories(
 	list []models.Memory,
 	after func(*Model),
 ) result {
-	// Sharing reuses the displayed list, including the previous module rows.
-	if i := slices.IndexFunc(list, func(n models.Memory) bool { return strings.Contains(n.ID, "/") }); i >= 0 {
-		list = slices.Clip(list[:i])
-	}
+	list = localMemories(list)
 	var moduleNotes map[string]cli.ModuleMemory
 	delivery := cli.MemoryDeliveries(ctx, prefs, list)
 	if db != nil {
@@ -246,6 +251,7 @@ func (m *Model) applyMemoryChange(message string, apply func(context.Context, cl
 func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySharing) tea.Cmd {
 	prefs, open := m.prefs, m.open
 	tool, query, pos := m.noteProvider, m.query, m.pos
+	displayed := m.memoryList
 	return m.run("Saving memory changes", true, func(ctx context.Context) result {
 		db, err := open(ctx, prefs.Config)
 		if err != nil {
@@ -263,10 +269,7 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 			_, err = svc.Update(ctx, note.ID, note.Revision, value)
 		}
 		if errors.Is(err, cli.ErrSharingChanged) {
-			return result{apply: func(ui *Model) {
-				ui.cancelPrompt()
-				ui.status = "Sharing changed · Press Ctrl+S to review the draft again"
-			}}
+			return displayed.sharingChanged(ctx, prefs)
 		}
 		if err != nil {
 			return result{err: err}
@@ -294,6 +297,22 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 			}
 		})
 	})
+}
+
+// Refresh delivery without navigating away from the unsaved editor.
+func (l memoryList) sharingChanged(ctx context.Context, prefs config.Settings) result {
+	delivery := cli.MemoryDeliveries(ctx, prefs, localMemories(l.memories))
+	if len(l.moduleNotes) > 0 {
+		maps.Copy(delivery, cli.ModuleDeliveries(prefs, slices.Collect(maps.Values(l.moduleNotes))))
+	}
+	receivers, filters, enabled := cli.SyncSettings(prefs)
+	return result{apply: func(ui *Model) {
+		ui.cancelPrompt()
+		ui.receivers, ui.savedFilters, ui.syncEnabled = receivers, filters, enabled
+		ui.delivery = delivery
+		ui.pos = max(0, min(ui.pos, len(ui.memoryRows())-1))
+		ui.status = "Sharing changed · Press Ctrl+S to review the draft again"
+	}}
 }
 
 func scopeLabel(scope models.Scope) string {
