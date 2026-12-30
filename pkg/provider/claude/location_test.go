@@ -12,10 +12,18 @@ import (
 
 func testProject(t *testing.T) (string, string, string) {
 	t.Helper()
-	// A long TMPDIR plus t.TempDir's random suffix can cross Claude's 200-byte key limit.
-	base := "/tmp"
-	if runtime.GOOS == "windows" {
-		base = ""
+	const project = "tiny.test_Topic-j j"
+	base, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Allow ten digits for MkdirTemp's suffix within Claude's 200-byte ASCII key.
+	if len(filepath.Join(base, "cairn-0000000000", project)) > 200 ||
+		!regexp.MustCompile(`^[ -~]+$`).MatchString(base) {
+		base = "/tmp"
+		if runtime.GOOS == "windows" {
+			base = filepath.Join(os.Getenv("SystemRoot"), "Temp")
+		}
 	}
 	dir, err := os.MkdirTemp(base, "cairn-")
 	if err != nil {
@@ -30,7 +38,7 @@ func testProject(t *testing.T) (string, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := filepath.Join(home, "tiny.test_Topic-j j")
+	repo := filepath.Join(home, project)
 	put(t, repo, ".git/HEAD", "ref: refs/heads/main")
 	// The prefix varies by temp directory. The final segment was observed with Claude 2.1.346.
 	key := regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(home, "-") + "-tiny-test-Topic-j-j"
