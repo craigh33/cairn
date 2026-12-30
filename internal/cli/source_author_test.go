@@ -231,7 +231,7 @@ func TestSourceInitLicence(t *testing.T) {
 	args := []string{"source", "init", dir, "--module", "migration", "--file", file}
 	terms := slices.Concat(args, []string{"--licence", "Internal use"})
 	preview := runProject(t, 0, terms...)
-	for _, want := range []string{"Local directory", "Internal use", "README only"} {
+	for _, want := range []string{"Local directory", "Internal use", "README only", "Settings, subscriptions, caches and grants stay local."} {
 		if !strings.Contains(preview, want) {
 			t.Fatal("missing", want, preview)
 		}

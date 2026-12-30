@@ -159,12 +159,7 @@ func PreparePublication(
 		return Publication{}, err
 	}
 	var b strings.Builder
-	fmt.Fprintf(
-		&b,
-		"Selected %d of %d · Settings, subscriptions, caches and grants stay local.\n",
-		len(items),
-		len(choices),
-	)
+	fmt.Fprintf(&b, "Selected %d of %d\n", len(items), len(choices))
 	o.describe(&b, draft, items)
 	o.approval = draft.Code
 	return Publication{
@@ -332,6 +327,7 @@ func (o sourceAuthor) readmeExample(draft modules.Draft) (string, error) {
 
 func (o sourceAuthor) describe(b *strings.Builder, draft modules.Draft, items []models.Artifact) {
 	fmt.Fprintf(b, "Local directory %q\nLicence %q (README only)\n", draft.Directory, cmp.Or(o.licence, "unspecified"))
+	b.WriteString("Settings, subscriptions, caches and grants stay local.\n")
 	fmt.Fprintf(b, "Module %q · %s/cairn.json · cairn.modules.json\n", draft.Module.Name, draft.Module.Path)
 	b.WriteString(
 		"Review all text, scripts, attribution and redistribution rights. Git readers can see the whole repository and its history.\n",
