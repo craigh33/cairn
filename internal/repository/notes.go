@@ -33,17 +33,18 @@ type WriteGuard struct {
 	Release func()
 }
 
-var errNoteNotFound = errors.New("note not found")
+// ErrNoteNotFound indicates that the requested ID is absent from the store.
+var ErrNoteNotFound = errors.New("note not found")
 
 // Get reads one record by ID.
 func (s *Notes) Get(ctx context.Context, id string) (models.Memory, error) {
 	if s.empty {
-		return models.Memory{}, cmp.Or(ctx.Err(), errNoteNotFound)
+		return models.Memory{}, cmp.Or(ctx.Err(), ErrNoteNotFound)
 	}
 	var body string
 	err := s.DB.QueryRowContext(ctx, "SELECT payload FROM cairn_notes WHERE id=$1", id).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		return models.Memory{}, errNoteNotFound
+		return models.Memory{}, ErrNoteNotFound
 	}
 	if err != nil {
 		return models.Memory{}, failure(ctx)

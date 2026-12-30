@@ -120,7 +120,12 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 		return ctx.Err()
 	}
 	set.seen[key] = true
-	if id := r.paths[n.Path]; id != "" && id != n.ID {
+	// Reserve incoming destinations in the provider preview even if a path
+	// conflict below prevents the transfer. Both owners must be withheld.
+	if set.preview && c.Change != nil {
+		r.incoming = append(r.incoming, n)
+	}
+	if r.paths.Conflicts(n.Entry) {
 		c.Reason = "path belongs to another memory"
 		c.Blocked = true
 	}
@@ -129,9 +134,6 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 		return nil
 	}
 	if set.preview {
-		if c.Change != nil {
-			r.incoming = append(r.incoming, n)
-		}
 		return nil
 	}
 	if c.Change == nil {
@@ -145,7 +147,7 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 	}
 	if c.Change != nil {
 		r.byID[n.ID] = c.Change.Memory
-		r.paths[n.Path] = n.ID
+		r.paths.Reserve(n.Entry)
 		if c.Change.Expected == 0 {
 			r.New++
 		} else {

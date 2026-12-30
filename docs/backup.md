@@ -4,7 +4,7 @@ Open **Settings → Backup & automation** on Overview. Choose **Export** for a s
 
 ## Export a new configuration
 
-Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings. **x** clears the selection. Select references, private notes and detached corrections individually. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
+Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings. **x** clears the selection. Select references, private notes and detached corrections individually. If a selected private note or correction changes, Cairn clears the selection. Press **e** to review the latest copies. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
 
 ```sh
 cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
@@ -203,7 +203,7 @@ cairn repo sync review --remote entry/ID --approve CODE
 
 Use `--local` to keep this machine’s version. The selected diff can contain private text. A changed remote or local library requires a new review. After an interrupted transfer, restore access and run sync again.
 
-**Pause Git sync** (`cairn repo sync pause`) stops automatic transfers and keeps pending retries. Review and approve `cairn repo sync review` to resume. **Disconnect Git sync** (`cairn repo sync disconnect`) forgets the local connection and pending retries. Both work offline.
+**Pause Git sync** (`cairn repo sync pause`) stops automatic transfers and keeps pending retries. Review and approve `cairn repo sync review` to resume. **Disconnect Git sync** (`cairn repo sync disconnect`) forgets the local connection and pending retries. Status, pause and disconnect use this machine’s settings, even when the portable settings file is unreadable. Repair the file before exchanging changes.
 
 If Cairn has started applying changes, Pause and Disconnect wait until that attempt succeeds or stops on an error. A failed install can stop before the push or local refresh. Check the last sync result and run `cairn repo sync status` before disconnecting. Resolve any pending retry first. Neither action deletes remote history, disables a local timer or revokes an agent’s existing access.
 

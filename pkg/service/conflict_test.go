@@ -44,10 +44,23 @@ func TestThreeWayMemory(t *testing.T) {
 	source.Targets = nil
 	local.Expiry = &models.Expiry{At: "2031-02-01T15:00:00Z"}
 	expiry, err := service.CompareMemory(source, local, same.Next, "")
-	if err != nil || !expiry.Blocked || expiry.Change != nil {
-		t.Fatal("refresh discarded expiry", err)
+	if err != nil || expiry.Blocked || expiry.Reason == "" || expiry.Change != nil {
+		t.Fatal("topic edit skipped review", err)
 	}
-	if _, err = expiry.ResolveMemory(&source.Content); err == nil {
+	for _, text := range []string{source.Content, "merged"} {
+		decision, e := expiry.ResolveMemory(&text)
+		if e != nil || decision.Change == nil || decision.Change.Memory.Expiry == nil ||
+			*decision.Change.Memory.Expiry != *local.Expiry ||
+			decision.Next.Base.Expiry != nil {
+			t.Fatal("resolution lost the local expiry or changed the native agreement", e)
+		}
+	}
+	source.Revision, source.Updated = local.Revision+1, time.Now().UTC()
+	portable, err := service.CompareMemory(source, local, same.Next, "")
+	if err != nil || !portable.Blocked {
+		t.Fatal("portable revision could remove expiry", err)
+	}
+	if _, err = portable.ResolveMemory(&source.Content); err == nil {
 		t.Fatal("resolution discarded expiry")
 	}
 }

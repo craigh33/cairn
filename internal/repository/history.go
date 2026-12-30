@@ -321,8 +321,13 @@ func (s *Notes) PullPortable(ctx context.Context, root string, n models.Memory, 
 		}
 		h.Agreement.Deleted = deleted[n.ID].Revision
 	}
-	// IDs are global. Directory scopes within a project share its portable paths.
-	notes, err := s.list(ctx, "SELECT payload FROM cairn_notes WHERE id=$1 OR project=$2", n.ID, n.Scope.Project)
+	// Directory scopes and case variants of a project share its portable paths.
+	notes, err := s.list(
+		ctx,
+		"SELECT payload FROM cairn_notes WHERE id=$1 OR LOWER(project)=LOWER($2)",
+		n.ID,
+		n.Scope.Project,
+	)
 	if err != nil {
 		return err
 	}
