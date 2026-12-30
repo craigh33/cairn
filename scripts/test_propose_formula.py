@@ -103,6 +103,46 @@ class ProposalTests(unittest.TestCase):
             self.publish()
             self.assertEqual(subprocess.call(["bash", "-c", script]), 1)
 
+    def test_formula_verification_before_native_installs(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci-build.yaml"
+        changes, installs = workflow.read_text().split("\n  verify-tap:\n")
+        paths = changes.split("- id: paths", 1)[1].split("run: |", 1)[1].split("      - uses:", 1)[0]
+        check = changes.split("- id: paths", 1)[1].split("run: |", 2)[2]
+        self.assertIn("if: needs.tap-changes.outputs.revision != ''", installs)
+        self.assertIn("ref: ${{ needs.tap-changes.outputs.revision }}", installs)
+        self.assertNotIn("scripts/brew_formula.py", installs)
+
+        output = Path("output").resolve()
+        with patch.dict(os.environ, PR="1", RUNNER_TEMP="..", GITHUB_REPOSITORY=tap.REPO,
+                        GITHUB_OUTPUT=str(output)):
+            for name, expected in [("README.md", ""), (PATH, "changed=true\n")]:
+                output.write_text("")
+                subprocess.run(["bash", "-ec", f'gh() {{ echo "{name}"; }}\n' + paths], check=True)
+                self.assertEqual(output.read_text(), expected)
+
+            stable = Path("Formula/cairn.rb")
+            stable.write_bytes(formula(5).replace(b"-rc.5", b""))
+            self.publish()
+            # Provide the release generator's expected bytes and record each requested tag.
+            verified = Path("../verified/Formula")
+            verified.mkdir(parents=True)
+            for path in (Path(PATH), stable):
+                (verified / path.name).write_bytes(path.read_bytes())
+            script = 'python3() { echo "$3"; }\n' + check
+            output.write_text("")
+            run = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True)
+            self.assertEqual(run.stdout, "v0.1.0-rc.5\nv0.1.0\n")
+            self.assertEqual(output.read_text(), "revision=" + tap.git("rev-parse", "HEAD") + "\n")
+            for changed in (b"unexpected edit", None):
+                output.write_text("")
+                if changed is None:
+                    stable.unlink()
+                else:
+                    stable.write_bytes(stable.read_bytes() + changed)
+                run = subprocess.run(["bash", "-c", script], capture_output=True)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertEqual(output.read_text(), "")
+
     def test_formula_upgrade(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci-build.yaml"
         step = workflow.read_text().split("- name: Check fresh installs and upgrades", 1)[1]

@@ -95,10 +95,12 @@ jobs:
   tap-changes:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
+      contents: read
       pull-requests: read
     outputs:
-      changed: ${{ steps.paths.outputs.changed }}
+      revision: ${{ steps.verify.outputs.revision }}
     steps:
       - id: paths
         env:
@@ -109,10 +111,31 @@ jobs:
           if grep -Eq '^(Formula/|scripts/(brew_formula\.py|check_brew\.sh|propose_formula\.py)|\.github/workflows/homebrew\.yaml)' "$RUNNER_TEMP/paths"; then
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
+      - uses: actions/checkout@v7
+        if: steps.paths.outputs.changed == 'true'
+        with:
+          persist-credentials: false
+      - name: Match each formula to the verified release
+        id: verify
+        if: steps.paths.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -f Formula/cairn.rb
+          test -f Formula/cairn-rc.rb
+          for path in Formula/cairn*.rb; do
+            tag=$(head -1 "$path" | awk '{print $6}')
+            commit=$(head -1 "$path" | awk '{print $NF}')
+            python3 scripts/brew_formula.py --tag "$tag" --commit "$commit" --output "$RUNNER_TEMP/verified"
+            cmp "$path" "$RUNNER_TEMP/verified/$path"
+          done
+          revision=$(git rev-parse HEAD)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
   verify-tap:
     needs: tap-changes
-    if: needs.tap-changes.outputs.changed == 'true'
+    if: needs.tap-changes.outputs.revision != ''
     strategy:
       fail-fast: false
       matrix:
@@ -122,20 +145,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.tap-changes.outputs.revision }}
           fetch-depth: 2
           persist-credentials: false
       - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f
-      - name: Match each formula to the verified release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for path in Formula/cairn*.rb; do
-            tag=$(head -1 "$path" | awk '{print $6}')
-            commit=$(head -1 "$path" | awk '{print $NF}')
-            python3 scripts/brew_formula.py --tag "$tag" --commit "$commit" --output "$RUNNER_TEMP/verified"
-            cmp "$path" "$RUNNER_TEMP/verified/$path"
-          done
       - name: Check fresh installs and upgrades
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

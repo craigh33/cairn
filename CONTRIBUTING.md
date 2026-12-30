@@ -51,7 +51,7 @@ The [Cairn tap](docs/releases/homebrew.md) lives in this repository. After verif
 
 Each candidate gets its own branch, such as `automation/homebrew-cairn-v0.2.0-rc.59`. Expect one commit from `main` changing only `Formula/cairn-rc.rb`. Once a newer verified candidate has an open PR or has landed on `main`, the workflow closes older, unmodified bot PRs. It leaves drafts, forks and maintainer edits for manual review. Stable releases keep `automation/homebrew-cairn`.
 
-Check the linked release, verification run and file list before approving a bot run or merging. The PR checks verify fresh installs on Linux and macOS. For each changed formula they also test the upgrade from the PR base when that version exists. A push changing only `Formula/` still publishes a candidate. It skips the automatic formula refresh to prevent an endless sequence of release PRs.
+Check the linked release, verification run and file list before approving a bot run or merging. For tap changes, CI regenerates both formulas from the verified releases once. Linux and macOS then install both channels from that exact Git revision. For each changed formula they also test the upgrade from the PR base when that version exists. A push changing only `Formula/` still publishes a candidate. It skips the automatic formula refresh to prevent an endless sequence of release PRs.
 
 To retry a failed handoff, dispatch **Homebrew** from `main` with the published tag. For example, use `gh workflow run homebrew.yaml --ref main -f tag=v0.1.0-rc.5` while that candidate is current. This verifies the release again without republishing it. A retry reuses the same candidate branch and open PR. A newer version on `main` or in review blocks a downgrade.
 
