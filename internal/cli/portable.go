@@ -275,12 +275,27 @@ const (
 // PortableCopies reads one manifest and only the requested note files.
 // A broken checkout must not prevent reading private memories.
 func (w Workspace) PortableCopies(ctx context.Context, notes []models.Memory) map[string]CopyStatus {
-	if ctx.Err() != nil || w.Root == "" || profile().CheckPath(w.Root) != nil {
+	return w.portableCopies(ctx, notes, nil)
+}
+
+func (w Workspace) portableCopies(
+	ctx context.Context,
+	notes []models.Memory,
+	lib *moduleLibrary,
+) map[string]CopyStatus {
+	if len(notes) == 0 || ctx.Err() != nil || w.Root == "" || profile().CheckPath(w.Root) != nil {
 		return nil
 	}
 	plan := filesystem.NewPlan(w.Root)
-	manifest, raw, err := dotfiles.Load(plan)
-	if err != nil || raw == nil {
+	if lib == nil {
+		lib = &moduleLibrary{}
+		var err error
+		lib.manifest, lib.baseline, err = dotfiles.Load(plan)
+		if err != nil {
+			return nil
+		}
+	}
+	if lib.baseline == nil {
 		return nil
 	}
 	selected := make(map[string]models.Memory, len(notes))
@@ -289,7 +304,7 @@ func (w Workspace) PortableCopies(ctx context.Context, notes []models.Memory) ma
 		selected[n.ID] = n
 		status[n.ID] = CopyAbsent
 	}
-	for _, entry := range manifest.Entries {
+	for _, entry := range lib.manifest.Entries {
 		if ctx.Err() != nil {
 			return nil
 		}

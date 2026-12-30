@@ -110,22 +110,59 @@ func (a *providerAccess) approved(tool string, n ModuleMemory) bool {
 	return err == nil && digest == current
 }
 
-// MemoryDeliveries checks both the local approval and the corresponding portable copy.
-func MemoryDeliveries(ctx context.Context, prefs config.Settings, notes []models.Memory) map[string]MemoryDelivery {
-	copies := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, notes)
-	records := make([]ModuleMemory, 0, len(notes))
-	for _, n := range notes {
-		records = append(records, ModuleMemory{Note: n})
-	}
-	a, _, _ := readAccess(prefs)
-	status, _ := a.deliveries(prefs, records, copies, MemoryExpiries(ctx, prefs, notes))
-	return status
+// MemoryView combines local delivery evidence with the current module grants.
+type MemoryView struct {
+	Modules           []ModuleMemory
+	Delivery          map[string]MemoryDelivery
+	SyncEnabled       bool
+	Skills            []ModuleSkill
+	SkillsUnavailable bool
 }
 
-// ModuleDeliveries reports current receipts keyed by binding/module/ID.
-func ModuleDeliveries(prefs config.Settings, notes []ModuleMemory) map[string]MemoryDelivery {
+// ReadMemoryView uses the open library for both notes and optional skill search.
+// A nil database limits the view to local notes. Skill failures leave notes available.
+func ReadMemoryView(
+	ctx context.Context, prefs config.Settings, db *repository.Notes, local []models.Memory, withSkills bool,
+) (MemoryView, error) {
+	access, _, accessErr := readAccess(prefs)
+	view := MemoryView{SyncEnabled: access.Local || len(access.Providers) > 0}
+	if db == nil {
+		view.Delivery = access.memoryDeliveries(ctx, prefs, local, nil, nil)
+		return view, nil
+	}
+	lib, err := loadModules(ctx, prefs, db)
+	if err == nil {
+		view.Modules = lib.memories()
+	}
+	// The draft editor still needs local delivery evidence if a module failed.
+	view.Delivery = access.memoryDeliveries(ctx, prefs, local, view.Modules, &lib)
+	if err == nil && withSkills {
+		if len(lib.items) == 0 || accessErr == nil {
+			view.Skills, accessErr = lib.skills(ctx, prefs, access)
+		}
+		view.SkillsUnavailable = accessErr != nil
+	}
+	return view, err
+}
+
+// MemoryDeliveries checks local and module revisions against the same delivery receipts.
+func MemoryDeliveries(
+	ctx context.Context, prefs config.Settings, local []models.Memory, modules ...ModuleMemory,
+) map[string]MemoryDelivery {
 	a, _, _ := readAccess(prefs)
-	status, _ := a.deliveries(prefs, notes, nil, nil)
+	return a.memoryDeliveries(ctx, prefs, local, modules, nil)
+}
+
+func (a *providerAccess) memoryDeliveries(
+	ctx context.Context, prefs config.Settings, local []models.Memory, modules []ModuleMemory, lib *moduleLibrary,
+) map[string]MemoryDelivery {
+	records := make([]ModuleMemory, 0, len(local)+len(modules))
+	for _, n := range local {
+		records = append(records, ModuleMemory{Note: n})
+	}
+	records = append(records, modules...)
+	copies := (Workspace{Root: prefs.Config.Root}).portableCopies(ctx, local, lib)
+	status, _ := a.deliveries(prefs, records, copies, MemoryExpiries(ctx, prefs, local))
 	return status
 }
 

@@ -57,7 +57,7 @@ func AgentInventory(ctx context.Context, prefs config.Settings, open OpenStore) 
 	if err != nil {
 		return nil, err
 	}
-	skills, skillErr := inventory.library.skills(ctx, prefs)
+	skills, skillErr := inventory.library.skills(ctx, prefs, access)
 	grouped := make(map[bool][]AgentInfo)
 	for _, tool := range config.Providers() {
 		a := AgentInfo{Tool: tool, Connected: slices.Contains(access.Providers, tool), Offline: db == nil}
@@ -131,7 +131,7 @@ func (a *providerAccess) inventory(
 			}
 		}
 	}
-	copies := (Workspace{Root: prefs.Config.Root}).PortableCopies(ctx, inventory.local)
+	copies := (Workspace{Root: prefs.Config.Root}).portableCopies(ctx, inventory.local, &lib)
 	inventory.status, inventory.receipts = a.deliveries(
 		prefs,
 		inventory.records,

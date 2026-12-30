@@ -866,8 +866,8 @@ func ReviewMemorySharing(cfg config.Config) (MemorySharing, error) {
 	return a.sharing(), nil
 }
 
-// Guard checks the review under the delivery reservation for this writer.
-func (s MemorySharing) Guard(db *repository.Notes, cfg config.Config) {
+// Check the review under the delivery reservation for this writer.
+func (s MemorySharing) guard(db *repository.Notes, cfg config.Config) {
 	if s.policy == "" {
 		return
 	}
