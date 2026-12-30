@@ -2,13 +2,17 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/repository/dotfiles"
+	"github.com/craigh33/cairn/internal/repository/modules"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -364,6 +368,70 @@ func TestModuleSkillPolicy(t *testing.T) {
 	for _, name := range []string{".claude/skills", ".cursor/skills"} {
 		if _, err := os.Stat(filepath.Join(home, name)); !os.IsNotExist(err) {
 			t.Fatal("installed a skill despite a native restriction", name)
+		}
+	}
+}
+
+func TestModuleSkillPolicyAcrossReaders(t *testing.T) {
+	home, _ := switchHome(t)
+	runProject(t, 0, "sync", "--to", "cursor", "--apply")
+	dir := filepath.Join(home, "team")
+	skill := func(name, tool, activation, extra string) models.Entry {
+		projectSkill(t, dir, "personal/skills", name, extra)
+		return models.Entry{
+			ID: name, Kind: models.Bundle, Path: "personal/skills/" + name,
+			Source:     models.Origin{Tool: tool, Format: "agent-skills"},
+			Activation: activation, Revision: 1, Updated: time.Unix(1, 0).UTC(),
+		}
+	}
+	plain := skill("plain", "codex", "", "")
+	disabled := skill("disabled", "codex", "disabled", "")
+	edited := skill("edited", "claude", "", "disable-model-invocation: true\n")
+	broken := skill("broken", "codex", "", "")
+	if err := os.Remove(filepath.Join(dir, broken.Path, "notes.md")); err != nil {
+		t.Fatal(err)
+	}
+	manifest := models.Manifest{Version: 1, Entries: []models.Entry{plain, disabled, edited, broken}}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "cairn.json", string(data))
+
+	for _, entry := range []models.Entry{plain, disabled} {
+		got, readErr := dotfiles.ReadEntry(t.Context(), dir, entry)
+		if readErr != nil || got.Activation != entry.Activation || len(got.Warnings) != 0 {
+			t.Fatal(entry.ID, got, readErr)
+		}
+	}
+	_, err = dotfiles.ReadEntry(t.Context(), dir, edited)
+	if err == nil || !strings.Contains(err.Error(), "policy changed") {
+		t.Fatal("expected policy change", err)
+	}
+	item, err := dotfiles.ReadEntry(t.Context(), dir, broken)
+	if err != nil || len(item.Warnings) != 1 || !strings.Contains(item.Warnings[0], "missing") {
+		t.Fatal(item, err)
+	}
+	snapshot, err := modules.Check(t.Context(), dir)
+	if err != nil || len(snapshot.Modules) != 1 {
+		t.Fatal(snapshot, err)
+	}
+	mod := snapshot.Modules[0]
+	if len(mod.Entries) != 2 || mod.Entries[0].ID != plain.ID || mod.Entries[1].ID != disabled.ID ||
+		mod.Entries[1].Activation != "disabled" || len(mod.Rejected) != 2 ||
+		mod.Rejected[0].ID != edited.ID || mod.Rejected[1].ID != broken.ID {
+		t.Fatal(mod)
+	}
+
+	approvedSource(t, "source", "add", dir, "--module", "default", "--skills", "--to", "cursor")
+	dest := filepath.Join(home, ".cursor/skills")
+	if _, err = os.Stat(filepath.Join(dest, plain.ID, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	checkFile(t, filepath.Join(dest, plain.ID, "notes.md"), "Read me")
+	for _, entry := range []models.Entry{disabled, edited, broken} {
+		if _, err = os.Lstat(filepath.Join(dest, entry.ID)); !os.IsNotExist(err) {
+			t.Fatal("unexpected installation", entry.ID, err)
 		}
 	}
 }
