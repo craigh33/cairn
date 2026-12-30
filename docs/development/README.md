@@ -59,6 +59,7 @@ python3 -B docs/providers/check_threads.py
 - For database changes, use a [disposable PostgreSQL database](../../CONTRIBUTING.md#database-checks) with the race detector. Check [migrations and rollback](../architecture/storage.md#upgrades-and-concurrent-edits).
 - For a change in client behaviour, separate [startup input](../providers/switching.md#user-hook-check), skill discovery and actual model responses. A scripted reply verifies the request. It cannot confirm that a model used the note.
 - For setup or sharing, run the [first-use and return walkthrough](memory-walkthrough.md). Record help given during the trial.
+- For community sources, [observe a first-time author](community-walkthrough.md) finding, adapting and publishing a note for a fresh subscriber.
 - For packaging, follow the [archive checks and release procedure](../../CONTRIBUTING.md#maintainers). The [packaged guide](../releases/README.md) travels outside the repository and needs absolute web links.
 
 ## Update the right documentation
