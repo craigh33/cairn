@@ -480,10 +480,6 @@ func (m *Model) contextFooter() string {
 	if m.page == providers {
 		return m.providerFooter()
 	}
-	if m.privateScan() {
-		return "Space Pick  r Review  / Filter  s Rescan  f File  Enter View  Esc"
-	}
-
 	return ""
 }
 
@@ -549,11 +545,7 @@ func (m *Model) pageFooter() string {
 			return short
 		}
 	}
-	footer := m.contextFooter()
-	if m.page == scan {
-		return strings.Replace(footer, "Space Pick", "Space  b Add", 1)
-	}
-	return footer
+	return m.contextFooter()
 }
 
 func (m *Model) confirmFooter() string {

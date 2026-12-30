@@ -77,6 +77,10 @@ func (m *Model) importTotals() string {
 }
 
 func (m *Model) queueSelection(open bool) tea.Cmd {
+	if m.workspace.Tool == manualSource {
+		m.status = "Press r to review this file"
+		return nil
+	}
 	var ids []string
 	for _, item := range m.items {
 		if m.selected[item.ID] {
@@ -399,19 +403,27 @@ func (m *Model) importFooter() string {
 		}
 		return action + "  t Totals  x Remove  Esc Back"
 	case scan:
-		if rows := m.rows(); m.pos < len(rows) && rows[m.pos].open != nil {
-			return "Enter Open  Esc Back"
-		}
-		if m.width < narrow {
-			if m.sourceNote.path != "" {
-				return "Enter View  Space Pick  Esc"
-			}
-			return "Enter View  Space  b Add  Esc"
-		}
-		if m.sourceNote.path != "" {
-			return ""
-		}
-		return "Enter View  Space Select  b Add  r Review  / Filter  Esc Back"
+		return m.scanFooter()
 	}
 	return ""
+}
+
+func (m *Model) scanFooter() string {
+	if rows := m.rows(); m.pos < len(rows) && rows[m.pos].open != nil {
+		return "Enter Open  Esc Back"
+	}
+	if m.width < narrow {
+		if m.privateScan() {
+			return "Enter View  Space Pick  Esc"
+		}
+		return "Enter View  Space  b Add  Esc"
+	}
+	if !m.privateScan() {
+		return "Enter View  Space Select  b Add  r Review  / Filter  Esc Back"
+	}
+	const actions = "  r Review  / Filter  s Rescan  f File  Enter View  Esc"
+	if m.workspace.Tool == manualSource {
+		return "Space Pick" + actions
+	}
+	return "Space  b Add" + actions
 }

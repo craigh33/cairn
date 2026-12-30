@@ -329,8 +329,8 @@ Save just the decision in a separate Markdown file outside generated memory dire
 
 ### Review a file or select specific topics
 
-1. Open **Local → Import files**. Check the scope with **p** and highlight the source provider.
-2. Press **f**, enter an absolute path or a path starting with `~/`, then press **Enter**. For Claude Code topics in a project, press **m** on the Claude row instead and confirm the directory.
+1. Open **Local → Import files**. With no providers selected, enter a Markdown path directly. Cairn records the source as **manual**. Otherwise check the scope with **p** and highlight the source provider.
+2. On a provider row, press **f** to open the file prompt. Enter an absolute path or a path starting with `~/`, then press **Enter**. For Claude Code topics in a project, press **m** on the Claude row instead and confirm the directory.
 3. Press **Enter** to inspect the path, status, scope and text. **Esc** returns to the list. Use **/** to filter by filename, provider, scope or action. Start with nothing selected.
 4. Select with **Space** and press **r** to review. Selections hidden by the filter still count. Cairn skips repeated text only when the scope and sharing restrictions match. Press **d** to include duplicates or toggle back.
 5. Press **y** to confirm or **Esc** to revise. Cairn highlights the first saved note in **Memories**. An unchanged or fully skipped selection writes nothing. With provider sync enabled, eligible imports also go to your dotfiles and selected providers.

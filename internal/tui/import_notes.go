@@ -59,7 +59,15 @@ func (m *Model) reviewedFile() tea.Cmd {
 		m.status = "Press p to choose a project first"
 		return nil
 	}
-	return m.chooseNote(m.workspaceFor(p.Tool), "Reviewed .md file for "+p.Tool+" · "+m.scopeName(), "", false)
+	return m.chooseFile(p.Tool)
+}
+
+func (m *Model) chooseFile(tool string) tea.Cmd {
+	label := "Reviewed .md file for " + tool
+	if tool == manualSource {
+		label = "Markdown file · Absolute path or ~/"
+	}
+	return m.chooseNote(m.workspaceFor(tool), label+" · "+m.scopeName(), "", false)
 }
 
 func (m *Model) chooseNote(w cli.Workspace, label, path string, topics bool) tea.Cmd {
