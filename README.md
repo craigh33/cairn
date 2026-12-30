@@ -53,6 +53,6 @@ Prefer the command line? [Try a note, search and restore in a temporary home](do
 
 *After you save your first note, **Local** and **All memories** both count it. Press **/** on Overview to find it again.*
 
-Want a portable copy of just that note? With sync off, highlight it and press **s** to [copy it to `.cairn`](docs/guides/delivery.md#copy-one-note). To [review ongoing sharing](docs/guides/delivery.md#preview-one-recipient), press **g** on Overview. Agent filters limit delivery. Automatic sync still copies all eligible notes into `.cairn`.
+Want a portable copy of just that note? With sync off, highlight it and press **s** to [copy it to `.cairn`](docs/guides/delivery.md#copy-one-note). To [review ongoing sharing](docs/guides/delivery.md#preview-one-recipient), press **g** on Overview. Agent filters limit delivery. Automatic sync still copies all eligible local notes into `.cairn`.
 
 [Documentation](docs/README.md) · [Task index](docs/usage.md) · [Provider support](docs/providers/README.md) · [Developer guide](docs/development/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

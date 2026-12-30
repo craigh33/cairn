@@ -8,8 +8,10 @@ After [saving your first note](README.md#save-your-first-note), decide whether t
 | --- | --- | --- |
 | Keep a new note private with sync off | No copy | No one |
 | [Copy one note](#copy-one-note) with sync off | The reviewed revision | No one |
-| [Sync to .cairn only](#your-local-module) | All eligible notes, including future changes | No one |
-| [Connect agents](#preview-one-recipient) | All eligible notes, including future changes | Each selected agent gets its matching notes |
+| [Sync to .cairn only](#your-local-module) | All eligible local notes, including future changes | No one |
+| [Connect agents](#preview-one-recipient) | All eligible local notes, including future changes | Each selected agent can receive matching notes |
+
+[Subscribed modules](modules.md#follow-a-shared-module) keep their downloaded notes in private snapshots. Only their references and selections travel in the portable manifest. Delivery still requires local approval.
 
 ## Copy one note
 
@@ -31,16 +33,16 @@ Suppose you change Tuesday to Friday with automatic sync still off. The list now
 
 ## Preview one recipient
 
-Start from the two notes in the first screenshot, before the later edit. The cedar note is already portable. The oak survey is private. Both are eligible for sync.
+This walkthrough starts with sync off and no connected agents. Use the two notes in the first screenshot, before the later edit. The cedar note is already portable. The oak survey is private. Both are eligible for sync.
 
-1. On Overview press **g**. Check **Codex** with **Space** and leave the other boxes clear. On an existing setup, review the whole list first. Clearing a recipient disconnects it when you apply.
+1. Press **g** on Overview. Check **Codex** with **Space** and leave the other boxes clear.
 2. Highlight **Codex**, press **c** and open **Only entries**. Select the cedar note with **Space**.
 
    ![Only entries for Codex with the cedar note checked and the oak survey unchecked.](../images/recipient-filter.png)
 
 3. Press **Enter** to finish the selection and **Esc** to return to the provider list. Press **Enter** to review. Compare the recipient count with the copy count.
 
-Here are the first lines of `cairn sync --to codex` with the same filter saved. Your ID will differ.
+Look for these lines in **Enable automatic memory sync?** Your ID will differ. The filter is still a draft in the terminal app. A separate CLI preview uses the last saved settings.
 
 ```text
 Sync to codex
@@ -49,15 +51,19 @@ Active recipients get future matches in every session, across projects.
 2 eligible memories · 1 to copy · 0 skipped
 ```
 
-**Only the cedar note is selected for Codex. Both notes would be in `.cairn`.** The filter excludes it from Codex delivery. If the survey must stay out of `.cairn`, press **Esc** and leave automatic sync off. To approve, check the remaining destinations, hooks and future access in the full preview first.
+**Only the cedar note is selected for Codex. Both notes would be in `.cairn`.** The filter excludes the oak survey from Codex delivery. If the survey must stay out of `.cairn`, press **Esc** and leave automatic sync off. Otherwise, review the remaining destinations, hooks and future access before choosing **Apply**.
 
-After connecting, start a fresh session and press **r** in **Agents**. Check the [delivery labels](#sync-to-your-providers) for that revision. To stop all startup sharing, review **Agents → Stop sharing**. Existing files, imports, earlier sessions and separate checkout grants remain. [Review import settings separately](#automate-delivery).
+![Both notes now show Private + .cairn. Only the cedar note shows Ready for codex.](../images/ready-for-codex.png)
+
+**Ready for codex** means the note is waiting. Check hook trust, start a fresh session and press **r** in **Agents**. Check the [delivery labels](#sync-to-your-providers) for that revision.
+
+To stop all startup sharing, choose **Agents → Stop sharing**. Review **Stop delivery and new copies?** and select **Apply**. Existing files, imports, earlier sessions and separate checkout grants remain. [Review import settings separately](#automate-delivery).
 
 ## Sync to your providers
 
 On first launch, choose who should **Receive at startup** and what to **Import into Cairn**. On an existing installation or a restored machine, open **Agents → Manage sharing**. This works from any directory.
 
-Press **r** on **Agents** to refresh connections and filters. If another session changes recipients while you are choosing, reopen **Manage sharing** and select any agent you want to reconnect.
+Press **r** on **Agents** to refresh connections and filters. If another session changes recipients while you are choosing, reopen **Manage sharing** and select any agent you want to reconnect. Review the entire list before applying. Clearing a connected recipient disconnects it. For an existing connection, finishing a filter change opens a separate review. **Esc** cancels that review.
 
 On first launch, clearing Claude also turns off topic import unless you already chose an import setting. To send Claude Code topics only to Codex and Antigravity, select those two agents, leave Claude unchecked and tick **Import Claude topics** on the last row. Check the incoming count before connecting. Press **p** to keep the import private instead.
 
@@ -117,7 +123,7 @@ To refresh while Cairn is closed or repair a timer after a Homebrew upgrade, see
 
 Open **Local → Memories**. The terminal shows active memories and the number of portable copies in `~/.cairn`. **Local → Archive** counts expired or held notes separately. The `cairn module list` total still includes archived notes. Each note shows its own copy status. The local module uses the existing `entries` in `cairn.json` and keeps their paths and IDs.
 
-Connecting agents keeps eligible notes in your dotfiles. With sync off, choose **Local → Sharing → Sync to .cairn only** to keep copying all eligible current and future notes without startup delivery. For a single note, [review a manual copy](#copy-one-note). **Agent access** applies across modules. Review changes to connected agents carefully. The command below stops delivery to existing recipients. Git backup and two-way Git sync each need separate approval.
+Connecting agents keeps eligible local notes in your dotfiles. With sync off, choose **Local → Sharing → Sync to .cairn only** to keep copying all eligible current and future local notes without startup delivery. For a single note, [review a manual copy](#copy-one-note). **Agent access** applies across modules. Review changes to connected agents carefully. The command below stops delivery to existing recipients. Git backup and two-way Git sync each need separate approval.
 
 ```sh
 cairn module list --json
