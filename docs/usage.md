@@ -44,6 +44,8 @@ Use this index to go from a task or command to the corresponding steps. Run `cai
 
 | Task | Menu or command |
 | --- | --- |
+| [Copy one revision](guides/delivery.md#copy-one-note) | **s** on a note → **.cairn** |
+| [Compare who receives a note with what gets copied](guides/delivery.md#preview-one-recipient) | **g** on Overview → **c** → **Only entries** |
 | <a name="sync-to-your-providers"></a>[Sync to your providers](guides/delivery.md#sync-to-your-providers) | **Agents → Manage sharing** |
 | <a name="automate-delivery"></a>[Automate delivery](guides/delivery.md#automate-delivery) | `cairn filters codex --json`, `cairn sync --to codex` |
 | <a name="your-local-module"></a>[Your local module](guides/delivery.md#your-local-module) | `cairn sync --to local` |

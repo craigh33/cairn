@@ -2,7 +2,56 @@
 
 [Documentation](../README.md) · [Task index](../usage.md)
 
-Choose who receives personal and project memories in a new session. [Checkout access](projects.md#project-memory-access) and [instruction export](configuration.md#share-a-memory) are separate decisions.
+After [saving your first note](README.md#save-your-first-note), decide whether to copy it once or keep sharing future changes. Anyone with access to your `.cairn` folder can read its copies. [Checkout access](projects.md#project-memory-access) and [instruction export](configuration.md#share-a-memory) are separate decisions.
+
+| Goal | What goes into `.cairn` | Who receives notes at startup |
+| --- | --- | --- |
+| Keep a new note private with sync off | No copy | No one |
+| [Copy one note](#copy-one-note) with sync off | The reviewed revision | No one |
+| [Sync to .cairn only](#your-local-module) | All eligible notes, including future changes | No one |
+| [Connect agents](#preview-one-recipient) | All eligible notes, including future changes | Each selected agent gets its matching notes |
+
+## Copy one note
+
+With automatic sync off, start with [the cedar note](README.md#save-your-first-note). To follow the two-note example, add “Survey oaks in May.” to the `hill` project with `cairn memory add --project hill "Survey oaks in May."` in the same private profile.
+
+In **Local → Memories**, highlight the cedar note and press **s**. Choose **.cairn** and press **Enter**. Review the path and diff. Press **Esc** to cancel or choose **Apply** to save the copy.
+
+![The cedar note shows Private + .cairn. The oak survey in the hill project remains Private.](../images/portable-note.png)
+
+Press **Enter** on the cedar note. **Matches .cairn** confirms the current revision is in both places. The oak note in this example has no copy. Copying a note does not set up Git backup or connect an agent.
+
+### Check a later edit
+
+Suppose you change Tuesday to Friday with automatic sync still off. The list now says **Private** for the new revision. Open the note to see whether an older copy exists.
+
+![Memory details show the new Friday wording at revision 2 and Stored locally · Differs from .cairn.](../images/portable-revision.png)
+
+**Differs from .cairn** means the two copies differ. Here, the file still says Tuesday. **No copy in .cairn** means there is no portable copy. To update the file, review **s** again from the list. To withdraw the note from the library, [retire it](memories.md#retire-a-memory). Removing the local note alone leaves the file in place.
+
+## Preview one recipient
+
+Start from the two notes in the first screenshot, before the later edit. The cedar note is already portable. The oak survey is private. Both are eligible for sync.
+
+1. On Overview press **g**. Check **Codex** with **Space** and leave the other boxes clear. On an existing setup, review the whole list first. Clearing a recipient disconnects it when you apply.
+2. Highlight **Codex**, press **c** and open **Only entries**. Select the cedar note with **Space**.
+
+   ![Only entries for Codex with the cedar note checked and the oak survey unchecked.](../images/recipient-filter.png)
+
+3. Press **Enter** to finish the selection and **Esc** to return to the provider list. Press **Enter** to review. Compare the recipient count with the copy count.
+
+Here are the first lines of `cairn sync --to codex` with the same filter saved. Your ID will differ.
+
+```text
+Sync to codex
+codex · Only entries 64608dd5-75f6-4169-ae28-16d1574c261b · 1 selected · 1 filtered out · Memory excluded 1
+Active recipients get future matches in every session, across projects.
+2 eligible memories · 1 to copy · 0 skipped
+```
+
+**Only the cedar note is selected for Codex. Both notes would be in `.cairn`.** The filter excludes it from Codex delivery. If the survey must stay out of `.cairn`, press **Esc** and leave automatic sync off. To approve, check the remaining destinations, hooks and future access in the full preview first.
+
+After connecting, start a fresh session and press **r** in **Agents**. Check the [delivery labels](#sync-to-your-providers) for that revision. To stop all startup sharing, review **Agents → Stop sharing**. Existing files, imports, earlier sessions and separate checkout grants remain. [Review import settings separately](#automate-delivery).
 
 ## Sync to your providers
 
@@ -17,7 +66,7 @@ On first launch, clearing Claude also turns off topic import unless you already 
 3. Keep `cairn` on PATH. Check [hook support and trust](../providers/README.md) in each client. In Codex, open `/hooks` and review the user hook. Start a fresh session. Older sessions keep the context they already have.
 4. Reopen **Memories** or press **Enter** on a note to check delivery. **Source** identifies the original provider. **Private + .cairn** means the current revision also exists in your dotfiles. **Ready for** means the hook is configured and waiting. **Sent to** means Cairn passed this revision to that provider's startup hook. A client can save or shorten long output and the model may ignore a memory.
 
-Cairn copies eligible local notes into your dotfiles first, preserving project and source labels. Sync leaves project files, generated memories and Git history alone. Approval stays local. Cairn checks the private record and portable copy against the approved revision on every delivery. An edit clears the old delivery status. Deleting a private note stops future delivery from this database. A portable copy can still be restored on a new machine.
+Cairn copies eligible local notes into your dotfiles first, preserving project and source labels. Provider sync leaves project files and generated memories alone. [Two-way Git sync](backup.md#sync-two-machines) can publish library changes if enabled separately. Approval stays local. Cairn checks the private record and portable copy against the approved revision on every delivery. An edit clears the old delivery status. Deleting a private note stops future delivery from this database. A portable copy can still be restored on a new machine.
 
 Cairn skips notes with directory or recipient restrictions, suspected secrets, conflicts, unsafe destinations and linked vault notes. A note in the list may therefore stay private. Use **g** → **c** for a narrower startup selection. Choose projects, sources or individual memories from the list. To type a future match, press **e**. Use a project label or `@personal`, a tool name or `alias/module` for a source, or the full ID from a memory’s details for an entry. Exclusions win. These choices also apply to future matches. Use [Switch agent](projects.md#switch-agents) for checkout-specific access.
 
@@ -39,7 +88,7 @@ cairn sync --to codex,antigravity --claude-topics --apply
 
 Cairn publishes eligible changes on refresh and when saving a memory. Future sessions use the latest synced copies. Choose **Agents → Stop sharing** and review before applying. This stops startup delivery and new automatic copies for all agents. Your import settings, existing copies and inactive hooks remain. You can remove the `cairn agent portable` entries in [your provider settings](../providers/README.md).
 
-To change imports as well, use **Manage sharing**. Clearing Claude turns off topic import by default. Check **Import Claude topics** before applying. From the CLI, `cairn sync --to none --claude-topics=false --apply` stops both sharing and topic import. Project access has separate controls.
+To change imports as well, use **Manage sharing**. Clearing Claude turns off topic import by default. Check **Import Claude topics** before applying. In the CLI, preview `cairn sync --to none` and read the import line. If you want to keep importing Claude topics, specify `--claude-topics`. To stop both, specify `--claude-topics=false`. Repeat your chosen preview with `--apply`. Project access has separate controls.
 
 ```sh
 cairn filters codex --only-project @personal
@@ -68,7 +117,7 @@ To refresh while Cairn is closed or repair a timer after a Homebrew upgrade, see
 
 Open **Local → Memories**. The terminal shows active memories and the number of portable copies in `~/.cairn`. **Local → Archive** counts expired or held notes separately. The `cairn module list` total still includes archived notes. Each note shows its own copy status. The local module uses the existing `entries` in `cairn.json` and keeps their paths and IDs.
 
-Connecting agents keeps eligible notes in your dotfiles. With sync off, choose **Local → Sharing → Sync to .cairn only** for a portable copy without agent access. **Agent access** applies across modules. Review changes to connected agents carefully. The command below stops delivery to existing recipients. Git backup and two-way Git sync each need separate approval.
+Connecting agents keeps eligible notes in your dotfiles. With sync off, choose **Local → Sharing → Sync to .cairn only** to keep copying all eligible current and future notes without startup delivery. For a single note, [review a manual copy](#copy-one-note). **Agent access** applies across modules. Review changes to connected agents carefully. The command below stops delivery to existing recipients. Git backup and two-way Git sync each need separate approval.
 
 ```sh
 cairn module list --json
@@ -76,7 +125,7 @@ cairn sync --to local
 cairn sync --to local --apply
 ```
 
-To stop automatic copies, run `cairn sync --to none --apply`. Your existing copies stay in place. Cairn remembers the choice and opens your library the next time you start it.
+To stop automatic copies, [preview the import setting](#automate-delivery) with `cairn sync --to none` before adding `--apply`. Your existing copies stay in place. Cairn remembers the choice and opens your library the next time you start it.
 
 ## Compare two agents
 

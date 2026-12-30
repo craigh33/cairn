@@ -76,7 +76,9 @@ Look for the same ID and revision (`r1`) on both lines. Your ID will differ. The
 
 ### Keep or remove the example
 
-Keep the note private, [import another decision](imports.md) or [review sharing](delivery.md). To delete this private example, open the note, press **Enter** for actions and choose **Remove on this machine**. Review the loss of private history and confirm with **→** then **Enter**. Repeat the search to check. If you want to withdraw a portable copy, choose [**Retire from my library**](memories.md#retire-a-memory) before any local deletion.
+You can leave the note private, [copy just this revision](delivery.md#copy-one-note) or [preview automatic sharing](delivery.md#preview-one-recipient). You can also [import another decision](imports.md).
+
+To delete this private example, open the note, press **Enter** for actions and choose **Remove on this machine**. Review the loss of private history and confirm with **→** then **Enter**. Repeat the search to check. To withdraw a portable copy, choose [**Retire from my library**](memories.md#retire-a-memory) and skip local deletion.
 
 ## Everyday tasks
 

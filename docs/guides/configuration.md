@@ -33,7 +33,7 @@ For automatic delivery, use **g** on Overview to [sync to your providers](delive
 
 | Destination | Result |
 | --- | --- |
-| **.cairn** | A portable, inactive note. Anyone with access to the library can read it. |
+| **.cairn** | A [portable memory](delivery.md#copy-one-note). Anyone with access to the library can read it. Connected agents can receive eligible notes through startup delivery. This writes no instruction file. |
 | **Obsidian** | A [Markdown note](../providers/obsidian.md#publish-a-memory) in the connected folder. A vault sync service may share it further. |
 | **e** then a provider | Explicitly export active instructions that can influence future sessions. |
 
