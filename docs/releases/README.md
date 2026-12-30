@@ -35,6 +35,8 @@ Review [automatic memory sync](https://github.com/craigh33/cairn/blob/main/docs/
 2. **Find it.** Return to Overview with **Esc**. Press **/** and search for a phrase from the note. With sync off, new notes stay in the private database. To take one to another machine, press **s** on the note and review a copy in **.cairn**.
 3. **Optional checkout access.** Run `cairn` from the Git checkout with the executable on PATH. Press **w**, choose [Antigravity, Claude Code or Codex](https://github.com/craigh33/cairn/blob/main/docs/guides/projects.md#switch-agents) and press **m** for project memory access. Press **Enter** to review before confirming with **y**. Any local process in that checkout can then search and change eligible project notes, and a hosted model may receive results. For Antigravity, open the project root as the only workspace and check `/skills`. Try the suggested prompt in a fresh session. Revoke access with `cairn agent disconnect` in the same checkout.
 
+From a shell, try [the first note example](https://github.com/craigh33/cairn/blob/main/docs/guides/README.md#save-your-first-note). Run `cairn memory search cedar` for personal notes or `cairn memory search --project garden cedar` for the Garden project. Substitute your own word and project name.
+
 Automatic recall is experimental. To look up a decision directly, run `cairn agent search -- migrations` in the approved checkout. Replace `migrations` with a word from your note.
 
 When testing [delivery to different agents](https://github.com/craigh33/cairn/blob/main/docs/guides/delivery.md#automate-delivery), check the selection before connecting. A filter with `--only-project garden` includes just Garden. A filter with `--project garden` excludes Garden.
