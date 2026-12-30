@@ -54,9 +54,9 @@ To make one decision apply as a rule, [share a memory](../guides/configuration.m
 
 Open **Adopt configuration** to [review skills and rules](../guides/imports.md#import-instructions-skills-and-reviewed-notes). The Library can [stage files in a separate directory](../guides/configuration.md#restore-into-a-staging-directory) before installation. The table covers that workflow. [Switch agent](switching.md) installs compatible project skills directly after review.
 
-| Provider | Rules and skills | Verification on Linux |
+| Provider | Rules and skills | Verification on Linux unless stated |
 | --- | --- | --- |
-| Antigravity | Read App or CLI defaults and stage compatible bundles. Check workflow name collisions. | [CLI 1.5.30](antigravity.md#installed-cli-check) required sign-in. Hook tests used synthetic events. |
+| Antigravity | Read App or CLI defaults and stage compatible bundles. Check workflow name collisions. | [CLI 1.6.1 on macOS and 1.5.30 on Linux](antigravity.md#installed-cli-check) required sign-in. Hook tests used synthetic events. |
 | Claude Code | Read and stage guidance, native path rules and compatible skills. | [2.1.346](#claude-code-and-codex-round-trip) included the expected skills in test requests. |
 | Codex | Read the effective instruction chain and stage guidance and compatible skills. | [CLI 0.177.4](switching.md#verification) passed scripted recall checks. |
 | Cursor | Discover project MDC rules and skills. Preview only. | [Agent CLI 2026.12.10-bbb5732](cursor.md#installed-cli-check) required sign-in. |

@@ -69,7 +69,13 @@ The [skills reference](https://antigravity.google/docs/skills/) requires a descr
 
 Google’s [learn command](https://antigravity.google/docs/commands/learn/) proposes a rule or skill and writes the approved change into an existing discovery location. Import the resulting file once. The proposal is not an additional memory record.
 
-The [migration guide](https://antigravity.google/docs/migration/workflows-to-skills/) says a skill wins over a same-name legacy workflow. Check `.agents/workflows/`, `~/.gemini/config/global_workflows/` and `~/.gemini/config/workflows/` before installation. Google documents `/migrate-workflows` for the App from 2.12.0, excluding the CLI and IDE. [Dynamic Workflows](https://antigravity.google/docs/dynamic-workflows/) are executable orchestration scripts and fall outside this transfer.
+### Workflow collisions
+
+The [migration guide](https://antigravity.google/docs/migration/workflows-to-skills/) says a skill wins over a same-name legacy workflow. Cairn checks for collisions from the selected workspace up to its nearest repository root. For example, a scan of `services/api` warns if its `review` skill would hide `.agents/workflows/review.md` at the root. Cairn skips staging that skill into a matching checkout. Choose a distinct name or leave the workflow in place.
+
+Staging a skill at the repository root cannot detect workflows in child directories. Scan each nested workspace you use before installing a root skill. A scan of `services/api` can warn about its own workflow colliding with that root skill. Outside a repository only the selected folder applies. Check `~/.gemini/config/global_workflows/` and `~/.gemini/config/workflows/` separately in a personal scan.
+
+Google documents `/migrate-workflows` for the App from 2.12.0, excluding the CLI and IDE. [Dynamic Workflows](https://antigravity.google/docs/dynamic-workflows/) are executable orchestration scripts and fall outside this transfer.
 
 ## Reproduce discovery
 
@@ -106,6 +112,10 @@ Select the App or CLI explicitly. Tests cover ancestor discovery in a Git reposi
 Run `cairn diff --to antigravity --client app --project demo --output ./stage ID` with a selected App rule. For CLI records use `--client cli`. Replace `diff` with `apply` in a disposable directory and rescan. Synthetic tests cover all four triggers, manual CLI rejection, 24,000 and 24,001 bytes, references, repeated staging, folder-name inference and workflow collisions. The destination scan blocks same-name legacy skills, manifest exclusions and workflow collisions that could replace a command. Custom paths and unresolved references require manual review. Automatic learned-memory reads and writes remain unverified and disabled.
 
 ## Installed CLI check
+
+On 30 December 2026, Antigravity CLI 1.6.1 on macOS 27.3 (Apple Silicon) required sign-in before listing skills or hooks. The temporary Git checkout contained the Birch marker and `review-map` skill from the fixtures above. Both `agy --no-server --print-timeout 4s -p /skills` and the same command with `/hooks` stopped at the login prompt. The isolated profile allowed loopback only. No sign-in or model request followed.
+
+In a separate offline check on that Mac, Cairn scanned the App and CLI fixtures and warned about a nested skill with the same name as a parent workflow. Applying it to a test repository left the workflow intact and wrote no skill. Synthetic hook events tested project access, explicit preference recipients, repeat capture and disconnect. Native skill selection and hook delivery remain unverified.
 
 On 13 December 2026, the official Linux x86-64 CLI archive passed its published SHA-512 check. Version 1.5.30 required authentication for `antigravity -p '/skills' --print-timeout 4s` in a clean Git repository containing a synthetic project skill. The App and IDE were not exercised. The CLI did not return a skill inventory.
 

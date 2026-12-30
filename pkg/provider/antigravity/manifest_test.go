@@ -1,6 +1,8 @@
 package antigravity_test
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,5 +176,80 @@ func TestDestinationExclusions(t *testing.T) {
 	put(t, dir, ".agents/skills.json", `{"exclude":["example"]}`)
 	if _, err := p.RenderSkill(t.Context(), items[0]); err == nil {
 		t.Fatal("ignored destination manifest")
+	}
+}
+
+func TestWorkflowCollision(t *testing.T) {
+	t.Parallel()
+	for _, client := range []string{"app", "cli"} {
+		dir := t.TempDir()
+		p, err := antigravity.New(dir, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := models.Scope{Project: "demo", Directory: "repo/api"}
+		put(t, dir, "repo/.git", "worktree")
+		put(t, dir, "repo/api/.agents/skills/review/SKILL.md", "---\ndescription: Review\n---\nCheck.")
+		put(t, dir, ".agents/workflows/review.md", "outside this repository")
+		put(t, dir, "repo/web/.agents/workflows/review.md", "another workspace")
+		items, err := p.Skills(t.Context(), scope)
+		if err != nil || len(items) != 1 {
+			t.Fatal(items, err)
+		}
+		if _, err := p.RenderSkill(t.Context(), items[0]); err != nil {
+			t.Fatal(err)
+		}
+
+		put(t, dir, "repo/.agents/workflows/review.md", "ancestor workflow")
+		_, err = p.RenderSkill(t.Context(), items[0])
+		if err == nil || !strings.Contains(err.Error(), "workflow") {
+			t.Error(client, "a nested skill would mask the repository workflow", err)
+		}
+		put(t, dir, "repo/.agents/skills/summary/SKILL.md", "---\ndescription: Summary\n---\nSummarise.")
+		put(t, dir, "repo/api/.agent/workflows/summary.md", "workspace workflow")
+		items, err = p.Skills(t.Context(), scope)
+		if err != nil || len(items) != 2 {
+			t.Fatal(items, err)
+		}
+		for _, item := range items {
+			if !strings.Contains(strings.Join(item.Warnings, " "), "workflow") {
+				t.Errorf("%s %s has no warning about the overlapping workflow", client, item.Path)
+			}
+		}
+	}
+}
+
+func TestWorkflowInspectionErrors(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p, err := antigravity.New(dir, "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := models.Scope{Project: "demo", Directory: "api"}
+	put(t, dir, ".git", "worktree")
+	put(t, dir, "api/.agents/skills/review/SKILL.md", "---\ndescription: Review\n---\nCheck.")
+	items, err := p.Skills(t.Context(), scope)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+
+	// A directory at the workflow path blocks inspection without confirming a collision.
+	put(t, dir, ".agents/workflows/review.md/other", "unrelated")
+	if _, err := p.Skills(t.Context(), scope); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Error("scan lost the read error", err)
+	}
+	_, err = p.RenderSkill(t.Context(), items[0])
+	if err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Error("staging lost the read error", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := p.Skills(ctx, scope); !errors.Is(err, context.Canceled) {
+		t.Error("scan lost cancellation", err)
+	}
+	if _, err := p.RenderSkill(ctx, items[0]); !errors.Is(err, context.Canceled) {
+		t.Error("staging lost cancellation", err)
 	}
 }

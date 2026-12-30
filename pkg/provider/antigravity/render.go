@@ -72,7 +72,7 @@ func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]mode
 		return nil, err
 	}
 	if item.Source.Tool == "claude" || item.Source.Tool == "codex" {
-		return p.portableSkill(item)
+		return p.portableSkill(ctx, item)
 	}
 	dir := path.Join(locations(item.Scope)[0], "skills")
 	name := path.Base(item.Path)
@@ -81,7 +81,7 @@ func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]mode
 		item.Extensions["native.path"] != path.Join(item.Scope.Directory, dir, name) {
 		return nil, errors.New("review skill client or non-default root")
 	}
-	if err := p.checkTarget(item); err != nil {
+	if err := p.checkTarget(ctx, item); err != nil {
 		return nil, err
 	}
 	item.Files = slices.Clone(item.Files)
@@ -105,16 +105,19 @@ func (p Provider) RenderSkill(ctx context.Context, item models.Artifact) ([]mode
 	return agentskills.Render(item, dir)
 }
 
-func (p Provider) checkTarget(item models.Artifact) error {
+func (p Provider) checkTarget(ctx context.Context, item models.Artifact) error {
 	if err := item.Scope.Validate(); err != nil {
 		return err
 	}
 	plan := filesystem.NewPlan(p.root)
-	item.Warnings = nil
-	if err := workflows(plan, &item); err != nil || len(item.Warnings) > 0 {
+	levels := p.levels(item.Scope)
+	conflict, err := workflowCollision(ctx, plan, levels, path.Base(item.Path))
+	if err != nil {
+		return err
+	}
+	if conflict {
 		return errors.New("a skill would replace a same-name workflow command")
 	}
-	levels := p.levels(item.Scope)
 	inv, err := p.discover(plan, levels, skills)
 	if err != nil {
 		return err
@@ -149,7 +152,7 @@ func (p Provider) checkCompetition(plan *filesystem.Plan, scope models.Scope, in
 
 // Both clients can discover the same directory. Recheck the original files
 // because a portable manifest cannot override an invocation restriction.
-func (p Provider) portableSkill(item models.Artifact) ([]models.File, error) {
+func (p Provider) portableSkill(ctx context.Context, item models.Artifact) ([]models.File, error) {
 	const dir = ".agents/skills"
 	source := dir
 	if item.Source.Tool == "claude" {
@@ -165,7 +168,7 @@ func (p Provider) portableSkill(item models.Artifact) ([]models.File, error) {
 		return nil, errors.New("cannot preserve this invocation or tool policy in Antigravity")
 	}
 	item.Extensions = map[string]string{"native.path": path.Join(item.Scope.Directory, dir, name)}
-	if err := p.checkTarget(item); err != nil {
+	if err := p.checkTarget(ctx, item); err != nil {
 		return nil, err
 	}
 	return agentskills.Render(item, dir)
