@@ -232,7 +232,7 @@ func TestSwitchPreferencesSurviveIncompleteRefresh(t *testing.T) {
 		}
 		return db, nil
 	}
-	out := execute(t, brokenNotes, 0, "agent", "session-start", "codex")
+	out := startForHandoff(t, brokenNotes)
 	if !strings.Contains(out, "incomplete") || !strings.Contains(out, "always run tests") ||
 		!strings.Contains(out, "handoff is available") ||
 		strings.Contains(out, "Private progress") ||

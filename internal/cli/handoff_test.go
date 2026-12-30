@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -106,14 +105,14 @@ func TestReadHandoff(t *testing.T) {
 			v.Revision != 1 {
 			t.Fatal(v, err)
 		}
-		raw := execute(t, testStore, 0, "agent", "session-start", "codex")
+		raw := startForHandoff(t, testStore)
 		if !strings.Contains(raw, "handoff is available") || strings.Contains(raw, "stale") ||
 			strings.Contains(raw, next) || strings.Contains(raw, base) ||
 			strings.Contains(raw, v.Branch) || strings.Contains(raw, home) {
 			t.Fatal(raw)
 		}
 		sourceGit(t, repo, "checkout", "-b", "hotfix")
-		if got := execute(t, testStore, 0, "agent", "session-start", "codex"); strings.Contains(got, "handoff") {
+		if got := startForHandoff(t, testStore); strings.Contains(got, "handoff") {
 			t.Fatal(got)
 		}
 		v, err = cli.ReadHandoff(ctx, testStore)
@@ -565,13 +564,7 @@ func TestHandoffSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	var output bytes.Buffer
-	cmd := cli.Command("test", &output, &output, nil, nil)
-	cmd.SetArgs([]string{"agent", "session-end", "codex"})
-	cmd.SetIn(bytes.NewReader(event))
-	if err = cmd.ExecuteContext(ctx); err != nil {
-		t.Fatal(err)
-	}
+	runSessionEnd(t, "codex", event)
 	prefs, err := config.ReadSettings("")
 	if err != nil || !cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("missing reminder", err)

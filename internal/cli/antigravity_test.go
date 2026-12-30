@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/craigh33/cairn/internal/cli"
 )
@@ -46,9 +47,11 @@ func gravityHook(t *testing.T, action, repo string, extra map[string]any) string
 	cmd := cli.Command("test", &out, &diag, switchStore, nil)
 	cmd.SetIn(bytes.NewReader(data))
 	cmd.SetArgs([]string{"agent", action, gravity})
-	if err = cmd.ExecuteContext(t.Context()); err != nil {
-		t.Fatal(err, diag.String())
-	}
+	synctest.Test(t, func(t *testing.T) {
+		if err = cmd.ExecuteContext(t.Context()); err != nil {
+			t.Fatal(err, diag.String())
+		}
+	})
 	if !json.Valid(out.Bytes()) {
 		t.Fatal("invalid hook response", out.String())
 	}

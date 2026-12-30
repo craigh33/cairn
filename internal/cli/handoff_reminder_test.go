@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -176,6 +177,20 @@ func TestSessionEndCancel(t *testing.T) {
 	}
 }
 
+// Exercise real Git without charging process startup to the best-effort hook.
+func runSessionEnd(t *testing.T, tool string, data []byte) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		var messages bytes.Buffer
+		cmd := cli.Command("test", &messages, &messages, nil, nil)
+		cmd.SetIn(bytes.NewReader(data))
+		cmd.SetArgs([]string{"agent", "session-end", tool})
+		if err := cmd.ExecuteContext(t.Context()); err != nil || messages.Len() > 0 {
+			t.Fatal(err, messages.String())
+		}
+	})
+}
+
 func TestRecordSessionEnd(t *testing.T) {
 	home, repo := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
@@ -196,37 +211,27 @@ func TestRecordSessionEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var messages bytes.Buffer
-	end := func(tool string, data []byte) {
-		t.Helper()
-		cmd := cli.Command("test", &messages, &messages, nil, nil)
-		cmd.SetIn(bytes.NewReader(data))
-		cmd.SetArgs([]string{"agent", "session-end", tool})
-		if e := cmd.ExecuteContext(ctx); e != nil || messages.Len() > 0 {
-			t.Fatal(e, messages.String())
-		}
-	}
-	end("claude", event)
+	runSessionEnd(t, "claude", event)
 	args := []string{"handoff", "reminders", "claude", "on"}
 	_, code, _ := strings.Cut(runProject(t, 0, args...), "--approve ")
 	runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)
-	end("claude", []byte("{"))
-	end("claude", bytes.ReplaceAll(event, []byte("SessionEnd"), []byte("SessionStart")))
-	end("claude", []byte(`{"hook_event_name":"SessionEnd","cwd":"."}`))
-	end("claude", []byte(`{"hook_event_name":"SessionEnd","cwd":"/"}`))
-	end("codex", event)
+	runSessionEnd(t, "claude", []byte("{"))
+	runSessionEnd(t, "claude", bytes.ReplaceAll(event, []byte("SessionEnd"), []byte("SessionStart")))
+	runSessionEnd(t, "claude", []byte(`{"hook_event_name":"SessionEnd","cwd":"."}`))
+	runSessionEnd(t, "claude", []byte(`{"hook_event_name":"SessionEnd","cwd":"/"}`))
+	runSessionEnd(t, "codex", event)
 	lock, err := filesystem.TryLock(prefs.PrivateDir, "handoff-reminder.lock")
 	if err != nil {
 		t.Fatal(err)
 	}
-	end("claude", event)
+	runSessionEnd(t, "claude", event)
 	if err = lock.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("unexpected reminder")
 	}
-	end("claude", event)
+	runSessionEnd(t, "claude", event)
 	if !cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("missing reminder")
 	}
@@ -255,7 +260,7 @@ func TestRecordSessionEnd(t *testing.T) {
 	if cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("saving left a reminder")
 	}
-	end("claude", event)
+	runSessionEnd(t, "claude", event)
 	args[3] = "off"
 	_, code, _ = strings.Cut(runProject(t, 0, args...), "--approve ")
 	runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)
@@ -265,10 +270,10 @@ func TestRecordSessionEnd(t *testing.T) {
 	if cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("old reminder reappeared")
 	}
-	end("claude", event)
+	runSessionEnd(t, "claude", event)
 	runProject(t, 0, "agent", "disconnect")
 	runProject(t, 0, "switch", "claude", "--on-start", "--apply")
-	end("claude", event)
+	runSessionEnd(t, "claude", event)
 	if cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("disconnect retained consent")
 	}
@@ -292,13 +297,7 @@ func TestDismissHandoffReminder(t *testing.T) {
 			args := []string{"handoff", "reminders", tool, "on"}
 			_, code, _ := strings.Cut(runProject(t, 0, args...), "--approve ")
 			runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)
-			var messages bytes.Buffer
-			cmd := cli.Command("test", &messages, &messages, nil, nil)
-			cmd.SetIn(bytes.NewReader(event))
-			cmd.SetArgs([]string{"agent", "session-end", tool})
-			if err = cmd.ExecuteContext(ctx); err != nil || messages.Len() > 0 {
-				t.Fatal(err, messages.String())
-			}
+			runSessionEnd(t, tool, event)
 		}
 		if action == "revoke" {
 			args := []string{"handoff", "reminders", "codex", "off"}
@@ -341,12 +340,9 @@ func TestHandoffReminderReview(t *testing.T) {
 	}
 	var view cli.BranchHandoff
 	for range 2 {
-		var messages bytes.Buffer
-		cmd := cli.Command("test", &messages, &messages, nil, nil)
-		cmd.SetIn(bytes.NewReader(event))
-		cmd.SetArgs([]string{"agent", "session-end", "codex"})
-		if err = cmd.ExecuteContext(ctx); err != nil || !cli.HandoffReminder(ctx, prefs) {
-			t.Fatal("missing reminder", err)
+		runSessionEnd(t, "codex", event)
+		if !cli.HandoffReminder(ctx, prefs) {
+			t.Fatal("missing reminder")
 		}
 		if view.Review == "" {
 			view, err = cli.ReadHandoff(ctx, switchStore)
@@ -397,12 +393,9 @@ func TestHandoffReminder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var messages bytes.Buffer
-	cmd := cli.Command("test", &messages, &messages, nil, nil)
-	cmd.SetIn(bytes.NewReader(event))
-	cmd.SetArgs([]string{"agent", "session-end", "codex"})
-	if err = cmd.ExecuteContext(t.Context()); err != nil || !cli.HandoffReminder(t.Context(), prefs) {
-		t.Fatal("missing reminder in same checkout", err)
+	runSessionEnd(t, "codex", event)
+	if !cli.HandoffReminder(t.Context(), prefs) {
+		t.Fatal("missing reminder in same checkout")
 	}
 	_, code, _ = strings.Cut(runProject(t, 0, args...), "--approve ")
 	runProject(t, 0, append(args, "--approve", strings.TrimSpace(code))...)

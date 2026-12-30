@@ -60,7 +60,10 @@ func transferCommand(t *testing.T, want int, input string, args ...string) strin
 	cmd := cli.Command("test", &out, &diag, testStore, nil)
 	cmd.SetArgs(append([]string{"thread"}, args...))
 	cmd.SetIn(strings.NewReader(input))
-	got := cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag)
+	var got int
+	synctest.Test(t, func(t *testing.T) {
+		got = cli.ExitCode(cmd.ExecuteContext(t.Context()), &diag)
+	})
 	if got != want || want != 0 && out.Len() != 0 || strings.Contains(diag.String(), "SYNTHETIC_PRIVATE") {
 		t.Fatalf("exit %d, expected %d, %s", got, want, diag.String())
 	}
@@ -169,13 +172,21 @@ func TestThreadReplyCommand(t *testing.T) {
 	})
 }
 
+func prepareReply(t *testing.T, options cli.ThreadReplyOptions) cli.ThreadReplyPlan {
+	t.Helper()
+	plan, err := cli.PrepareThreadReply(t.Context(), testStore, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
 func TestTransferScope(t *testing.T) {
 	home := privateHome(t)
 	thread, db := resumeDiscussion(t, home)
 	repo := filepath.Join(home, "garden")
-	ctx := t.Context()
 	sourceGit(t, repo, "checkout", "-b", "feature")
-	head, err := gittransport.CurrentHead(ctx, repo)
+	head, err := gittransport.CurrentHead(t.Context(), repo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,42 +195,40 @@ func TestTransferScope(t *testing.T) {
 	}
 	selection := cli.ThreadResumeOptions{ID: thread.ID, To: "claude", Turns: []int{1, 4}, Anchor: 4, Question: "Next?"}
 	answer := cli.ThreadReplyOptions{ID: thread.ID, From: "claude", Anchor: 4, Retry: "one", Text: "Stage it"}
-	resume, err := cli.PrepareThreadResume(ctx, testStore, selection)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reply, err := cli.PrepareThreadReply(ctx, testStore, answer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sourceGit(t, repo, "checkout", "main")
-	sourceGit(t, repo, "branch", "-d", "feature")
-	sourceGit(t, repo, "checkout", "-b", "feature")
-	var out bytes.Buffer
-	if err = resume.Apply(ctx, testStore, &out); err == nil || out.Len() != 0 {
-		t.Error("copied a discussion after recreating the branch")
-	}
-	if err = reply.Apply(ctx, testStore); err == nil {
-		t.Error("accepted an old reply approval on the recreated branch")
-	}
-	current, err := db.Thread(ctx, thread.Project, thread.ID)
-	if err != nil || current.Revision != thread.Revision {
-		t.Fatal("stale approval changed the discussion", err)
-	}
-	fresh, err := cli.PrepareThreadResume(ctx, testStore, selection)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = fresh.Apply(ctx, testStore, &out); err != nil || out.String() != resume.Payload {
-		t.Fatal("new approval did not copy the reviewed text", err)
-	}
-	reply, err = cli.PrepareThreadReply(ctx, testStore, answer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = reply.Apply(ctx, testStore); err != nil {
-		t.Fatal(err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		resume, err := cli.PrepareThreadResume(ctx, testStore, selection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply := prepareReply(t, answer)
+		sourceGit(t, repo, "checkout", "main")
+		sourceGit(t, repo, "branch", "-d", "feature")
+		sourceGit(t, repo, "checkout", "-b", "feature")
+		var out bytes.Buffer
+		err = resume.Apply(ctx, testStore, &out)
+		if err == nil || !strings.Contains(err.Error(), "preview again") || out.Len() != 0 {
+			t.Error("expected a new preview after recreating the branch", err)
+		}
+		if err = reply.Apply(ctx, testStore); err == nil || !strings.Contains(err.Error(), "review the reply again") {
+			t.Error("expected a new reply review on the recreated branch", err)
+		}
+		current, err := db.Thread(ctx, thread.Project, thread.ID)
+		if err != nil || current.Revision != thread.Revision {
+			t.Fatal("stale approval changed the discussion", err)
+		}
+		fresh, err := cli.PrepareThreadResume(ctx, testStore, selection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = fresh.Apply(ctx, testStore, &out); err != nil || out.String() != resume.Payload {
+			t.Fatal("new approval did not copy the reviewed text", err)
+		}
+		reply = prepareReply(t, answer)
+		if err = reply.Apply(ctx, testStore); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestTransferScopeDisconnect(t *testing.T) {
@@ -228,12 +237,15 @@ func TestTransferScopeDisconnect(t *testing.T) {
 	}
 	home := privateHome(t)
 	thread, _ := resumeDiscussion(t, home)
-	ctx := t.Context()
 	selection := cli.ThreadResumeOptions{ID: thread.ID, To: "claude", Turns: []int{1, 4}, Anchor: 4, Question: "Next?"}
 	var out bytes.Buffer
 	execute(t, testStore, 0, "agent", "disconnect")
 	execute(t, testStore, 0, "setup", "claude:memory", "--project", "garden", "--apply")
-	plan, issue := cli.PrepareThreadResume(ctx, testStore, selection)
+	var plan cli.ThreadResumePlan
+	var issue error
+	synctest.Test(t, func(t *testing.T) {
+		plan, issue = cli.PrepareThreadResume(t.Context(), testStore, selection)
+	})
 	if issue != nil {
 		t.Fatal(issue)
 	}
@@ -265,9 +277,11 @@ exec "$REAL_GIT" "$@"
 	if issue = os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); issue != nil {
 		t.Fatal(issue)
 	}
-	if issue = plan.Apply(ctx, testStore, &out); issue == nil || out.Len() != 0 {
-		t.Error("copied a discussion after disconnect")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		if issue = plan.Apply(t.Context(), testStore, &out); issue == nil || out.Len() != 0 {
+			t.Error("copied a discussion after disconnect")
+		}
+	})
 }
 
 func TestPrepareThreadResume(t *testing.T) {
@@ -344,38 +358,35 @@ func TestPrepareThreadResume(t *testing.T) {
 func TestPrepareThreadReply(t *testing.T) {
 	historyDrivers(t, func(t *testing.T, home string) {
 		thread, db := resumeDiscussion(t, home)
-		ctx := t.Context()
-		first, err := cli.PrepareThreadReply(
-			ctx,
-			testStore,
-			cli.ThreadReplyOptions{ID: thread.ID, From: "claude", Anchor: 4, Retry: "one", Text: "Stage it"},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		other := cli.ThreadReplyOptions{ID: thread.ID, From: "codex", Anchor: 4, Retry: "two", Text: "Use a flag"}
-		second, err := cli.PrepareThreadReply(ctx, testStore, other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		firstResult := make(chan error, 1)
-		go func() { firstResult <- first.Apply(ctx, testStore) }()
-		secondErr := second.Apply(ctx, testStore)
-		firstErr := <-firstResult
-		if (firstErr == nil) == (secondErr == nil) {
-			t.Fatal("expected one successful writer", firstErr, secondErr)
-		}
-		if firstErr != nil {
-			other = first.ThreadReplyOptions
-		}
-		review, err := cli.PrepareThreadReply(ctx, testStore, other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = review.Apply(ctx, testStore); err != nil {
-			t.Fatal(err)
-		}
-		got, err := db.Thread(ctx, thread.Project, thread.ID)
+		synctest.Test(t, func(t *testing.T) {
+			// Use the inner context so SQLite lock retries can advance the fake clock.
+			ctx := t.Context()
+			first := prepareReply(t, cli.ThreadReplyOptions{
+				ID: thread.ID, From: "claude", Anchor: 4, Retry: "one", Text: "Stage it",
+			})
+			other := cli.ThreadReplyOptions{ID: thread.ID, From: "codex", Anchor: 4, Retry: "two", Text: "Use a flag"}
+			second := prepareReply(t, other)
+			firstResult := make(chan error, 1)
+			go func() { firstResult <- first.Apply(ctx, testStore) }()
+			secondErr := second.Apply(ctx, testStore)
+			firstErr := <-firstResult
+			if (firstErr == nil) == (secondErr == nil) {
+				t.Fatal("expected one successful writer", firstErr, secondErr)
+			}
+			conflict := secondErr
+			if firstErr != nil {
+				other = first.ThreadReplyOptions
+				conflict = firstErr
+			}
+			if !strings.Contains(conflict.Error(), "review") {
+				t.Fatal("expected a stale discussion review", conflict)
+			}
+			review := prepareReply(t, other)
+			if err := review.Apply(ctx, testStore); err != nil {
+				t.Fatal(err)
+			}
+		})
+		got, err := db.Thread(t.Context(), thread.Project, thread.ID)
 		if err != nil || len(got.Turns) != 6 || got.Turns[4].ParentID != got.Turns[5].ParentID {
 			t.Fatal("lost sibling", err)
 		}

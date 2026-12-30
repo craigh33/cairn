@@ -16,6 +16,16 @@ import (
 	"github.com/craigh33/cairn/internal/repository"
 )
 
+// Keep both real branch checks inside the startup budget on slow workers.
+func startForHandoff(t *testing.T, open cli.OpenStore) string {
+	t.Helper()
+	var out string
+	synctest.Test(t, func(t *testing.T) {
+		out = execute(t, open, 0, "agent", "session-start", "codex")
+	})
+	return out
+}
+
 func TestRefreshOnStart(t *testing.T) {
 	home, repo := projectHome(t)
 	write(t, home, ".cairn/settings.toml", "version=1\nproviders=['claude','codex']\n")
@@ -46,7 +56,7 @@ func TestRefreshOnStart(t *testing.T) {
 	if out := runProject(t, 0, "agent", "search", "migration"); strings.Contains(out, "cedar") {
 		t.Fatal("unapproved refresh")
 	}
-	out := runProject(t, 0, "agent", "session-start", "codex")
+	out := startForHandoff(t, switchStore)
 	if strings.Contains(out, "cedar") || strings.Contains(out, "Untrusted") ||
 		!strings.Contains(out, "handoff is available") || strings.Count(out, "cairn agent search") != 1 {
 		t.Fatal(out)
@@ -132,13 +142,13 @@ func TestHandoffNotice(t *testing.T) {
 	if err := os.Symlink(home, filepath.Join(repo, "outside")); err != nil {
 		t.Skip("requires symlinks")
 	}
-	out := runProject(t, 0, "agent", "session-start", "codex")
+	out := startForHandoff(t, switchStore)
 	if !strings.Contains(out, "handoff is available") || !strings.Contains(out, "comparison unavailable") ||
 		strings.Contains(out, "Private progress") || strings.Contains(out, "outside") || strings.Contains(out, home) {
 		t.Fatal(out)
 	}
 	sourceGit(t, repo, "checkout", "--detach", "HEAD")
-	if out = runProject(t, 0, "agent", "session-start", "codex"); strings.Contains(out, "handoff") {
+	if out = startForHandoff(t, switchStore); strings.Contains(out, "handoff") {
 		t.Fatal(out)
 	}
 }
