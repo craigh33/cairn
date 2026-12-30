@@ -40,6 +40,7 @@ type Publication struct {
 	Dir     string
 	ID      string
 	Name    string
+	Licence string // Reviewed README terms, never written to the catalogue.
 	Entries []models.Artifact
 	Remove  []string
 	Repair  bool
@@ -152,7 +153,11 @@ func (d *Draft) prepare(ctx context.Context, anchor, identity string) error {
 	if err = d.stageIndex(list, oldIndex, exists); err != nil {
 		return err
 	}
-	meta, err := json.Marshal([]any{p.Dir, anchor, identity, p.ID, p.Name, p.Remove, p.Repair, p.Entries})
+	fields := []any{p.Dir, anchor, identity, p.ID, p.Name, p.Remove, p.Repair, p.Entries}
+	if p.Licence != "" {
+		fields = append(fields, p.Licence)
+	}
+	meta, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}
