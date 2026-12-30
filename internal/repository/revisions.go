@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/craigh33/cairn/internal/database"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -124,9 +125,8 @@ func (r *ModuleRecord) recordMemory(ctx context.Context, tx *sql.Tx, old, note m
 // Revisions lists retained versions in the current note's scope and origin.
 // An empty stream identifies an owned note. Older stores are inspected read-only.
 func (s *Notes) Revisions(ctx context.Context, stream string, current models.Memory) ([]Revision, error) {
-	var ready bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM cairn_schema WHERE version=9)").
-		Scan(&ready); err != nil {
+	ready, err := database.Supports(ctx, s.DB, database.Revisions)
+	if err != nil {
 		return nil, failure(ctx)
 	}
 	version := current.Revision

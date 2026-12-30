@@ -11,14 +11,23 @@ import (
 	"github.com/craigh33/cairn/db/migrations"
 )
 
-// Open initialises a single-connection local store and applies pending migrations.
-func Open(ctx context.Context, driver, dsn string) (*sql.DB, error) {
+// Connect prepares the single connection shared by read-only previews and writable stores.
+func Connect(driver, dsn string) (*sql.DB, error) {
 	db, err := sql.Open(driver, dsn)
 	if err != nil {
 		return nil, errors.New("invalid database configuration")
 	}
 	db.SetMaxOpenConns(1)
-	if err := migrate(ctx, db, driver); err != nil {
+	return db, nil
+}
+
+// Open initialises a local store and applies pending migrations.
+func Open(ctx context.Context, driver, dsn string) (*sql.DB, error) {
+	db, err := Connect(driver, dsn)
+	if err != nil {
+		return nil, err
+	}
+	if err = migrate(ctx, db, driver); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -63,7 +72,6 @@ func migrate(ctx context.Context, db *sql.DB, driver string) error {
 			return errors.New("migration version conflict")
 		}
 	}
-	const identityVersion = 8
 	if current < identityVersion {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO cairn_identity (id) VALUES ($1)", uuid.NewString()); err != nil {
 			return errors.New("cannot assign private store identity")

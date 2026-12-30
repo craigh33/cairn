@@ -7,6 +7,7 @@ import (
 	"errors"
 	"reflect"
 
+	"github.com/craigh33/cairn/internal/database"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -17,9 +18,8 @@ func (s *Notes) Preferences(ctx context.Context, binding string) (service.Prefer
 	if s.empty {
 		return p, ctx.Err()
 	}
-	var ready bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM cairn_schema WHERE version=6)").
-		Scan(&ready); err != nil {
+	ready, err := database.Supports(ctx, s.DB, database.Preferences)
+	if err != nil {
 		return p, failure(ctx)
 	}
 	if !ready {

@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 
+	"github.com/craigh33/cairn/internal/database"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -26,12 +27,11 @@ func (s *Notes) Retirements(ctx context.Context) (map[string]Retirement, error) 
 	if s.empty {
 		return result, ctx.Err()
 	}
-	var current int
-	if err := s.DB.QueryRowContext(ctx, "SELECT MAX(version) FROM cairn_schema").Scan(&current); err != nil {
+	ready, err := database.Supports(ctx, s.DB, database.Retirements)
+	if err != nil {
 		return nil, failure(ctx)
 	}
-	const retirementVersion = 10
-	if current < retirementVersion {
+	if !ready {
 		return result, nil
 	}
 	rows, err := s.DB.QueryContext(ctx, "SELECT id,marker,pending,managed_path,managed_hash FROM cairn_retirements")

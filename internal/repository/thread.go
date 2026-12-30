@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/craigh33/cairn/internal/database"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -27,9 +28,8 @@ func (s *Notes) threadsReady(ctx context.Context) (bool, error) {
 	if s.empty {
 		return false, ctx.Err()
 	}
-	var ready bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM cairn_schema WHERE version=11)").
-		Scan(&ready); err != nil {
+	ready, err := database.Supports(ctx, s.DB, database.Threads)
+	if err != nil {
 		return false, readFailure(ctx, err)
 	}
 	return ready, nil

@@ -57,4 +57,5 @@ func TestConcurrentPostgresMigration(t *testing.T) {
 	}
 	workers.Wait()
 	checkThreadUpgrade(t, "pgx", ref)
+	checkSupports(t, "pgx", ref)
 }
