@@ -83,6 +83,15 @@ func TestVaultOfflineDuringReview(t *testing.T) {
 	if err := os.Rename(filepath.Join(home, "Hill"), filepath.Join(home, "offline")); err != nil {
 		t.Fatal(err)
 	}
+	s.complete(s.press('r'))
+	s.show("Failed · Obsidian unavailable")
+	s.press(tea.KeyEnter)
+	s.show("Sync issues")
+	s.show("Check the vault location")
+	if strings.Contains(s.model.View().Content, "1 skipped") {
+		t.Fatal("unavailable vault counted twice")
+	}
+	s.press(tea.KeyEsc)
 	s.complete(s.press('x'))
 	s.show("Obsidian unavailable")
 	s.show("source unavailable")

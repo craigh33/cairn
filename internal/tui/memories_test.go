@@ -357,10 +357,21 @@ func TestWriteNoteSyncFailure(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Revision != 1 || list[0].Content != "One saved draft" {
 		t.Fatal("expected a single committed draft", len(list), err)
 	}
-	s.show("Memory saved")
-	s.show("Sync incomplete")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("Saved locally · Sync failed")
+	s.show("On Overview, press r")
+	s.show("F2 More")
+	s.show("1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Sync issues")
+	s.show("On Overview, press r")
+	s.press(tea.KeyEsc)
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
 	s.complete(s.press('r'))
+	if strings.Contains(s.model.View().Content, "issue · Enter to review") {
+		t.Fatal("successful sync left recovery pending")
+	}
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Private + .cairn")

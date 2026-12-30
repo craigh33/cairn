@@ -224,9 +224,9 @@ func (m *Model) groupPreviewKey(key string) tea.Cmd {
 		m.move(-1)
 	case keyDown, "j":
 		m.move(1)
-	case "pgup":
+	case keyPgUp:
 		m.move(-m.bodyHeight())
-	case "pgdown":
+	case keyPgDown:
 		m.move(m.bodyHeight())
 	}
 	plan := m.groupPreview

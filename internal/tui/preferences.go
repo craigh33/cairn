@@ -132,7 +132,7 @@ func (m *Model) setting() tea.Cmd {
 	label := f.Key
 	switch f.Key {
 	case config.ThemeKey:
-		label = "Theme   auto · ocean · heather · plain"
+		label = "Theme   auto · light · dark · ocean · heather · plain"
 	case config.DriverKey:
 		label = "Local driver   sqlite · postgres (requires a connection)"
 	case config.RootKey:

@@ -47,6 +47,9 @@ const (
 	keyEsc            = "esc"
 	keyDown           = "down"
 	keyUp             = "up"
+	keyEnd            = "end"
+	keyPgUp           = "pgup"
+	keyPgDown         = "pgdown"
 	keyQuit           = "ctrl+c"
 	defaultWidth      = 80
 	defaultHeight     = 24
@@ -108,7 +111,7 @@ type memoryList struct {
 type Model struct {
 	memoryList
 	discoveryState
-	artwork
+	appearance
 
 	selection    syncOptions
 	filters      map[string]service.DeliveryFilter
@@ -140,6 +143,8 @@ type Model struct {
 	handoffReminder             bool
 	binding                     cli.ProjectBinding
 	weather                     hillWeather
+	issues                      []syncIssue
+	statusReview                *statusReview
 	adoption                    cli.Adoption
 	overview                    []string
 	reviewHint                  string
@@ -236,52 +241,35 @@ func syncResult(ctx context.Context, report cli.SyncReport, menu cli.Overview, e
 }
 
 func syncView(ctx context.Context, report cli.SyncReport, menu cli.Overview, offline bool) result {
+	issues := refreshIssues(report)
+	message := refreshStatus(report, issues)
 	if offline {
-		return showOverview(ctx, "Database offline · g Manage access · r Retry", report, menu)
+		message = "Failed · Database offline"
+		issues = append(
+			issues,
+			syncIssue{
+				message,
+				"Check Storage in Settings, then press r on Overview. Press g to manage access while offline.",
+			},
+		)
 	}
-	next := showOverview(ctx, refreshStatus(report), report, menu)
+	next := showOverview(ctx, message, report, menu)
 	return result{modules: menu.Modules, moduleError: menu.ModuleError, apply: func(ui *Model) {
 		ui.pending = menu.Pending
 		next.apply(ui)
+		if !report.Coalesced {
+			ui.issues = issues
+		}
 	}}
 }
 
-func refreshStatus(report cli.SyncReport) string {
+func refreshStatus(report cli.SyncReport, issues []syncIssue) string {
 	if report.Coalesced {
-		return report.Summary()
+		return "Pending · " + report.Summary()
 	}
 	var parts []string
-	if report.GitUnavailable {
-		parts = append(parts, "Git sync unavailable · b Backup & automation")
-	} else if report.GitPending > 0 {
-		parts = append(parts, fmt.Sprintf("Git · %d need review · b Backup & automation", report.GitPending))
-	}
-	if report.HookReview > 0 {
-		parts = append(parts, fmt.Sprintf("Review startup hooks in Agents · %d missing or changed", report.HookReview))
-	}
-	if report.SkillCleanup {
-		parts = append(parts, "Module skills may still be active · manual cleanup needed")
-	}
-	if report.ModuleErrors+report.ModuleReview > 0 {
-		parts = append(
-			parts,
-			fmt.Sprintf("Modules · %d unavailable · %d need review", report.ModuleErrors, report.ModuleReview),
-		)
-	}
-	if report.VaultUnavailable {
-		parts = append(parts, "Obsidian unavailable")
-	}
-	if n := len(report.Conflicts) - report.VaultConflicts; n > 0 {
-		parts = append(parts, countLabel(n, "conflict"))
-	}
-	if n := report.VaultMissing + report.VaultPending; n > 0 {
-		parts = append(parts, "Obsidian · "+countLabel(n, "change"))
-	}
-	if len(report.Conflicts) > 0 || report.VaultMissing+report.VaultPending > 0 {
-		parts = append(parts, "x Review")
-	}
-	if report.Skipped > 0 {
-		parts = append(parts, fmt.Sprintf("%d skipped", report.Skipped))
+	if len(issues) > 0 {
+		parts = append(parts, issues[0].summary)
 	}
 	if report.New > 0 {
 		parts = append(parts, fmt.Sprintf("%d new", report.New))
@@ -295,7 +283,7 @@ func refreshStatus(report cli.SyncReport) string {
 	if len(parts) == 0 {
 		return "Ready · 0 new"
 	}
-	return "Sources · " + strings.Join(parts, " · ")
+	return strings.Join(parts, " · ")
 }
 
 type finished struct {
@@ -374,6 +362,9 @@ func showOverview(ctx context.Context, message string, report cli.SyncReport, me
 			ui.prefs.Config.Root != prefs.Config.Root {
 			ui.claudeSkipped = false
 		}
+		if ui.prefs.Config != prefs.Config {
+			ui.issues = nil
+		}
 		ui.prefs = prefs
 		ui.loadArtwork()
 		ui.project, ui.repo = scope, repo
@@ -441,7 +432,7 @@ func (m *Model) finish(done finished) tea.Cmd {
 	m.writing = false
 	m.status = ""
 	if done.err != nil {
-		m.status = done.err.Error()
+		m.status = "Failed · " + done.err.Error()
 		return nil
 	}
 	if done.apply != nil {
@@ -466,6 +457,8 @@ func (m *Model) finish(done finished) tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer m.checkPending(m.page, msg)
 	switch v := msg.(type) {
+	case tea.ColorProfileMsg, tea.BackgroundColorMsg:
+		return m, m.updateColours(v)
 	case tea.WindowSizeMsg:
 		m.resizeWindow(v.Width, v.Height)
 		return m, nil
@@ -474,31 +467,44 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case finished:
 		return m, m.finish(v)
 	case tea.KeyPressMsg:
-		key := v.String()
-		if m.cancel != nil {
-			return m, m.busyKey(key)
-		}
-		if key == keyQuit {
-			return m, tea.Quit
-		}
-		if m.tooSmall() {
-			return m, nil
-		}
-		if m.page != entry && m.page != edit {
-			return m, m.keys(key)
-		}
-		if key == keyEsc {
-			return m, m.escapeInput()
-		}
-		if m.page == entry && key == keyEnter {
-			return m, m.submit(m.field.Value())
-		}
-		if m.page == edit && key == keySave {
-			return m, m.submit(m.area.Value())
-		}
+		return m, m.pressKey(v)
 	}
+	return m, m.updateInput(msg)
+}
+
+func (m *Model) pressKey(v tea.KeyPressMsg) tea.Cmd {
+	key := v.String()
 	if m.cancel != nil {
-		return m, nil
+		return m.busyKey(key)
+	}
+	if key == keyQuit {
+		return tea.Quit
+	}
+	if m.tooSmall() {
+		return nil
+	}
+	if m.statusReview != nil || key == "f2" {
+		m.reviewStatusKey(key)
+		return nil
+	}
+	if m.page != entry && m.page != edit {
+		return m.keys(key)
+	}
+	if key == keyEsc {
+		return m.escapeInput()
+	}
+	if m.page == entry && key == keyEnter {
+		return m.submit(m.field.Value())
+	}
+	if m.page == edit && key == keySave {
+		return m.submit(m.area.Value())
+	}
+	return m.updateInput(v)
+}
+
+func (m *Model) updateInput(msg tea.Msg) tea.Cmd {
+	if m.cancel != nil || m.statusReview != nil {
+		return nil
 	}
 	var cmd tea.Cmd
 	switch m.page {
@@ -509,7 +515,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case edit:
 		m.area, cmd = m.area.Update(msg)
 	}
-	return m, cmd
+	return cmd
 }
 
 func (m *Model) busyKey(key string) tea.Cmd {
@@ -532,6 +538,7 @@ func (m *Model) busyKey(key string) tea.Cmd {
 }
 
 func (m *Model) resize() {
+	m.styleInputs()
 	m.field.SetWidth(max(1, m.width-10))
 	m.area.SetWidth(max(1, m.contentWidth()-2))
 	m.area.SetHeight(max(1, m.height-10))
@@ -596,12 +603,12 @@ func (m *Model) keys(key string) tea.Cmd {
 		m.move(1)
 	case keyUp, "k":
 		m.move(-1)
-	case "pgdown":
+	case keyPgDown:
 		m.move(max(1, m.rowsPerPage()-1))
-	case "pgup":
+	case keyPgUp:
 		m.move(-max(1, m.rowsPerPage()-1))
-	case "home", "end":
-		m.jump(key == "end")
+	case "home", keyEnd:
+		m.jump(key == keyEnd)
 	case keyRight:
 		if m.page == welcome || m.page == choose && m.source == firstRun {
 			return nil

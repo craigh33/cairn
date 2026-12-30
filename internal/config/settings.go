@@ -42,6 +42,10 @@ const (
 	SQLite = "sqlite"
 	// Auto follows terminal colour support.
 	Auto = "auto"
+	// Light selects colours for a light terminal background.
+	Light = "light"
+	// Dark selects colours for a dark terminal background.
+	Dark = "dark"
 	// Plain disables colours.
 	Plain = "plain"
 )
@@ -110,8 +114,8 @@ func (p Preferences) validate() error {
 	if p.Version != 1 {
 		return errors.New("settings.toml requires version = 1")
 	}
-	if !slices.Contains([]string{"", Auto, Plain, "ocean", "heather"}, p.Theme) {
-		return errors.New("choose auto, ocean, heather or plain")
+	if !slices.Contains([]string{"", Auto, Light, Dark, Plain, "ocean", "heather"}, p.Theme) {
+		return errors.New("choose auto, light, dark, ocean, heather or plain")
 	}
 	for i, v := range p.Providers {
 		if !slices.Contains(Providers(), v) || slices.Contains(p.Providers[:i], v) {

@@ -208,7 +208,7 @@ func (m *Model) reviewVault() tea.Cmd {
 			if len(names) == 0 {
 				return refreshed(ctx, "Connected for publishing only", report)
 			}
-			return refreshed(ctx, refreshStatus(report), report)
+			return refreshed(ctx, refreshStatus(report, refreshIssues(report)), report)
 		})
 	})
 }
