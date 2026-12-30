@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/craigh33/cairn/internal/filesystem"
 	mapper "github.com/craigh33/cairn/internal/mappers/claude"
 	"github.com/craigh33/cairn/pkg/models"
 )
@@ -65,6 +66,7 @@ func (p Provider) topics(ctx context.Context, project string, automatic bool) (t
 	if err != nil {
 		return topicScan{}, err
 	}
+	links = resolveIndexLinks(root, entries, links)
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return topicScan{}, err
@@ -88,6 +90,40 @@ func (p Provider) topics(ctx context.Context, project string, automatic bool) (t
 		scan.warnings = append(scan.warnings, "Missing topics referenced by MEMORY.md.")
 	}
 	return scan, nil
+}
+
+// Resolve spelling variants only when both names identify the same
+// regular file. Distinct case-sensitive topics keep their own link status.
+func resolveIndexLinks(root *os.Root, entries []fs.DirEntry, links map[string]bool) map[string]bool {
+	if len(links) == 0 {
+		return links
+	}
+	resolved := make(map[string]bool, len(links))
+	names := make(map[string][]string)
+	for _, entry := range entries {
+		if name := entry.Name(); strings.HasSuffix(name, ".md") {
+			key := filesystem.PortablePathKey(name)
+			names[key] = append(names[key], name)
+		}
+	}
+	for link := range links {
+		aliases := names[filesystem.PortablePathKey(link)]
+		resolved[link] = true
+		if len(aliases) == 0 || len(aliases) == 1 && aliases[0] == link || !models.ValidPath(link) {
+			continue
+		}
+		info, err := root.Lstat(link)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		delete(resolved, link)
+		for _, name := range aliases {
+			if actual, e := root.Lstat(name); e == nil && os.SameFile(info, actual) {
+				resolved[name] = true
+			}
+		}
+	}
+	return resolved
 }
 
 func (s *topicScan) index(root *os.Root, scope models.Scope, automatic bool) (map[string]bool, error) {

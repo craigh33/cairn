@@ -79,8 +79,10 @@ func (p *ExpiryPlan) review(ctx context.Context, prefs config.Settings, db *repo
 		return errors.New("run cairn sync before setting an expiry")
 	}
 	p.note, p.Revision, p.Project = n, n.Revision, n.Scope.Project
-	if p.Condition == (models.Expiry{}) && n.Expiry == nil {
-		return errors.New("this memory is already permanent")
+	if incoming, readErr := dotfiles.SelectedNote(filesystem.NewPlan(prefs.Config.Root), p.ID); readErr == nil {
+		if err = p.matchingExpiry(incoming); err != nil {
+			return err
+		}
 	}
 	if err = p.event(ctx, prefs); err != nil {
 		return err
@@ -113,12 +115,46 @@ func (p *ExpiryPlan) reviewRecipients(prefs config.Settings, a providerAccess) P
 	return access
 }
 
+// Match the portable generation only for the reviewed change to the same note.
+// Text conflicts still need their own review.
+func (p *ExpiryPlan) matchingExpiry(incoming models.Memory) error {
+	if incoming.Revision <= p.Revision || reflect.DeepEqual(incoming.Expiry, p.note.Expiry) {
+		return nil
+	}
+	local := p.note.Entry
+	local.Revision, local.Updated, local.Expiry = incoming.Revision, incoming.Updated, incoming.Expiry
+	if !reflect.DeepEqual(local, incoming.Entry) {
+		return nil
+	}
+	var event models.Expiry
+	if incoming.Expiry != nil {
+		event = *incoming.Expiry
+		event.Generation = ""
+	}
+	if event != p.Condition && !p.Condition.SameDeadline(incoming.Expiry) {
+		return nil
+	}
+	if incoming.Content != p.note.Content {
+		return errors.New(
+			"incoming text and expiry both changed, publish the expiry separately with the original text, then sync and review again",
+		)
+	}
+	p.incoming = &incoming
+	return nil
+}
+
 func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 	e := p.Condition
 	p.Status.Reason = "Permanent"
 	p.Elsewhere = "Other machines still require their own access approvals."
 	switch {
 	case e == (models.Expiry{}):
+		if p.note.Expiry == nil {
+			return errors.New("this memory is already permanent")
+		}
+		if p.incoming != nil {
+			p.Elsewhere = "Use the reviewed permanent revision. Other machines keep their own approvals."
+		}
 		return nil
 	case !e.Valid(p.Project) || service.Sensitive(models.File{Data: []byte(e.Release + " " + e.Branch + " " + e.Target)}):
 		return errors.New("choose one RFC3339 instant with zone, project release tag, or source and target branch")
@@ -128,20 +164,10 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 		if e.Due(time.Now()) {
 			p.Status = ExpiryStatus{Expired: true, Withheld: true, Reason: "Archive immediately"}
 		}
-		incoming, err := dotfiles.SelectedNote(filesystem.NewPlan(prefs.Config.Root), p.ID)
-		if err != nil || incoming.Expiry == nil || reflect.DeepEqual(incoming.Expiry, p.note.Expiry) {
-			return nil
-		}
-		requested, requestErr := time.Parse(time.RFC3339Nano, e.At)
-		published, publishErr := time.Parse(time.RFC3339Nano, incoming.Expiry.At)
-		local := p.note.Entry
-		local.Revision, local.Updated, local.Expiry = incoming.Revision, incoming.Updated, incoming.Expiry
-		if requestErr == nil && publishErr == nil && requested.Equal(published) &&
-			reflect.DeepEqual(local, incoming.Entry) {
-			p.incoming = &incoming
-			p.Elsewhere = "Use the reviewed portable deadline. Keep the local text."
+		if p.incoming != nil {
+			p.Elsewhere = "Use the reviewed portable deadline for the unchanged text."
 			prefs.Config.ReadOnly = true
-			p.Status = MemoryExpiries(ctx, prefs, []models.Memory{incoming})[p.ID]
+			p.Status = MemoryExpiries(ctx, prefs, []models.Memory{*p.incoming})[p.ID]
 		}
 		return nil
 	}
@@ -157,20 +183,35 @@ func (p *ExpiryPlan) event(ctx context.Context, prefs config.Settings) error {
 		return errors.New("check the associated Git checkout and both branch names")
 	}
 	p.Elsewhere = "The Git names travel with this note. Delivery on another machine waits for a reviewed checkout."
-	if p.note.Expiry == nil {
+	n := p.note
+	if p.incoming != nil {
+		n = *p.incoming
+		p.Elsewhere = "Use the reviewed portable revision and bind this checkout only."
+	} else if n.Expiry != nil {
+		e.Generation = n.Expiry.Generation
+		p.CheckoutOnly = e == *n.Expiry
+	}
+	if p.incoming == nil && !p.CheckoutOnly {
 		return nil
 	}
-	e.Generation = p.note.Expiry.Generation
-	p.CheckoutOnly = e == *p.note.Expiry
-	if !p.CheckoutOnly {
-		return nil
-	}
+	return p.reviewBinding(prefs, n)
+}
+
+func (p *ExpiryPlan) reviewBinding(prefs config.Settings, n models.Memory) error {
 	plan := filesystem.NewPlan(prefs.PrivateDir)
-	base := expiryPath(p.note)
-	if _, ended, readErr := plan.ReadLimit(base+".ended", setupFileLimit); readErr != nil || ended {
+	base := expiryPath(n)
+	_, ended, err := plan.ReadLimit(base+".ended", setupFileLimit)
+	if err != nil || ended && p.incoming == nil {
 		return errors.New("cannot rebind this expiry, choose a new condition or make the memory permanent")
 	}
-	p.Elsewhere = "Review this checkout only. The portable expiry and other machines stay unchanged."
+	if ended {
+		// A prior attempt can persist the event before the note transaction
+		// fails. Finish importing that generation without reopening delivery.
+		p.Status = ExpiryStatus{Expired: true, Withheld: true, Reason: "Expired · review in Archive"}
+	}
+	if p.CheckoutOnly {
+		p.Elsewhere = "Review this checkout only. The portable expiry and other machines stay unchanged."
+	}
 	p.previous, _, err = plan.ReadLimit(base+".json", setupFileLimit)
 	return err
 }

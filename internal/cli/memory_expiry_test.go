@@ -5,12 +5,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/craigh33/cairn/internal/cli"
+	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -325,6 +327,34 @@ func TestExpiryPlanExtension(t *testing.T) {
 	}
 }
 
+func TestExpiryPlanChangedDeadlineText(t *testing.T) {
+	home, _ := switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Temporary path"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	approvedSource(t, "memory", "expiry", id, "--at", "2099-01-01T00:00:00Z")
+	before := privateVersion(t, id)
+	t.Run("publisher", func(t *testing.T) {
+		t.Chdir(privateHome(t))
+		t.Setenv("CAIRN_ROOT", filepath.Join(home, ".cairn"))
+		runProject(t, 0, "sync", "--to", "local", "--apply")
+		approvedSource(t, "memory", "expiry", id, "--at", "2101-01-01T01:00:00+01:00")
+		runProject(t, 0, "memory", "update", "--revision", "3", id, "Changed path")
+	})
+	runRefresh(t)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := models.Expiry{At: "2101-01-01T00:00:00Z"}
+	_, err = cli.PrepareExpiry(t.Context(), prefs, switchStore, id, 0, deadline)
+	if err == nil || !strings.Contains(err.Error(), "publish the expiry separately") {
+		t.Fatal("expected recovery instructions for changed text", err)
+	}
+	if !reflect.DeepEqual(before, privateVersion(t, id)) || !pendingMemory(t).Blocked {
+		t.Fatal("the conflicting revision must stay blocked")
+	}
+}
+
 func TestExpiryPlanEarlierDeadline(t *testing.T) {
 	home, _ := switchHome(t)
 	runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")
@@ -348,5 +378,140 @@ func TestExpiryPlanEarlierDeadline(t *testing.T) {
 	if strings.Contains(runProject(t, 0, "agent", "search", "Temporary"), "Temporary path") ||
 		!strings.Contains(runProject(t, 0, "memory", "archive"), "Temporary path") {
 		t.Fatal("earlier portable expiry did not stop project recall")
+	}
+}
+
+func TestExpiryPlanShared(t *testing.T) {
+	path := os.Getenv("PATH")
+	checkout := func(t *testing.T, root string) string {
+		t.Helper()
+		home, repo := switchHome(t)
+		t.Setenv("CAIRN_ROOT", root)
+		t.Setenv("PATH", path)
+		write(t, repo, ".git/HEAD", "ref: refs/heads/main\n")
+		sourceGit(t, repo, "init", "--template=")
+		sourceGit(t, repo, "commit", "-q", "--allow-empty", "-m", "start")
+		sourceGit(t, repo, "checkout", "-b", "topic")
+		sourceGit(t, repo, "commit", "-q", "--allow-empty", "-m", "topic")
+		sourceGit(t, repo, "branch", "other")
+		runProject(t, 0, "switch", "codex", "--with-memory", "--apply", "--project", "garden")
+		return filepath.Join(home, ".cairn")
+	}
+	t.Run("changed text and generation", func(t *testing.T) {
+		root := checkout(t, "")
+		id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Temporary path"))[0]
+		runProject(t, 0, "sync", "--to", "codex", "--apply")
+		first := []string{"memory", "expiry", id, "--release", "v1"}
+		approvedSource(t, first...)
+		before := privateVersion(t, id)
+		t.Run("publisher", func(t *testing.T) {
+			checkout(t, root)
+			runProject(t, 0, "sync", "--to", "local", "--apply")
+			approvedSource(t, first...)
+			approvedSource(t, "memory", "expiry", id, "--release", "v2")
+			approvedSource(t, first...)
+			runProject(t, 0, "memory", "update", "--revision", "4", id, "Changed path")
+		})
+		runRefresh(t)
+		prefs, err := config.ReadSettings("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = cli.PrepareExpiry(t.Context(), prefs, switchStore, id, 0, models.Expiry{Release: "v1"})
+		if err == nil || !strings.Contains(err.Error(), "publish the expiry separately") {
+			t.Fatal("expected recovery instructions for the blocked revision", err)
+		}
+		if !reflect.DeepEqual(before, privateVersion(t, id)) || startWithStore(t, "codex", switchStore) != "{}" {
+			t.Fatal("changed or delivered a blocked revision")
+		}
+	})
+	for _, tc := range []struct {
+		name        string
+		first, next []string
+	}{
+		{"retry", []string{"--release", "v1"}, []string{"--release", "v2"}},
+		{"release", []string{"--release", "v1"}, []string{"--release", "v2"}},
+		{"branch", []string{"--branch", "topic", "--target", "main"}, []string{"--branch", "other", "--target", "main"}},
+		{"permanent", []string{"--at", "2098-01-01T00:00:00Z"}, []string{"--reactivate"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := checkout(t, "")
+			id := strings.Fields(runProject(t, 0, "memory", "add", "--project", "garden", "Temporary path"))[0]
+			runProject(t, 0, "sync", "--to", "codex", "--apply")
+			first := append([]string{"memory", "expiry", id}, tc.first...)
+			next := append([]string{"memory", "expiry", id}, tc.next...)
+			approvedSource(t, first...)
+			stale := reviewedSource(t, next...)
+			var incoming models.Memory
+			t.Run("publisher", func(t *testing.T) {
+				checkout(t, root)
+				runProject(t, 0, "sync", "--to", "local", "--apply")
+				if tc.name != "permanent" {
+					approvedSource(t, first...)
+				}
+				approvedSource(t, next...)
+				incoming = privateVersion(t, id)
+			})
+			runProject(t, 1, stale...)
+			runRefresh(t)
+			if startWithStore(t, "codex", switchStore) != "{}" {
+				t.Fatal("delivered before review")
+			}
+			if tc.name == "retry" {
+				retryExpiredRevision(t, next, incoming)
+				return
+			}
+			approvedSource(t, next...)
+			checkSharedExpiry(t, incoming)
+		})
+	}
+}
+
+func checkSharedExpiry(t *testing.T, incoming models.Memory) {
+	t.Helper()
+	for range 2 {
+		if r := runRefresh(t); len(r.Conflicts) != 0 {
+			t.Fatal("conflict after approval")
+		}
+		n := privateVersion(t, incoming.ID)
+		if !reflect.DeepEqual(n.Expiry, incoming.Expiry) || n.Revision != incoming.Revision ||
+			!n.Updated.Equal(incoming.Updated) ||
+			!strings.Contains(startWithStore(t, "codex", unavailable), n.Content) {
+			t.Fatal("approved revision not delivered")
+		}
+	}
+}
+
+func retryExpiredRevision(t *testing.T, args []string, incoming models.Memory) {
+	t.Helper()
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := switchStore(t.Context(), prefs.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.DB.Close()
+	sourceGit(t, prefs.Machine.Repository, "tag", "v2")
+	if _, err = db.DB.ExecContext(t.Context(), `CREATE TRIGGER stop_expiry BEFORE UPDATE ON cairn_notes
+ BEGIN SELECT RAISE(ABORT, 'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 1, reviewedSource(t, args...)...)
+	if _, err = db.DB.ExecContext(t.Context(), "DROP TRIGGER stop_expiry"); err != nil {
+		t.Fatal(err)
+	}
+	sourceGit(t, prefs.Machine.Repository, "tag", "-d", "v2")
+	if got := runProject(t, 0, args...); !strings.Contains(got, "Expired") {
+		t.Fatal("retry reactivated the generation", got)
+	}
+	approvedSource(t, args...)
+	runRefresh(t)
+	n := privateVersion(t, incoming.ID)
+	if !reflect.DeepEqual(n.Expiry, incoming.Expiry) || n.Revision != incoming.Revision ||
+		!cli.MemoryExpiries(t.Context(), prefs, []models.Memory{n})[n.ID].Expired ||
+		startWithStore(t, "codex", switchStore) != "{}" {
+		t.Fatal("retry lost the archived revision")
 	}
 }

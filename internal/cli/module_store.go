@@ -15,6 +15,7 @@ import (
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 const moduleManifest = "cairn.json"
@@ -289,6 +290,7 @@ func stageModuleGrant(plan *filesystem.Plan, path string, grant moduleGrant) err
 // ModuleInfo describes the writable library or a subscription without exposing paths or note content.
 type ModuleInfo struct {
 	Ref             string                 `json:"-"`
+	LocalSnapshot   bool                   `json:"local_snapshot,omitempty"`
 	CanRollback     bool                   `json:"-"`
 	PendingBase     map[string]models.Kind `json:"-"`
 	Writable        bool                   `json:"writable,omitempty"`
@@ -300,7 +302,9 @@ type ModuleInfo struct {
 	Removed         bool                   `json:"removed,omitempty"`
 	Status          string                 `json:"status"`
 	Memories        int                    `json:"memories"`
+	Archived        int                    `json:"-"`
 	Pending         []string               `json:"pending,omitempty"`
+	AwaitingRepair  []string               `json:"awaiting_repair,omitempty"`
 	Excluded        []string               `json:"excluded,omitempty"`
 	ReviewRevisions bool                   `json:"review_revisions,omitempty"`
 	Providers       []string               `json:"providers,omitempty"`
@@ -308,11 +312,23 @@ type ModuleInfo struct {
 	SkillCount      int                    `json:"skill_count,omitempty"`
 }
 
+// HasMemoryRevision reports whether a commit or local rollback supplies memories
+// whose revision policy can be reviewed.
+func (i ModuleInfo) HasMemoryRevision() bool {
+	return i.Memories > 0 && (i.Commit != "" || i.LocalSnapshot)
+}
+
+// A configured pin is inactive when the local snapshot cannot be reproduced at that commit.
+func (s *subscription) inactivePin(v service.ModuleVersion) string {
+	if s.trusted && isPin(s.Plugin.Ref) && (v.LocalSnapshot || !strings.EqualFold(v.Commit, s.Plugin.Ref)) {
+		return s.Plugin.Ref
+	}
+	return ""
+}
+
 func (s *subscription) info() ModuleInfo {
 	i := ModuleInfo{Key: s.key(), Status: "enabled", Providers: s.Choice.Providers, Skills: s.Choice.Skills}
-	if s.trusted && isPin(s.Plugin.Ref) && !strings.EqualFold(s.State.Current.Commit, s.Plugin.Ref) {
-		i.ConfiguredPin = s.Plugin.Ref
-	}
+	i.ConfiguredPin = s.inactivePin(s.State.Current)
 	switch {
 	case !s.Choice.Enabled:
 		i.Status = "disabled"
@@ -331,7 +347,10 @@ func (s *subscription) info() ModuleInfo {
 	i.ReviewRevisions = s.State.ReviewRevisions
 	i.Ref = s.Plugin.Ref
 	i.CanRollback = s.State.Previous != nil
-	i.Commit = s.State.Current.Commit
+	i.LocalSnapshot = s.State.Current.LocalSnapshot
+	if !i.LocalSnapshot {
+		i.Commit = s.State.Current.Commit
+	}
 	i.Removed = s.State.Removed
 	for id, excluded := range s.State.Excluded {
 		if excluded {
@@ -346,12 +365,16 @@ func (s *subscription) info() ModuleInfo {
 		switch v.Kind {
 		case models.Note:
 			i.Memories++
+			if _, pending := s.State.Pending[id]; !pending && s.State.Current.ReviewAfterRepair[id] {
+				i.AwaitingRepair = append(i.AwaitingRepair, id)
+			}
 		case models.Bundle:
 			i.SkillCount++
 		case models.Conditional, models.Guidance:
 			continue
 		}
 	}
+	slices.Sort(i.AwaitingRepair)
 	if len(s.State.Pending) > 0 {
 		i.PendingBase = make(map[string]models.Kind, len(s.State.Pending))
 		for id := range s.State.Pending {
@@ -361,6 +384,11 @@ func (s *subscription) info() ModuleInfo {
 		slices.Sort(i.Pending)
 	}
 	return i
+}
+
+// ActiveMemories counts memories outside the archive, excluding expired and held notes.
+func (i ModuleInfo) ActiveMemories() int {
+	return i.Memories - i.Archived
 }
 
 // Summary reports effective availability, separately from actual provider delivery.
@@ -383,7 +411,17 @@ func (i ModuleInfo) Summary() string {
 	if to == "" {
 		to = "private"
 	}
-	text := fmt.Sprintf("%s · %s · %d notes · %s · %d pending", i.Key, i.Status, i.Memories, to, len(i.Pending))
+	text := fmt.Sprintf(
+		"%s · %s · %d notes · %s · %d pending",
+		i.Key,
+		i.Status,
+		i.Memories,
+		to,
+		len(i.Pending)+len(i.AwaitingRepair),
+	)
+	if len(i.AwaitingRepair) > 0 {
+		text += " · Awaiting source repair " + strings.Join(i.AwaitingRepair, ", ")
+	}
 	if i.Removed {
 		text += " · Removed upstream"
 	}
@@ -393,7 +431,7 @@ func (i ModuleInfo) Summary() string {
 	if len(i.Excluded) > 0 {
 		text += fmt.Sprintf(" · %d excluded", len(i.Excluded))
 	}
-	if i.Commit != "" && i.Memories > 0 {
+	if i.HasMemoryRevision() {
 		if i.ReviewRevisions {
 			return text + " · Review each memory revision"
 		}
@@ -443,6 +481,12 @@ func moduleInventory(ctx context.Context, prefs config.Settings, db *repository.
 			return nil, listErr
 		}
 		local.Memories = len(notes)
+		prefs.Config.ReadOnly = true
+		for _, status := range MemoryExpiries(ctx, prefs, notes) {
+			if status.Withheld {
+				local.Archived++
+			}
+		}
 	}
 	result := []ModuleInfo{local}
 	for _, s := range lib.items {

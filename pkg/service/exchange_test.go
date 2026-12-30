@@ -36,3 +36,15 @@ func TestExchangeRestrictions(t *testing.T) {
 		}
 	}
 }
+
+func TestComparePull(t *testing.T) {
+	t.Parallel()
+	local := syncNote()
+	local.Revision, local.Updated = 1, time.Now().UTC()
+	local.Path = "personal/notes/Café.md"
+	incoming := local
+	incoming.ID, incoming.Path = "other", "personal/notes/cafe\u0301.md"
+	if _, err := service.ComparePull(incoming, []models.Memory{local}, service.Agreement{}, ""); err == nil {
+		t.Fatal("accepted an alias of another note")
+	}
+}

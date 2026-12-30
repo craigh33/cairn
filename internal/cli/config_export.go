@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
 )
@@ -25,6 +27,7 @@ type ExportChoice struct {
 	Selected, Explicit bool
 	selection          ExportOptions
 	kind               models.Kind
+	fingerprint        string
 }
 
 // ConfigChoices groups entries by scope and never includes note bodies.
@@ -128,10 +131,11 @@ func privateChoices(
 		choices = append(
 			choices,
 			ExportChoice{
-				Label:     fmt.Sprintf("%s · Private copy · %s · r%d", n.Scope.Prefix(), n.ID, n.Revision),
-				Explicit:  true,
-				EntryID:   n.ID,
-				selection: ExportOptions{Private: []string{n.ID}},
+				Label:       fmt.Sprintf("%s · Private copy · %s · r%d", n.Scope.Prefix(), n.ID, n.Revision),
+				Explicit:    true,
+				EntryID:     n.ID,
+				selection:   ExportOptions{Private: []string{n.ID}},
+				fingerprint: digestJSON(n),
 			},
 		)
 	}
@@ -144,16 +148,18 @@ func privateChoices(
 			continue
 		}
 		for id := range sub.State.Overrides {
-			if _, ok := sub.State.Memory(id); !ok {
+			n, ok := sub.State.Memory(id)
+			if !ok {
 				continue
 			}
 			key := sub.key() + "/" + id
 			choices = append(
 				choices,
 				ExportChoice{
-					Label:     "Detach correction · " + key,
-					Explicit:  true,
-					selection: ExportOptions{Corrections: []string{key}},
+					Label:       "Detach correction · " + key,
+					Explicit:    true,
+					selection:   ExportOptions{Corrections: []string{key}},
+					fingerprint: digestJSON(detachedMemory(key, n)),
 				},
 			)
 		}
@@ -163,12 +169,18 @@ func privateChoices(
 
 // SelectedConfig copies the picked IDs before starting the asynchronous review.
 func SelectedConfig(choices []ExportChoice) ExportOptions {
-	var out ExportOptions
+	out := ExportOptions{Reviewed: make(map[string]string)}
 	for _, choice := range choices {
 		if !choice.Selected {
 			continue
 		}
 		s := choice.selection
+		for _, id := range s.Private {
+			out.Reviewed[id] = choice.fingerprint
+		}
+		for _, key := range s.Corrections {
+			out.Reviewed[key] = choice.fingerprint
+		}
 		out.Settings = out.Settings || s.Settings
 		out.Pin = out.Pin || s.Pin
 		out.Share = out.Share || s.Share
@@ -224,6 +236,7 @@ func PrepareConfigExport(
 		}
 	}
 	selection.Private = slices.Clone(selection.Private)
+	selection.Reviewed = maps.Clone(selection.Reviewed)
 	selection.Corrections = slices.Clone(selection.Corrections)
 	p := ConfigExport{destination: target, choice: selection, open: open, storage: storage}
 	p.inventory, err = p.collect(ctx, prefs)
@@ -231,6 +244,19 @@ func PrepareConfigExport(
 		return ConfigExport{}, err
 	}
 	return p, nil
+}
+
+// ErrExportSelectionChanged requires a new selection before exporting a changed private copy.
+var ErrExportSelectionChanged = errors.New("private copy changed, select the export again")
+
+func (p ConfigExport) checkPrivate(key string, n models.Memory, err error) error {
+	if err != nil && !errors.Is(err, repository.ErrNoteNotFound) && !errors.Is(err, errCorrectionMissing) {
+		return err
+	}
+	if expected, ok := p.choice.Reviewed[key]; ok && (err != nil || expected != digestJSON(n)) {
+		return ErrExportSelectionChanged
+	}
+	return err
 }
 
 func (p ConfigExport) collect(ctx context.Context, prefs config.Settings) (backup.Inventory, error) {
@@ -263,15 +289,15 @@ func (p ConfigExport) collect(ctx context.Context, prefs config.Settings) (backu
 	}
 	for _, id := range p.choice.Private {
 		n, e := db.Get(ctx, id)
-		if e != nil {
-			return backup.Inventory{}, e
+		if err = p.checkPrivate(id, n, e); err != nil {
+			return backup.Inventory{}, err
 		}
 		extra = append(extra, n)
 	}
 	for _, key := range p.choice.Corrections {
 		n, e := ModuleCorrection(ctx, prefs, db, key)
-		if e != nil {
-			return backup.Inventory{}, e
+		if err = p.checkPrivate(key, n, e); err != nil {
+			return backup.Inventory{}, err
 		}
 		extra = append(extra, n)
 	}
@@ -288,7 +314,7 @@ func (l *moduleLibrary) acceptedPins(choice ExportOptions) (map[string]string, e
 			continue
 		}
 		current := s.State.Current
-		if !s.trusted || len(s.State.Pending) != 0 || !isPin(current.Commit) ||
+		if !s.trusted || len(s.State.Pending) != 0 || current.LocalSnapshot || !isPin(current.Commit) ||
 			isPin(s.Plugin.Ref) && !strings.EqualFold(s.Plugin.Ref, current.Commit) {
 			continue
 		}

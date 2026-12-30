@@ -44,6 +44,7 @@ type providerAccess struct {
 	SyncedAt           time.Time                         `json:"synced_at,omitzero"`
 	Records            map[string]ModuleMemory           `json:"records,omitempty"`
 	Filters            map[string]service.DeliveryFilter `json:"filters,omitempty"`
+	ModulesChecked     bool                              `json:"module_reviews_checked,omitempty"`
 	SeparateSkills     bool                              `json:"separate_skills,omitempty"`
 	Skills             map[string]bool                   `json:"command_skills,omitempty"`
 	CommandBundles     map[string]string                 `json:"command_bundles,omitempty"`
@@ -177,21 +178,22 @@ func hookInstalled(tool string) bool {
 
 // ProviderPlan publishes portable copies before activating machine-local startup hooks.
 type ProviderPlan struct {
-	initial    *config.Settings
-	providers  []string
-	prefs      config.Settings
-	hooks      *filesystem.Plan
-	withdrawal bool
-	dotfiles   bool
-	requested  []string
-	access     providerAccess
-	filters    map[string]service.DeliveryFilter
-	modules    []ModuleMemory
-	database   string
-	portable   PortableSync
-	expiries   map[string]ExpiryStatus
-	storage    string
-	prior      []byte
+	initial     *config.Settings
+	providers   []string
+	prefs       config.Settings
+	hooks       *filesystem.Plan
+	withdrawal  bool
+	offlineStop bool
+	dotfiles    bool
+	requested   []string
+	access      providerAccess
+	filters     map[string]service.DeliveryFilter
+	modules     []ModuleMemory
+	database    string
+	portable    PortableSync
+	expiries    map[string]ExpiryStatus
+	storage     string
+	prior       []byte
 }
 
 // InitialPreferences seeds a new provider list without reactivating past checkout approvals.
@@ -369,6 +371,7 @@ func (p *ProviderPlan) prepareHooks() error {
 // setRecords publishes only eligible records with an actual recipient. The
 // private copy and its approved fingerprints move together with the grant.
 func (a *providerAccess) setRecords(notes []models.Memory, modules []ModuleMemory) error {
+	a.ModulesChecked = true
 	a.Notes = make(map[string]string, len(notes)+len(modules))
 	a.Records = make(map[string]ModuleMemory, len(notes)+len(modules))
 	for _, n := range notes {
@@ -674,14 +677,24 @@ func reconcileAfterApproval(ctx context.Context, prefs config.Settings, open Ope
 }
 
 func (p *ProviderPlan) apply(ctx context.Context, open OpenStore) error {
-	if p.storage == "" {
-		return errors.New("library not initialized, refresh before applying")
-	}
 	lock, err := filesystem.Lock(ctx, p.prefs.PrivateDir, deliveryLock)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
+	if p.offlineStop {
+		access := p.access
+		access.Local, access.Providers = false, nil
+		access.restrict()
+		return access.save(p.prefs, p.prior)
+	}
+	return p.applyBound(ctx, open)
+}
+
+func (p *ProviderPlan) applyBound(ctx context.Context, open OpenStore) error {
+	if p.storage == "" {
+		return errors.New("library not initialized, refresh before applying")
+	}
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		return err
@@ -818,9 +831,82 @@ func publishMemories(ctx context.Context, prefs config.Settings, db *repository.
 	return access.publish(ctx, prefs, db, r, batch, prior)
 }
 
+// MemorySharing records the destinations and filters reviewed for a terminal save.
+type MemorySharing struct {
+	Enabled    bool
+	Recipients string
+	policy     string
+}
+
+func (a *providerAccess) sharing() MemorySharing {
+	// A background refresh can change receipts and notes without changing consent.
+	return MemorySharing{
+		Enabled:    a.Local || len(a.Providers) > 0,
+		Recipients: strings.Join(a.Providers, ", "),
+		policy: digestJSON(providerAccess{
+			Local: a.Local, Providers: a.Providers, Filters: a.Filters, Generation: a.Generation,
+			Storage: a.Storage, Store: a.Store, File: a.File, Skills: a.Skills, CommandBundles: a.CommandBundles,
+		}),
+	}
+}
+
+// ReviewMemorySharing checks the active library before displaying a save prompt.
+func ReviewMemorySharing(cfg config.Config) (MemorySharing, error) {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return MemorySharing{}, err
+	}
+	if prefs.Config != cfg {
+		return MemorySharing{}, errors.New("library changed, reopen Memories")
+	}
+	a, _, err := readAccess(prefs)
+	if err != nil {
+		return MemorySharing{}, err
+	}
+	return a.sharing(), nil
+}
+
+// Guard checks the review under the delivery reservation for this writer.
+func (s MemorySharing) Guard(db *repository.Notes, cfg config.Config) {
+	if s.policy == "" {
+		return
+	}
+	reserve := db.BeforeWrite
+	db.BeforeWrite = func(ctx context.Context, ids ...string) (repository.WriteGuard, error) {
+		if reserve == nil {
+			return repository.WriteGuard{}, ErrSharingChanged
+		}
+		guard, err := reserve(ctx, ids...)
+		if err != nil {
+			return repository.WriteGuard{}, err
+		}
+		current, err := ReviewMemorySharing(cfg)
+		if err != nil || current != s {
+			if guard.Release != nil {
+				guard.Release()
+			}
+			return repository.WriteGuard{}, ErrSharingChanged
+		}
+		return guard, nil
+	}
+}
+
+// ErrSharingChanged leaves the draft unsaved until the user reviews its destinations again.
+var ErrSharingChanged = errors.New("sharing changed, review the draft again")
+
 // SyncAfterSave updates portable copies immediately when the local user has opted in.
 // Pass saved memories to report an eligible copy withheld from the approved destinations.
 func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes, saved ...models.Memory) error {
+	return MemorySharing{}.SyncAfterSave(ctx, cfg, db, saved...)
+}
+
+// SyncAfterSave also checks the reviewed destinations before publishing the committed change.
+func (s MemorySharing) SyncAfterSave(
+	ctx context.Context,
+	cfg config.Config,
+	db *repository.Notes,
+	saved ...models.Memory,
+) error {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
 		// A separate inspection database does not publish to the active library.
@@ -839,6 +925,9 @@ func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes,
 	if err != nil || !access.Local && len(access.Providers) == 0 {
 		return err
 	}
+	if s.policy != "" && s != access.sharing() {
+		return ErrSharingChanged
+	}
 	batch, err := reviewedCopies(ctx, prefs, db)
 	if err != nil {
 		return err
@@ -846,12 +935,16 @@ func SyncAfterSave(ctx context.Context, cfg config.Config, db *repository.Notes,
 	if err = access.publish(ctx, prefs, db, &SyncReport{}, batch, prior); err != nil {
 		return err
 	}
+	return access.checkPublished(batch, saved)
+}
+
+func (a *providerAccess) checkPublished(batch PortableSync, saved []models.Memory) error {
 	for _, note := range saved {
 		if slices.ContainsFunc(batch.selected, func(s portableSelection) bool { return s.id == note.ID }) {
 			continue
 		}
-		if portableCandidate(note) && (access.Local || slices.ContainsFunc(access.Providers, func(tool string) bool {
-			return access.allows(tool, ModuleMemory{Note: note})
+		if portableCandidate(note) && (a.Local || slices.ContainsFunc(a.Providers, func(tool string) bool {
+			return a.allows(tool, ModuleMemory{Note: note})
 		})) {
 			cause := cmp.Or(batch.withheld[note.ID], errors.New("check for conflicting edits"))
 			return fmt.Errorf("review %s: %w", note.Path, cause)
@@ -899,9 +992,49 @@ func (a *providerAccess) publish(
 	return nil
 }
 
+func planDestinations(ctx context.Context, open OpenStore, tools []string, topics *bool) (ProviderPlan, error) {
+	prefs, err := config.ReadSettings("")
+	if len(tools) == 0 && topics == nil {
+		if _, rootErr := filesystem.DirectoryID(prefs.Config.Root); err != nil || rootErr != nil {
+			return planOfflineStop(ctx, prefs, open, err)
+		}
+	}
+	if err != nil {
+		return ProviderPlan{}, err
+	}
+	return PrepareConnections(ctx, prefs, open, tools, topics)
+}
+
+// Only an existing machine approval can be withdrawn without the checkout.
+func planOfflineStop(
+	ctx context.Context,
+	prefs config.Settings,
+	open OpenStore,
+	settingsErr error,
+) (ProviderPlan, error) {
+	local, err := config.LocalProfile()
+	if err != nil {
+		return ProviderPlan{}, err
+	}
+	if err = checkPrivateState(local.PrivateDir); err != nil {
+		return ProviderPlan{}, err
+	}
+	access, raw, err := savedAccess(local)
+	if err != nil {
+		return ProviderPlan{}, err
+	}
+	if raw != nil {
+		return ProviderPlan{prefs: local, access: access, prior: raw, withdrawal: true, offlineStop: true}, nil
+	}
+	if settingsErr != nil {
+		return ProviderPlan{}, settingsErr
+	}
+	// A first run still needs to record the initial portable preferences.
+	return PrepareConnections(ctx, prefs, open, nil, nil)
+}
+
 func syncDestinations(
 	cmd *cobra.Command,
-	prefs config.Settings,
 	open OpenStore,
 	to string,
 	topics, apply, jsonOut bool,
@@ -918,7 +1051,7 @@ func syncDestinations(
 		source = &topics
 	}
 	ctx, out := cmd.Context(), cmd.OutOrStdout()
-	p, err := PrepareConnections(ctx, prefs, open, tools, source)
+	p, err := planDestinations(ctx, open, tools, source)
 	if err != nil {
 		return err
 	}
