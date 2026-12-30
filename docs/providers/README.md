@@ -46,6 +46,8 @@ To stop automatic copies and delivery, press **g**, **x**, **Enter**, **y** on O
 
 For checkout-only access, leave automatic sync off. [Switch agent](../guides/projects.md#switch-agents) can install a skill to look up eligible notes on demand. The receiving agent can use the same project library regardless of which provider supplied the note. Review [who can run the commands](../guides/projects.md#project-memory-access) before granting access.
 
+The [local MCP evaluation](local-mcp.md) compares the skill with a test-only way to search and propose decisions. Cairn ships no MCP server.
+
 To make one decision apply as a rule, [share a memory](../guides/configuration.md#share-a-memory) and approve the destination and diff. Cairn can write project guidance for all five providers and personal guidance for all except Cursor. Sharing writes an active copy. The original remains a memory.
 
 [Obsidian](obsidian.md) is an optional source and destination for inactive notes. Review imports, agent search and individual publications separately.
