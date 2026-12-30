@@ -122,7 +122,13 @@ func reviewGitSync(
 }
 
 func manageGitSync(cmd *cobra.Command, open OpenStore, jsonOut bool) error {
-	prefs, err := config.ReadSettings("")
+	var prefs config.Settings
+	var err error
+	if cmd.Name() == gitRun {
+		prefs, err = config.ReadSettings("")
+	} else {
+		prefs, err = config.LocalProfile()
+	}
 	if err != nil {
 		return err
 	}

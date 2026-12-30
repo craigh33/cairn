@@ -3,6 +3,7 @@ package tui_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -113,7 +114,29 @@ func TestProviderCountsUnavailable(t *testing.T) {
 }
 
 func TestProviderNotesKeepScopeAfterChanges(t *testing.T) {
+	catalogue, err := filepath.Abs("../repository/modules/testdata/catalogue")
+	if err != nil {
+		t.Fatal(err)
+	}
 	s, home := fresh(t)
+	if err = os.CopyFS(filepath.Join(home, "team"), os.DirFS(catalogue)); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.model.Init())
+	s.press(tea.KeyDown)
+	s.press(tea.KeyEnter)
+	s.model.Update(tea.PasteMsg{Content: "~/team"})
+	s.complete(s.press(tea.KeyEnter))
+	s.press(' ')
+	s.press(tea.KeyPgDown)
+	s.press(tea.KeyUp)
+	s.complete(s.press(tea.KeyEnter))
+	s.complete(s.press('y'))
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Module team/onboarding")
+	s.press(tea.KeyEsc)
+
 	fixture(t, home, "one.md", "Personal example")
 	fixture(t, home, ".claude/projects/elsewhere/memory/a.md", "Different scope")
 	s.startDiscovery()
@@ -124,10 +147,13 @@ func TestProviderNotesKeepScopeAfterChanges(t *testing.T) {
 	checkScope := func() {
 		t.Helper()
 		s.show("Memories · claude")
-		if strings.Contains(s.model.View().Content, "Different scope") {
-			t.Fatal("saving changes expanded the provider filter")
+		for _, other := range []string{"Different scope", "Module team/onboarding"} {
+			if strings.Contains(s.model.View().Content, other) {
+				t.Errorf("provider filter included %q", other)
+			}
 		}
 	}
+	checkScope()
 	s.press('a')
 	s.show("Open Local → Memories")
 	s.press('e')

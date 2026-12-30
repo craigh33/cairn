@@ -14,6 +14,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
+	mapper "github.com/craigh33/cairn/internal/mappers/claude"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/dotfiles"
 	"github.com/craigh33/cairn/pkg/models"
@@ -113,7 +114,7 @@ type refresh struct {
 	db        *repository.Notes
 	incoming  []models.Memory
 	byID      map[string]models.Memory
-	paths     map[string]string
+	paths     filesystem.PortablePaths
 }
 
 // SyncMemories prepares a fresh library and refreshes all supported sources.
@@ -277,10 +278,10 @@ func newRefresh(db *repository.Notes, current []models.Memory, w Workspace) refr
 	r := refresh{db: db, workspace: w}
 
 	r.byID = make(map[string]models.Memory, len(current))
-	r.paths = make(map[string]string, len(current))
+	r.paths = make(filesystem.PortablePaths, len(current))
 	for _, n := range current {
 		r.byID[n.ID] = n
-		r.paths[n.Path] = n.ID
+		r.paths.Reserve(n.Entry)
 	}
 	return r
 }
@@ -298,7 +299,7 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 			return err
 		}
 	}
-	if err = r.applyRetirements(ctx, manifest.Retired); err != nil {
+	if err = r.prepareManifest(ctx, manifest); err != nil {
 		return err
 	}
 	for _, entry := range manifest.Entries {
@@ -323,6 +324,25 @@ func (r *refresh) portable(ctx context.Context, prefs config.Settings) error {
 		return ctx.Err()
 	}
 	return reconcileRetirements(ctx, prefs, r.db, manifest, r.comparisons.retired, false)
+}
+
+func (r *refresh) prepareManifest(ctx context.Context, manifest models.Manifest) error {
+	before := len(r.byID)
+	if err := r.applyRetirements(ctx, manifest.Retired); err != nil {
+		return err
+	}
+	if len(r.byID) != before {
+		// Removing one alias can leave a single unambiguous owner.
+		clear(r.paths)
+		for _, n := range r.byID {
+			r.paths.Reserve(n.Entry)
+		}
+	}
+	// Reserve the whole manifest before importing either side of an alias.
+	for _, entry := range manifest.Entries {
+		r.paths.Reserve(entry)
+	}
+	return nil
 }
 
 func (r *refresh) initialise(plan *filesystem.Plan, prefs config.Settings) error {
@@ -353,6 +373,13 @@ func (r *refresh) claude(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	defaults := defaultClaudeRoots(prior)
+	sources := func(dir string) map[string]bool {
+		if strings.HasPrefix(topicProject(configDir, dir), customClaudeProject) {
+			return prior
+		}
+		return defaults[filesystem.PortablePathKey(dir)]
+	}
 	if r.workspace.Project != "" {
 		w := r.workspace
 		w.Tool = claudeTool
@@ -364,7 +391,7 @@ func (r *refresh) claude(ctx context.Context) error {
 		if dir == "" {
 			return ctx.Err()
 		}
-		return r.topics(ctx, configDir, dir, prior)
+		return r.topics(ctx, configDir, dir, sources(dir))
 	}
 	roots, skipped, err := claude.New("").WithConfigDir(configDir).MemoryRoots(ctx, home)
 	r.Skipped += skipped
@@ -380,7 +407,7 @@ func (r *refresh) claude(ctx context.Context) error {
 			r.Skipped++
 			continue
 		}
-		if err = r.topics(ctx, configDir, dir, prior); err != nil {
+		if err = r.topics(ctx, configDir, dir, sources(dir)); err != nil {
 			return err
 		}
 	}
@@ -389,34 +416,88 @@ func (r *refresh) claude(ctx context.Context) error {
 
 const customClaudeProject = "claude-custom-"
 
+// Default project roots only need to check prior spellings of the same path.
+// Custom roots can point at another project's directory under a different path.
+func defaultClaudeRoots(prior map[string]bool) map[string]map[string]bool {
+	defaults := make(map[string]map[string]bool)
+	for root, live := range prior {
+		key := filesystem.PortablePathKey(root)
+		if defaults[key] == nil {
+			defaults[key] = make(map[string]bool)
+		}
+		defaults[key][root] = live
+	}
+	return defaults
+}
+
+// Use a prior spelling for identity only. Read the selected directory and
+// keep separate entries on filesystems that distinguish the two names.
+func claudeAlias(current string, prior map[string]bool) string {
+	if len(prior) == 0 {
+		return current
+	}
+	if _, exact := prior[current]; exact && len(prior) == 1 {
+		return current
+	}
+	info, err := os.Lstat(filepath.Clean(current))
+	if err != nil {
+		return ""
+	}
+	matches := make(map[bool][]string)
+	for name, live := range prior {
+		previous, statErr := os.Lstat(name)
+		if statErr == nil && os.SameFile(previous, info) {
+			matches[live] = append(matches[live], name)
+		}
+	}
+	// Older versions could import both aliases. Withhold them until one is retired.
+	switch {
+	case len(matches[true]) == 1:
+		return matches[true][0]
+	case len(matches[true]) > 1 || len(matches[false]) > 1:
+		return ""
+	case len(matches[false]) == 1:
+		return matches[false][0]
+	default:
+		return current
+	}
+}
+
+func (set *comparisonSet) topicName(dir string, item models.Artifact) string {
+	name := item.Files[0].Path
+	key := filesystem.PortablePathKey(item.Extensions["native.path"])
+	prior := map[string]bool{}
+	for topic, ids := range set.topics[key] {
+		if live, ok := ids[models.StableID(claudeTool, item.Scope, topic)]; ok {
+			path := filepath.Join(dir, filepath.Base(topic))
+			prior[path] = prior[path] || live
+		}
+	}
+	// Older local deletions dropped the filename. A matching ID still
+	// identifies an originally lower-case topic.
+	if id := models.StableID(claudeTool, item.Scope, key); id != item.ID && set.removedTopics[id].Revision > 0 {
+		path := filepath.Join(dir, filepath.Base(key))
+		if _, known := prior[path]; !known {
+			prior[path] = false
+		}
+	}
+	alias := claudeAlias(filepath.Join(dir, name), prior)
+	if alias == "" {
+		return ""
+	}
+	return filepath.Base(alias)
+}
+
 func (r *refresh) topics(ctx context.Context, configDir, dir string, prior map[string]bool) error {
-	source := dir
-	project := topicProject(configDir, dir)
-	if strings.HasPrefix(project, customClaudeProject) {
-		current, err := os.Lstat(filepath.Clean(dir))
-		if err != nil {
-			r.Skipped++
-			return ctx.Err()
-		}
-		// Reuse the original spelling for identity only. Always read the configured directory.
-		matches := make(map[bool][]string)
-		for root, live := range prior {
-			previous, statErr := os.Lstat(root)
-			if statErr == nil && os.SameFile(previous, current) {
-				matches[live] = append(matches[live], root)
-			}
-		}
-		// Older versions could import both aliases. Withhold them until one is retired.
-		switch {
-		case len(matches[true]) == 1:
-			source = matches[true][0]
-		case len(matches[true]) > 1 || len(matches[false]) > 1:
-			r.Skipped++
-			return ctx.Err()
-		case len(matches[false]) == 1:
-			source = matches[false][0]
-		}
-		project = topicProject(configDir, source)
+	source := claudeAlias(dir, prior)
+	if source == "" {
+		r.Skipped++
+		return ctx.Err()
+	}
+	project := topicProject(configDir, source)
+	// A case variant of the profile itself is still a default project.
+	if source != dir && !strings.HasPrefix(topicProject(configDir, dir), customClaudeProject) {
+		project = defaultTopicProject(filepath.Base(filepath.Dir(source)))
 	}
 	if r.workspace.Project != "" && project != r.workspace.Project {
 		r.Skipped++
@@ -428,13 +509,28 @@ func (r *refresh) topics(ctx context.Context, configDir, dir string, prior map[s
 		r.Skipped++
 		return ctx.Err()
 	}
+	return r.observeTopics(ctx, dir, source, items)
+}
+
+func (r *refresh) observeTopics(ctx context.Context, dir, source string, items []models.Artifact) error {
 	for _, item := range items {
 		if service.Sensitive(item.Files[0]) {
 			r.Skipped++
 			continue
 		}
+		name := r.comparisons.topicName(dir, item)
+		if name == "" {
+			r.Skipped++
+			continue
+		}
+		if name != item.Files[0].Path {
+			item = mapper.Topic(name, item.Scope, item.Files[0].Data, item.Extensions["claude.index"] == "linked")
+		}
+		if r.comparisons.seen[sourceKey{claudeTool, source, item.ID}] {
+			continue
+		}
 		note := models.Memory{Entry: item.Entry, Content: string(item.Files[0].Data)}
-		if err = r.observe(ctx, claudeTool, source, note); err != nil {
+		if err := r.observe(ctx, claudeTool, source, note); err != nil {
 			return err
 		}
 		r.ClaudeTopics++
@@ -449,6 +545,10 @@ func topicProject(configDir, dir string) string {
 	if filepath.Join(configDir, "projects", key, "memory") != dir {
 		return customClaudeProject + models.StableID(claudeTool, models.Scope{}, dir)[:8]
 	}
+	return defaultTopicProject(key)
+}
+
+func defaultTopicProject(key string) string {
 	label := key[strings.LastIndex(key, "-")+1:]
 	if !models.ValidName(label) || len(label) > 64 {
 		label = "project"
@@ -457,7 +557,7 @@ func topicProject(configDir, dir string) string {
 }
 
 func (r *refresh) acceptVault(ctx context.Context, root string, note models.Memory) error {
-	if id := r.paths[note.Path]; id != "" && id != note.ID {
+	if r.paths.Conflicts(note.Entry) {
 		r.Conflicts = append(r.Conflicts, note.ID)
 		return nil
 	}
@@ -480,7 +580,7 @@ func (r *refresh) acceptVault(ctx context.Context, root string, note models.Memo
 			return err
 		}
 		r.byID[note.ID] = change.Memory
-		r.paths[note.Path] = note.ID
+		r.paths.Reserve(note.Entry)
 		if change.Expected == 0 {
 			r.New++
 		} else {
@@ -498,15 +598,15 @@ func syncCommand(out, diagnostics io.Writer, open OpenStore) *cobra.Command {
 		Short: "Refresh portable notes and selected providers across all projects",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			prefs, err := config.ReadSettings("")
-			if err != nil {
-				return exitError(report(diagnostics, err))
-			}
 			if cmd.Flags().Changed("to") || apply || cmd.Flags().Changed("claude-topics") {
-				if err = syncDestinations(cmd, prefs, open, to, topics, apply, jsonOut); err != nil {
+				if err := syncDestinations(cmd, open, to, topics, apply, jsonOut); err != nil {
 					return exitError(report(diagnostics, err))
 				}
 				return nil
+			}
+			prefs, err := config.ReadSettings("")
+			if err != nil {
+				return exitError(report(diagnostics, err))
 			}
 			if prefs.Portable.Providers == nil && !ProviderSyncEnabled(prefs) {
 				_, err = fmt.Fprintln(

@@ -59,7 +59,7 @@ type NoteBatch struct {
 	manifest  models.Manifest
 	raw       []byte
 	ids       map[string]int
-	paths     map[string]bool
+	paths     filesystem.PortablePaths
 	unchanged map[string]string
 	changed   bool
 }
@@ -73,12 +73,12 @@ func NewNoteBatch(plan *filesystem.Plan) (*NoteBatch, error) {
 	b := &NoteBatch{
 		plan: plan, manifest: manifest, raw: raw,
 		ids:       make(map[string]int, len(manifest.Entries)),
-		paths:     make(map[string]bool, len(manifest.Entries)),
+		paths:     make(filesystem.PortablePaths, len(manifest.Entries)),
 		unchanged: make(map[string]string),
 	}
 	for i, e := range manifest.Entries {
 		b.ids[e.ID] = i
-		b.paths[e.Path] = true
+		b.paths.Reserve(e)
 	}
 	for _, marker := range manifest.Retired {
 		b.ids[marker.ID] = -1
@@ -109,7 +109,7 @@ func (b *NoteBatch) push(note models.Memory, baseline string) (bool, error) {
 	if !found && baseline != "" {
 		return false, errors.New("portable note was removed, review before recreating")
 	}
-	if !found && b.paths[note.Path] {
+	if b.paths.Conflicts(note.Entry) {
 		return false, errors.New("portable note path already in use")
 	}
 	if found {
@@ -137,7 +137,7 @@ func (b *NoteBatch) push(note models.Memory, baseline string) (bool, error) {
 		}
 	} else {
 		b.ids[note.ID] = len(b.manifest.Entries)
-		b.paths[note.Path] = true
+		b.paths.Reserve(note.Entry)
 		b.manifest.Entries = append(b.manifest.Entries, note.Entry)
 	}
 	b.changed = true

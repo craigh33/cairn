@@ -119,3 +119,53 @@ func TestNoteBatchConflicts(t *testing.T) {
 		t.Fatal("explicit push could not adopt a matching file", err)
 	}
 }
+
+func TestPush(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeBackup(t, root, "complete")
+	plan := filesystem.NewPlan(root)
+	a, err := dotfiles.SelectedNote(plan, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.ID, a.Path = "other", "personal/notes/A.md"
+	for _, content := range []string{a.Content, "different"} {
+		a.Content = content
+		if err := dotfiles.Push(plan, a, ""); err == nil || len(plan.Paths()) != 0 {
+			t.Fatal("staged a second owner for an existing note", err)
+		}
+	}
+}
+
+func TestNoteBatchAliases(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeBackup(t, root, "case")
+	plan := filesystem.NewPlan(root)
+	note, err := dotfiles.SelectedNote(plan, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := service.Fingerprint(note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note.Revision++
+	note.Content = "changed"
+	if err = dotfiles.Push(plan, note, base); err == nil || len(plan.Paths()) != 0 {
+		t.Fatal("updated a path with two owners", err)
+	}
+	batch, err := dotfiles.NewNoteBatch(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note.ID, note.Path = "new", "personal/notes/Café.md"
+	if changed, err := batch.Add(note, ""); err != nil || !changed {
+		t.Fatal("unrelated copy blocked", err)
+	}
+	note.ID, note.Path = "alias", "personal/notes/Cafe\u0301.md"
+	if changed, err := batch.Add(note, ""); err == nil || changed {
+		t.Fatal("reused staged Unicode path", err)
+	}
+}

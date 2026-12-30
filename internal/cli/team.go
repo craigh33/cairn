@@ -46,6 +46,7 @@ type TeamSuggestion struct {
 	root, stamp, marker string
 	prior               []byte
 	document            models.Artifact
+	selectors           []string
 	rule                service.PortablePreference
 }
 
@@ -208,7 +209,7 @@ func (w Workspace) readTeamDocument(ctx context.Context, root string, e models.E
 	switch {
 	case e.Source.Tool == claudeTool && path.Dir(name) == path.Join(e.Scope.Directory, ".claude/rules") &&
 		strings.HasSuffix(name, ".md") && models.ValidName(path.Base(name)):
-		if err = checkTeamRule(item); err != nil {
+		if s.selectors, err = teamRuleSelectors(item); err != nil {
 			return s, err
 		}
 	case e.Source.Tool == claudeTool && name == path.Join(e.Scope.Directory, "CLAUDE.md"), e.Source.Tool == codexTool:
@@ -224,27 +225,29 @@ func (w Workspace) readTeamDocument(ctx context.Context, root string, e models.E
 	return s, nil
 }
 
-func checkTeamRule(item models.Artifact) error {
+func teamRuleSelectors(item models.Artifact) ([]string, error) {
 	data := item.Files[0].Data
 	current, err := claude.Rule(item.Extensions["native.path"], item.Scope, data)
 	if err != nil || current.Kind != models.Conditional || current.Kind != item.Kind ||
 		current.Activation != item.Activation || !slices.Equal(current.Targets, item.Targets) {
-		return errors.New("paths, activation and targets must match the native Claude rule")
+		return nil, errors.New("paths, activation and targets must match the native Claude rule")
 	}
 	raw, err := agentskills.Frontmatter(data)
 	var fields map[string]any
 	var paths []string
 	if err != nil || yaml.Unmarshal(raw, &fields) != nil || len(fields) != 1 || fields["paths"] == nil ||
 		json.Unmarshal([]byte(item.Activation), &paths) != nil {
-		return errors.New("only paths are supported in Claude rule frontmatter")
+		return nil, errors.New("only paths are supported in Claude rule frontmatter")
 	}
 	for _, selector := range paths {
 		if !models.ValidPath(selector) || selector != strings.TrimSpace(selector) ||
 			strings.ContainsAny(selector, ":\\\n\r") {
-			return errors.New("choose unambiguous project-relative rule selectors")
+			return nil, errors.New("choose unambiguous project-relative rule selectors")
 		}
 	}
-	return nil
+	// Only the comparison uses set semantics. Install the original rule verbatim.
+	slices.Sort(paths)
+	return slices.Compact(paths), nil
 }
 
 // TeamRequest selects exact keys to offer, one incoming suggestion or a local file to withdraw.
@@ -294,7 +297,7 @@ func (r TeamRequest) selection(
 	s := selected[0]
 	for _, other := range all {
 		sameScope := s.Kind == other.Kind && s.document.Scope == other.document.Scope &&
-			s.document.Activation == other.document.Activation
+			slices.Equal(s.selectors, other.selectors)
 		if s.Key == other.Key || (!sameScope && other.document.ID != s.document.ID) {
 			continue
 		}
@@ -495,7 +498,16 @@ func (p TeamPlan) install(ctx context.Context, w Workspace, grant projectGrant, 
 		return p, err
 	}
 	p.details += "\nDestination · " + name + "\n" + udiff.Unified("Local · "+name, s.Key, string(old), s.wording())
-	if exists && (!known || !bytes.Equal(prior, digest(old))) {
+	if known && (!exists || !bytes.Equal(prior, digest(old))) {
+		p.Blocked, p.Code = true, ""
+		if exists {
+			p.details += "\nLocal override. Keep your edits or move the file aside."
+		}
+		p.details += "\nThis path has a previous team approval. With the file moved aside, review and approve " +
+			"cairn team remove FILE --to " + tool + " using the destination above as FILE. Then review the suggestion again."
+		return p, nil
+	}
+	if exists && !known {
 		p.Blocked, p.Code = true, ""
 		p.details += "\nLocal override. Keep your file or move it aside before accepting."
 		return p, nil

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -16,6 +18,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/internal/repository/sqlite"
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -95,6 +98,44 @@ func TestMemoryRows(t *testing.T) {
 	s.show("Keep tests isolated.")
 }
 
+func TestInspectNoteExpiry(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	db := importStore(t)
+	notes := service.NewMemories(db)
+	if _, err := notes.Add(t.Context(), models.Scope{Project: "garden"}, "Keep me"); err != nil {
+		t.Fatal(err)
+	}
+	note, err := notes.Add(t.Context(), models.Scope{}, "Expiring row")
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
+	note.Expiry = &models.Expiry{At: end.Format(time.RFC3339)}
+	note.Revision++
+	if err = db.Save(t.Context(), []service.Change{{Memory: note, Expected: 1}}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("› Expiring row")
+	s.show("Keep me")
+	synctest.Test(t, func(_ *testing.T) {
+		time.Sleep(time.Until(end))
+		s.complete(s.press(tea.KeyEnter))
+	})
+	s.show("Memory no longer in this list")
+	s.show("Expired · review in Archive")
+	s.show("Expiring row")
+	s.press(tea.KeyEnter)
+	s.show("Memories · All projects and personal")
+	s.show("Keep me")
+	if strings.Contains(s.model.View().Content, "Expiring row") {
+		t.Fatal("expired note still in the active list")
+	}
+}
+
 func TestMemoryCopy(t *testing.T) {
 	s, _ := fresh(t)
 	s.complete(s.model.Init())
@@ -126,30 +167,70 @@ func TestMemoryCopy(t *testing.T) {
 	s.show("No notes")
 }
 
-func TestMemoryDelivery(t *testing.T) {
+func memoryCommand(t *testing.T, home string, args ...string) {
+	t.Helper()
+	var diagnostics strings.Builder
+	cmd := cli.Command(
+		"test",
+		io.Discard,
+		&diagnostics,
+		func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+			if cfg.ReadOnly {
+				return sqlite.Preview(ctx, cfg.Database)
+			}
+			return sqlite.Open(ctx, cfg.Database)
+		},
+		nil,
+	)
+	cmd.SetArgs(args)
+	cmd.SetIn(strings.NewReader(fmt.Sprintf(`{"cwd":%q,"hook_event_name":"SessionStart"}`, home)))
+	if err := cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err, diagnostics.String())
+	}
+}
+
+func TestWriteNote(t *testing.T) {
 	s, home := fresh(t)
-	run := func(args ...string) {
-		t.Helper()
-		var diagnostics strings.Builder
-		cmd := cli.Command(
-			"test",
-			io.Discard,
-			&diagnostics,
-			func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
-				if cfg.ReadOnly {
-					return sqlite.Preview(ctx, cfg.Database)
-				}
-				return sqlite.Open(ctx, cfg.Database)
-			},
-			nil,
-		)
-		cmd.SetArgs(args)
-		cmd.SetIn(strings.NewReader(fmt.Sprintf(`{"cwd":%q,"hook_event_name":"SessionStart"}`, home)))
-		if err := cmd.ExecuteContext(t.Context()); err != nil {
-			t.Fatal(err, diagnostics.String())
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Check the draft"})
+	for _, tool := range []string{"codex", "claude"} {
+		s.press('\x13')
+		if tool == "codex" {
+			s.show("Save private memory?")
+		} else {
+			s.show("Save memory for sync?")
+			s.show("codex")
+		}
+		memoryCommand(t, home, "sync", "--to", tool, "--apply")
+		s.complete(s.press('y'))
+		s.show("Sharing changed")
+		s.show("Check the draft")
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := sqlite.Preview(t.Context(), cfg.Database)
+		if err != nil {
+			t.Fatal(err)
+		}
+		notes, err := db.ListAll(t.Context())
+		db.DB.Close()
+		if err != nil || len(notes) != 0 {
+			t.Fatal("saved without a fresh review", err)
 		}
 	}
-	run("sync", "--to", "claude,codex", "--apply")
+	s.press('\x13')
+	s.show("claude")
+	s.complete(s.press('y'))
+	s.show("Ready for claude")
+}
+
+func TestMemoryDelivery(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "sync", "--to", "claude,codex", "--apply")
 	s.complete(s.model.Init())
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
@@ -172,7 +253,7 @@ func TestMemoryDelivery(t *testing.T) {
 	}
 	s.complete(s.press(tea.KeyEnter))
 	s.show("1 available · 0 sent")
-	run("agent", "portable", "codex")
+	memoryCommand(t, home, "agent", "portable", "codex")
 	s.complete(s.press('r'))
 	s.show("1 available · 1 sent")
 	s.show("1 available · 0 sent")
@@ -314,4 +395,24 @@ func TestMemorySources(t *testing.T) {
 	s.complete(s.press('y'))
 	s.show("Private + .cairn")
 	s.show("Module team/onboarding")
+}
+
+func TestEditorTabs(t *testing.T) {
+	s, home := fresh(t)
+	const recipe = "build:\n\tgo build ./...\n"
+	fixture(t, home, ".claude/projects/garden/memory/build.md", recipe)
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("build:")
+	s.press('e')
+	s.show("Use cairn memory update to preserve formatting")
+	s.complete(s.press(tea.KeyEnter))
+	s.press(tea.KeyEnter)
+	s.press(tea.KeyEnter)
+	s.show("Use cairn memory update to preserve formatting")
+	notes, err := importStore(t).ListAll(t.Context())
+	if err != nil || len(notes) != 1 || notes[0].Content != recipe || notes[0].Revision != 1 {
+		t.Fatal("editing changed the original recipe", err)
+	}
 }

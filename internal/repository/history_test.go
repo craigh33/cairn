@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -54,7 +55,7 @@ func TestPortablePullScope(t *testing.T) {
 		t.Run(driver, func(t *testing.T) {
 			t.Parallel()
 			ctx, db, root := t.Context(), open(t, driver), t.TempDir()
-			scope := models.Scope{Project: uuid.NewString(), Directory: "src"}
+			scope := models.Scope{Project: "garden-" + uuid.NewString(), Directory: "src"}
 			n, err := service.NewMemories(db).Add(ctx, scope, "local")
 			if err != nil {
 				t.Fatal(err)
@@ -63,6 +64,11 @@ func TestPortablePullScope(t *testing.T) {
 			samePath.ID, samePath.Scope.Directory = uuid.NewString(), "docs"
 			if db.PullPortable(ctx, root, samePath, "") == nil {
 				t.Fatal("accepted another ID at the same portable path")
+			}
+			samePath.Scope.Project = strings.ToUpper(scope.Project)
+			samePath.Path = strings.Replace(n.Path, scope.Project, samePath.Scope.Project, 1)
+			if db.PullPortable(ctx, root, samePath, "") == nil {
+				t.Fatal("accepted an alias under a different project spelling")
 			}
 			sameID := n
 			sameID.Scope, sameID.Path = models.Scope{}, "personal/notes/alpha.md"
@@ -297,5 +303,42 @@ func checkRefreshHistories(t *testing.T, db *repository.Notes) {
 	}
 	if found[other].Base.ID != other || found[nested].Base.ID != nested {
 		t.Fatal("full refresh missed other scopes")
+	}
+}
+
+func TestDeleteHistory(t *testing.T) {
+	t.Parallel()
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), open(t, driver)
+			scope := models.Scope{Project: uuid.NewString()}
+			const name = "memory/Plan.md"
+			id := models.StableID("claude", scope, name)
+			topic := models.Memory{
+				Entry: models.Entry{
+					ID: id, Scope: scope, Kind: models.Note, Path: scope.Prefix() + "/notes/" + id + ".md",
+					Source:     models.Origin{Tool: "claude", Format: "auto-memory"},
+					Extensions: map[string]string{"native.path": name},
+				},
+				Content: "Original",
+			}
+			h := repository.History{Channel: "claude", Root: t.TempDir(), ID: id}
+			c, err := service.CompareMemory(topic, models.Memory{}, h.Agreement, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = db.CommitComparison(ctx, h, c); err != nil {
+				t.Fatal(err)
+			}
+			if err = db.Delete(ctx, id, 1); err != nil {
+				t.Fatal(err)
+			}
+			list, err := db.SourceHistories(ctx, "claude", id)
+			if err != nil || len(list) != 1 || list[0].Topic != name || list[0].Agreement.Deleted != 1 ||
+				list[0].Agreement.Base.Content != "" || list[0].Agreement.Accepted != c.Next.Accepted {
+				t.Fatal("expected only the topic spelling, revision and fingerprint", err)
+			}
+		})
 	}
 }
