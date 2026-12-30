@@ -98,6 +98,7 @@ func TestOpenExpiry(t *testing.T) {
 	s.show("› Make permanent")
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Reactivate permanently")
+	s.show("Explicit command recall · none")
 	s.complete(s.press('y'))
 	s.show("No archived memories")
 	s.press(tea.KeyEsc)

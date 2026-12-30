@@ -175,14 +175,19 @@ func (s *Notes) CommitComparison(ctx context.Context, h History, c service.Compa
 				return err
 			}
 		}
-		if h.Channel == PortableSource {
-			hash, e := service.Fingerprint(c.Incoming)
-			if e != nil {
-				return e
+		switch h.Channel {
+		case CommandSource:
+			// A remember request can create a new decision but never restore a deletion.
+			return checkDeletion(ctx, tx, h.ID, 0)
+		case PortableSource:
+			hash, err := service.Fingerprint(c.Incoming)
+			if err != nil {
+				return err
 			}
 			return writeBaseline(ctx, tx, h.Root, h.ID, hash)
+		default:
+			return nil
 		}
-		return nil
 	})
 }
 
@@ -242,6 +247,9 @@ func writeHistory(ctx context.Context, tx *sql.Tx, h History, c service.Comparis
 
 // PortableSource identifies the portable checkout independently of a provider.
 const PortableSource = "portable"
+
+// CommandSource records decisions saved with the optional agent command.
+const CommandSource = ReviewedFilePrefix + "command"
 
 // PortableDeletion retains the last private revision and the portable copies
 // acknowledged before or after deletion, without their text or location.

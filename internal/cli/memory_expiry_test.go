@@ -77,6 +77,40 @@ func TestExpiryPlan(t *testing.T) {
 	}
 }
 
+func TestExpiryPlanCommandRecall(t *testing.T) {
+	home, _ := switchHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Maple"))[0]
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	runProject(t, 0, "skill", "enable", "codex", "--apply")
+	past := runProject(t, 0, "memory", "expiry", id, "--at", "2020-01-01T00:00:00Z")
+	if strings.Contains(past, "codex") || !strings.Contains(past, "Archive immediately") {
+		t.Fatal(past)
+	}
+	future := runProject(t, 0, "memory", "expiry", id, "--at", "2100-01-01T00:00:00Z")
+	if !strings.Contains(future, "Startup delivery · codex") ||
+		!strings.Contains(future, "Explicit command recall · codex") {
+		t.Fatal(future)
+	}
+	approvedSource(t, "memory", "expiry", id, "--at", "2020-01-01T00:00:00Z")
+	write(t, home, ".codex/hooks.json", "{}")
+	reactivate := []string{"memory", "expiry", id, "--reactivate"}
+	if got := runProject(t, 0, reactivate...); !strings.Contains(got, "Explicit command recall · codex") {
+		t.Fatal(got)
+	}
+	var p struct {
+		Recipients []string `json:"eligible"`
+		Commands   []string `json:"command_recipients"`
+	}
+	raw := runProject(t, 0, append(reactivate, "--json")...)
+	if json.Unmarshal([]byte(raw), &p) != nil || len(p.Recipients) != 0 || strings.Join(p.Commands, ",") != "codex" {
+		t.Fatal(raw)
+	}
+	runProject(t, 0, "filters", "codex", "--pause", "--apply")
+	if got := runProject(t, 0, reactivate...); strings.Contains(got, "codex") {
+		t.Fatal(got)
+	}
+}
+
 func TestExpiryCommand(t *testing.T) {
 	switchHome(t)
 	id := strings.Fields(runProject(t, 0, "memory", "add", "Temporary guidance"))[0]

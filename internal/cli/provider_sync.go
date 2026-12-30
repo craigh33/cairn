@@ -68,20 +68,28 @@ func readAccess(prefs config.Settings) (providerAccess, []byte, error) {
 	if err != nil || data == nil {
 		return providerAccess{}, nil, err
 	}
-	key, err := syncStorage(prefs)
-	if err != nil || key != access.Storage {
-		return providerAccess{}, data, err
-	}
-	if access.File != "" && prefs.Config.Driver == config.SQLite {
-		file, _ := filesystem.FileID(prefs.Config.Database)
-		if file != access.File {
-			return providerAccess{}, data, nil
-		}
-	}
-	return access, data, nil
+	current, err := access.currentAccess(prefs)
+	return current, data, err
 }
 
-// Only a complete withdrawal can use saved settings without verifying the store.
+func (a *providerAccess) currentAccess(prefs config.Settings) (providerAccess, error) {
+	if a.Generation == "" {
+		return providerAccess{}, nil
+	}
+	key, err := syncStorage(prefs)
+	if err != nil || key != a.Storage {
+		return providerAccess{}, err
+	}
+	if a.File != "" && prefs.Config.Driver == config.SQLite {
+		file, _ := filesystem.FileID(prefs.Config.Database)
+		if file != a.File {
+			return providerAccess{}, nil
+		}
+	}
+	return *a, nil
+}
+
+// Unverified settings may only be inspected or revoked, never used to grant access.
 func savedAccess(prefs config.Settings) (providerAccess, []byte, error) {
 	data, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(providerFile)
 	if err != nil || !found {

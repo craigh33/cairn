@@ -255,7 +255,7 @@ func DisableCommandSkill(ctx context.Context, prefs config.Settings, provider st
 		return err
 	}
 	defer lock.Close()
-	a, prior, err := readAccess(prefs)
+	a, prior, err := savedAccess(prefs)
 	if err != nil {
 		return err
 	}
@@ -278,7 +278,7 @@ func PrepareCommandRemoval(prefs config.Settings, provider string) (CommandRemov
 	if err != nil {
 		return CommandRemoval{}, err
 	}
-	a, prior, err := readAccess(prefs)
+	a, prior, err := savedAccess(prefs)
 	if err != nil {
 		return CommandRemoval{}, err
 	}
@@ -305,6 +305,9 @@ func (r CommandRemoval) Summary() string {
 	)
 }
 
+// ErrCommandCleanup means the grant and receipt were revoked but files need manual review.
+var ErrCommandCleanup = errors.New("command access revoked")
+
 // Apply revokes access first and removes only the verified command files.
 func (r CommandRemoval) Apply(ctx context.Context) error {
 	p := r.command
@@ -322,7 +325,7 @@ func (r CommandRemoval) Apply(ctx context.Context) error {
 		return err
 	}
 	defer lock.Close()
-	a, prior, err := readAccess(fresh)
+	a, prior, err := savedAccess(fresh)
 	if err != nil || a.Generation == "" || !bytes.Equal(prior, p.prior) {
 		return errors.New("command access changed, review removal again")
 	}
@@ -332,7 +335,7 @@ func (r CommandRemoval) Apply(ctx context.Context) error {
 	if err = a.save(fresh, prior); err != nil {
 		return err
 	}
-	manual := errors.New("command access revoked, review ~/" + p.dir + " manually")
+	manual := fmt.Errorf("%w, review ~/%s manually", ErrCommandCleanup, p.dir)
 	if !r.owned || id == "" || id != p.bundleID() {
 		return manual
 	}
