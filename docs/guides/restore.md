@@ -34,6 +34,14 @@ cairn memory restore --database ./restored.sqlite ./demo-backup
 cairn memory list --database ./restored.sqlite --project demo
 ```
 
+The last three commands should report one saved note and show it in the restored database. Check that the ID and revision match the original `memory add` output.
+
+```text
+backed up · notes 1 · retirements 0
+restored
+005d13aa-98f6-4f0b-b7d8-8b3f2866eecb  r1  Seed the test database before integration tests.
+```
+
 Without `--project`, list, search and backup select personal notes. Use `cairn memory show ID` for the current revision. [Restore](../architecture/storage.md#transfer-and-recovery) validates the whole batch before writing. Restoring into a separate SQLite file leaves the active library’s agent approvals intact. A note backup contains no skills or settings.
 
 Each backup covers one exact scope. For notes restricted to `docs`, run `cairn memory backup --project demo --directory docs ./docs-backup` separately. Check the reported note and retirement counts. Restoring preserves the directory restriction.

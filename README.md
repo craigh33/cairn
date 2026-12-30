@@ -45,7 +45,11 @@ On Windows or without Homebrew, [verify and run the binary](docs/releases/README
 
 ### First launch
 
-Run `cairn` from any directory. On first launch, press **p** to keep imports private. [Save a decision](docs/guides/README.md#save-your-first-note) or [import a Markdown file](docs/guides/imports.md). Press **/** on Overview to find it again.
+Run `cairn` from any directory. On [first launch](docs/guides/README.md#open-the-terminal-app), press **p** to keep imports private. Open **Local** to [save a decision](docs/guides/README.md#save-your-first-note) or [import a Markdown file](docs/guides/imports.md).
+
+![Cairn Overview with Local selected, one memory and no agents connected.](docs/images/overview.png)
+
+*After you save your first note, **Local** and **All memories** both count it. Press **/** on Overview to find it again.*
 
 To [share with agents](docs/guides/delivery.md), press **g** on Overview. Review the recipients and filters first. Approval copies eligible notes to `.cairn` and allows selected agents to receive matching notes in new sessions.
 

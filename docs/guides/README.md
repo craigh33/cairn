@@ -21,10 +21,19 @@ brew install craigh33/cairn/cairn-rc
 
 ## Open the terminal app
 
-1. On a new machine, [restore your trusted library](restore.md#restore-on-another-machine) first. Run `cairn` from any directory. With a saved provider list, [refresh starts immediately](refresh.md#automatic-memory-sync).
-2. If prompted, check the suggested providers. **Space** toggles each one. Press **c** to limit the highlighted agent before connecting. Leave all unchecked for a standalone library. **Enter** previews the supported directions. With no agents selected, it starts a standalone library.
-3. Review [automatic sync to providers](delivery.md#sync-to-your-providers). Choose **Apply** to connect, **Private** (or press **p**) to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
-4. Leave the project blank for personal notes. **Settings → Project** sets a project for new memories and file imports. You can browse all projects from Overview.
+On a new machine, [restore your trusted library](restore.md#restore-on-another-machine) first. Run `cairn` from any directory. With a saved provider list, [refresh starts immediately](refresh.md#automatic-memory-sync).
+
+On first launch, Cairn may preselect agents it detects. Use **↑ ↓** and **Space** to change the selection.
+
+![Choose providers to sync with all five agents and Import Claude topics unchecked. The status reads “No providers · Library only”.](../images/first-launch.png)
+
+*For a new private library, clear every box and press **p**. With all boxes clear, **Enter** also works.*
+
+To [set up automatic sync](delivery.md#sync-to-your-providers), select the agents you want. You can limit the highlighted agent’s access with **c**. From the provider list, press **Enter** to preview what each agent can receive.
+
+Choose **Apply** to connect, **Private** (or press **p**) to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
+
+Leave the project blank for personal notes. **Settings → Project** sets a project for new memories and file imports. You can browse all projects from Overview.
 
 Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. **Esc** returns one step or cancels a preview. On confirmation screens, scroll with **↑ ↓**, choose with **← →** and press **Enter**. **Cancel** starts selected. **?** shows help and **q** quits.
 
@@ -36,9 +45,24 @@ Overview lists **Local** and each external module with its source. Opening a mod
 
 ## Save your first note
 
-1. On first launch, check which topics will be imported. To start empty, clear **Import Claude topics**. Press **p** to keep imports private. On an existing installation, [check sharing first](delivery.md#sync-to-your-providers).
-2. Open **Local → Memories → Add memory**. Enter “Water the cedar on Tuesdays.” Press **Ctrl+S**, check the recipients and choose **Apply**.
-3. Return to Overview with **Esc**, quit with **q** and open `cairn` again. Press **/** and search for `cedar`. Open the result to check its source and delivery status.
+Start with the [private setup](#open-the-terminal-app) above. On an existing installation, [check sharing first](delivery.md#sync-to-your-providers).
+
+1. Open **Local → Memories → Add memory**. Enter “Water the cedar on Tuesdays.”
+2. Press **Ctrl+S** and check who can receive the note. Choose **Apply** to save it or **Esc** to go back.
+3. Press **Esc** until you reach Overview, quit with **q** and open `cairn` again. Press **/**, type `cedar` and press **Enter**.
+
+![Search for cedar showing “Water the cedar on Tuesdays.” as a personal note at revision 1, with Source cairn and Private below it.](../images/memory-search.png)
+
+_**Personal** means the note has no project. In this example, **Private** means the note is in your database with no copy in `.cairn`._
+
+Press **Enter** to check the storage details. You can also find the same note from your shell.
+
+```console
+$ cairn memory search cedar
+ba6bcc0f-b698-4972-ad67-da84e23c473d  r1  Water the cedar on Tuesdays.
+```
+
+Your ID will differ. `r1` means revision 1. The command searches personal notes by default. To search the `garden` project, run `cairn memory search --project garden cedar`.
 
 You can now [import an existing decision](imports.md), [choose who receives it](delivery.md) or keep it private. To remove the example, open the note, press **Enter** for actions and choose **Remove on this machine**. [Retire the memory](memories.md#retire-a-memory) if you also need to withdraw a portable copy.
 
