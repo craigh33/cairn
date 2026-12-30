@@ -1,6 +1,6 @@
 # Claude Code
 
-[Switch a project](../usage.md#switch-from-claude-code-to-codex) between Claude Code and Codex with compatible skills and optional access to Cairn memories. See [what carries across](switching.md).
+[Switch a project](../guides/projects.md#switch-from-claude-code-to-codex) between Claude Code and Codex with compatible skills and optional access to Cairn memories. See [what carries across](switching.md).
 
 Reviewed the [memory and instruction guide](https://code.claude.com/docs/en/memory)
 and [skills guide](https://code.claude.com/docs/en/skills) on 12 December 2026
@@ -16,7 +16,7 @@ Review the command in `/hooks`. Interactive Claude Code waits for [workspace tru
 
 ## Optional project startup
 
-Use [Switch agent](../usage.md#wrap-up-and-resume) to preview the local grant and the `.claude/settings.local.json` SessionStart hook. For [project preferences](../usage.md#project-preferences), **c** also installs a UserPromptSubmit hook. Review each command in `/hooks`. The [client checks](switching.md#handing-work-to-the-next-session) describe what the agent receives and how to retrieve a handoff.
+Use [Switch agent](../guides/handoffs.md#wrap-up-and-resume) to preview the local grant and the `.claude/settings.local.json` SessionStart hook. For [project preferences](../guides/preferences.md#project-preferences), **c** also installs a UserPromptSubmit hook. Review each command in `/hooks`. The [client checks](switching.md#handing-work-to-the-next-session) describe what the agent receives and how to retrieve a handoff.
 
 ## Planned transfer support
 
@@ -64,19 +64,19 @@ load the rule unconditionally. Skip rendering ambiguous rules and explain why.
 
 If you set an expiry in Cairn and later edit only the Claude topic text, review the edit in **Settings → Memory conflicts**. Keeping either version or merging the text preserves the local expiry. Change the expiry separately in **Memory expiry**.
 
-To [suggest a project preference](../usage.md#project-preferences), choose a plain rule or an auto-memory topic with `type: feedback`, optional `name` and `description`, and a single short rule in the body. Cairn checks the whole note for sensitive content and leaves the header out of the suggestion. Longer notes remain searchable.
+To [suggest a project preference](../guides/preferences.md#project-preferences), choose a plain rule or an auto-memory topic with `type: feedback`, optional `name` and `description`, and a single short rule in the body. Cairn checks the whole note for sensitive content and leaves the header out of the suggestion. Longer notes remain searchable.
 
 On launch and during `cairn sync`, Cairn enumerates immediate `projects/<key>/memory` directories under the enabled Claude profile and a safe personal `autoMemoryDirectory`. It reads top-level Markdown topics up to 1 MiB each. An index with standalone prose is kept as a note. An index containing only headings and links is used for link metadata. Cairn never follows index links. Unreadable, linked, malformed or potentially sensitive inputs are skipped independently. Repository settings cannot redirect this scan. A custom location or a project with an encoded key gets a stable scope without guessing an absolute repository path.
 
 If the override points to an existing project memory directory, the project keeps its original scope. A change in capitalisation keeps the project and entry exclusions when both spellings identify the same project directory or topic file. This applies to default and custom directories. Cairn keeps the original topic filename in private comparison history after deletion or retirement so a change in capitalisation cannot create a new copy. Earlier versions discarded the filename on deletion. Keep the original spelling for those topics. Other names for the same `MEMORY.md` file also keep the index identity. Distinct directories and files on a case-sensitive volume remain separate.
 
-If an earlier version imported a second copy, check its project and recipients in Memories. Exclude the extra ID from sharing or [retire that copy](../usage.md#retire-a-memory) after reviewing local edits. When one directory or file has two active names, sync withholds both until you retire the extra copies.
+If an earlier version imported a second copy, check its project and recipients in Memories. Exclude the extra ID from sharing or [retire that copy](../guides/memories.md#retire-a-memory) after reviewing local edits. When one directory or file has two active names, sync withholds both until you retire the extra copies.
 
 For the default `projects/<key>/memory` layout, moving a Claude profile and setting `CLAUDE_CONFIG_DIR` to its new location keeps an unchanged deleted topic out of the library. If the topic changed while offline, use `cairn conflicts` to review it.
 
 A custom `autoMemoryDirectory` outside that layout takes its identity from its absolute path. Moving it creates a separate scope. A previously deleted topic can appear as new, so review the new scope before enabling delivery.
 
-The separate project scan below remains available for explicit selection and nonstandard locations. To share a memory as an authored Claude rule, [review the provider diff](../usage.md#share-a-memory). No action writes to Claude auto memory.
+The separate project scan below remains available for explicit selection and nonstandard locations. To share a memory as an authored Claude rule, [review the provider diff](../guides/configuration.md#share-a-memory). No action writes to Claude auto memory.
 
 [Auto memory](https://code.claude.com/docs/en/memory#how-it-works) normally
 lives under `~/.claude/projects/<project>/memory/`. Worktrees of the same

@@ -18,7 +18,7 @@ Project setup saves a private checkout hint with the project label and checkout 
 
 ## Memory comparisons
 
-Schema 9 records accepted versions in `cairn_revisions` in the same transaction as the note or subscription. A module’s private sequence is independent of its published revision. The upgrade starts with each existing local note and leaves the store identity unchanged. A subscription starts with its approved snapshot. Private history stays out of Git, search, startup responses and ordinary note backups. Full database backups include it. [Review or clear previous versions](../usage.md#review-memory-history) before removing a subscription.
+Schema 9 records accepted versions in `cairn_revisions` in the same transaction as the note or subscription. A module’s private sequence is independent of its published revision. The upgrade starts with each existing local note and leaves the store identity unchanged. A subscription starts with its approved snapshot. Private history stays out of Git, search, startup responses and ordinary note backups. Full database backups include it. [Review or clear previous versions](../guides/memories.md#review-memory-history) before removing a subscription.
 
 Schema 7 adds a private history row per source and memory. Existing comparison hashes still protect private changes. Cairn records a full base when the two copies agree, a safe refresh succeeds or you approve a version.
 
@@ -28,7 +28,7 @@ Explicit provider exports use separate history channels outside automatic import
 
 `memory pull` uses the same comparison as `sync`. If the checkout is unchanged, sync quietly preserves a private edit or deletion. Pull reports a conflict so the user knows the requested copy was not restored. A successful pull commits the note, source agreement and checkout fingerprint together. A failed write leaves all three unchanged for retry.
 
-If you move the portable library and keep the private database, Cairn checks deleted note IDs against fingerprints from earlier checkouts. An exact match stays deleted. A different version of the same note requires [review](../usage.md#review-a-memory-conflict). This check gives the new checkout no authority to update a live note. A fresh database has no deletion history and imports the portable copy normally.
+If you move the portable library and keep the private database, Cairn checks deleted note IDs against fingerprints from earlier checkouts. An exact match stays deleted. A different version of the same note requires [review](../guides/refresh.md#review-a-memory-conflict). This check gives the new checkout no authority to update a live note. A fresh database has no deletion history and imports the portable copy normally.
 
 After upgrading from 0.1.0, Cairn uses the saved checkout fingerprint to recognise a deleted copy. That version did not retain the deleted private revision. A private edit can still appear under **Needs review** even when the portable copy is unchanged. Choose **Mine** to retain the edit and acknowledge that copy.
 
@@ -36,7 +36,7 @@ After conflict review, the private revision may be ahead of the checkout revisio
 
 ## Library retirement
 
-Schema 10 records each retired ID and any unfinished portable cleanup in the same transaction that removes the owned memory. An insert reserves the same ID until its transaction completes. Local removal leaves the portable entry intact. [Retirement](../usage.md#retire-a-memory) also replaces the portable entry with a record and removes the checked file. Interrupted cleanup resumes on `cairn sync` with the original library. Keep the database and portable library together when upgrading or rolling back.
+Schema 10 records each retired ID and any unfinished portable cleanup in the same transaction that removes the owned memory. An insert reserves the same ID until its transaction completes. Local removal leaves the portable entry intact. [Retirement](../guides/memories.md#retire-a-memory) also replaces the portable entry with a record and removes the checked file. Interrupted cleanup resumes on `cairn sync` with the original library. Keep the database and portable library together when upgrading or rolling back.
 
 Note backups carry retirement records for their scope. A restore also checks the current library and private database. A machine with only a pre-retirement backup cannot recognise a later retirement until it receives a current library. The private revision stream stays out of portable backups.
 

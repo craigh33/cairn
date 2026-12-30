@@ -1,6 +1,6 @@
 # Moving a conversation between agents
 
-Checked 24 December 2026. Cairn can [save the selected exchange](../thread-import.md), [search discussions in this project](../usage.md#private-project-discussions) and [prepare a fresh session](../thread-resume.md). It never scans a client’s history in the background.
+Checked 24 December 2026. Cairn can [save the selected exchange](../guides/thread-import.md), [search discussions in this project](../guides/discussions.md#private-project-discussions) and [prepare a fresh session](../guides/thread-resume.md). It never scans a client’s history in the background.
 
 - **Export** saves a copy. It may include files, tools, internal instructions and private text.
 - **Resume or fork** keeps history in the original client. A fork can carry sensitive material even if you omit it from a later prompt.

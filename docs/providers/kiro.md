@@ -1,6 +1,6 @@
 # Kiro
 
-[Sharing a memory](../usage.md#share-a-memory) creates a reviewed copy as authored guidance. The original stays inactive. Cairn leaves generated memory stores untouched.
+[Sharing a memory](../guides/configuration.md#share-a-memory) creates a reviewed copy as authored guidance. The original stays inactive. Cairn leaves generated memory stores untouched.
 
 Kiro distinguishes guidance people write (steering), reusable procedures (skills)
 and facts the agent recalls (memory). A scoped steering file can become a Cairn

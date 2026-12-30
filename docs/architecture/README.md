@@ -1,5 +1,7 @@
 # Cairn package guide
 
+[Developer guide](../development/README.md) · [Storage](storage.md) · [Manifest](manifest.md) · [Catalogue](catalogue.md)
+
 To [add a provider reader](#adding-a-provider), start with a fixture and a focused test. To change how memories travel, follow one project decision from [import](#a-transfer-through-the-system) to [agent search](#what-an-agent-can-see).
 
 ## Dependency direction
@@ -46,7 +48,7 @@ flowchart TD
 ```
 
 1. [SyncMemories](../../internal/cli/sync.go) reads portable notes and, when Claude Code is enabled, its supported project topics. [SyncTopics](../../pkg/provider/claude/memory.go) uses the [Topic mapper](../../internal/mappers/claude/memory.go) to preserve the origin, scope and bytes. Cairn skips suspected secrets and constructs an inactive `models.Memory`. A [reviewed Markdown file](../../internal/cli/conflict_file.go) requires explicit selection for each import.
-2. [observe](../../internal/cli/conflicts.go) calls [CompareMemory](../../pkg/service/conflict.go) with the incoming note, private version and last agreement for that source. An unchanged source adds no duplicate and preserves local edits. Divergent edits require [review](../usage.md#review-a-memory-conflict). A change of scope or restrictions blocks the write.
+2. [observe](../../internal/cli/conflicts.go) calls [CompareMemory](../../pkg/service/conflict.go) with the incoming note, private version and last agreement for that source. An unchanged source adds no duplicate and preserves local edits. Divergent edits require [review](../guides/refresh.md#review-a-memory-conflict). A change of scope or restrictions blocks the write.
 3. [CommitComparison](../../internal/repository/history.go) saves the change and agreement in one transaction. A stale revision rolls it back. See the [comparison](../../pkg/service/conflict_test.go) and [transaction](../../internal/repository/history_test.go) tests.
 
 For manual imports, [PrepareImport](../../pkg/service/private_import.go) compares the selection in order. The [private report](../../internal/cli/private_report.go) and terminal share those decisions. A `PrivateImportConflictError` exposes each selected ID’s status and leaves the batch without a writable plan.
@@ -158,7 +160,7 @@ flowchart LR
     P -->|Explicit approval| B[Git backup]
 ```
 
-The [catalogue reader](catalogue.md) verifies one Git revision for the requested modules. [ModuleState](../../pkg/service/module.go) applies compatible updates and holds conflicts for review. [Delivery filters](../../pkg/service/delivery.go) narrow access by source, project and entry. Hook delivery and the [optional command](../providers/command.md) are separate. Startup never fetches Git data. [Backup and export](../backup.md) select portable entries and references independently of runtime grants.
+The [catalogue reader](catalogue.md) verifies one Git revision for the requested modules. [ModuleState](../../pkg/service/module.go) applies compatible updates and holds conflicts for review. [Delivery filters](../../pkg/service/delivery.go) narrow access by source, project and entry. Hook delivery and the [optional command](../providers/command.md) are separate. Startup never fetches Git data. [Backup and export](../guides/backup.md) select portable entries and references independently of runtime grants.
 
 ## Command contract
 

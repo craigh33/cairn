@@ -26,7 +26,7 @@ Cairn keeps coding decisions in a private database. Search your memories, share 
 
 ## Get started
 
-Upgrading? [Back up the database](docs/architecture/storage.md#upgrades-and-concurrent-edits) first. Moving machines? [Restore your trusted `.cairn`](docs/usage.md#restore-on-another-machine) before launch.
+Upgrading? [Back up the database](docs/architecture/storage.md#upgrades-and-concurrent-edits) first. Moving machines? [Restore your trusted `.cairn`](docs/guides/restore.md#restore-on-another-machine) before launch.
 
 ### Stable release
 
@@ -37,7 +37,7 @@ brew tap craigh33/cairn https://github.com/craigh33/cairn.git
 brew install craigh33/cairn/cairn
 ```
 
-Check `cairn --version`. [Switch agent](docs/usage.md#switch-agents), [project handoffs](docs/usage.md#wrap-up-and-resume) and [project preferences](docs/usage.md#project-preferences) require stable 0.2.0 or later. If Homebrew still offers 0.1.0, keep your existing candidate or [try a release candidate](docs/usage.md#try-a-release-candidate). Check the tap version before [switching back to stable](docs/releases/homebrew.md#switch-channels).
+Run `cairn --version` to check the installation. See [release candidates](docs/guides/README.md#try-a-release-candidate) to test upcoming changes.
 
 ### Manual download
 
@@ -45,6 +45,8 @@ On Windows or without Homebrew, [verify and run the binary](docs/releases/README
 
 ### First launch
 
-Run `cairn` from any directory. Choose providers with **Space** and **Enter**, then review [automatic memory sync](docs/usage.md#sync-to-your-providers). On an existing installation, press **g** on Overview. With your approval, Cairn saves eligible memories in `.cairn` and sends personal and project notes to your chosen providers in every new session. Open **Memories** and press **/** to search, or press **i** on Overview to [import a memory](docs/usage.md#bring-in-existing-memories).
+Run `cairn` from any directory. On first launch, press **p** to keep imports private. [Save a decision](docs/guides/README.md#save-your-first-note) or [import a Markdown file](docs/guides/imports.md). Press **/** on Overview to find it again.
 
-[User guide](docs/usage.md) · [Provider support](docs/providers/README.md) · [Architecture](docs/architecture/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+To [share with agents](docs/guides/delivery.md), press **g** on Overview. Review the recipients and filters first. Approval copies eligible notes to `.cairn` and allows selected agents to receive matching notes in new sessions.
+
+[Documentation](docs/README.md) · [Task index](docs/usage.md) · [Provider support](docs/providers/README.md) · [Developer guide](docs/development/README.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

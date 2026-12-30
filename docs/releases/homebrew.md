@@ -6,7 +6,7 @@ Cairn ships binaries for macOS and Linux on arm64 and amd64. This repository als
 
 Choose one channel. Both provide the `cairn` command. Skip `cairn install`, which is only for manual downloads.
 
-Before upgrading, [back up the full database](../architecture/storage.md#upgrades-and-concurrent-edits). On a new machine, [restore your trusted library](../usage.md#restore-on-another-machine) before running `cairn`.
+Before upgrading, [back up the full database](../architecture/storage.md#upgrades-and-concurrent-edits). On a new machine, [restore your trusted library](../guides/restore.md#restore-on-another-machine) before running `cairn`.
 
 ### Stable release
 

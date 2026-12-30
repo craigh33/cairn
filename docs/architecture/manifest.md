@@ -8,7 +8,7 @@ The [schema](manifest.schema.json) describes the wire format. See the [valid che
 
 The optional `projects` array in v1 and v2 contains unique pairs of a `project` label and a `remote` fingerprint. Each fingerprint is a 64-character lowercase hexadecimal digest of the normalised Git host, non-default port when present and case-sensitive repository path. The manifest omits checkout paths, credentials and remote URLs. Complete library backups include the pairs. Selected configuration exports omit them. Older readers reject this field.
 
-[Project recognition](../usage.md#recognise-a-project) checks local Git configuration without fetching. A match suggests a label. Confirmation, skipped suggestions, checkout access and hook approvals stay on the local machine.
+[Project recognition](../guides/projects.md#recognise-a-project) checks local Git configuration without fetching. A match suggests a label. Confirmation, skipped suggestions, checkout access and hook approvals stay on the local machine.
 
 ## Subscriptions in v2
 
