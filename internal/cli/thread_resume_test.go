@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
@@ -276,7 +277,12 @@ func TestPrepareThreadResume(t *testing.T) {
 			thread, db := resumeDiscussion(t, home)
 			ctx := t.Context()
 			o := cli.ThreadResumeOptions{ID: thread.ID, To: "claude", Turns: []int{1, 3}, Anchor: 3, Question: "Next?"}
-			plan, err := cli.PrepareThreadResume(ctx, testStore, o)
+			// Slow Git lookups must neither abort setup nor masquerade as a rejected review.
+			var plan cli.ThreadResumePlan
+			var err error
+			synctest.Test(t, func(_ *testing.T) {
+				plan, err = cli.PrepareThreadResume(ctx, testStore, o)
+			})
 			if err != nil || !strings.Contains(plan.Summary(), "fresh session") {
 				t.Fatal(err)
 			}
@@ -322,13 +328,14 @@ func TestPrepareThreadResume(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = plan.Apply(
-				ctx,
-				testStore,
-				dest,
-			); err == nil || out.Len() > 0 ||
-				strings.Contains(err.Error(), "Next?") {
+			synctest.Test(t, func(_ *testing.T) {
+				err = plan.Apply(ctx, testStore, dest)
+			})
+			if err == nil || out.Len() > 0 || strings.Contains(err.Error(), "Next?") {
 				t.Fatal("stale copy accepted", err)
+			}
+			if (change == "commit" || change == "branch") && !strings.Contains(err.Error(), "preview again") {
+				t.Fatal("expected the checkout change to invalidate the review", err)
 			}
 		})
 	}
