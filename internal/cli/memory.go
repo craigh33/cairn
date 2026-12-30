@@ -173,7 +173,6 @@ func (o *options) parse(command string, args []string) error {
 }
 
 func (o *options) run(ctx context.Context, command string, db *repository.Notes, out io.Writer) error {
-	svc := service.NewMemories(db)
 	switch command {
 	case cmdPull, cmdPush:
 		return o.exchange(ctx, command, db, out)
@@ -186,42 +185,72 @@ func (o *options) run(ctx context.Context, command string, db *repository.Notes,
 		return o.restore(ctx, db, out)
 	case cmdBackup:
 		return o.backup(ctx, db, out)
-	case cmdDelete:
-		if err := db.Delete(ctx, o.args[0], o.revision); err != nil {
-			return err
-		}
-		if err := SyncAfterSave(ctx, o.cfg, db); err != nil {
-			return fmt.Errorf("deleted locally, retry cairn sync: %w", err)
-		}
-		return o.message(out, "deleted")
 	case cmdSearch, cmdList:
 		return o.list(ctx, command, db, out)
-	default:
-		if command == cmdShow && strings.Contains(o.args[0], "/") {
+	case cmdShow:
+		if strings.Contains(o.args[0], "/") {
 			return o.showModule(ctx, db, out)
 		}
-		note, err := o.single(ctx, command, svc)
+		note, err := service.NewMemories(db).Get(ctx, o.args[0])
 		if err != nil {
 			return err
 		}
-		if command == cmdAdd || command == cmdUpdate {
-			if err = SyncAfterSave(ctx, o.cfg, db); err != nil {
-				return fmt.Errorf("saved locally, retry cairn sync: %w", err)
-			}
-		}
 		return o.print(out, note)
 	}
+	var note models.Memory
+	if command == cmdAdd {
+		note.Scope, note.Content = o.scope, o.args[0]
+	} else {
+		note.ID, note.Revision = o.args[0], o.revision
+		if command == cmdUpdate {
+			note.Content = o.args[1]
+		}
+	}
+	saved, err := (MemorySharing{}).Save(ctx, o.cfg, db, note, command == cmdDelete)
+	if err != nil {
+		return err
+	}
+	if command == cmdDelete {
+		if saved.SyncErr != nil {
+			return fmt.Errorf("deleted locally, retry cairn sync: %w", saved.SyncErr)
+		}
+		return o.message(out, "deleted")
+	}
+	if saved.SyncErr != nil {
+		return fmt.Errorf("saved locally, retry cairn sync: %w", saved.SyncErr)
+	}
+	return o.print(out, saved.Note)
 }
 
-func (o *options) single(ctx context.Context, command string, svc service.Memories) (models.Memory, error) {
-	switch command {
-	case cmdAdd:
-		return svc.Add(ctx, o.scope, o.args[0])
-	case cmdShow:
-		return svc.Get(ctx, o.args[0])
+// SavedMemory records a committed change. On SyncErr retry sync only, never the write.
+type SavedMemory struct {
+	Note    models.Memory // Empty after deletion.
+	SyncErr error
+}
+
+// Save commits an owned note under any reviewed sharing policy, then updates approved copies.
+// Only an uncommitted write returns an error.
+func (s MemorySharing) Save(
+	ctx context.Context, cfg config.Config, db *repository.Notes, note models.Memory, remove bool,
+) (SavedMemory, error) {
+	writer := *db
+	s.guard(&writer, cfg)
+	svc := service.NewMemories(&writer)
+	var saved SavedMemory
+	var err error
+	switch {
+	case remove:
+		err = writer.Delete(ctx, note.ID, note.Revision)
+	case note.ID == "" && note.Revision == 0:
+		saved.Note, err = svc.Add(ctx, note.Scope, note.Content)
 	default:
-		return svc.Update(ctx, o.args[0], o.revision, o.args[1])
+		saved.Note, err = svc.Update(ctx, note.ID, note.Revision, note.Content)
 	}
+	if err != nil {
+		return SavedMemory{}, err
+	}
+	saved.SyncErr = s.SyncAfterSave(ctx, cfg, db)
+	return saved, nil
 }
 
 func (o *options) restore(ctx context.Context, db *repository.Notes, out io.Writer) error {

@@ -20,7 +20,6 @@ import (
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/provider/obsidian"
-	"github.com/craigh33/cairn/pkg/service"
 )
 
 func (m *Model) searchNotes(query string) tea.Cmd {
@@ -43,20 +42,12 @@ func (m *Model) readNotes(module, query string, archive bool) tea.Cmd {
 		if err != nil {
 			return result{err: err}
 		}
-		var skills []cli.ModuleSkill
-		var skillErr error
-		switch module {
-		case cli.LocalModule:
+		if module == cli.LocalModule {
 			db = nil
-		case "":
-			skills, skillErr = cli.ModuleSkills(ctx, prefs, open)
 		}
-		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+		current := memoryList{memories: list, noteModule: module, archive: archive}
+		return current.display(ctx, prefs, db, current.searchesSkills(), func(ui *Model) {
 			ui.updateLocalCounts(list)
-			ui.searchSkills = skills
-			if skillErr != nil && query != "" {
-				ui.status = "Skills unavailable · Showing memories only"
-			}
 			ui.noteModule = module
 			ui.archive = archive
 			ui.query = query
@@ -89,40 +80,55 @@ func loadedMemories(
 	after func(*Model),
 ) result {
 	current := memoryList{memories: list}
-	if err := current.refreshDelivery(ctx, prefs, db); err != nil {
+	return current.display(ctx, prefs, db, false, after)
+}
+
+func (l *memoryList) searchesSkills() bool {
+	return !l.archive && l.noteModule == "" && l.noteProvider == ""
+}
+
+func (l *memoryList) display(
+	ctx context.Context, prefs config.Settings, db *repository.Notes, withSkills bool, after func(*Model),
+) result {
+	view, err := l.refreshDelivery(ctx, prefs, db, withSkills)
+	if err != nil {
 		return result{err: err}
 	}
-	enabled := cli.ProviderSyncEnabled(prefs)
 	return result{apply: func(ui *Model) {
 		ui.goTo(notes)
-		ui.memories, ui.delivery, ui.syncEnabled = current.memories, current.delivery, enabled
-		ui.moduleNotes = current.moduleNotes
+		ui.memories, ui.delivery, ui.syncEnabled = l.memories, l.delivery, view.SyncEnabled
+		ui.moduleNotes, ui.searchSkills = l.moduleNotes, l.searchSkills
 		after(ui)
+		if view.SkillsUnavailable && ui.query != "" {
+			if ui.status == "" {
+				ui.status = "Skills unavailable · Showing memories only"
+			} else {
+				ui.status += " · Skills unavailable"
+			}
+		}
 	}}
 }
 
-func (l *memoryList) refreshDelivery(ctx context.Context, prefs config.Settings, db *repository.Notes) error {
+func (l *memoryList) refreshDelivery(
+	ctx context.Context, prefs config.Settings, db *repository.Notes, withSkills bool,
+) (cli.MemoryView, error) {
 	// Replace any module rows after the local notes so we use current grants.
 	if i := slices.IndexFunc(l.memories, func(n models.Memory) bool { return strings.Contains(n.ID, "/") }); i >= 0 {
 		l.memories = slices.Clip(l.memories[:i])
 	}
-	l.delivery = cli.MemoryDeliveries(ctx, prefs, l.memories)
+	view, err := cli.ReadMemoryView(ctx, prefs, db, l.memories, withSkills)
+	l.delivery, l.searchSkills = view.Delivery, view.Skills
 	l.moduleNotes = nil
-	if db == nil {
-		return nil
+	if err != nil || db == nil {
+		return view, err
 	}
-	items, err := cli.LibraryModules(ctx, prefs, db)
-	if err != nil {
-		return err
-	}
-	maps.Copy(l.delivery, cli.ModuleDeliveries(prefs, items))
-	l.moduleNotes = make(map[string]cli.ModuleMemory, len(items))
-	for _, item := range items {
+	l.moduleNotes = make(map[string]cli.ModuleMemory, len(view.Modules))
+	for _, item := range view.Modules {
 		note := item.Qualified()
 		l.moduleNotes[note.ID] = item
 		l.memories = append(l.memories, note)
 	}
-	return nil
+	return view, nil
 }
 
 func (m *Model) editor(existing bool) tea.Cmd {
@@ -218,6 +224,7 @@ func (m *Model) retireNote() tea.Cmd {
 
 func (m *Model) applyMemoryChange(message string, apply func(context.Context, cli.OpenStore) error) tea.Cmd {
 	prefs, open, query, pos, tool, module := m.prefs, m.open, m.query, m.pos, m.noteProvider, m.noteModule
+	withSkills := m.searchesSkills()
 	scope := models.Scope{Project: m.project}
 	return m.run("Updating memory", true, func(ctx context.Context) result {
 		applyErr := apply(ctx, open)
@@ -241,7 +248,8 @@ func (m *Model) applyMemoryChange(message string, apply func(context.Context, cl
 		if err != nil {
 			return result{err: cmp.Or(applyErr, err)}
 		}
-		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+		current := memoryList{memories: list}
+		return current.display(ctx, prefs, db, withSkills, func(ui *Model) {
 			ui.query, ui.noteProvider, ui.noteModule = query, tool, module
 			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
 			ui.status = message
@@ -262,23 +270,21 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 			return result{err: err}
 		}
 		defer db.DB.Close()
-		sharing.Guard(db, prefs.Config)
-		svc := service.NewMemories(db)
-		switch {
-		case value == "":
-			err = db.Delete(ctx, note.ID, note.Revision)
-		case note.ID == "":
-			_, err = svc.Add(ctx, note.Scope, value)
-		default:
-			_, err = svc.Update(ctx, note.ID, note.Revision, value)
-		}
+		note.Content = value
+		saved, err := sharing.Save(ctx, prefs.Config, db, note, value == "")
 		if errors.Is(err, cli.ErrSharingChanged) {
 			return displayed.sharingChanged(ctx, prefs, db)
 		}
 		if err != nil {
 			return result{err: err}
 		}
-		syncErr := sharing.SyncAfterSave(ctx, prefs.Config, db)
+		message := "Memory saved"
+		if value == "" {
+			message = "Memory deleted on this machine"
+		}
+		if saved.SyncErr != nil {
+			message += " · Sync incomplete, refresh to retry"
+		}
 		var list []models.Memory
 		if tool != "" {
 			list, err = db.ListBySource(ctx, note.Scope, tool)
@@ -286,20 +292,23 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 		} else {
 			list, err = db.ListAll(ctx)
 		}
-		if err != nil {
-			return result{err: err}
+		if err == nil {
+			current := memoryList{memories: list}
+			next := current.display(ctx, prefs, db, displayed.searchesSkills(), func(ui *Model) {
+				ui.query = query
+				ui.pos = max(0, min(pos, len(ui.noteRows())-1))
+				ui.status = message
+			})
+			if next.err == nil {
+				return next
+			}
+			err = next.err
 		}
-		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
-			ui.query = query
-			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
-			ui.status = "Memory saved"
-			if value == "" {
-				ui.status = "Memory deleted on this machine"
-			}
-			if syncErr != nil {
-				ui.status += " · Sync incomplete, refresh to retry"
-			}
-		})
+		// Never leave a successful write's confirmation open when reloading fails.
+		return result{moduleError: err, apply: func(ui *Model) {
+			ui.goTo(home)
+			ui.status = message + " · Memories unavailable"
+		}}
 	})
 }
 
@@ -309,7 +318,7 @@ func (l *memoryList) sharingChanged(ctx context.Context, prefs config.Settings, 
 	if l.moduleNotes == nil {
 		db = nil
 	}
-	err := l.refreshDelivery(ctx, prefs, db)
+	view, err := l.refreshDelivery(ctx, prefs, db, l.searchesSkills())
 	receivers, filters, enabled := cli.SyncSettings(prefs)
 	return result{moduleError: err, apply: func(ui *Model) {
 		ui.cancelPrompt()
@@ -319,6 +328,8 @@ func (l *memoryList) sharingChanged(ctx context.Context, prefs config.Settings, 
 		ui.status = "Sharing changed · Press Ctrl+S to review the draft again"
 		if err != nil {
 			ui.status = "Sharing changed · Modules unavailable · Press Ctrl+S to review again"
+		} else if view.SkillsUnavailable && ui.query != "" {
+			ui.status = "Sharing changed · Skills unavailable · Press Ctrl+S to review again"
 		}
 	}}
 }
@@ -409,7 +420,7 @@ func (m *Model) memoryRows() []row {
 		return rows
 	}
 	switch {
-	case m.query != "" && m.noteModule == "" && m.noteProvider == "":
+	case m.query != "" && m.searchesSkills():
 		for _, skill := range m.searchSkills {
 			if m.matches(skill.Key + " " + skill.Entry.Path + " " + strings.Join(skill.Installed, " ")) {
 				rows = append(
@@ -585,13 +596,7 @@ func (m *Model) inspectNote() tea.Cmd {
 	}
 	prefs := m.prefs
 	return m.run("Checking memory delivery", false, func(ctx context.Context) result {
-		delivery := make(map[string]cli.MemoryDelivery, len(sources))
-		if len(local) > 0 {
-			maps.Copy(delivery, cli.MemoryDeliveries(ctx, prefs, local))
-		}
-		if len(modules) > 0 {
-			maps.Copy(delivery, cli.ModuleDeliveries(prefs, modules))
-		}
+		delivery := cli.MemoryDeliveries(ctx, prefs, local, modules...)
 		var b strings.Builder
 		fmt.Fprintln(&b, scopeLabel(note.Scope))
 		describeSources(&b, sources, delivery)

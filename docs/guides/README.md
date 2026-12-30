@@ -44,6 +44,8 @@ You can now [import an existing decision](imports.md), [choose who receives it](
 
 ## Everyday tasks
 
+If **Memory saved** appears with **Sync incomplete** or **Memories unavailable**, the note is already stored locally. Resolve any library or connection problem, then press **r** on Overview or run `cairn sync`. Saving the same draft again can create a duplicate.
+
 | Task | From Overview |
 | --- | --- |
 | Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review sharing and choose **Apply**. If sharing changes during review, Cairn keeps your draft open and refreshes the delivery labels for saved memories. Press **Ctrl+S** to review again or **Esc** to discard the draft. |

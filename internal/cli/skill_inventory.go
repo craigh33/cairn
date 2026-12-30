@@ -39,10 +39,21 @@ func ModuleSkills(ctx context.Context, prefs config.Settings, open OpenStore) ([
 	if err != nil {
 		return nil, err
 	}
-	return lib.skills(ctx, prefs)
+	var access providerAccess
+	if len(lib.items) > 0 {
+		access, _, err = readAccess(prefs)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return lib.skills(ctx, prefs, access)
 }
 
-func (l *moduleLibrary) skills(ctx context.Context, prefs config.Settings) ([]ModuleSkill, error) {
+func (l *moduleLibrary) skills(
+	ctx context.Context,
+	prefs config.Settings,
+	access providerAccess,
+) ([]ModuleSkill, error) {
 	var items []ModuleSkill
 	for _, entry := range l.manifest.Entries {
 		if entry.Kind != models.Bundle {
@@ -68,12 +79,8 @@ func (l *moduleLibrary) skills(ctx context.Context, prefs config.Settings) ([]Mo
 	if len(l.items) == 0 {
 		return items, ctx.Err()
 	}
-	access, _, err := readAccess(prefs)
-	if err != nil {
-		return nil, err
-	}
 	state := moduleSkills{access: access}
-	if _, err = state.load(prefs); err != nil {
+	if _, err := state.load(prefs); err != nil {
 		return nil, err
 	}
 	root, err := os.OpenRoot(state.home)

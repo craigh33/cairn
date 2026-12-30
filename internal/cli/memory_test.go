@@ -52,6 +52,33 @@ func TestMemoryCommands(t *testing.T) {
 	}
 }
 
+func TestMemorySaveSyncFailure(t *testing.T) {
+	home := privateHome(t)
+	execute(t, testStore, 0, "sync", "--to", "local", "--apply")
+	write(t, home, ".cairn/cairn.json", "broken")
+	var out, diagnostics bytes.Buffer
+	args := []string{"memory", "add", "Keep the local decision"}
+	code := cli.Execute(t.Context(), args, "test", &out, &diagnostics, testStore)
+	if code != 1 || !strings.Contains(diagnostics.String(), "saved locally, retry cairn sync") {
+		t.Fatal(code, diagnostics.String())
+	}
+	// A separate inspection store must not try to publish to the broken checkout.
+	other := filepath.Join(home, "inspection.sqlite")
+	execute(t, testStore, 0, "memory", "add", "--database", other, "Separate decision")
+	write(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	execute(t, testStore, 0, "sync")
+	var list []models.Memory
+	data := execute(t, testStore, 0, "memory", "list", "--json")
+	if err := json.Unmarshal([]byte(data), &list); err != nil || len(list) != 1 ||
+		list[0].Revision != 1 || list[0].Content != args[2] {
+		t.Fatal(data, err)
+	}
+	w := cli.Workspace{Root: filepath.Join(home, ".cairn")}
+	if w.PortableCopies(t.Context(), list)[list[0].ID] != cli.CopyCurrent {
+		t.Fatal("sync did not publish the saved revision")
+	}
+}
+
 // Build the v0.1.0 schema directly. Opening through sqlite.Open would already
 // have applied the newer migrations before the first CLI command.
 func legacyMemoryStore(t *testing.T, path, root string) models.Memory {
