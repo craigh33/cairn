@@ -32,12 +32,20 @@ func Mode(name string, data []byte) (markdown.Activation, error) {
 	}
 	return activation(meta)
 }
+
 func activation(meta native.Steering) (markdown.Activation, error) {
-	switch meta.Inclusion {
-	case "always", "":
-		if meta.Pattern == nil {
-			return markdown.Activation{}, nil
-		}
+	var mode string
+	if meta.Inclusion.IsZero() {
+		mode = "always"
+	} else if meta.Inclusion.Decode(&mode) != nil || mode == "" {
+		return markdown.Activation{}, errors.New("invalid Kiro inclusion value")
+	}
+	if mode != "fileMatch" && !meta.Pattern.IsZero() {
+		return markdown.Activation{}, errors.New("fileMatchPattern requires fileMatch inclusion")
+	}
+	switch mode {
+	case "always":
+		return markdown.Activation{}, nil
 	case "manual":
 		return markdown.Activation{Mode: "manual"}, nil
 	case "auto":
@@ -45,8 +53,9 @@ func activation(meta native.Steering) (markdown.Activation, error) {
 			return markdown.Selected("auto", meta.Name, meta.Description)
 		}
 	case "fileMatch":
-		if markdown.Patterns(meta.Pattern) {
-			return markdown.Selected("fileMatch", meta.Pattern)
+		var pattern any
+		if meta.Pattern.Decode(&pattern) == nil && markdown.Patterns(pattern) {
+			return markdown.Selected("fileMatch", pattern)
 		}
 	}
 	return markdown.Activation{}, errors.New("unknown or incomplete steering mode")

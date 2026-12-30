@@ -88,6 +88,6 @@ Review the paths and activation policy. Repeat with `apply` in place of `diff`. 
 | Claude Code | `--to claude` | Guidance, native path rules and compatible skills |
 | Codex | `--to codex` | Guidance and compatible skills |
 | Cursor | `--to cursor` | Project MDC rules and skills in `diff` only |
-| Kiro | `--to kiro --client v3` | Native steering and skills |
+| Kiro | `--to kiro --client v3` | Native steering and skills. Resolve [incomplete or conflicting inclusion settings](../providers/kiro.md#steering) before staging. |
 
 Verify discovery and activation in the client. [Provider checks](../providers/README.md) distinguish file tests from live client results.
