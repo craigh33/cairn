@@ -91,13 +91,19 @@ On 16 December 2026 the [migration probe](check_codex_memory.py) reproduced that
 
 The local copy can queue [background consolidation](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/memories/README.md#phase-2-global-consolidation). A hosted model may receive imported content, and [memory generation can use quota](https://developers.openai.com/codex/memories/). The probe verified job completion and the local copies. The probe did not request a model turn or measure quota use.
 
-On 14 December 2026, the Linux CLI builds 0.172.0-alpha.2 and [0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4) both listed `external_agent_memory_import` as under development and disabled. This optional probe launches each app server in a temporary environment with synthetic projects, first with defaults and then with the flag enabled for that process only. Use a disposable Linux environment without system-wide client settings. No model session is started.
+### Check the migration default
+
+On 30 December 2026, Codex CLI 0.179.0 on macOS 27.3 arm64 listed `external_agent_memory_import` as stable and enabled. In a run restricted to loopback networking, default detection offered both projects with Claude sessions. Disabling the flag for one child process removed the offer. Enabling it reproduced the selection, later edits and deletions above. Detection alone did not import a note. A successful import still does not establish recall.
+
+Use a disposable environment without system-wide client integrations. Restrict networking to loopback before starting either CLI. The script does not enforce that network policy. Claude Code 2.1.352 creates its own workspace evidence in two temporary projects using a loopback response with tools disabled. The probe never reads the transcripts. A third project has topics but no session. The Codex app server runs in the excluded project and receives no model turn. The probe checks each setting in a new process and removes the temporary profiles on exit.
 
 ```sh
-python3 docs/providers/check_codex_memory.py --codex /path/to/codex
+python3 -B docs/providers/check_codex_memory.py --codex /path/to/codex --claude /path/to/claude --expect-default enabled
 ```
 
-| Probe | Observed on both builds |
+On 14 December 2026, the Linux CLI builds 0.172.0-alpha.2 and [0.177.4](https://github.com/openai/codex/releases/tag/rust-v0.177.4) listed this flag as under development and disabled. Use `--expect-default disabled` to check that expectation. The earlier Linux results below used synthetic metadata.
+
+| Probe | Observed on both Linux builds |
 | --- | --- |
 | Default settings | No memory migration offered |
 | Two synthetic projects with sessions and one without | Only the two with session evidence appeared |
