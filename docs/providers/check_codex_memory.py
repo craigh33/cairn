@@ -129,7 +129,11 @@ def check_selection(client, home, profile, source, excluded):
     key = source.parent.name
     both = sorted([key, excluded.parent.name])
     expected = {p.name: p.read_bytes() for p in source.glob("*.md")}
-    client.import_one(client.detect(both), key)
+    selection = client.detect(both)
+    for root in profile.glob("*/extensions/external_agent_import/resources"):
+        if any(root.iterdir()):
+            raise RuntimeError("Detection imported a resource before approval")
+    client.import_one(selection, key)
     client.detect([excluded.parent.name])
     check_resources(profile, home, key, expected)
 

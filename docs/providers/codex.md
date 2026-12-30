@@ -93,9 +93,9 @@ The local copy can queue [background consolidation](https://github.com/openai/co
 
 ### Check the migration default
 
-On 30 December 2026, Codex CLI 0.179.0 on macOS 27.3 arm64 listed `external_agent_memory_import` as stable and enabled. Default detection offered both projects with Claude sessions. Disabling the flag for one child process removed the offer. Enabling it reproduced the selection, later edits and deletions above. Detection alone did not import a note. A successful import still does not establish recall.
+On 30 December 2026, Codex CLI 0.179.0 on macOS 27.3 arm64 listed `external_agent_memory_import` as stable and enabled. In a run restricted to loopback networking, default detection offered both projects with Claude sessions. Disabling the flag for one child process removed the offer. Enabling it reproduced the selection, later edits and deletions above. Detection alone did not import a note. A successful import still does not establish recall.
 
-Use a disposable environment without system-wide client integrations. This optional probe now requires both CLIs. Claude Code 2.1.352 creates its own workspace evidence in two temporary projects using a loopback response with tools disabled. The probe never reads the transcripts. A third project has topics but no session. The Codex app server runs in the excluded project and receives no model turn. The probe checks each setting in a new process and removes the temporary profiles on exit.
+Use a disposable environment without system-wide client integrations. Restrict networking to loopback before starting either CLI. The script does not enforce that network policy. Claude Code 2.1.352 creates its own workspace evidence in two temporary projects using a loopback response with tools disabled. The probe never reads the transcripts. A third project has topics but no session. The Codex app server runs in the excluded project and receives no model turn. The probe checks each setting in a new process and removes the temporary profiles on exit.
 
 ```sh
 python3 -B docs/providers/check_codex_memory.py --codex /path/to/codex --claude /path/to/claude --expect-default enabled
