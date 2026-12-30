@@ -677,7 +677,7 @@ def exercise(options, source, target, base):
     print(target, "recalled the exact decision after a clean restore", flush=True)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cairn", type=Path, default=Path("bin/cairn"))
     parser.add_argument("--claude", type=Path, required=True)
@@ -688,38 +688,38 @@ if __name__ == "__main__":
     mode.add_argument("--portable-only", action="store_true", help="Check user hooks outside a checkout")
     mode.add_argument("--modules-only", action="store_true", help="Check module recall, filtering and skills")
     mode.add_argument("--branches-only", action="store_true", help="Check private branch handoffs and exit reminders")
-    options = parser.parse_args()
+    options = parser.parse_args(argv)
     for name in ("cairn", "claude", "codex"):
         setattr(options, name, getattr(options, name).resolve(strict=True))
+
+    def run(scenario, *args):
+        with tempfile.TemporaryDirectory() as tmp:
+            scenario(options, *args, Path(tmp).resolve())
+
     if options.branches_only:
         for provider in ("claude", "codex"):
-            with tempfile.TemporaryDirectory() as tmp:
-                branch_reminder(options, provider, Path(tmp).resolve())
-        raise SystemExit(0)
+            run(branch_reminder, provider)
+        return
     if options.modules_only:
-        with tempfile.TemporaryDirectory() as tmp:
-            module_startup(options, Path(tmp).resolve())
-        raise SystemExit(0)
-    directions = [("claude", "codex"), ("codex", "claude")]
-    if not (options.discovery_only or options.preferences_only):
-        with tempfile.TemporaryDirectory() as tmp:
-            portable_startup(options, Path(tmp).resolve())
+        return run(module_startup)
     if options.portable_only:
-        raise SystemExit(0)
+        return run(portable_startup)
+    if options.discovery_only:
+        return run(discovery)
+    directions = [("claude", "codex"), ("codex", "claude")]
     if not options.preferences_only:
-        with tempfile.TemporaryDirectory() as tmp:
-            discovery(options, Path(tmp).resolve())
-    if not options.discovery_only:
-        for source, target in directions:
-            with tempfile.TemporaryDirectory() as tmp:
-                preferences(options, source, target, Path(tmp).resolve())
-    if not (options.discovery_only or options.preferences_only):
-        with tempfile.TemporaryDirectory() as tmp:
-            native_topic(options, Path(tmp).resolve())
-        with tempfile.TemporaryDirectory() as tmp:
-            vault_recall(options, Path(tmp).resolve())
-        for source, target in directions:
-            with tempfile.TemporaryDirectory() as tmp:
-                exercise(options, source, target, Path(tmp).resolve())
-            with tempfile.TemporaryDirectory() as tmp:
-                handoff(options, source, target, Path(tmp).resolve())
+        run(portable_startup)
+        run(discovery)
+    for source, target in directions:
+        run(preferences, source, target)
+    if options.preferences_only:
+        return
+    run(native_topic)
+    run(vault_recall)
+    for source, target in directions:
+        run(exercise, source, target)
+        run(handoff, source, target)
+
+
+if __name__ == "__main__":
+    main()

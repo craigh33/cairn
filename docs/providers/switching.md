@@ -138,11 +138,23 @@ make build
 python3 -B docs/providers/check_recall.py --claude /path/to/claude --codex /path/to/codex
 ```
 
-Add `--discovery-only` to inspect skill discovery or `--preferences-only` to repeat the [project preference checks](#project-preferences) without shell tool calls. Both use a scripted response. The preference test installs Cairn’s hooks in disposable checkouts. It reproduces the two native Codex command approvals from the pinned client in the temporary profile only. Review the commands in your client’s `/hooks` screen before using them in a real checkout.
+With no mode flag, the script checks [startup outside a checkout](#user-hook-check), skill discovery, project preferences, Claude topic recall, Obsidian access, recovery on a new machine and explicit handoffs. The last two run in both directions. A loopback endpoint supplies scripted replies. The checks inspect what reaches the client and which tools return the expected decision. They cannot establish how a hosted model would answer.
 
-The [recall workflow](../../.github/workflows/recall.yaml) verifies pinned client downloads before running the full check. After the [user hook check](#user-hook-check), the remaining tests run with automatic sync off. After discovery and preference delivery, a synthetic Claude auto-memory topic must appear in a Codex search result while matching personal and unrelated notes stay private. Then a loopback endpoint scripts one CLI call per client using a generated decision. The test shares only that note, copies `.cairn`, removes the original test home and approves the restored project. It verifies that the receiving client's first request contains the skill and omits the answer, then compares the returned note ID, project and text. It repeats with the roles reversed. Separate checks save a temporary wrap-up in each client, read it explicitly in the other and verify clearing it.
+For the restore check, the first client saves a decision. The test shares only that note, copies `.cairn`, removes the first home and approves the restored project. The receiving client's first request must advertise the skill and omit the answer. Its search must return the same note ID, project and text. Separate sessions save a private handoff, retrieve it from the other client and verify that clearing works.
 
-Codex searches with a read-only sandbox. Saving uses workspace write access plus the temporary Cairn state directory. The test supplies no account credentials. Machine-wide client policies may still apply. The check measures explicit invocation and tool results. A model's choice to invoke a skill automatically needs separate evaluation.
+Codex searches with a read-only sandbox. Saving allows writes to the workspace and the temporary Cairn state directory. The test supplies no account credentials. Machine-wide client policies may still apply.
+
+To isolate one check, add one flag to the command above.
+
+| Flag | Check |
+| --- | --- |
+| `--portable-only` | Personal and project notes outside a checkout, before and after approval |
+| `--discovery-only` | Advertised skill names and descriptions without tool calls |
+| `--preferences-only` | [Project preference delivery](#project-preferences) in both directions |
+| `--modules-only` | Filtered notes, skill discovery, a revised decision and offline withdrawal |
+| `--branches-only` | Branch isolation, startup notices and session-end reminders in both clients |
+
+The [recall workflow](../../.github/workflows/recall.yaml) verifies the pinned client downloads once, then runs the default command and two additional commands with `--modules-only` and `--branches-only`. Each scenario starts in a fresh temporary directory. The hook fixtures reproduce previously reviewed Codex commands in the disposable profile only. Review each command in your own client's `/hooks` screen before using it in a real checkout.
 
 ### Check whether a local model follows a rule
 
