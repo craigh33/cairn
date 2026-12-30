@@ -63,7 +63,7 @@ Use this index to go from a task or command to the corresponding steps. Run `cai
 | --- | --- |
 | <a name="follow-a-shared-module"></a>[Follow a shared module](guides/modules.md#follow-a-shared-module) | `cairn source add`, `cairn module list` |
 | <a name="publish-a-module"></a>[Publish a module](guides/modules.md#publish-a-module) | `cairn source init`, `cairn source check` |
-| [Inspect a pinned example](guides/community.md#inspect-a-published-example) | `cairn source add` with `--ref` |
+| [Inspect one note before subscribing](guides/community.md#inspect-a-published-example) or [write a source README](guides/community.md#readme-template) | `cairn source add` with `--ref` |
 | [Share pins with a team](guides/backup.md#share-pins-in-a-team-pull-request) | `cairn config export` with `--pin-for-sharing` |
 
 ## Connect a project to coding agents

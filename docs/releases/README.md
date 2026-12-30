@@ -41,6 +41,8 @@ When testing [delivery to different agents](https://github.com/craigh33/cairn/bl
 
 Press **a** on Overview to review skills and configuration, **x** to [compare conflicts](https://github.com/craigh33/cairn/blob/main/docs/guides/refresh.md#review-a-memory-conflict) or **?** for help. [Project preferences](https://github.com/craigh33/cairn/blob/main/docs/guides/preferences.md#project-preferences) and [Obsidian sync](https://github.com/craigh33/cairn/blob/main/docs/providers/obsidian.md) are optional.
 
+[Preview a single community note](https://github.com/craigh33/cairn/blob/main/docs/guides/community.md#inspect-a-published-example) at a pinned commit. You can inspect the selection before subscribing or sharing with any agent.
+
 To [publish a module](https://github.com/craigh33/cairn/blob/main/docs/architecture/catalogue.md#publish-a-decision), preview the destination and selected files with `cairn source init`. Optional `--licence` terms appear in the review and the printed README example. Cairn leaves the README and Git history untouched.
 
 ## Update or remove a manual installation
