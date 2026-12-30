@@ -284,6 +284,9 @@ func (m *Model) openPage() tea.Cmd {
 }
 
 func (m *Model) confirmChoices() []string {
+	if m.prompt == discardDraft {
+		return []string{"Keep editing", "Discard"}
+	}
 	labels := []string{"Cancel", "Apply"}
 	if m.prompt == copyThread {
 		labels[1] = "Copy"
@@ -313,7 +316,9 @@ func (m *Model) confirmKey(key string) tea.Cmd {
 			m.cancelPrompt()
 		}
 	case "y":
-		return m.accept()
+		if m.prompt != discardDraft {
+			return m.accept()
+		}
 	}
 	return nil
 }

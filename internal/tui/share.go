@@ -211,6 +211,7 @@ func (m *Model) publishVault(pub cli.VaultPublication) tea.Cmd {
 			for i := range next.memories {
 				if next.memories[i].ID == saved.ID {
 					next.memories[i] = saved
+					next.noteResults = nil
 					break
 				}
 			}

@@ -31,6 +31,12 @@ func fresh(t *testing.T) (session, string) {
 
 func firstSession(t *testing.T) (session, string) {
 	t.Helper()
+	m, home := newProfile(t)
+	return session{t, m}, home
+}
+
+func newProfile(t testing.TB) (*tui.Model, string) {
+	t.Helper()
 	home := t.TempDir()
 	t.Chdir(home)
 	t.Setenv("HOME", home)
@@ -46,7 +52,7 @@ func firstSession(t *testing.T) (session, string) {
 		}
 		return sqlite.Open(ctx, cfg.Database)
 	})
-	return session{t, m}, home
+	return m, home
 }
 
 func (s session) show(want string) {

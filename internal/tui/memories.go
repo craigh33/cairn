@@ -22,6 +22,12 @@ import (
 	"github.com/craigh33/cairn/pkg/provider/obsidian"
 )
 
+const (
+	discardDraft   = "Discard changes?"
+	savedDetails   = "Saved memory"
+	removedDetails = "Memory no longer in this list"
+)
+
 func (m *Model) searchNotes(query string) tea.Cmd {
 	return m.readNotes("", query, false)
 }
@@ -96,6 +102,8 @@ func (l *memoryList) display(
 	}
 	return result{apply: func(ui *Model) {
 		ui.goTo(notes)
+		ui.noteResults, ui.reader = nil, memoryReader{}
+		ui.currentNote = models.Memory{}
 		ui.memories, ui.delivery, ui.syncEnabled = l.memories, l.delivery, view.SyncEnabled
 		ui.moduleNotes, ui.searchSkills = l.moduleNotes, l.searchSkills
 		after(ui)
@@ -112,6 +120,7 @@ func (l *memoryList) display(
 func (l *memoryList) refreshDelivery(
 	ctx context.Context, prefs config.Settings, db *repository.Notes, withSkills bool,
 ) (cli.MemoryView, error) {
+	l.noteResults = nil
 	// Replace any module rows after the local notes so we use current grants.
 	if i := slices.IndexFunc(l.memories, func(n models.Memory) bool { return strings.Contains(n.ID, "/") }); i >= 0 {
 		l.memories = slices.Clip(l.memories[:i])
@@ -162,7 +171,8 @@ func (m *Model) editor(existing bool) tea.Cmd {
 		}
 		return nil
 	}
-	m.page, m.back, m.prompt = edit, notes, label
+	m.currentNote, m.actionGroup = note, false
+	m.page, m.back, m.prompt, m.status = edit, notes, label, ""
 	m.submit = func(value string) tea.Cmd {
 		if strings.TrimSpace(value) == "" {
 			m.status = "Write a note before saving"
@@ -176,6 +186,7 @@ func (m *Model) editor(existing bool) tea.Cmd {
 			m.status = err.Error()
 			return nil
 		}
+		m.syncEnabled = sharing.Enabled
 		title, detail := "Save private memory?", value
 		if sharing.Enabled {
 			title = "Save memory for sync?"
@@ -226,6 +237,7 @@ func (m *Model) applyMemoryChange(message string, apply func(context.Context, cl
 	prefs, open, query, pos, tool, module := m.prefs, m.open, m.query, m.pos, m.noteProvider, m.noteModule
 	withSkills := m.searchesSkills()
 	scope := models.Scope{Project: m.project}
+	id := m.currentNote.ID
 	return m.run("Updating memory", true, func(ctx context.Context) result {
 		applyErr := apply(ctx, open)
 		cfg := prefs.Config
@@ -251,7 +263,7 @@ func (m *Model) applyMemoryChange(message string, apply func(context.Context, cl
 		current := memoryList{memories: list}
 		return current.display(ctx, prefs, db, withSkills, func(ui *Model) {
 			ui.query, ui.noteProvider, ui.noteModule = query, tool, module
-			ui.pos = max(0, min(pos, len(ui.noteRows())-1))
+			ui.focusMemory(id, pos)
 			ui.status = message
 			if applyErr != nil {
 				ui.status = applyErr.Error()
@@ -296,7 +308,7 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 			current := memoryList{memories: list}
 			next := current.display(ctx, prefs, db, displayed.searchesSkills(), func(ui *Model) {
 				ui.query = query
-				ui.pos = max(0, min(pos, len(ui.noteRows())-1))
+				ui.focusSavedMemory(saved.Note, pos)
 				ui.status = message
 			})
 			if next.err == nil {
@@ -324,7 +336,7 @@ func (l *memoryList) sharingChanged(ctx context.Context, prefs config.Settings, 
 		ui.cancelPrompt()
 		ui.receivers, ui.savedFilters, ui.syncEnabled = receivers, filters, enabled
 		ui.memoryList = *l
-		ui.pos = max(0, min(ui.pos, len(ui.memoryRows())-1))
+		ui.focusMemory(ui.currentNote.ID, ui.pos)
 		ui.status = "Sharing changed · Press Ctrl+S to review the draft again"
 		if err != nil {
 			ui.status = "Sharing changed · Modules unavailable · Press Ctrl+S to review again"
@@ -358,51 +370,111 @@ func (m *Model) inModule(id string) bool {
 	return ok && m.noteModule == module.Module
 }
 
-func (m *Model) noteRows() []row {
+// A result refers to a position in the current memory snapshot. Keep the
+// reverse lookup even for grouped copies, so edits can reselect a stable ID.
+type memoryResults struct {
+	filter         memoryFilter
+	rows           []row
+	byID           map[string]memoryPosition
+	notes, matches int
+}
+
+type memoryPosition struct {
+	row, index int
+}
+
+// A group has one visible row. Keep the focused source as its representative
+// so expanding it or opening actions returns to the same record.
+func (r *memoryResults) selectSource(id string) (int, bool) {
+	pos, found := r.byID[id]
+	if found {
+		r.rows[pos.row].index = pos.index
+	}
+	return pos.row, found
+}
+
+type memoryFilter struct {
+	query, project, module, provider, outside string
+	expanded, archive                         bool
+}
+
+func (m *Model) filteredMemories() *memoryResults {
+	filter := memoryFilter{m.query, m.project, m.noteModule, m.noteProvider, m.outside.ID, m.expanded, m.archive}
+	if m.noteResults != nil && m.noteResults.filter == filter {
+		return m.noteResults
+	}
+	res := &memoryResults{filter: filter, byID: make(map[string]memoryPosition)}
 	type key struct {
 		scope models.Scope
 		text  string
 	}
 	groups := map[key]int{}
-	var rows []row
 	for i, n := range m.memories {
-		if !m.inModule(n.ID) {
-			continue
-		}
-		location := scopeLabel(n.Scope)
-		source := n.Source.Tool
-		d := m.delivery[n.ID]
-		if !m.matches(
-			strings.Join(
-				[]string{
-					n.Content,
-					location,
-					source,
-					n.Extensions["native.path"],
-					n.ID,
-					strings.Join(d.Active, " "),
-					strings.Join(d.Ready, " "),
-					strings.Join(d.Deferred, " "),
-				},
-				" ",
-			),
-		) {
+		if !m.inModule(n.ID) || !m.matchesMemory(n) {
 			continue
 		}
 		k := key{n.Scope, n.Content}
-		if idx, ok := groups[k]; ok && !m.expanded {
-			rows[idx].copies++
-			rows[idx].hint = location
+		if pos, ok := groups[k]; ok && !m.expanded {
+			res.rows[pos].copies++
+			res.byID[n.ID] = memoryPosition{pos, i}
 			continue
 		}
-		groups[k] = len(rows)
-		hint := fmt.Sprintf("%s · revision %d", location, n.Revision)
-		rows = append(rows, row{label: n.Content, hint: hint, index: i, copies: 1})
+		res.byID[n.ID] = memoryPosition{len(res.rows), i}
+		if !m.expanded {
+			groups[k] = len(res.rows)
+		}
+		res.rows = append(res.rows, row{index: i, copies: 1})
+	}
+	res.notes = len(res.rows)
+	if m.query != "" && m.searchesSkills() {
+		for _, skill := range m.searchSkills {
+			if m.matches(skill.Key + " " + skill.Entry.Path + " " + strings.Join(skill.Installed, " ")) {
+				res.rows = append(res.rows, row{
+					label: "Skill · " + path.Base(skill.Entry.Path), hint: skill.Key,
+					open: func() tea.Cmd { m.showSkill(skill); return nil },
+				})
+			}
+		}
+	}
+	res.matches = len(res.rows)
+	res.rows = m.memoryCommands(res.rows)
+	m.noteResults = res
+	return res
+}
+
+func (m *Model) matchesMemory(n models.Memory) bool {
+	if m.query == "" {
+		return true
+	}
+	d := m.delivery[n.ID]
+	return m.matches(strings.Join([]string{
+		n.Content, scopeLabel(n.Scope), n.Source.Tool, n.Extensions["native.path"], n.ID,
+		strings.Join(d.Active, " "), strings.Join(d.Ready, " "), strings.Join(d.Deferred, " "),
+	}, " "))
+}
+
+func (m *Model) memoryCommands(rows []row) []row {
+	if m.query != "" {
+		if m.outside.ID != "" {
+			rows = append(rows, row{label: "View note", open: m.viewSavedMemory})
+		}
+		if len(rows) == 0 || m.outside.ID != "" {
+			rows = append(rows, row{label: "Clear filter", open: m.clearMemoryFilter})
+		}
+	} else if !m.archive && m.noteProvider == "" && (m.noteModule == cli.LocalModule || m.noteModule == "") {
+		hint := scopeLabel(models.Scope{Project: m.project})
+		if len(rows) == 0 {
+			hint = "No notes yet · " + hint
+		}
+		rows = append(rows, row{label: "Add memory", hint: hint, open: func() tea.Cmd { return m.editor(false) }})
 	}
 	return rows
 }
 
-const wideMemories = 120
+func (m *Model) noteRows() []row {
+	res := m.filteredMemories()
+	return res.rows[:res.notes]
+}
 
 func (m *Model) memoryRows() []row {
 	switch m.page {
@@ -415,32 +487,53 @@ func (m *Model) memoryRows() []row {
 	case revisionOptions:
 		return m.revisionActions()
 	}
-	rows := m.noteRows()
-	if m.archive {
-		return rows
+	return m.filteredMemories().rows
+}
+
+func (m *Model) focusSavedMemory(saved models.Memory, pos int) {
+	if !m.focusMemory(saved.ID, pos) && m.query != "" && saved.ID != "" {
+		m.outside = saved
+		m.pos = m.noteResults.matches
 	}
-	switch {
-	case m.query != "" && m.searchesSkills():
-		for _, skill := range m.searchSkills {
-			if m.matches(skill.Key + " " + skill.Entry.Path + " " + strings.Join(skill.Installed, " ")) {
-				rows = append(
-					rows,
-					row{
-						label: "Skill · " + path.Base(skill.Entry.Path),
-						hint:  skill.Key,
-						open:  func() tea.Cmd { m.showSkill(skill); return nil },
-					},
-				)
-			}
-		}
-	case m.query == "" && m.noteProvider == "" && (m.noteModule == cli.LocalModule || m.noteModule == ""):
-		hint := scopeLabel(models.Scope{Project: m.project})
-		if len(rows) == 0 {
-			hint = "No notes yet · " + hint
-		}
-		rows = append(rows, row{label: "Add memory", hint: hint, open: func() tea.Cmd { return m.editor(false) }})
+}
+
+func (m *Model) focusMemory(id string, fallback int) bool {
+	res := m.filteredMemories()
+	pos, ok := res.selectSource(id)
+	if !ok {
+		pos = max(0, min(fallback, len(res.rows)-1))
 	}
-	return rows
+	m.pos = pos
+	return ok
+}
+
+func (m *Model) clearMemoryFilter() tea.Cmd {
+	if m.query != "" {
+		id := m.outside.ID
+		if rows := m.noteRows(); m.pos < len(rows) {
+			id = m.memories[rows[m.pos].index].ID
+		}
+		m.outside, m.query, m.status = models.Memory{}, "", ""
+		m.focusMemory(id, 0)
+	}
+	return nil
+}
+
+func (m *Model) toggleGroups() {
+	var id string
+	if rows := m.noteRows(); m.pos < len(rows) {
+		id = m.memories[rows[m.pos].index].ID
+	}
+	m.expanded, m.status = !m.expanded, ""
+	m.focusMemory(id, m.pos)
+}
+
+func (m *Model) viewSavedMemory() tea.Cmd {
+	m.currentNote, m.actionGroup = m.outside, false
+	var b strings.Builder
+	describeSources(&b, []models.Memory{m.outside}, m.delivery)
+	m.show(savedDetails, b.String()+"\n"+m.outside.Content)
+	return nil
 }
 
 func (m *Model) memoryActionRows() []row {
@@ -474,44 +567,6 @@ func (m *Model) memoryActionRows() []row {
 		rows = append(rows, row{label: "Retire from my library", hint: "All synced machines", open: m.retireNote})
 	}
 	return rows
-}
-
-func (m *Model) memoryRow(r row) (row, string) {
-	note := m.memories[r.index]
-	r.label = memoryTitle(note)
-	d := m.delivery[note.ID]
-	storage := "Private"
-	if d.Copy == cli.CopyCurrent {
-		storage = "Private + .cairn"
-	}
-	if strings.Contains(note.ID, "/") {
-		storage = "Module " + note.ID[:strings.LastIndex(note.ID, "/")]
-	}
-	meta := "Source " + note.Source.Tool + " · " + storage
-	if d.Expiry.Reason != "" {
-		meta = d.Expiry.Reason + " · " + meta
-	}
-	if d.Pending {
-		meta = "Module change pending review · " + meta
-	}
-	if agents := deliveryLabel(d, false); agents != "" {
-		if m.width < narrow {
-			meta = agents + " · " + meta
-		} else {
-			meta += " · " + agents
-		}
-	}
-	if r.copies > 1 {
-		meta = fmt.Sprintf("%d sources · g Expand for destinations", r.copies)
-	}
-	if m.width >= wideMemories {
-		r.hint = meta + " · " + r.hint
-		return r, ""
-	}
-	if m.width < narrow {
-		meta += " · " + r.hint
-	}
-	return r, meta
 }
 
 func memoryTitle(note models.Memory) string {
@@ -569,7 +624,8 @@ func (m *Model) singleNote() (models.Memory, bool) {
 		m.status = "Press g to expand sources and choose a single memory"
 		return models.Memory{}, false
 	}
-	return m.memories[r.index], true
+	m.currentNote, m.actionGroup = m.memories[r.index], false
+	return m.currentNote, true
 }
 
 func (m *Model) inspectNote() tea.Cmd {
@@ -598,23 +654,20 @@ func (m *Model) inspectNote() tea.Cmd {
 	return m.run("Checking memory delivery", false, func(ctx context.Context) result {
 		delivery := cli.MemoryDeliveries(ctx, prefs, local, modules...)
 		var b strings.Builder
-		fmt.Fprintln(&b, scopeLabel(note.Scope))
 		describeSources(&b, sources, delivery)
 		return result{apply: func(ui *Model) {
 			maps.Copy(ui.delivery, delivery)
+			ui.noteResults = nil
+			ui.currentNote, ui.actionGroup = note, len(sources) > 1
 			// Expiry and delivery filters can move or hide the inspected row.
-			rows := ui.noteRows()
-			pos := slices.IndexFunc(rows, func(r row) bool {
-				current := ui.memories[r.index]
-				return current.ID == note.ID && current.Revision == note.Revision
-			})
-			if pos < 0 {
-				ui.pos = max(0, min(ui.pos, len(rows)-1))
-				ui.show("Memory no longer in this list", b.String()+"\n"+note.Content)
+			res := ui.filteredMemories()
+			pos, found := res.selectSource(note.ID)
+			if !found || ui.memories[res.rows[pos].index].Revision != note.Revision {
+				ui.pos = max(0, min(ui.pos, res.notes-1))
+				ui.show(removedDetails, b.String()+"\n"+note.Content)
 				return
 			}
 			ui.pos = pos
-			ui.actionGroup = len(sources) > 1
 			ui.actionExternal = len(modules) > 0
 			ui.actionOwned = len(modules) == 0 && note.Source.Tool != obsidian.Tool
 			ui.show(memoryDetails, b.String()+"\nChanges apply to new sessions.\n\n"+note.Content)

@@ -86,8 +86,8 @@ If **Memory saved** appears with **Sync incomplete** or **Memories unavailable**
 
 | Task | From Overview |
 | --- | --- |
-| Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review sharing and choose **Apply**. If sharing changes during review, Cairn keeps your draft open and refreshes the delivery labels for saved memories. Press **Ctrl+S** to review again or **Esc** to discard the draft. |
-| Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
+| Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review sharing and choose **Apply**. If sharing changes during review, Cairn keeps your draft open and refreshes the delivery labels for saved memories. Press **Ctrl+S** to review again. Press **Esc** and choose **Discard** to abandon changes. |
+| Find a note or skill | Press **/**, type a phrase, project, source or recipient and press **Enter**. [Browse results](memories.md#browse-and-edit-memories) or press **c** to clear the filter. |
 | Edit or remove a note | Open the memory, then press **Enter** for actions. Choose **Remove on this machine** or [**Retire from my library**](memories.md#retire-a-memory). Expand identical sources before changing one copy. |
 | Compare or restore a version | Open a memory in **Memories → Enter → History**. Choose an earlier version to compare or restore. |
 | Check what Codex received | Open **Agents** and press **r** to refresh delivery. **Sent** counts current revisions returned by the startup hook. **Available** includes notes still waiting for a session. Open **Codex → Memories for Codex** for individual notes or **Excluded memories** for missing entries. |
