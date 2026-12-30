@@ -48,6 +48,30 @@ func TestOptionalVault(t *testing.T) {
 	s.show("Disconnected")
 }
 
+func TestReviewVaultSkipped(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "Hill/Plan.md", "Notes to keep")
+	fixture(t, home, "Hill/Empty.md", "")
+	s.complete(s.model.Init())
+	s.press('s')
+	s.press('o')
+	s.model.Update(tea.PasteMsg{Content: "Hill"})
+	s.complete(s.press(tea.KeyEnter))
+	s.press(' ')
+	s.press('r')
+	s.show("Skipped 1 · empty body")
+	s.complete(s.press('y'))
+	s.show("1 new")
+	s.show("1 skipped")
+	s.press('/')
+	s.press(tea.KeyEsc)
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · Obsidian · 1 skipped")
+	s.show("empty body")
+	s.show("Replace folder or scope")
+}
+
 func TestReviewFromOverview(t *testing.T) {
 	s, home := vaultConflict(t)
 	const topic = ".claude/projects/hill/memory/topic.md"

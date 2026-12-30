@@ -111,7 +111,7 @@ Use [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html) in custom
 
 Preserve the upgraded database and library. They contain changes made since the backup.
 
-1. In a separate profile, restore the pre-upgrade library and settings. Version 0.1.0 rejects the empty provider list newer versions allow.
+1. In a separate profile, restore the pre-upgrade library and settings. Version 0.1.0 rejects the empty provider list newer versions allow. If the older binary predates the light and dark themes, [reset the theme](../guides/configuration.md#preferences-that-travel-with-you) with the newer binary before switching.
 2. Set `sqlite_path` to a working copy of the snapshot or `postgres_service` to the restored database. Check the target with `cairn settings list`, including any environment overrides.
 3. Use the older binary to verify a familiar note in each scope before resuming work.
 

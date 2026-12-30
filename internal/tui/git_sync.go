@@ -144,7 +144,7 @@ func (m *Model) gitAction(action string, g *gitMenu) tea.Cmd {
 	case gitDiff:
 		diff, err := g.conflicts.Diff(g.selected)
 		if err != nil {
-			m.status = err.Error()
+			m.status = failedPrefix + err.Error()
 			return nil
 		}
 		m.show("Local and remote · "+g.selected, diff)
@@ -179,7 +179,7 @@ func (m *Model) gitAddress(remote string) tea.Cmd {
 			return m.input("Library folder on the sync branch", ".cairn", func(folder string) tea.Cmd {
 				b.Folder = folder
 				if err := b.Validate(); err != nil {
-					m.status = err.Error()
+					m.status = failedPrefix + err.Error()
 					return nil
 				}
 				m.cancelInput()

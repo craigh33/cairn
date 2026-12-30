@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -23,7 +25,7 @@ type vaultState struct {
 func (m *Model) openVault() tea.Cmd {
 	p, err := cli.OpenVault()
 	if err != nil {
-		m.status = err.Error()
+		m.status = failedPrefix + err.Error()
 		return nil
 	}
 	m.goTo(vaultPage)
@@ -189,7 +191,7 @@ func (m *Model) reviewVault() tea.Cmd {
 	}
 	p, err := v.plan.Select(names, v.project, v.here, v.agents)
 	if err != nil {
-		m.status = err.Error()
+		m.status = failedPrefix + err.Error()
 		return nil
 	}
 	detail := "Refresh selected paths on launch and sync.\n"
@@ -208,9 +210,26 @@ func (m *Model) reviewVault() tea.Cmd {
 			if len(names) == 0 {
 				return refreshed(ctx, "Connected for publishing only", report)
 			}
-			return refreshed(ctx, refreshStatus(report, refreshIssues(report)), report)
+			issues := vaultImportIssues(report, p.Skipped)
+			next := refreshed(ctx, refreshStatus(report, issues), report)
+			next.issues = issues
+			return next
 		})
 	})
+}
+
+func vaultImportIssues(report cli.SyncReport, skipped map[string]int) []syncIssue {
+	var issues []syncIssue
+	// The preview knows why files were skipped. Keep the reasons without retaining paths.
+	for _, reason := range slices.Sorted(maps.Keys(skipped)) {
+		n := skipped[reason]
+		report.Skipped -= n
+		issues = append(issues, syncIssue{
+			fmt.Sprintf("Pending · Obsidian · %d skipped · %s", n, reason),
+			"Check the Markdown files, then choose Replace folder or scope in Obsidian to review them again.",
+		})
+	}
+	return append(issues, refreshIssues(report)...)
 }
 
 func reviewVaultSelection(ctx context.Context, open cli.OpenStore) (vaultState, error) {

@@ -10,6 +10,8 @@ import (
 	"github.com/craigh33/cairn/internal/cli"
 )
 
+const failedPrefix = "Failed · "
+
 type syncIssue struct {
 	summary, remedy string
 }
@@ -40,7 +42,7 @@ func refreshIssues(report cli.SyncReport) []syncIssue {
 			"Review skills in each affected module. Press r on Overview to retry.")
 	}
 	if n := report.ModuleErrors; n > 0 {
-		add("Failed · "+countLabel(n, "module")+" unavailable",
+		add(failedPrefix+countLabel(n, "module error"),
 			"Check access to the source folder or repository, then press r on Overview.")
 	}
 	if n := report.ModuleReview; n > 0 {
@@ -123,6 +125,10 @@ func (p palette) status(message string, width int, expand bool) (string, string)
 		const more = " · F2 More"
 		label, _, _ := strings.Cut(ansi.Wrap(message, width-ansi.StringWidth(more), ""), "\n")
 		message = strings.TrimRight(label, " ·") + more
+	}
+	// Styling an empty line can add escape codes that displace the approval choices.
+	if first == "" {
+		return "", style.Render(message)
 	}
 	if local, _, ok := strings.Cut(first, " · Sync failed"); ok {
 		return p.saved.Render(local) + " · " + p.failed.Render("Sync failed"), p.quiet.Render(message)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
@@ -81,6 +82,7 @@ func Launch(ctx context.Context, version string, open cli.OpenStore) int {
 
 type result struct {
 	next        tea.Cmd
+	issues      []syncIssue
 	modules     []cli.ModuleInfo
 	moduleError error
 	discard     func()
@@ -231,11 +233,16 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) resu
 
 func syncResult(ctx context.Context, report cli.SyncReport, menu cli.Overview, err error) result {
 	offline := errors.Is(err, repository.ErrDatabaseUnavailable)
-	if err != nil && !offline {
-		return result{err: err}
+	if err == nil || offline {
+		err = menu.Detect(ctx)
 	}
-	if err = menu.Detect(ctx); err != nil {
-		return result{err: err}
+	if err != nil {
+		// A later step can fail after the refresh has already processed sources.
+		failure := syncIssue{
+			failedPrefix + clean(err.Error()),
+			"Check your library settings and .cairn/cairn.json for incomplete edits, then press r on Overview to retry.",
+		}
+		return result{err: err, issues: append([]syncIssue{failure}, refreshIssues(report)...)}
 	}
 	return syncView(ctx, report, menu, offline)
 }
@@ -432,11 +439,23 @@ func (m *Model) finish(done finished) tea.Cmd {
 	m.writing = false
 	m.status = ""
 	if done.err != nil {
-		m.status = "Failed · " + done.err.Error()
+		m.status = failedPrefix + done.err.Error()
+		if done.issues != nil {
+			m.issues = done.issues
+			if m.page == home {
+				m.pos = 0
+			}
+		}
 		return nil
 	}
 	if done.apply != nil {
 		done.apply(m)
+	}
+	// A local import never checks the other sources on Overview.
+	for _, issue := range done.issues {
+		if !slices.Contains(m.issues, issue) {
+			m.issues = append(m.issues, issue)
+		}
 	}
 	if done.moduleError != nil {
 		m.modules.items = nil

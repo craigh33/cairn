@@ -280,7 +280,7 @@ func (m *Model) acceptFilter() tea.Cmd {
 		return nil
 	}
 	if err := s.setValues(s.group, values); err != nil {
-		m.status = err.Error()
+		m.status = failedPrefix + err.Error()
 		return nil
 	}
 	m.page, m.pos = customise, s.group
@@ -303,7 +303,7 @@ func (m *Model) editSelection() tea.Cmd {
 				}
 			}
 			if err := s.setValues(index, values); err != nil {
-				m.status = err.Error()
+				m.status = failedPrefix + err.Error()
 				return nil
 			}
 			m.page = customise

@@ -81,12 +81,12 @@ func (m *Model) saveProviders() tea.Cmd {
 	}
 	prefs := m.prefs
 	if err := prefs.Change(config.ProvidersKey, value); err != nil {
-		m.status = err.Error()
+		m.status = failedPrefix + err.Error()
 		return nil
 	}
 	if os.Getenv("CAIRN_ROOT") == "" {
 		if err := prefs.Change(config.RootKey, prefs.Config.Root); err != nil {
-			m.status = err.Error()
+			m.status = failedPrefix + err.Error()
 			return nil
 		}
 	}
@@ -150,7 +150,7 @@ func (m *Model) setting() tea.Cmd {
 func (m *Model) changeSetting(key, value string) tea.Cmd {
 	prefs := m.prefs
 	if err := prefs.Change(key, value); err != nil {
-		m.status = err.Error()
+		m.status = failedPrefix + err.Error()
 		return nil
 	}
 	file := filepath.Join(prefs.PrivateDir, "profile.toml")
@@ -203,7 +203,7 @@ func (m *Model) scope() tea.Cmd {
 	return m.input(label, m.prefs.Machine.Project, func(v string) tea.Cmd {
 		v = strings.TrimSpace(v)
 		if err := (models.Scope{Project: v}).Validate(); err != nil {
-			m.status = err.Error()
+			m.status = failedPrefix + err.Error()
 			return nil
 		}
 		if v == "" {

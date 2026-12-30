@@ -183,7 +183,7 @@ func (m *Model) editor(existing bool) tea.Cmd {
 		}
 		sharing, err := cli.ReviewMemorySharing(m.prefs.Config)
 		if err != nil {
-			m.status = err.Error()
+			m.status = failedPrefix + err.Error()
 			return nil
 		}
 		m.syncEnabled = sharing.Enabled

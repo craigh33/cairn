@@ -111,3 +111,20 @@ func TestColoursFallback(t *testing.T) {
 	s.show("› 1 issue")
 	s.show("Pending · 1 skipped")
 }
+
+func TestColoursConfirmation(t *testing.T) {
+	s, _ := fresh(t)
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+	s.complete(s.model.Init())
+	s.model.Update(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	s.model.Update(tea.BackgroundColorMsg{Color: color.Black})
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Remember the ferry"})
+	s.press('\x13')
+	s.show("› Cancel")
+	s.press(tea.KeyRight)
+	s.show("› Apply")
+}
