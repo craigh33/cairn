@@ -7,6 +7,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/mappers/claude"
 	"github.com/craigh33/cairn/internal/mappers/codex"
+	"github.com/craigh33/cairn/internal/mappers/cursor"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -23,6 +24,8 @@ func VerifySource(item models.Artifact) error {
 			return nil
 		}
 		err = codex.ApplyPolicy(&check)
+	case "cursor":
+		err = cursor.Policy(&check)
 	default:
 		return nil
 	}
