@@ -37,6 +37,8 @@ Review [automatic memory sync](https://github.com/craigh33/cairn/blob/main/docs/
 
 Automatic recall is experimental. To look up a decision directly, run `cairn agent search -- migrations` in the approved checkout. Replace `migrations` with a word from your note.
 
+When testing [delivery to different agents](https://github.com/craigh33/cairn/blob/main/docs/usage.md#automate-delivery), check the selection before connecting. A filter with `--only-project garden` includes just Garden. A filter with `--project garden` excludes Garden.
+
 Press **a** on Overview to review skills and configuration, **x** to [compare conflicts](https://github.com/craigh33/cairn/blob/main/docs/usage.md#review-a-memory-conflict) or **?** for help. [Project preferences](https://github.com/craigh33/cairn/blob/main/docs/usage.md#project-preferences) and [Obsidian sync](https://github.com/craigh33/cairn/blob/main/docs/providers/obsidian.md) are optional.
 
 To [publish a module](https://github.com/craigh33/cairn/blob/main/docs/architecture/catalogue.md#publish-a-decision), preview the destination and selected files with `cairn source init`. Optional `--licence` terms appear in the review and the printed README example. Cairn leaves the README and Git history untouched.

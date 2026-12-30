@@ -123,6 +123,12 @@ python3 -B docs/providers/check_recall.py --portable-only --claude /path/to/clau
 
 The same client versions passed this check in isolated Linux arm64 profiles. With `--modules-only`, Codex received no notes before hook approval and two after filtering. Claude received four notes and advertised one module skill. The next session picked up a revised decision. After disabling the module with its source offline, three notes remained and the skill disappeared from the request.
 
+### macOS follow-up
+
+On 30 December 2026, the portable, module, branch and preference checks passed with Claude Code 2.1.352 and Codex CLI 0.179.0 on macOS 27.3 arm64. With synthetic data, Claude advertised one approved module skill, picked up a revised decision and stopped advertising the skill after offline disable. Codex received only its selected notes. Both clients kept branch summaries out of startup notices and left a reminder at session end.
+
+The first requests reflected approval, correction, withdrawal and new consent after restore in both directions. To test the distinction between delivery and use, we replayed 18 synthetic requests in fresh, tool-free sessions of Apple's on-device model. We used the [existing scorer](check_adherence.py), heading seed 119, greedy sampling and a 256-token limit. All six controls and both one-off exceptions passed. Only two of ten drafts with an active preference passed. Seven omitted the exact test command and one placed it outside the requested section. These are offline results for that model. Signed-in Claude and Codex behaviour remains unverified.
+
 ### Repeat the client test
 
 Use an isolated Linux machine with Git, Bash and native Claude Code and Codex binaries. For checks that run shell commands, Codex CLI 0.179.0 needs Bubblewrap (`bwrap`) on `PATH` or bundled with the client. Run the following from the repository root.

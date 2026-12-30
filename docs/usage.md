@@ -155,7 +155,7 @@ If the SQLite file is missing or replaced, Cairn stops delivery and keeps the sa
 
 ### Automate delivery
 
-Run `cairn sync` to refresh the library. You can save a filter before connecting an agent. The filter alone grants no access. Review the full list of destinations before applying it.
+Run `cairn sync` to refresh the library. You can save a filter before connecting an agent. The filter alone grants no access. Use `--only-project garden` to share just Garden or `--project garden` to exclude Garden. Review the full list of destinations before applying it.
 
 ```sh
 cairn filters antigravity --only-project garden --apply
