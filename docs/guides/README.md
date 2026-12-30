@@ -25,6 +25,8 @@ On a new machine, [restore your trusted library](restore.md#restore-on-another-m
 
 On first launch, choose how to start.
 
+![Welcome to Cairn with Start empty selected above Import privately and Review sharing.](../images/first-launch.png)
+
 - **Start empty** opens a private library with agent imports and delivery off. Existing notes stay in place. If Cairn finds a portable library, it asks once before enabling refreshes from that library.
 - **Import privately** (**p**) shows which sources Cairn will read now and on future refreshes. Check the Claude Code topic setting and the agent profiles to scan for configuration. **Apply** saves the list and refreshes your private library. No agent receives your notes. You can review any configuration separately.
 - **Review sharing** (**g**) lets you choose who receives notes at startup. Cairn suggests detected agents. Use **Space** to check each recipient and **c** to limit their access. The last row controls incoming Claude Code topics. Press **Enter** to preview [automatic sync](delivery.md#sync-to-your-providers), including the copies in `.cairn`. **Apply** connects agents. **Private** opens the private import review. **Cancel** goes back.

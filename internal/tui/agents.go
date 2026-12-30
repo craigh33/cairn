@@ -44,6 +44,8 @@ func agentName(tool string) string {
 		return "Kiro"
 	case cursorName:
 		return "Cursor"
+	case manualSource:
+		return "Markdown file"
 	default:
 		return tool
 	}

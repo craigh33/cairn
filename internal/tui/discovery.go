@@ -21,6 +21,7 @@ const claudeName = "claude"
 const manualSource = "manual"
 const codexName = "codex"
 const scanPrompt = "Scan configuration files?"
+const projectAction = "Project"
 
 type discoveryState struct {
 	groups           []importSelection
@@ -82,6 +83,24 @@ func (m *Model) returnToProviders() {
 	m.sourceNote = noteSource{}
 }
 
+type sourcePrompt struct {
+	hint, status, action string
+}
+
+func (m *Model) topicSource(needsProject bool) sourcePrompt {
+	if !slices.Contains(m.prefs.Enabled(), claudeName) {
+		return sourcePrompt{hint: "Automatic", status: "Automatic · Every refresh", action: "Providers"}
+	}
+	if needsProject {
+		return sourcePrompt{hint: "Choose a project", status: "Choose a project to see topics", action: projectAction}
+	}
+	return sourcePrompt{
+		hint:   "Review project topics",
+		status: "Select individual project topics",
+		action: "Review topics",
+	}
+}
+
 func (m *Model) sourceRows() []row {
 	rows := make([]row, 0, len(m.sources))
 	for i, p := range m.sources {
@@ -90,10 +109,7 @@ func (m *Model) sourceRows() []row {
 			rows = append(rows, row{label: "Markdown file…", hint: "One file · Manual import", section: "Memories"})
 			continue
 		case topicKey:
-			hint := "Review project topics"
-			if p.NeedsProject {
-				hint = "Choose a project"
-			}
+			hint := m.topicSource(p.NeedsProject).hint
 			rows = append(rows, row{label: "Claude Code topics…", hint: hint})
 			continue
 		}
@@ -163,10 +179,7 @@ func (m *Model) providerStatus() string {
 	case manualSource:
 		return "One file · No automatic rereads"
 	case topicKey:
-		if p.NeedsProject {
-			return "Choose a project to see topics"
-		}
-		return "Select individual project topics"
+		return m.topicSource(p.NeedsProject).status
 	}
 	if len(m.groups) > 0 {
 		return fmt.Sprintf("b Review imports (%d) · Esc clears selections", len(m.groups))
@@ -195,10 +208,10 @@ func (m *Model) providerFooter() string {
 	switch {
 	case p.Tool == manualSource:
 		action = "Choose file"
-	case p.NeedsProject && (p.Tool == topicKey || len(m.selected) == 0):
-		action = "Project"
 	case p.Tool == topicKey:
-		action = "Review topics"
+		action = m.topicSource(p.NeedsProject).action
+	case p.NeedsProject && len(m.selected) == 0:
+		action = projectAction
 	case len(m.selected) == 0:
 		if _, ok := m.results[p.Tool]; ok {
 			action = "Open"
@@ -208,7 +221,7 @@ func (m *Model) providerFooter() string {
 	if p.Tool != manualSource && p.Tool != topicKey {
 		footer += "  Space Pick  f Markdown file  n Notes  s Scan"
 	}
-	if slices.Contains(m.prefs.Enabled(), claudeName) {
+	if m.prefs.Portable.ImportsClaudeTopics() || slices.Contains(m.prefs.Enabled(), claudeName) {
 		footer += "  m Claude Code topics"
 	}
 	if len(m.groups) > 0 {

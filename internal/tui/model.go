@@ -385,7 +385,8 @@ func showOverview(ctx context.Context, message string, report cli.SyncReport, me
 func (m *Model) goTo(page string) {
 	m.rememberPage(page)
 	m.page = page
-	if page == home || page == choose {
+	// Keep first-run filters with their recipients when reopening Review sharing.
+	if page == home || page == welcome {
 		m.filters = nil
 	}
 	if page == home || page == providers {

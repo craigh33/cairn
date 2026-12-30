@@ -79,6 +79,18 @@ type GroupReview struct {
 	decisions map[string]service.ImportDecision
 }
 
+// SyncNoticeWithNames labels recipients without changing the reviewed sync targets.
+func (r GroupReview) SyncNoticeWithNames(names func([]string) string) string {
+	switch {
+	case len(r.providers) > 0:
+		return "Eligible notes will sync to .cairn and " + names(slices.Clone(r.providers)) + ", subject to filters."
+	case r.local:
+		return "Eligible notes will also go to .cairn. No connected agents."
+	default:
+		return ""
+	}
+}
+
 func (g ImportGroup) current(ctx context.Context) (config.Settings, error) {
 	prefs, err := config.ReadSettings("")
 	w := g.workspace
@@ -136,15 +148,7 @@ func (g ImportGroup) Preview(ctx context.Context, open OpenStore, keep bool) (Gr
 		return r, err
 	}
 	r.local, r.generation, r.providers, r.filters = access.Local, access.Generation, access.Providers, access.Filters
-	switch {
-	case len(access.Providers) > 0:
-		r.SyncNotice = "Eligible notes will sync to .cairn and " + strings.Join(
-			access.Providers,
-			", ",
-		) + ", subject to filters."
-	case access.Local:
-		r.SyncNotice = "Eligible notes will also go to .cairn. No connected agents."
-	}
+	r.SyncNotice = r.SyncNoticeWithNames(func(tools []string) string { return strings.Join(tools, ", ") })
 	prefs.Config.ReadOnly = true
 	db, err := open(ctx, prefs.Config)
 	if err != nil {

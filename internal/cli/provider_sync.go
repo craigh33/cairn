@@ -519,27 +519,7 @@ func (p *ProviderPlan) SummaryWithNames(names func([]string) string) string {
 		return b.String() + direction + "Keep delivery to " + names(p.providers) +
 			". Existing filters and portable copies stay in place."
 	}
-	items := p.candidates()
-	fmt.Fprintf(&b, "Sync to %s\n", names(p.providers))
-	for _, tool := range p.providers {
-		fmt.Fprintf(&b, "%s · %s\n", names([]string{tool}), p.access.preview(tool, p.filters[tool], items))
-	}
-	b.WriteString("Active recipients get future matches in every session, across projects.\n")
-	changes := fmt.Sprintf("%d to copy", p.portable.Changed)
-	if len(p.portable.incoming) > 0 {
-		changes = fmt.Sprintf("%d incoming before copying", len(p.portable.incoming))
-	}
-	fmt.Fprintf(
-		&b,
-		"%d eligible memories · %s · %d skipped\n%s\n",
-		len(items),
-		changes,
-		p.portable.Skipped,
-		p.prefs.Config.Root,
-	)
-	if len(p.modules) > 0 {
-		fmt.Fprintf(&b, "%d approved module memories stay outside .cairn.\n", len(p.modules))
-	}
+	p.writeDeliverySummary(&b, names)
 	if direction == "" && p.prefs.Portable.ImportsClaudeTopics() {
 		direction = "Import Claude Code project topics. "
 	}
@@ -556,6 +536,34 @@ func (p *ProviderPlan) SummaryWithNames(names func([]string) string) string {
 	}
 	b.WriteString("\nKeep cairn on PATH. Review hook trust in each client. Clear the selection to stop sync.")
 	return b.String()
+}
+
+func (p *ProviderPlan) writeDeliverySummary(b *strings.Builder, names func([]string) string) {
+	items := p.candidates()
+	fmt.Fprintf(b, "Sync to %s\n", names(p.providers))
+	for _, tool := range p.providers {
+		fmt.Fprintf(b, "%s · %s\n", names([]string{tool}), p.access.preview(tool, p.filters[tool], items))
+	}
+	b.WriteString("Active recipients get future matches in every session, across projects.\n")
+	changes := fmt.Sprintf("%d to copy", p.portable.Changed)
+	if len(p.portable.incoming) > 0 {
+		changes = fmt.Sprintf("%d incoming before copying", len(p.portable.incoming))
+	}
+	eligible := fmt.Sprintf("%d eligible memories", len(items))
+	if len(items) == 1 {
+		eligible = "1 eligible memory"
+	}
+	fmt.Fprintf(
+		b,
+		"%s · %s · %d skipped\n%s\n",
+		eligible,
+		changes,
+		p.portable.Skipped,
+		p.prefs.Config.Root,
+	)
+	if len(p.modules) > 0 {
+		fmt.Fprintf(b, "%d approved module memories stay outside .cairn.\n", len(p.modules))
+	}
 }
 
 // Apply rechecks the reviewed library before creating any provider connection.

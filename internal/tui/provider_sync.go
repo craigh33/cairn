@@ -20,7 +20,6 @@ const changeSync = "Change memory sync?"
 const stopSync = "Stop delivery and new copies?"
 const localSync = "Sync to .cairn only?"
 const filterReview = "Change delivery to "
-const topicsOffHint = "Import off · Space on last row"
 
 func (m *Model) openSync() tea.Cmd {
 	prefs, err := config.ReadSettings("")
@@ -106,9 +105,9 @@ func (m *Model) syncKey(key string) tea.Cmd {
 		}
 	case "x":
 		m.choices = nil
-		if !m.topicsSet && m.importTopics {
+		m.status = ""
+		if !m.topicsSet {
 			m.importTopics = false
-			m.status = topicsOffHint
 		}
 	case keyEnter:
 		return m.reviewSync(slices.Clone(m.choices))

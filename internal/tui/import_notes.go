@@ -26,11 +26,20 @@ type noteSource struct {
 }
 
 func (m *Model) findTopics() tea.Cmd {
-	w := m.workspaceFor(claudeName)
 	if !slices.Contains(m.prefs.Enabled(), claudeName) {
-		m.status = "Enable Claude Code in Settings"
+		if !m.prefs.Portable.ImportsClaudeTopics() {
+			m.status = "Enable Claude Code in Settings"
+			return nil
+		}
+		if m.pendingImports() || len(m.selected) > 0 {
+			m.status = "Finish selected imports first"
+			return nil
+		}
+		m.providerPicker(settings)
+		m.status = "Auto on · Pick for manual review"
 		return nil
 	}
+	w := m.workspaceFor(claudeName)
 	if w.Project == "" {
 		return m.providerKey("p")
 	}
@@ -59,6 +68,9 @@ func (m *Model) reviewedFile() tea.Cmd {
 		return m.openSource()
 	}
 	if p.Tool == topicKey {
+		if !slices.Contains(m.prefs.Enabled(), claudeName) {
+			return m.findTopics()
+		}
 		return m.chooseFile(claudeName)
 	}
 	if p.NeedsProject {

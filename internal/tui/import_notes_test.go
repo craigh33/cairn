@@ -51,6 +51,7 @@ func TestReviewedFileWithoutProviders(t *testing.T) {
 	s.show("Press r to review this file")
 	s.complete(s.press('r'))
 	s.show("Save private memories?")
+	s.show("Markdown file · Personal · Private Memories")
 	s.show("The ferry stops at Birch Pier.")
 	s.complete(s.press('y'))
 	s.show("1 imported")
@@ -58,7 +59,7 @@ func TestReviewedFileWithoutProviders(t *testing.T) {
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("The ferry stops at Birch Pier.")
-	s.show("manual")
+	s.show("Source Markdown file · revision 1")
 	prefs, err := config.ReadSettings("")
 	if err != nil || len(prefs.Enabled()) != 0 {
 		t.Fatal("manual import changed provider selection", err)
@@ -583,7 +584,7 @@ func TestImportSources(t *testing.T) {
 	s.show("Markdown file")
 	s.model.Update(tea.PasteMsg{Content: "~/route.md"})
 	s.complete(s.press(tea.KeyEnter))
-	s.show("manual · Private Memories")
+	s.show("Markdown file · Private Memories")
 	s.show("route.md")
 	s.press(tea.KeyEsc)
 	s.show("› Markdown file…")
@@ -604,4 +605,38 @@ func TestFindTopics(t *testing.T) {
 	s.show("orchard.md")
 	s.press(tea.KeyEsc)
 	s.show("› Claude Code topics…")
+}
+
+func TestFindTopicsAutomaticOnly(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".cairn/settings.toml", "version=1\nproviders=[]\nclaude_topics=true\n")
+	fixture(t, home, ".claude/projects/demo/memory/topic.md", "Use a gate")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.complete(s.model.Init())
+	checkPrivateCount(t, 1)
+	s.complete(s.press('i'))
+	s.show("Claude Code topics…")
+	s.press('m')
+	s.show("Choose providers")
+	s.show("Auto on · Pick for manual review")
+	s.press(tea.KeyEsc)
+	s.show("› Markdown file…")
+	s.press(tea.KeyDown)
+	s.show("› Claude Code topics…")
+	s.show("Automatic · Every refresh")
+	s.show("Enter Providers")
+	for _, key := range []rune{tea.KeyEnter, 'f'} {
+		s.press(key)
+		s.show("Choose providers")
+		s.show("› [ ] Claude Code")
+		s.press(tea.KeyEsc)
+		s.show("› Claude Code topics…")
+	}
+	s.press('g')
+	s.show("Claude Code topics every refresh")
+	s.press(tea.KeyEsc)
+	prefs, err := config.ReadSettings("")
+	if err != nil || len(prefs.Enabled()) != 0 || !prefs.Portable.ImportsClaudeTopics() {
+		t.Fatal("review changed providers or automatic topic import", err)
+	}
 }

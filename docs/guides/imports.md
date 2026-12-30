@@ -17,9 +17,9 @@ Save just the decision in a separate Markdown file outside generated memory dire
 1. Open **Local → Import files** or press **i** on Overview. Choose **Markdown file…** with the arrows and **Enter**. Type `~/ferry.md` and press **Enter**.
 2. Press **Enter** again to inspect the text. Return with **Esc**, select the row with **Space** and press **r** to review.
 
-![Save private memories? The review shows one new manual personal note from ferry.md and says the portable library stays unchanged.](../images/file-review.png)
+![Save private memories? The review shows one new personal note from the Markdown file ferry.md and says the portable library stays unchanged.](../images/file-review.png)
 
-Check the text and scope. **Cancel** is selected. Press **→** then **Enter** to save or **Esc** to revise. Look for **1 imported** and **Source manual · Private**. The original file stays in place. [Removing the local note](memories.md#retire-a-memory) leaves that file intact.
+Check the text and scope. **Cancel** is selected. Press **→** then **Enter** to save or **Esc** to revise. Look for **1 imported**. The saved note shows **Private** and its preview reads **Source Markdown file · revision 1**. The original file stays in place. [Removing the local note](memories.md#retire-a-memory) leaves that file intact.
 
 **For a single file from a named provider**, keep the original source without enabling a provider. For example, from the folder containing a reviewed Claude Code excerpt, run `cairn import --private --from claude --file decision.md --report`. Check the [sharing settings and report](#import-private-memories-from-a-script) before repeating without `--report` to save.
 
@@ -30,6 +30,8 @@ Check the text and scope. **Cancel** is selected. Press **→** then **Enter** t
 3. Press **Enter** to inspect the path, status, scope and text. **Esc** returns to the list. Use **/** to filter by filename, provider, scope or action. Start with nothing selected.
 4. Select with **Space** and press **r** to review. Selections hidden by the filter still count. Cairn skips repeated text only when the scope and sharing restrictions match. Press **d** to include duplicates or toggle back.
 5. Press **y** to confirm or **Esc** to revise. Cairn highlights the first saved note in **Memories**. An unchanged or fully skipped selection writes nothing. With provider sync enabled, eligible imports also go to your dotfiles and selected providers.
+
+If **Claude Code topics…** shows **Automatic**, Cairn already imports eligible topics on every refresh. Press **g** to review automatic imports and sharing. To select topics individually, press **m** to open the provider list and review adding Claude Code. Return with **Esc** to leave your settings unchanged.
 
 To see the saved notes for one provider, highlight it in **Import files** and press **n**. Editing, sharing or deleting a note keeps that provider and scope selected. Open **Search all sources** to include connected modules.
 

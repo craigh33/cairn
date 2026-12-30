@@ -64,7 +64,7 @@ func TestInitialSync(t *testing.T) {
 	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	s.show("All projects · Current and future notes")
 	s.press(' ')
-	s.show("Import off · Space on last row")
+	s.show("Claude Code topic import off")
 	s.show("Off · Space to import")
 	for range 4 {
 		s.press('j')
@@ -77,6 +77,7 @@ func TestInitialSync(t *testing.T) {
 	s.show("[✓] Import Claude Code topics")
 	s.show("[ ] To Claude Code")
 	s.complete(s.press(tea.KeyEnter))
+	s.show("Read .cairn now and each refresh")
 	s.show("Sync to Codex, Antigravity")
 	s.show("1 eligible")
 	s.press(tea.KeyEsc)
@@ -231,7 +232,7 @@ func TestAutoChooseBeforeSync(t *testing.T) {
 	s.show("[ ] To Cursor")
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
 	s.press(' ')
-	s.show("Import off · Space on last row")
+	s.show("Claude Code topic import off")
 	s.press(tea.KeyRight)
 	s.show("[ ] To Claude Code")
 	s.complete(s.press(tea.KeyEnter))
@@ -517,8 +518,25 @@ func TestReviewPrivate(t *testing.T) {
 	}
 }
 
+func TestChooseSharingHiddenRecipient(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".claude/settings.json", "{}")
+	fixture(t, home, ".gemini/settings.json", "{}")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.complete(s.model.Init())
+	s.press('g')
+	s.show("Review sharing · 2 recipients")
+	s.press(' ')
+	s.show("Claude Code topic import off")
+	s.show("Also to Antigravity")
+	s.press(tea.KeyPgDown)
+	s.press(tea.KeyPgUp)
+	s.show("Also to Antigravity")
+}
+
 func TestChooseSharing(t *testing.T) {
 	s, home := firstSession(t)
+	fixture(t, home, ".cairn/cairn.json", "{\"version\":1,\"entries\":[]}")
 	fixture(t, home, ".claude/projects/demo/memory/topic.md", "A decision")
 	fixture(t, home, ".codex/config.toml", "")
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
@@ -554,6 +572,7 @@ func TestChooseSharing(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
 	s.show("Claude Code topic import off")
+	s.show("Read .cairn now and each refresh")
 	s.show("Copy to .cairn · All projects")
 	s.show("Sync to Claude Code, Codex")
 	s.press('p')

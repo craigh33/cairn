@@ -320,7 +320,10 @@ func groupDetail(g importSelection, r cli.GroupReview) string {
 		}
 	}
 	if g.private {
-		fmt.Fprintln(&b, cmp.Or(r.SyncNotice, "Inactive notes in your private database. No portable copies."))
+		fmt.Fprintln(
+			&b,
+			cmp.Or(r.SyncNoticeWithNames(agentNames), "Inactive notes in your private database. No portable copies."),
+		)
 	} else {
 		fmt.Fprintf(&b, "Configuration in %s. Agent files stay untouched.\n", r.Portable.Destination)
 	}

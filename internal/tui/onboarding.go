@@ -126,10 +126,11 @@ func (m *Model) initialSync() tea.Cmd {
 		if err = plan.Customise(filters); err != nil {
 			return result{err: err}
 		}
-		summary := topicSummary(prefs.Portable.ImportsClaudeTopics()) +
-			"\nCopy to .cairn · All projects\n" + plan.SummaryWithNames(agentNames)
+		summary := "Read .cairn now and each refresh\n" + topicSummary(prefs.Portable.ImportsClaudeTopics()) +
+			"\n" + plan.SummaryWithNames(agentNames)
 		return result{apply: func(ui *Model) {
 			ui.ask(autoSync, summary, func() tea.Cmd { return ui.startSync(prefs, &plan) })
+			ui.status = "Copy to .cairn · All projects"
 			ui.privateSetup = func() tea.Cmd {
 				ui.cancelPrompt()
 				return ui.reviewPrivate()

@@ -141,8 +141,8 @@ func (m *Model) noteReviewDetail(plan cli.GroupReview, items []models.Artifact) 
 	if hidden := m.hiddenSelections(); hidden > 0 {
 		fmt.Fprintf(&detail, "%d selected outside the filter. Review all selected notes below.\n", hidden)
 	}
-	if plan.SyncNotice != "" {
-		fmt.Fprintln(&detail, plan.SyncNotice)
+	if notice := plan.SyncNoticeWithNames(agentNames); notice != "" {
+		fmt.Fprintln(&detail, notice)
 	} else {
 		detail.WriteString("Notes stay inactive. The Portable Library stays unchanged.\n")
 	}

@@ -75,6 +75,16 @@ func TestGroupSyncSettings(t *testing.T) {
 	if err != nil || plan.New != 1 || !strings.Contains(plan.SyncNotice, ".cairn and codex") {
 		t.Fatal(err, plan.New, plan.SyncNotice)
 	}
+	notice := plan.SyncNoticeWithNames(func(tools []string) string {
+		tools[0] = "Codex"
+		return strings.Join(tools, ", ")
+	})
+	if !strings.Contains(notice, ".cairn and Codex") || !strings.Contains(plan.SyncNotice, ".cairn and codex") {
+		t.Fatal(notice, plan.SyncNotice)
+	}
+	if err = plan.Save(t.Context(), switchStore); err != nil {
+		t.Fatal("display names changed reviewed targets", err)
+	}
 }
 
 func TestGroupBindsReviewedFileAndSettings(t *testing.T) {

@@ -41,12 +41,10 @@ func TestProviderSync(t *testing.T) {
 	s.press('g')
 	s.show("[✓] To Codex")
 	s.press('x')
-	s.show("Import off · Space on last row")
+	s.show("Claude Code topic import off")
 	s.press('a')
 	s.show("[✓] Import Claude Code topics")
-	if strings.Contains(s.model.View().Content, "Import off") {
-		t.Fatal("import hint remained after selecting all recipients")
-	}
+	s.show("Claude Code topics every refresh")
 	s.press('x')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Stop delivery and new copies?")

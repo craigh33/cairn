@@ -21,7 +21,7 @@ func providerInventory(
 	enabled := prefs.Enabled()
 	agents, err := w.Detect(ctx, enabled)
 	sources := []discovery.Provider{{Tool: manualSource}}
-	if slices.Contains(enabled, claudeName) {
+	if prefs.Portable.ImportsClaudeTopics() || slices.Contains(enabled, claudeName) {
 		sources = append(sources, discovery.Provider{Tool: topicKey, NeedsProject: w.Project == ""})
 	}
 	state := discoveryState{sources: append(sources, agents...), results: map[string]inventoryResult{}}

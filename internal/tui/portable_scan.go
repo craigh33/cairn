@@ -60,6 +60,9 @@ func (m *Model) scanTitle() string {
 	if m.query != "" {
 		return title + " / " + m.query
 	}
+	if m.workspace.Tool == manualSource {
+		return title
+	}
 	return title + fmt.Sprintf(" (%d)", len(m.items))
 }
 
