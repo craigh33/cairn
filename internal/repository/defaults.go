@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/craigh33/cairn/internal/database"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -27,16 +28,15 @@ func (s *Notes) Defaults(ctx context.Context, profile string) (service.Defaults,
 	if s.empty {
 		return d, ctx.Err()
 	}
-	var ready bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM cairn_schema WHERE version=6)").
-		Scan(&ready); err != nil {
+	ready, err := database.Supports(ctx, s.DB, database.Preferences)
+	if err != nil {
 		return d, failure(ctx)
 	}
 	if !ready {
 		return d, ctx.Err()
 	}
 	var payload string
-	err := s.DB.QueryRowContext(ctx, "SELECT revision,payload FROM cairn_preferences WHERE binding=$1", defaultsPrefix+profile).
+	err = s.DB.QueryRowContext(ctx, "SELECT revision,payload FROM cairn_preferences WHERE binding=$1", defaultsPrefix+profile).
 		Scan(&d.Revision, &payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, nil

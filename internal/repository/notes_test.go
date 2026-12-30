@@ -198,7 +198,7 @@ func checkRestore(t *testing.T, from, to *repository.Notes) {
 	if err := dotfiles.Backup(folder, []models.Memory{note}); err != nil {
 		t.Fatal(err)
 	}
-	if err := dotfiles.Restore(ctx, folder, to); err != nil {
+	if _, err := dotfiles.RestoreWithRetirements(ctx, folder, to, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := to.Get(ctx, note.ID)

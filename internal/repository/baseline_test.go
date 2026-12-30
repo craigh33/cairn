@@ -2,7 +2,9 @@ package repository_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -29,7 +31,7 @@ func TestBaselineEmptyPreview(t *testing.T) {
 	}
 }
 
-func TestSaveSyncedProtectsBaseline(t *testing.T) {
+func TestSaveVaultAgreementProtectsBaselines(t *testing.T) {
 	t.Parallel()
 	ctx, dir := t.Context(), t.TempDir()
 	db := open(t, "sqlite")
@@ -44,7 +46,7 @@ func TestSaveSyncedProtectsBaseline(t *testing.T) {
 	}
 	note.Revision++
 	note.Content = "Accepted change"
-	if err = db.SaveSynced(ctx, dir, service.Change{Memory: note, Expected: 1}); err != nil {
+	if err = db.SaveVaultAgreement(ctx, dir, service.Change{Memory: note, Expected: 1}, nil); err != nil {
 		t.Fatal(err)
 	}
 	want, err := service.Fingerprint(note)
@@ -58,8 +60,19 @@ func TestSaveSyncedProtectsBaseline(t *testing.T) {
 	stale := service.Change{Memory: note, Expected: note.Revision}
 	stale.Memory.Revision++
 	stale.Memory.Content = "Competing refresh"
-	if db.SaveSynced(ctx, dir, stale) == nil {
+	if db.SaveVaultAgreement(ctx, dir, stale, nil) == nil {
 		t.Fatal("stale update succeeded")
+	}
+	if db.ConfirmVaultAgreement(ctx, dir, stale.Memory) == nil {
+		t.Fatal("confirmed a stale revision")
+	}
+	if raw, readErr := db.SourceDigest(
+		ctx,
+		dir,
+		note.ID,
+	); readErr != nil ||
+		raw != fmt.Sprintf("%x", sha256.Sum256([]byte(note.Content))) {
+		t.Fatal("stale review changed the source hash", readErr)
 	}
 	got, err := db.Baseline(ctx, dir, note.ID)
 	if err != nil || got != want {
@@ -71,7 +84,7 @@ func TestSaveSyncedProtectsBaseline(t *testing.T) {
 	}
 }
 
-func TestSaveSyncedRollsBackOnBaselineFailure(t *testing.T) {
+func TestSaveVaultAgreementRollsBackOnBaselineFailure(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	db := open(t, "sqlite")
@@ -85,7 +98,7 @@ func TestSaveSyncedRollsBackOnBaselineFailure(t *testing.T) {
 	refresh := service.Change{Memory: note, Expected: note.Revision}
 	refresh.Memory.Revision++
 	refresh.Memory.Content = "Failed refresh"
-	if db.SaveSynced(ctx, t.TempDir(), refresh) == nil {
+	if db.SaveVaultAgreement(ctx, t.TempDir(), refresh, nil) == nil {
 		t.Fatal("expected baseline failure")
 	}
 	got, err := db.Get(ctx, note.ID)
@@ -112,19 +125,29 @@ func checkSourceDigest(t *testing.T, driver string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.RecordBaseline(ctx, dir, n); err != nil {
-		t.Fatal(err)
-	}
-	if err = db.RecordSource(ctx, dir, n.ID, []byte(n.Content)); err != nil {
+	if err = db.ConfirmVaultAgreement(ctx, dir, n); err != nil {
 		t.Fatal(err)
 	}
 	got, err := db.SourceDigest(ctx, dir, n.ID)
-	if err != nil || got == "" {
-		t.Fatal("missing source hash", err)
+	if err != nil || got != fmt.Sprintf("%x", sha256.Sum256([]byte(n.Content))) {
+		t.Fatal("incorrect source hash", err)
 	}
 	record, err := db.Baseline(ctx, dir, n.ID)
 	if err != nil || record == got || record == "" {
 		t.Fatal("invalid private baseline", err)
+	}
+	next, err := service.NewMemories(db).Update(ctx, n.ID, n.Revision, n.Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.ConfirmVaultAgreement(ctx, dir, next); err != nil {
+		t.Fatal(err)
+	}
+	if raw, readErr := db.SourceDigest(ctx, dir, n.ID); readErr != nil || raw != got {
+		t.Fatal("new revision changed the source hash", readErr)
+	}
+	if updated, readErr := db.Baseline(ctx, dir, n.ID); readErr != nil || updated == record || updated == "" {
+		t.Fatal("private baseline did not advance", readErr)
 	}
 	if other, readErr := db.SourceDigest(ctx, t.TempDir(), n.ID); readErr != nil || other != "" {
 		t.Fatal("source hash escaped its folder")

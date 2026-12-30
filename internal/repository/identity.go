@@ -8,6 +8,8 @@ import (
 	"syscall"
 
 	"github.com/google/uuid"
+
+	"github.com/craigh33/cairn/internal/database"
 )
 
 // ErrDatabaseUnavailable denotes a transient connectivity or database-lock failure.
@@ -19,17 +21,16 @@ func (s *Notes) StoreID(ctx context.Context) (string, error) {
 	if s.empty {
 		return "", ctx.Err()
 	}
-	var current int
-	if err := s.DB.QueryRowContext(ctx, "SELECT MAX(version) FROM cairn_schema").Scan(&current); err != nil {
+	ready, err := database.Supports(ctx, s.DB, database.Identity)
+	if err != nil {
 		return "", readFailure(ctx, err)
 	}
-	const identityVersion = 8
-	if current < identityVersion {
+	if !ready {
 		return "", nil
 	}
 	var id string
 	var count int
-	if err := s.DB.QueryRowContext(ctx, "SELECT MIN(id), COUNT(*) FROM cairn_identity").Scan(&id, &count); err != nil {
+	if err = s.DB.QueryRowContext(ctx, "SELECT MIN(id), COUNT(*) FROM cairn_identity").Scan(&id, &count); err != nil {
 		return "", readFailure(ctx, err)
 	}
 	if count != 1 || uuid.Validate(id) != nil {

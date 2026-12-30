@@ -68,17 +68,11 @@ type retirementStore interface {
 	RestoreMemories(context.Context, []service.Change, []models.Retirement) error
 }
 
-// Restore inserts notes and retirement markers in one transaction without modifying the source.
-func Restore(ctx context.Context, path string, store service.Store) error {
-	_, err := RestoreWithRetirements(ctx, path, store, nil)
-	return err
-}
-
 // RestoreWithRetirements checks the current library and returns the committed backup markers.
 func RestoreWithRetirements(
 	ctx context.Context,
 	path string,
-	store service.Store,
+	store retirementStore,
 	known map[string]models.Retirement,
 ) ([]models.Retirement, error) {
 	plan := filesystem.NewPlan(path)
@@ -115,14 +109,8 @@ func RestoreWithRetirements(
 		}
 		changes = append(changes, service.Change{Memory: note})
 	}
-	if db, ok := store.(retirementStore); ok {
-		if err = db.RestoreMemories(ctx, changes, manifest.Retired); err != nil {
-			return nil, err
-		}
-		return manifest.Retired, nil
+	if err = store.RestoreMemories(ctx, changes, manifest.Retired); err != nil {
+		return nil, err
 	}
-	if len(manifest.Retired) > 0 {
-		return nil, errors.New("store does not support retirement records")
-	}
-	return nil, store.Save(ctx, changes)
+	return manifest.Retired, nil
 }

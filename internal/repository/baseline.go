@@ -58,11 +58,6 @@ func writeBaseline(ctx context.Context, db executor, dir, id, digest string) err
 	return nil
 }
 
-// SaveSynced commits a revision together with the hash that protects subsequent local edits.
-func (s *Notes) SaveSynced(ctx context.Context, root string, change service.Change) error {
-	return s.saveAgreement(ctx, root, change, nil, false, false)
-}
-
 // SaveVaultAgreement commits a reviewed private revision, optional inactive copy and both comparison hashes together.
 func (s *Notes) SaveVaultAgreement(
 	ctx context.Context,
@@ -70,20 +65,20 @@ func (s *Notes) SaveVaultAgreement(
 	change service.Change,
 	copyNote *models.Memory,
 ) error {
-	return s.saveAgreement(ctx, root, change, copyNote, true, false)
+	return s.saveVaultAgreement(ctx, root, change, copyNote, false)
 }
 
 // ConfirmVaultAgreement records both baselines only if the private revision still matches.
 func (s *Notes) ConfirmVaultAgreement(ctx context.Context, root string, n models.Memory) error {
-	return s.saveAgreement(ctx, root, service.Change{Memory: n}, nil, true, true)
+	return s.saveVaultAgreement(ctx, root, service.Change{Memory: n}, nil, true)
 }
 
-func (s *Notes) saveAgreement(
+func (s *Notes) saveVaultAgreement(
 	ctx context.Context,
 	root string,
 	change service.Change,
 	copyNote *models.Memory,
-	vault, confirm bool,
+	confirm bool,
 ) error {
 	dir, err := filepath.Abs(root)
 	if err != nil {
@@ -117,11 +112,8 @@ func (s *Notes) saveAgreement(
 				return err
 			}
 		}
-		if vault {
-			raw := fmt.Sprintf("%x", sha256.Sum256([]byte(change.Memory.Content)))
-			return writeBaseline(ctx, tx, dir, "source/"+change.Memory.ID, raw)
-		}
-		return nil
+		raw := fmt.Sprintf("%x", sha256.Sum256([]byte(change.Memory.Content)))
+		return writeBaseline(ctx, tx, dir, "source/"+change.Memory.ID, raw)
 	})
 }
 
@@ -144,13 +136,4 @@ func verifyRevision(ctx context.Context, tx *sql.Tx, id, expected string) error 
 // SourceDigest returns the last agreed raw file hash, independent of the private revision.
 func (s *Notes) SourceDigest(ctx context.Context, root, id string) (string, error) {
 	return s.Baseline(ctx, root, "source/"+id)
-}
-
-// RecordSource records the exact external bytes without copying a path or body into the baseline.
-func (s *Notes) RecordSource(ctx context.Context, root, id string, data []byte) error {
-	dir, err := filepath.Abs(root)
-	if err != nil {
-		return errors.New("invalid source directory")
-	}
-	return writeBaseline(ctx, s.DB, dir, "source/"+id, fmt.Sprintf("%x", sha256.Sum256(data)))
 }

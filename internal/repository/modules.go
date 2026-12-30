@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/craigh33/cairn/internal/database"
 	"github.com/craigh33/cairn/pkg/models"
 )
 
@@ -24,12 +25,11 @@ func (s *Notes) Modules(ctx context.Context, library string) ([]ModuleRecord, er
 	if s.empty {
 		return nil, ctx.Err()
 	}
-	var enabled bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM cairn_schema WHERE version=8)").
-		Scan(&enabled); err != nil {
+	ready, err := database.Supports(ctx, s.DB, database.Modules)
+	if err != nil {
 		return nil, failure(ctx)
 	}
-	if !enabled {
+	if !ready {
 		return nil, nil
 	}
 	rows, err := s.DB.QueryContext(

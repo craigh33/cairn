@@ -14,9 +14,9 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
-type noWrites struct{ service.Store }
+type noWrites struct{}
 
-func (noWrites) Save(context.Context, []service.Change) error {
+func (noWrites) RestoreMemories(context.Context, []service.Change, []models.Retirement) error {
 	panic("invalid input reached storage")
 }
 
@@ -71,7 +71,7 @@ func TestRestoreRejectsIncompleteAndFutureCheckouts(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "cairn.json"), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := dotfiles.Restore(t.Context(), root, noWrites{}); err == nil {
+		if _, err := dotfiles.RestoreWithRetirements(t.Context(), root, noWrites{}, nil); err == nil {
 			t.Fatal("accepted invalid checkout")
 		}
 	}
@@ -108,7 +108,7 @@ func TestRejectMismatchedAndLinkedNotes(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			writeBackup(t, root, test)
-			if err := dotfiles.Restore(t.Context(), root, noWrites{}); err == nil {
+			if _, err := dotfiles.RestoreWithRetirements(t.Context(), root, noWrites{}, nil); err == nil {
 				t.Fatal("invalid backup accepted")
 			}
 		})

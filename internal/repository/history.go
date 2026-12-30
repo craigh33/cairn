@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 
+	"github.com/craigh33/cairn/internal/database"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
@@ -106,9 +107,8 @@ func (s *Notes) readHistories(ctx context.Context, query string, args ...any) ([
 	if s.empty {
 		return nil, ctx.Err()
 	}
-	var ready bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM cairn_schema WHERE version=7)").
-		Scan(&ready); err != nil {
+	ready, err := database.Supports(ctx, s.DB, database.History)
+	if err != nil {
 		return nil, failure(ctx)
 	}
 	if !ready {

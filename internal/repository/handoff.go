@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/craigh33/cairn/internal/database"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -16,15 +17,14 @@ func (s *Notes) Handoff(ctx context.Context, binding string) (service.Handoff, e
 	if s.empty {
 		return h, ctx.Err()
 	}
-	var ready bool
-	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM cairn_schema WHERE version=5)").
-		Scan(&ready); err != nil {
+	ready, err := database.Supports(ctx, s.DB, database.Handoffs)
+	if err != nil {
 		return h, failure(ctx)
 	}
 	if !ready {
 		return h, ctx.Err()
 	}
-	err := s.DB.QueryRowContext(ctx, "SELECT revision, summary FROM cairn_handoffs WHERE binding=$1", binding).
+	err = s.DB.QueryRowContext(ctx, "SELECT revision, summary FROM cairn_handoffs WHERE binding=$1", binding).
 		Scan(&h.Revision, &h.Text)
 	if errors.Is(err, sql.ErrNoRows) {
 		return service.Handoff{}, nil
