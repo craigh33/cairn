@@ -12,7 +12,7 @@ Run Cairn inside the Git checkout and open **Project recognition** on Overview. 
 2. Check the owner and repository before accepting a suggestion. SSH and HTTPS addresses can match. Missing remotes, multiple remotes and conflicting matches need a manual choice. Choose **Keep separate** for a distinct local project or **Skip suggestions** for this checkout.
 3. Press **Enter** to review. Choose **Apply** to confirm or press **Esc** to cancel. Open [Switch agent](#switch-agents) separately to grant access. A match carries no permissions, hooks or handoffs from another checkout. All-project provider sync remains independent.
 
-Once confirmed, the terminal uses this project for new memories and manual scans in this checkout. **Settings → Default project** still applies elsewhere. Press **p** on Overview to see the current choice.
+Once confirmed, the terminal uses this project for new memories and manual scans in this checkout. **Settings → Default project** still applies elsewhere. Press **p** on Overview to see the current choice. The CLI still defaults to personal notes. Include `--project garden` before the text in `cairn memory add` and `cairn memory search` for that project.
 
 Check the preview before changing projects. It lists any access, startup hooks, capture or session-end reminders that will pause or resume on this checkout. Use **Project recognition → Undo project choice** to remove the saved choice. The portable fingerprint stays available to other checkouts.
 
@@ -25,7 +25,7 @@ From a shell, run `cairn project status` and then `cairn project bind` to review
 To connect several agents at once, [set up project memory](#set-up-several-agents). To bring over compatible skills as well, choose a single agent. Its default preview covers skills only.
 
 1. Run `cairn` in the Git checkout. Press **/** to find the decision and note its project label.
-2. On Overview, press **w** and choose the next agent. Enable it in **Settings → Import sources & storage → Providers** if needed. Press **p** to cycle to the project with your notes.
+2. Enable the [provider](imports.md#review-a-file-or-select-specific-topics) first if needed. On Overview, press **w**, choose the next agent and press **p** to cycle to the project with your notes.
 3. Press **m**, then **Enter**. Check the project, searchable note count, permissions and files. Press **y** to approve or **Esc** to cancel.
 4. Start a new session in that checkout. Try `/cairn What did we decide about migrations?` in Antigravity or Claude Code, or `$cairn What did we decide about migrations?` in Codex. For Cursor and Kiro, [share a decision as guidance](configuration.md#share-a-memory).
 

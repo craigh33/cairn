@@ -36,7 +36,7 @@ A hosted model may receive text sent to its client. Review each route separately
 
 | Symptom | Check first |
 | --- | --- |
-| A note is missing from the CLI | [Check the project label](guides/restore.md#try-it-offline). Without `--project`, memory searches cover personal notes. |
+| A search prints nothing | [Check the project label](guides/restore.md#try-it-offline). Try `cairn memory search --project demo seed` for a project note or **/** on Overview to search across scopes. |
 | Only one agent can see a note | [Compare agents](guides/delivery.md#compare-two-agents), then check [filters](guides/delivery.md#automate-delivery) and [startup size](guides/delivery.md#preview-startup-context). |
 | A note is marked **Sent** but the answer ignores it | [Check what the client receives](providers/switching.md#user-hook-check). A delivery receipt confirms what Cairn sent to the hook. The client may shorten it and a model may ignore it. |
 | A project connection stopped working | [Check the grant and review repairs](guides/projects.md#repair-a-project-connection) in the affected checkout. |

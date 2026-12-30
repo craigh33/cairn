@@ -27,7 +27,7 @@ On first launch, Cairn may preselect agents it detects. Use **↑ ↓** and **Sp
 
 ![Choose providers to sync with all five agents and Import Claude topics unchecked. The status reads “No providers · Library only”.](../images/first-launch.png)
 
-*For a new private library, clear every box and press **p**. With all boxes clear, **Enter** also works.*
+*For an empty library, clear every box, including **Import Claude topics**, then press **p** or **Enter**. Pressing **p** with topics checked still imports them privately.*
 
 To [set up automatic sync](delivery.md#sync-to-your-providers), select the agents you want. You can limit the highlighted agent’s access with **c**. From the provider list, press **Enter** to preview what each agent can receive.
 
@@ -45,26 +45,38 @@ Overview lists **Local** and each external module with its source. Opening a mod
 
 ## Save your first note
 
-Start with the [private setup](#open-the-terminal-app) above. On an existing installation, [check sharing first](delivery.md#sync-to-your-providers).
+Start with the [private setup](#open-the-terminal-app) above. On an existing installation, [check sharing first](delivery.md#sync-to-your-providers). Choose one way to create the note. Running both examples creates two notes.
 
-1. Open **Local → Memories → Add memory**. Enter “Water the cedar on Tuesdays.”
-2. Press **Ctrl+S** and check who can receive the note. Choose **Apply** to save it or **Esc** to go back.
-3. Press **Esc** until you reach Overview, quit with **q** and open `cairn` again. Press **/**, type `cedar` and press **Enter**.
+### In the terminal app
+
+Open **Local → Memories → Add memory**. Type “Water the cedar on Tuesdays.” and press **Ctrl+S** to review.
+
+![Save private memory? The cedar note appears above Cancel and Apply. Cancel is selected.](../images/save-note.png)
+
+Press **→** to highlight **Apply**, then **Enter** to save. **Esc** returns to your draft. If the preview lists recipients you didn't expect, go back and check sharing.
+
+Press **Esc** until you reach Overview, quit with **q** and open `cairn` again. Press **/**, type `cedar` and press **Enter**.
 
 ![Search for cedar showing “Water the cedar on Tuesdays.” as a personal note at revision 1, with Source cairn and Private below it.](../images/memory-search.png)
 
-_**Personal** means the note has no project. In this example, **Private** means the note is in your database with no copy in `.cairn`._
+**Personal** means there is no project. Press **Enter** to check the storage details. For this new private note, expect **Stored locally · No copy in .cairn**.
 
-Press **Enter** to check the storage details. You can also find the same note from your shell.
+### From the shell
+
+If you already saved the note above, run just the search. Otherwise `memory add` saves immediately. For a practice run outside your own profile, [use a temporary home](restore.md#try-it-offline).
 
 ```console
+$ cairn memory add "Water the cedar on Tuesdays."
+7fe8130b-6fde-4566-9bea-ba5ebcdbcd2d  r1  Water the cedar on Tuesdays.
 $ cairn memory search cedar
-ba6bcc0f-b698-4972-ad67-da84e23c473d  r1  Water the cedar on Tuesdays.
+7fe8130b-6fde-4566-9bea-ba5ebcdbcd2d  r1  Water the cedar on Tuesdays.
 ```
 
-Your ID will differ. `r1` means revision 1. The command searches personal notes by default. To search the `garden` project, run `cairn memory search --project garden cedar`.
+Look for the same ID and revision (`r1`) on both lines. Your ID will differ. These commands use personal scope even in a project checkout. For a project, include `--project garden` before the text in both commands. See [why a search can be empty](restore.md#try-it-offline).
 
-You can now [import an existing decision](imports.md), [choose who receives it](delivery.md) or keep it private. To remove the example, open the note, press **Enter** for actions and choose **Remove on this machine**. [Retire the memory](memories.md#retire-a-memory) if you also need to withdraw a portable copy.
+### Keep or remove the example
+
+Keep the note private, [import another decision](imports.md) or [review sharing](delivery.md). To delete this private example, open the note, press **Enter** for actions and choose **Remove on this machine**. Review the loss of private history and confirm with **→** then **Enter**. Repeat the search to check. If you want to withdraw a portable copy, choose [**Retire from my library**](memories.md#retire-a-memory) before any local deletion.
 
 ## Everyday tasks
 

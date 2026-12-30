@@ -16,26 +16,43 @@ Run Cairn directly from the extracted folder or use `cairn install` to copy the 
 
 Open [GitHub Releases](https://github.com/craigh33/cairn/releases) and choose a release. Select `darwin` for macOS, `linux` for Linux or `windows` for Windows. Choose `arm64` for Apple silicon or other ARM64 machines and `amd64` for Intel or AMD PCs and Intel Macs.
 
-Compare the archive’s SHA-256 hash with `checksums.txt` from the same release. Use `shasum -a 256` on macOS, `sha256sum` on Linux or `Get-FileHash -Algorithm SHA256` in PowerShell. Extract the archive and open a terminal in that folder.
+Download `checksums.txt` from the same release. Run the command for your platform in the download folder, using the exact archive filename. These examples use 0.7.0.
+
+| Platform | Example |
+| --- | --- |
+| macOS on Apple silicon | `shasum -a 256 cairn_0.7.0_darwin_arm64.tar.gz` |
+| Linux on x86-64 | `sha256sum cairn_0.7.0_linux_amd64.tar.gz` |
+| Windows PowerShell on x86-64 | `Get-FileHash -Algorithm SHA256 .\cairn_0.7.0_windows_amd64.zip` |
+
+Compare the result with the line for that file. If the values differ, stop. Otherwise extract the archive and open a terminal in that folder.
 
 | Platform | Run directly | Optional manual install | Default destination |
 | --- | --- | --- | --- |
 | macOS or Linux | `./cairn` | `./cairn install` | `~/.local/bin/cairn` |
 | Windows PowerShell | `.\cairn.exe` | `.\cairn.exe install` | `%LOCALAPPDATA%\Programs\Cairn\cairn.exe` |
 
-The installer prints the full path. Run `cairn` if the directory is on your PATH, or use the printed path. To install into a directory already on PATH, add `--dir PATH` to the install command. Cairn leaves your shell configuration unchanged.
+When running directly from that folder, replace `cairn` in the examples with `./cairn` or `.\cairn.exe`. The installer prints the full path. Run `cairn` if the directory is on your PATH, or use the printed path. To install into a directory already on PATH, add `--dir PATH` to the install command. Cairn leaves your shell configuration unchanged.
 
 ## First launch
 
-Run `cairn` from any directory. If prompted, choose providers with **Space** and review with **Enter**. Press **y** to connect or **p** to import privately. Leave all unchecked for a standalone library. With a saved list, Cairn immediately refreshes portable notes and, when enabled, Claude Code memory topics across projects.
+Run `cairn` in a terminal. For an empty first launch, use **↑ ↓** and **Space** to clear every box, including **Import Claude topics**, then press **p**. Selected topics still import privately if left checked. With saved settings, Cairn immediately refreshes portable notes and any enabled topic imports.
 
-Review [automatic memory sync](https://github.com/craigh33/cairn/blob/main/docs/guides/delivery.md#sync-to-your-providers) on first launch or press **g** on Overview. Approval saves eligible notes in `.cairn` and installs user hooks. By default, connected providers receive eligible personal and project notes in new sessions. Use **g** → **c** to customise each selection. On Overview, choose **Add source** to subscribe, open a module to manage it or press **b** for backups and scheduling. Check hook trust in each client, then reopen **Memories** to see where each revision went. To stop, run `cairn sync --to none --apply`.
+1. **Save a personal note.** Open **Local → Memories → Add memory**. Type “Water the cedar on Tuesdays.” and press **Ctrl+S**. Check the review. Press **→** to move from **Cancel** to **Apply**, then **Enter** to save.
+2. **Find it.** Return to Overview with **Esc**. Press **/**, type `cedar` and press **Enter**. With sync off, the new note stays in the private database. To remove this example, open it, press **Enter** for actions and review **Remove on this machine**. This deletes its private history too.
 
-1. **Bring in a decision.** For a project note, press **p** on Overview to set a project. Cursor requires one. Open **Local → Import files**. If providers are listed, highlight the source and press **f**. Otherwise Cairn opens the file prompt directly and records a manual source. Enter the absolute path to a [reviewed Markdown file](https://github.com/craigh33/cairn/blob/main/docs/guides/imports.md#review-a-file-or-select-specific-topics). Select with **Space**, review with **r** and save with **y**. For a new note, use **Local → Memories → Add memory**, then **Ctrl+S** and **Apply**.
-2. **Find it.** Return to Overview with **Esc**. Press **/** and search for a phrase from the note. With sync off, new notes stay in the private database. To take one to another machine, press **s** on the note and review a copy in **.cairn**.
-3. **Optional checkout access.** Run `cairn` from the Git checkout with the executable on PATH. Press **w**, choose [Antigravity, Claude Code or Codex](https://github.com/craigh33/cairn/blob/main/docs/guides/projects.md#switch-agents) and press **m** for project memory access. Press **Enter** to review before confirming with **y**. Any local process in that checkout can then search and change eligible project notes, and a hosted model may receive results. For Antigravity, open the project root as the only workspace and check `/skills`. Try the suggested prompt in a fresh session. Revoke access with `cairn agent disconnect` in the same checkout.
+Prefer the shell? With sync off, run `cairn memory add "Water the cedar on Tuesdays."` once if you skipped the app example. Run `cairn memory search cedar` for personal notes or `cairn memory search --project garden cedar` for the Garden project. See [the illustrated guide](https://github.com/craigh33/cairn/blob/main/docs/guides/README.md#save-your-first-note) or [try a backup in a temporary home](https://github.com/craigh33/cairn/blob/main/docs/guides/restore.md#try-it-offline).
 
-From a shell, try [the first note example](https://github.com/craigh33/cairn/blob/main/docs/guides/README.md#save-your-first-note). Run `cairn memory search cedar` for personal notes or `cairn memory search --project garden cedar` for the Garden project. Substitute your own word and project name.
+### Bring in a file
+
+For a project note, press **p** on Overview to set a project. Cursor requires one. Open **Local → Import files**. If providers are listed, highlight the source and press **f**. Otherwise Cairn opens the file prompt directly and records a manual source. Enter an absolute path or a home-relative path such as `~/ferry.md` to a [reviewed Markdown file](https://github.com/craigh33/cairn/blob/main/docs/guides/imports.md#review-a-file-or-select-specific-topics). Select with **Space**, review with **r** and save with **y**. In the shell, preview a manual file with `cairn import --private --file ferry.md --report` from its folder. For a Claude Code excerpt, include `--from claude` to record its origin without enabling topic import. Check your sharing settings and omit `--report` to save.
+
+### Optional sharing and checkout access
+
+For one portable copy, highlight the note and press **s** to review **.cairn**. Anyone with access to the library can read the copy.
+
+Review [automatic memory sync](https://github.com/craigh33/cairn/blob/main/docs/guides/delivery.md#sync-to-your-providers) on first launch or press **g** on Overview. Approval saves eligible notes in `.cairn` and installs user hooks. By default, connected providers receive eligible personal and project notes in new sessions. Use **g** → **c** to customise each selection. On Overview, choose **Add source** to subscribe, open a module to manage it or press **b** for backups and scheduling. Check hook trust in each client, then reopen **Memories** to see where each revision went. To stop, preview `cairn sync --to none`. Check the import setting before repeating with `--apply`.
+
+Run `cairn` from the Git checkout with the executable on PATH. Enable the target first. Press **s** on Overview, open **providers** and review the selection. Enabling Claude may refresh topics across projects. After saving, return to Overview, press **w**, choose [Antigravity, Claude Code or Codex](https://github.com/craigh33/cairn/blob/main/docs/guides/projects.md#switch-agents) and press **m** for project memory access. Press **Enter** to review before confirming with **y**. Any local process in that checkout can then search and change eligible project notes, and a hosted model may receive results. For Antigravity, open the project root as the only workspace and check `/skills`. Try the suggested prompt in a fresh session. Revoke access with `cairn agent disconnect` in the same checkout.
 
 Automatic recall is experimental. To look up a decision directly, run `cairn agent search -- migrations` in the approved checkout. Replace `migrations` with a word from your note.
 

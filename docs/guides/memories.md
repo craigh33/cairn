@@ -67,7 +67,15 @@ Choose **View comparison** to see the reason, sources, revisions and eligible ag
 
 ## Retire a memory
 
-**Remove on this machine** leaves the portable copy available elsewhere. **Retire from my library** stops future startup delivery, recall and search on this machine. It removes the managed copy and records the retirement in `.cairn`. For a subscribed memory, use **Exclude**.
+Open one of your notes and press **Enter** for actions. Decide which copies to withdraw before deleting anything.
+
+![Memory actions with separate options for Remove on this machine and Retire from my library.](../images/memory-actions.png)
+
+- **Remove on this machine** deletes the local note and its private history. Original files and portable copies remain. You can no longer retire the deleted note by its ID on this machine.
+- **Retire from my library** stops future startup delivery, recall and search on this machine. It removes the managed copy and records the retirement in `.cairn`. Choose this directly if you want to withdraw the portable copy.
+- For a subscribed memory, use **Exclude**.
+
+Review the confirmation and choose **Apply** or press **Esc** to go back.
 
 Run `cairn memory retire ID` to check the revision, startup recipients, project recall and portable copy. Repeat with `--approve CODE` after review. Include `--clear-history` in both commands to clear this machine’s private revision history. You can also use that option after retirement.
 

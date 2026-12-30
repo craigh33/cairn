@@ -12,7 +12,18 @@ Save just the decision in a separate Markdown file outside generated memory dire
 
 ### Review a file or select specific topics
 
-Starting with an empty provider list? Press **i** on Overview for a standalone file. To import from a named provider, press **a** on Overview first, select the source with **Space** and review the setting with **Enter**. Then reopen **Import files**.
+**Try a single file without an agent.** In an [empty private library](README.md#open-the-terminal-app), save a new file named `ferry.md` in your home folder with the text “The last ferry leaves Birch Pier at six.” Use a new filename if that file already exists.
+
+1. Press **i** on Overview. With no providers selected, enter `~/ferry.md` and press **Enter**.
+2. Press **Enter** again to inspect the text. Return with **Esc**, select the row with **Space** and press **r** to review.
+
+![Save private memories? The review shows one new manual personal note from ferry.md and says the portable library stays unchanged.](../images/file-review.png)
+
+Check the text and scope. **Cancel** is selected. Press **→** then **Enter** to save or **Esc** to revise. Look for **1 imported** and **Source manual · Private**. The original file stays in place. [Removing the local note](memories.md#retire-a-memory) leaves that file intact.
+
+**For a single file from a named provider**, keep the original source without enabling a provider. For example, from the folder containing a reviewed Claude Code excerpt, run `cairn import --private --from claude --file decision.md --report`. Check the [sharing settings and report](#import-private-memories-from-a-script) before repeating without `--report` to save.
+
+**To keep a provider available in the app**, press **s** on Overview and open **providers**. With no providers enabled, **a** on Overview also opens the provider list. Press **Space** to select a source and **Enter** to review. Saving triggers a refresh. Enabling Claude can import eligible topics across projects if you have no explicit topic preference. Choose **Apply** only if you want that refresh, or **Esc** to go back. Reopen **Import files** after saving. Return to the provider list to deselect a source. Existing notes remain.
 
 1. Open **Local → Import files**. With no providers selected, enter a Markdown path directly. Cairn records the source as **manual**. Otherwise check the scope with **p** and highlight the source provider.
 2. On a provider row, press **f** to open the file prompt. Enter an absolute path or a path starting with `~/`, then press **Enter**. For Claude Code topics in a project, press **m** on the Claude row instead and confirm the directory.
@@ -49,7 +60,20 @@ When you move a note, [relink its missing path](../providers/obsidian.md#review-
 
 Use `cairn --help` for syntax. Put flags before positional arguments. Bare `cairn` prints help outside an interactive terminal. Generate shell completions with `cairn completion bash`, `zsh`, `fish` or `powershell`.
 
-Check a Markdown excerpt before saving it. When automatic sync is on, eligible imports become portable on refresh. This example uses a file containing “review”.
+For the [ferry example](#review-a-file-or-select-specific-topics), you can use the CLI in place of the terminal app. Run these commands from the folder containing the file. With automatic sync on, eligible imports can become portable and reach agents. Check sharing before saving.
+
+```console
+$ cairn import --private --file ferry.md --report
+4b110070b177bd21ed06d0bc  note  new  new private note
+$ cairn import --private --file ferry.md
+Private memories · 1 saved · 0 unchanged · 0 skipped
+$ cairn memory search ferry
+4b110070b177bd21ed06d0bc  r1  The last ferry leaves Birch Pier at six.
+```
+
+Stop after `--report` to preview only. Repeating the report after saving shows `unchanged` for the same file. If it says `deleted locally`, [review the conflict](refresh.md#review-from-the-command-line). Use distinct filenames for unrelated notes from the same source and scope.
+
+For a file from a named provider, include its origin. This example uses a Kiro excerpt containing “review”.
 
 ```sh
 cairn import --private --from kiro --file review.md --report --json
