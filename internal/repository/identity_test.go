@@ -3,6 +3,7 @@ package repository_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -57,7 +58,17 @@ func TestPostgresUnavailable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix sockets only")
 	}
-	dsn := "host=" + t.TempDir() + " user=fixture dbname=fixture sslmode=disable"
+	// Leave room for PostgreSQL's socket name even when macOS sets a long TMPDIR.
+	dir, err := os.MkdirTemp("/tmp", "cairn-pg-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	dsn := "host=" + dir + " user=fixture dbname=fixture sslmode=disable"
 	if _, err := postgres.Preview(t.Context(), dsn); !errors.Is(err, repository.ErrDatabaseUnavailable) {
 		t.Fatal("no postgres socket", err)
 	}

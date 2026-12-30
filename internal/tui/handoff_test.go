@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -270,14 +271,20 @@ func TestDismissReminder(t *testing.T) {
 	if !ok {
 		t.Fatal(output.String())
 	}
-	for _, request := range [][]string{append(args, "--approve", strings.TrimSpace(code)), {"agent", "session-end", "codex"}} {
-		cmd = cli.Command("test", &output, &diag, nil, nil)
-		cmd.SetArgs(request)
-		cmd.SetIn(bytes.NewReader(event))
-		if err = cmd.ExecuteContext(t.Context()); err != nil {
+	cmd = cli.Command("test", &output, &diag, nil, nil)
+	cmd.SetArgs(append(args, "--approve", strings.TrimSpace(code)))
+	if err = cmd.ExecuteContext(t.Context()); err != nil {
+		t.Fatal(err, diag.String())
+	}
+	// Slow Git processes must not consume the best-effort hook's deadline during setup.
+	synctest.Test(t, func(t *testing.T) {
+		hook := cli.Command("test", &output, &diag, nil, nil)
+		hook.SetArgs([]string{"agent", "session-end", "codex"})
+		hook.SetIn(bytes.NewReader(event))
+		if err := hook.ExecuteContext(t.Context()); err != nil {
 			t.Fatal(err, diag.String())
 		}
-	}
+	})
 	s.complete(s.model.Init())
 	s.show("NEEDS ATTENTION")
 	s.show("Review wrap-up reminder")
