@@ -242,7 +242,7 @@ cairn module share team/style --to none
 cairn module disable-skills team/style
 ```
 
-Each command previews a separate change. Repeat it with the displayed `--approve CODE` to save. Adding recipients requires the database. To include skills again, reconnect to the source and choose **Skills → Review skills from source**.
+Each command previews a separate change. Repeat it with the displayed `--approve CODE` to save. Adding recipients requires the database. Removing recipients works offline. If Claude and Cursor share a skill and you keep only Cursor, Cairn removes the shared copy immediately. Run `cairn sync` when connected to install the approved copy for Cursor. To include skills again, reconnect to the source and choose **Skills → Review skills from source**.
 
 By default, Cairn accepts compatible memory updates automatically. Choose **Review each memory revision** before **Review selection**, or add `--review-revisions` to both preview and approval with `source add` or `source review --fetch`. This choice stays on this machine. Changed memories remain searchable at the last accepted revision and are withheld from new sessions until you review them in **Source & updates**. Other approved memories continue to sync.
 

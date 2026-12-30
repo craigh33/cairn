@@ -52,6 +52,7 @@ type ModuleChange struct {
 	Info         ModuleInfo `json:"module"`
 	Providers    []string   `json:"providers,omitempty"`
 	Affected     []string   `json:"affected,omitempty"`
+	NextStep     string     `json:"next_step,omitempty"`
 	revision     *service.ModuleVersion
 	detail       string
 	accessDigest string
@@ -107,7 +108,7 @@ func (c ModuleChange) preview(ctx context.Context, prefs config.Settings, l modu
 		return c, errors.New("unknown module")
 	}
 	c.recovery, c.receipt, c.accessDigest = nil, "", ""
-	c.Affected, c.revision = nil, nil
+	c.Affected, c.revision, c.NextStep = nil, nil, ""
 	c.Code = digestJSON([]any{c.Action, c.Key, c.Text, l.baseline, l.storage, sub.Grant, sub.Version})[:16]
 	if sub.mismatch && !sub.Choice.Enabled && c.Action == enableModule && len(parts) == 2 {
 		return c.permissionReview(prefs, *sub, l)
@@ -277,6 +278,13 @@ func (c ModuleChange) permissionReview(prefs config.Settings, sub subscription, 
 	if l.store == "" {
 		c.Info.Memories = len(sub.Grant.Notes)
 	}
+	c = c.describeWithdrawal(sub.Choice.Skills)
+	c.accessDigest = digestJSON(raw)
+	c.Code = digestJSON([]any{c.Code, c.Providers, c.accessDigest})[:16]
+	return c, nil
+}
+
+func (c ModuleChange) describeWithdrawal(skills bool) ModuleChange {
 	c.detail = "Stop including skills. Keep approved memories and recipients."
 	if c.Action == shareModule {
 		c.detail = "Stop sharing this module with all agents. Keep private memories."
@@ -285,13 +293,25 @@ func (c ModuleChange) permissionReview(prefs config.Settings, sub subscription, 
 			c.detail += " Existing memory approvals and filters still apply."
 		}
 	}
-	if sub.Choice.Skills {
+	if skills {
 		c.detail += "\nRemove managed skills that lose access, including shared installations. Edited files need manual cleanup."
+		if c.Action == shareModule && slices.ContainsFunc(c.Providers, c.canInstallSkill) {
+			c.NextStep = "Run cairn sync to install any replacement skills for " + strings.Join(c.Providers, ", ") + "."
+			c.detail += "\n" + c.NextStep
+		}
 	}
 	c.detail += "\nChanges apply to new sessions."
-	c.accessDigest = digestJSON(raw)
-	c.Code = digestJSON([]any{c.Code, c.Providers, c.accessDigest})[:16]
-	return c, nil
+	return c
+}
+
+// Every reader of the installation directory must retain access.
+func (c ModuleChange) canInstallSkill(tool string) bool {
+	for _, reader := range skillReaders(tool) {
+		if !slices.Contains(c.Providers, reader) {
+			return false
+		}
+	}
+	return skillRoot(tool) != ""
 }
 
 func (c ModuleChange) sharingReview(
@@ -628,6 +648,8 @@ func moduleAction(open OpenStore, action string, jsonOut *bool) *cobra.Command {
 			err = writeJSON(cmd.OutOrStdout(), plan)
 		case approval == "":
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), plan.Summary())
+		case plan.NextStep != "":
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), "Updated", plan.Key, "·", plan.NextStep)
 		default:
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), "Updated", plan.Key)
 		}
