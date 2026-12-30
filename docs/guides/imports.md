@@ -21,7 +21,9 @@ Save just the decision in a separate Markdown file outside generated memory dire
 
 Check the text and scope. **Cancel** is selected. Press **→** then **Enter** to save or **Esc** to revise. Look for **1 imported** and **Source manual · Private**. The original file stays in place. [Removing the local note](memories.md#retire-a-memory) leaves that file intact.
 
-**For a named provider**, press **a** on Overview first, select the source with **Space** and review the setting with **Enter**. Then reopen **Import files**.
+**For a single file from a named provider**, keep the original source without enabling a provider. For example, from the folder containing a reviewed Claude Code excerpt, run `cairn import --private --from claude --file decision.md --report`. Check the [sharing settings and report](#import-private-memories-from-a-script) before repeating without `--report` to save.
+
+**To keep a provider available in the app**, press **s** on Overview and open **providers**. With no providers enabled, **a** on Overview also opens the provider list. Press **Space** to select a source and **Enter** to review. Saving triggers a refresh. Enabling Claude can import eligible topics across projects if you have no explicit topic preference. Choose **Apply** only if you want that refresh, or **Esc** to go back. Reopen **Import files** after saving. Return to the provider list to deselect a source. Existing notes remain.
 
 1. Open **Local → Import files**. With no providers selected, enter a Markdown path directly. Cairn records the source as **manual**. Otherwise check the scope with **p** and highlight the source provider.
 2. On a provider row, press **f** to open the file prompt. Enter an absolute path or a path starting with `~/`, then press **Enter**. For Claude Code topics in a project, press **m** on the Claude row instead and confirm the directory.
