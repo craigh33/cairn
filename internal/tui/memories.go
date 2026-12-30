@@ -88,32 +88,41 @@ func loadedMemories(
 	list []models.Memory,
 	after func(*Model),
 ) result {
-	// Sharing reuses the displayed list, including the previous module rows.
-	if i := slices.IndexFunc(list, func(n models.Memory) bool { return strings.Contains(n.ID, "/") }); i >= 0 {
-		list = slices.Clip(list[:i])
-	}
-	var moduleNotes map[string]cli.ModuleMemory
-	delivery := cli.MemoryDeliveries(ctx, prefs, list)
-	if db != nil {
-		items, err := cli.LibraryModules(ctx, prefs, db)
-		if err != nil {
-			return result{err: err}
-		}
-		maps.Copy(delivery, cli.ModuleDeliveries(prefs, items))
-		moduleNotes = make(map[string]cli.ModuleMemory, len(items))
-		for _, item := range items {
-			note := item.Qualified()
-			moduleNotes[note.ID] = item
-			list = append(list, note)
-		}
+	current := memoryList{memories: list}
+	if err := current.refreshDelivery(ctx, prefs, db); err != nil {
+		return result{err: err}
 	}
 	enabled := cli.ProviderSyncEnabled(prefs)
 	return result{apply: func(ui *Model) {
 		ui.goTo(notes)
-		ui.memories, ui.delivery, ui.syncEnabled = list, delivery, enabled
-		ui.moduleNotes = moduleNotes
+		ui.memories, ui.delivery, ui.syncEnabled = current.memories, current.delivery, enabled
+		ui.moduleNotes = current.moduleNotes
 		after(ui)
 	}}
+}
+
+func (l *memoryList) refreshDelivery(ctx context.Context, prefs config.Settings, db *repository.Notes) error {
+	// Replace any module rows after the local notes so we use current grants.
+	if i := slices.IndexFunc(l.memories, func(n models.Memory) bool { return strings.Contains(n.ID, "/") }); i >= 0 {
+		l.memories = slices.Clip(l.memories[:i])
+	}
+	l.delivery = cli.MemoryDeliveries(ctx, prefs, l.memories)
+	l.moduleNotes = nil
+	if db == nil {
+		return nil
+	}
+	items, err := cli.LibraryModules(ctx, prefs, db)
+	if err != nil {
+		return err
+	}
+	maps.Copy(l.delivery, cli.ModuleDeliveries(prefs, items))
+	l.moduleNotes = make(map[string]cli.ModuleMemory, len(items))
+	for _, item := range items {
+		note := item.Qualified()
+		l.moduleNotes[note.ID] = item
+		l.memories = append(l.memories, note)
+	}
+	return nil
 }
 
 func (m *Model) editor(existing bool) tea.Cmd {
@@ -246,6 +255,7 @@ func (m *Model) applyMemoryChange(message string, apply func(context.Context, cl
 func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySharing) tea.Cmd {
 	prefs, open := m.prefs, m.open
 	tool, query, pos := m.noteProvider, m.query, m.pos
+	displayed := m.memoryList
 	return m.run("Saving memory changes", true, func(ctx context.Context) result {
 		db, err := open(ctx, prefs.Config)
 		if err != nil {
@@ -263,10 +273,7 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 			_, err = svc.Update(ctx, note.ID, note.Revision, value)
 		}
 		if errors.Is(err, cli.ErrSharingChanged) {
-			return result{apply: func(ui *Model) {
-				ui.cancelPrompt()
-				ui.status = "Sharing changed · Press Ctrl+S to review the draft again"
-			}}
+			return displayed.sharingChanged(ctx, prefs, db)
 		}
 		if err != nil {
 			return result{err: err}
@@ -294,6 +301,26 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 			}
 		})
 	})
+}
+
+// Refresh delivery without navigating away from the unsaved editor.
+func (l *memoryList) sharingChanged(ctx context.Context, prefs config.Settings, db *repository.Notes) result {
+	// Local and provider views exclude modules.
+	if l.moduleNotes == nil {
+		db = nil
+	}
+	err := l.refreshDelivery(ctx, prefs, db)
+	receivers, filters, enabled := cli.SyncSettings(prefs)
+	return result{moduleError: err, apply: func(ui *Model) {
+		ui.cancelPrompt()
+		ui.receivers, ui.savedFilters, ui.syncEnabled = receivers, filters, enabled
+		ui.memoryList = *l
+		ui.pos = max(0, min(ui.pos, len(ui.memoryRows())-1))
+		ui.status = "Sharing changed · Press Ctrl+S to review the draft again"
+		if err != nil {
+			ui.status = "Sharing changed · Modules unavailable · Press Ctrl+S to review again"
+		}
+	}}
 }
 
 func scopeLabel(scope models.Scope) string {
