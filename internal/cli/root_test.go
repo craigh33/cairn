@@ -8,12 +8,18 @@ import (
 	"github.com/craigh33/cairn/internal/cli"
 )
 
-func TestRunHelp(t *testing.T) {
-	t.Parallel()
+func runHelp(t *testing.T) string {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
 	if code := cli.Run([]string{"--help"}, "dev", &stdout, &stderr); code != 0 || stderr.Len() != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr.String())
 	}
+	return stdout.String()
+}
+
+func TestRunHelp(t *testing.T) {
+	t.Parallel()
+	help := runHelp(t)
 	for _, line := range []string{
 		"cairn module correct KEY --text TEXT [--approve CODE]",
 		"cairn module copy|keep|accept|exclude|include KEY [--approve CODE]",
@@ -24,11 +30,16 @@ func TestRunHelp(t *testing.T) {
 		"put --json, --driver and --database before the text, ID or path.",
 		"For import, diff and apply, put --json before any IDs.",
 	} {
-		if !strings.Contains(stdout.String(), line+"\n") {
+		if !strings.Contains(help, line+"\n") {
 			t.Errorf("missing %q", line)
 		}
 	}
-	root := cli.Command("dev", &stdout, &stderr, nil, nil)
+}
+
+func TestRunHelpFilters(t *testing.T) {
+	t.Parallel()
+	help := runHelp(t)
+	root := cli.Command("dev", &bytes.Buffer{}, &bytes.Buffer{}, nil, nil)
 	filters, _, err := root.Find([]string{"filters"})
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +55,7 @@ func TestRunHelp(t *testing.T) {
 		"cairn filters PROVIDER (--skill BINDING/MODULE/ID | --only-skill BINDING/MODULE/ID | --clear-skills) [--apply]",
 		"cairn filters PROVIDER (--pause | --resume) [--apply]",
 	} {
-		if !strings.Contains(stdout.String(), line+"\n") {
+		if !strings.Contains(help, line+"\n") {
 			t.Errorf("missing %q", line)
 		}
 		for word := range strings.FieldsSeq(line) {
@@ -54,7 +65,12 @@ func TestRunHelp(t *testing.T) {
 			}
 		}
 	}
+}
 
+func TestRunHelpSkills(t *testing.T) {
+	t.Parallel()
+	help := runHelp(t)
+	root := cli.Command("dev", &bytes.Buffer{}, &bytes.Buffer{}, nil, nil)
 	for _, action := range []string{"status", "enable", "disable", "remove", "recall", "remember", "refresh"} {
 		cmd, _, findErr := root.Find([]string{"skill", action})
 		if findErr != nil {
@@ -68,7 +84,7 @@ func TestRunHelp(t *testing.T) {
 			}
 		}
 		line := strings.Join(usage, " ")
-		if !strings.Contains(stdout.String(), line+"\n") {
+		if !strings.Contains(help, line+"\n") {
 			t.Errorf("missing %q", line)
 		}
 	}
