@@ -20,7 +20,7 @@ class SmokeHomeTests(unittest.TestCase):
     def test_transient_unlink(self):
         # Stop at the source removal, before check_cli can launch the installed copy.
         denied = PermissionError("access denied")
-        with patch("subprocess.run", return_value=Mock(stdout="cairn dev")) as run, patch("time.sleep"):
+        with patch("subprocess.run", return_value=Mock(stdout="cairn dev")) as run:
             with patch.object(Path, "is_file", return_value=True), patch.object(
                 Path, "unlink", side_effect=[sharing_violation(), denied]
             ):
