@@ -7,7 +7,7 @@ from time import sleep
 import unittest
 from unittest.mock import Mock, patch
 
-from check_archives import retry_sharing_violation, smoke_home
+from check_archives import check_cli, smoke_home
 
 
 def sharing_violation():
@@ -18,11 +18,16 @@ def sharing_violation():
 
 class SmokeHomeTests(unittest.TestCase):
     def test_transient_unlink(self):
-        unlink = Mock(side_effect=[sharing_violation(), None])
-        with patch("time.sleep") as wait:
-            retry_sharing_violation(unlink)
-        self.assertEqual(unlink.call_count, 2)
-        wait.assert_called_once()
+        # Stop at the source removal, before check_cli can launch the installed copy.
+        denied = PermissionError("access denied")
+        with patch("subprocess.run", return_value=Mock(stdout="cairn dev")) as run, patch("time.sleep"):
+            with patch.object(Path, "is_file", return_value=True), patch.object(
+                Path, "unlink", side_effect=[sharing_violation(), denied]
+            ):
+                with self.assertRaises(PermissionError) as caught:
+                    check_cli(b"fixture", "dev")
+        self.assertIs(caught.exception, denied)
+        self.assertEqual([call.args[0][1] for call in run.call_args_list], ["--version", "install", "install"])
 
     def test_transient_lock_preserves_check_failure(self):
         failures = [sharing_violation(), sharing_violation(), None]
