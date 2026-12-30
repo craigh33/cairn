@@ -329,6 +329,8 @@ Save just the decision in a separate Markdown file outside generated memory dire
 
 ### Review a file or select specific topics
 
+Starting with an empty provider list? Press **i** on Overview for a standalone file. To import from a named provider, press **a** on Overview first, select the source with **Space** and review the setting with **Enter**. Then reopen **Import files**.
+
 1. Open **Local → Import files**. With no providers selected, enter a Markdown path directly. Cairn records the source as **manual**. Otherwise check the scope with **p** and highlight the source provider.
 2. On a provider row, press **f** to open the file prompt. Enter an absolute path or a path starting with `~/`, then press **Enter**. For Claude Code topics in a project, press **m** on the Claude row instead and confirm the directory.
 3. Press **Enter** to inspect the path, status, scope and text. **Esc** returns to the list. Use **/** to filter by filename, provider, scope or action. Start with nothing selected.
