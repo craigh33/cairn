@@ -22,28 +22,46 @@ Choose **Restore Git backup** and select **Working branch** or **Base branch**. 
 
 ## Try it offline
 
-Use a [disposable profile](../development/README.md#run-a-local-build-in-isolation) with the default SQLite store and a fresh directory. These commands save a private note and verify a separate backup.
-
-Backup and restore stop if two notes resolve to the same file. If names differ only by case or Unicode spelling, choose a filesystem that keeps the original names distinct and make a fresh backup.
+On macOS or Linux with `cairn` on PATH, paste this **whole block** into your shell. It runs one temporary session with an empty home and the default SQLite store. You need no agent, account or source checkout. Running just the inner commands would use your normal profile and its sharing settings.
 
 ```sh
+env -i PATH="$PATH" sh -eu <<'DEMO'
+HOME=$(mktemp -d)
+export HOME
+cd "$HOME"
+echo "Trial folder $PWD"
 cairn memory add --project demo "Seed the test database before integration tests."
-cairn memory search --project demo --json seed
+cairn memory search --json seed
+cairn memory search --project demo seed
 cairn memory backup --project demo ./demo-backup
 cairn memory restore --database ./restored.sqlite ./demo-backup
 cairn memory list --database ./restored.sqlite --project demo
+DEMO
 ```
 
-The last three commands should report one saved note and show it in the restored database. Check that the ID and revision match the original `memory add` output.
+After the trial folder, expect the following sequence. The ID varies but should match on all three rows.
 
 ```text
+71eb9981-dc63-45ce-be55-29b38670798c  r1  Seed the test database before integration tests.
+[]
+71eb9981-dc63-45ce-be55-29b38670798c  r1  Seed the test database before integration tests.
 backed up · notes 1 · retirements 0
 restored
-005d13aa-98f6-4f0b-b7d8-8b3f2866eecb  r1  Seed the test database before integration tests.
+71eb9981-dc63-45ce-be55-29b38670798c  r1  Seed the test database before integration tests.
 ```
+
+**Why the empty result?** The first search covers personal notes. With `--json`, no matches print as `[]`. The second search puts `--project demo` before the search word and finds the project note. Project searches exclude directory-restricted notes. Use **/** on Overview to search across scopes in your own library.
+
+The temporary session ends at `DEMO`. Delete only the printed trial folder when finished. Rerun the full block for a fresh trial.
+
+### What a note backup includes
+
+Backup and restore stop if two notes resolve to the same file. If names differ only by case or Unicode spelling, choose a filesystem that keeps the original names distinct and make a fresh backup.
 
 Without `--project`, list, search and backup select personal notes. Use `cairn memory show ID` for the current revision. [Restore](../architecture/storage.md#transfer-and-recovery) validates the whole batch before writing. Restoring into a separate SQLite file leaves the active library’s agent approvals intact. A note backup contains no skills or settings.
 
 Each backup covers one exact scope. For notes restricted to `docs`, run `cairn memory backup --project demo --directory docs ./docs-backup` separately. Check the reported note and retirement counts. Restoring preserves the directory restriction.
+
+A subscribed note can appear in `memory list` while the backup reports zero notes. Subscriptions are separate. Restore the portable library and [approve sources on that machine](modules.md#follow-a-shared-module), or use **Copy to Local** before backup to keep an independent note.
 
 If the database records a local deletion or another note owns the same portable path, including case and Unicode variants across backups, Cairn rejects the whole restore. Inspect the backup in a new database with `cairn memory restore --driver sqlite --database ./review.sqlite ./demo-backup`, then run `cairn memory list --driver sqlite --database ./review.sqlite --project demo`.

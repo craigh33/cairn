@@ -39,7 +39,7 @@ Return to the list with **Esc** and choose a decision.
 
 Confirm with **y** to update only the private database. When you start from Overview, Cairn refreshes the list and highlights the next item, including any pending Obsidian changes. Press **Enter** to inspect it. When the list is empty, Cairn returns to Overview.
 
-If either version or the private database changed before you confirmed, reopen **x**. Check the original path, permissions and scope for unavailable or blocked sources. For a manual excerpt, reselect the original file with **i** then **f**. Use a different filename for an unrelated excerpt.
+If either version or the private database changed before you confirmed, reopen **x**. Check the original path, permissions and scope for unavailable or blocked sources. Press **i** on Overview to reselect the original file. With no providers selected, enter the path directly. On a provider row, press **f** first. Use a different filename for an unrelated excerpt.
 
 ### Review from the command line
 
@@ -53,4 +53,4 @@ Use the key from the list. The list and `--json` omit private text and paths. In
 
 For scripts, `cairn conflicts --report --json` returns only the pending count and sorted conflict keys. It leaves the library and sources unchanged. An empty report is `{"count":0,"keys":[]}`. Review a key separately with `cairn conflicts KEY`.
 
-For a manual excerpt append `--from codex --file decision.md` to each command, substituting the original provider, path and `--project NAME` if applicable. For Obsidian, run `cairn vault review` separately.
+For a [manual import](imports.md#review-a-file-or-select-specific-topics) with no provider, run `cairn conflicts --file ferry.md` from the original folder. Keep `--file ferry.md` on every command, including approval. If you imported with a named provider, include the original `--from` as well. Keep `--project NAME` for project notes. For Obsidian, run `cairn vault review` separately.

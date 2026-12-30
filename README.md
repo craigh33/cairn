@@ -45,7 +45,9 @@ On Windows or without Homebrew, [verify and run the binary](docs/releases/README
 
 ### First launch
 
-Run `cairn` from any directory. On [first launch](docs/guides/README.md#open-the-terminal-app), press **p** to keep imports private. Open **Local** to [save a decision](docs/guides/README.md#save-your-first-note) or [import a Markdown file](docs/guides/imports.md).
+Run `cairn` in a terminal. For an empty [first launch](docs/guides/README.md#open-the-terminal-app), clear every box with **Space**, including **Import Claude topics**, then press **p**. Open **Local** to [save a decision](docs/guides/README.md#save-your-first-note) or [import a Markdown file](docs/guides/imports.md).
+
+Prefer the command line? [Try a note, search and restore in a temporary home](docs/guides/restore.md#try-it-offline) on macOS or Linux.
 
 ![Cairn Overview with Local selected, one memory and no agents connected.](docs/images/overview.png)
 

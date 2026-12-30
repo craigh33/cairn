@@ -11,6 +11,8 @@ Use this index to go from a task or command to the corresponding steps. Run `cai
 | <a name="choose-an-installation"></a>[Choose an installation](guides/README.md#choose-an-installation) | `cairn --version`, `cairn install` |
 | <a name="try-a-release-candidate"></a>[Try a release candidate](guides/README.md#try-a-release-candidate) | `brew info craigh33/cairn/cairn-rc` |
 | <a name="open-the-terminal-app"></a>[Open the terminal app](guides/README.md#open-the-terminal-app) | `cairn` in an interactive terminal |
+| [Save and find a first note](guides/README.md#save-your-first-note) | **Local → Memories → Add memory**, `cairn memory add`, `cairn memory search` |
+| [Try the CLI in a temporary home](guides/restore.md#try-it-offline) | macOS or Linux with `cairn` on PATH |
 | <a name="what-happens-when-you-open-cairn"></a>[What happens when you open Cairn](guides/README.md#what-happens-when-you-open-cairn) | **Overview** |
 | <a name="everyday-tasks"></a>[Everyday tasks](guides/README.md#everyday-tasks) | **Local**, **All memories**, **Agents** |
 | [Generate shell completions](guides/imports.md#import-private-memories-from-a-script) | `cairn completion bash`, `zsh`, `fish`, `powershell` |
@@ -30,7 +32,7 @@ Use this index to go from a task or command to the corresponding steps. Run `cai
 | Task | Menu or command |
 | --- | --- |
 | <a name="bring-in-existing-memories"></a>[Bring in existing memories](guides/imports.md#bring-in-existing-memories) | **Local → Import files** |
-| <a name="review-a-file-or-select-specific-topics"></a>[Review a file or select specific topics](guides/imports.md#review-a-file-or-select-specific-topics) | **f** for a file, **m** for Claude topics |
+| <a name="review-a-file-or-select-specific-topics"></a>[Review a file or select specific topics](guides/imports.md#review-a-file-or-select-specific-topics) | **i** on Overview, then **f** on a provider row or **m** for Claude topics |
 | <a name="review-memories-and-skills-together"></a>[Review memories and skills together](guides/imports.md#review-memories-and-skills-together) | **Review imports** |
 | <a name="connect-an-optional-obsidian-folder"></a>[Connect an optional Obsidian folder](guides/imports.md#connect-an-optional-obsidian-folder) | `cairn vault status` |
 | <a name="import-private-memories-from-a-script"></a>[Import private memories from a script](guides/imports.md#import-private-memories-from-a-script) | `cairn import --private` |
