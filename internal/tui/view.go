@@ -245,6 +245,9 @@ func (m *Model) scopeName() string {
 func (m *Model) contentWidth() int { return max(1, m.width-horizontalPadding) }
 
 func (m *Model) detailLines() []string {
+	if m.readingMemory() {
+		return m.readMemoryLines()
+	}
 	parts := strings.Split(m.detail, "\n")
 	for i, line := range parts {
 		parts[i] = clean(line)
@@ -266,7 +269,7 @@ func (m *Model) maxOffset() int { return max(0, len(m.detailLines())-m.bodyHeigh
 func (m *Model) bodyHeight() int { return max(1, m.height-chromeHeight) }
 
 func (m *Model) rowsPerPage() int {
-	if m.page == notes && m.width < wideMemories || m.page == threadMessages && m.width < narrow {
+	if m.page == notes && !m.compactNotes || m.page == threadMessages && m.width < narrow {
 		return max(1, m.bodyHeight()/2)
 	}
 	return m.bodyHeight()
@@ -332,7 +335,10 @@ func (m *Model) listView(p palette) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m *Model) listLines(rows []row, count, width int, p palette) []string {
+func sectionSpacing(rows []row, count int) (bool, bool) {
+	if len(rows) >= count {
+		return false, false
+	}
 	headers, gaps := 0, 0
 	for i, r := range rows {
 		if r.section != "" {
@@ -342,8 +348,11 @@ func (m *Model) listLines(rows []row, count, width int, p palette) []string {
 			}
 		}
 	}
-	grouped := count >= len(rows)+headers
-	spaced := count >= len(rows)+headers+gaps
+	return count >= len(rows)+headers, count >= len(rows)+headers+gaps
+}
+
+func (m *Model) listLines(rows []row, count, width int, p palette) []string {
+	grouped, spaced := sectionSpacing(rows, count)
 	start := max(0, m.pos-count+1)
 	lines := make([]string, 0, count)
 	for i := start; i < min(len(rows), start+count); i++ {
@@ -362,7 +371,7 @@ func (m *Model) listLines(rows []row, count, width int, p palette) []string {
 			meta, r.hint = r.hint, ""
 		}
 		lines = append(lines, m.listLine(r, i == m.pos, width, p))
-		if meta != "" {
+		if meta != "" || m.page == notes && !m.compactNotes {
 			lines = append(lines, p.quiet.Render(ansi.Truncate("  "+clean(meta), width, "…")))
 		}
 	}
@@ -430,17 +439,7 @@ func (m *Model) contextFooter() string {
 		}
 		return "↑↓  Scroll    Esc  Back"
 	case notes:
-		if m.archive {
-			return "Enter Review   / Filter   Esc Back"
-		}
-		if m.noteModule != "" && m.noteModule != "local" {
-			return "Enter View   e Correct   d Exclude   s Copy to Local   / Filter   Esc"
-		}
-		if m.expanded {
-			return "Enter View   g Group   / Filter   Esc Back"
-		}
-		return "Enter View   a Add   g Expand sources   / Filter   Esc Back"
-
+		return m.memoryFooter()
 	case filterPicker:
 		return "Space Pick  Enter Done  Esc Back"
 	case customise:
@@ -530,12 +529,6 @@ func (m *Model) pageFooter() string {
 	}
 	if m.page == preferences {
 		return m.preferenceFooter()
-	}
-	if m.page == notes && m.noteProvider != "" {
-		if m.width < narrow {
-			return "v Suggest  s Share  e Edit  /"
-		}
-		return "v Suggest  e Edit  d Del  s Share  g Group  / Filter  Enter View  i Providers"
 	}
 	if footer := m.importFooter(); footer != "" {
 		return footer
@@ -772,6 +765,19 @@ func (m *Model) header(p palette) string {
 	return header
 }
 
+func (m *Model) screenHeading(p palette, rule, progress string) []string {
+	header, title := m.header(p), m.title()
+	if m.memoryContext() {
+		scope, sharing := m.memoryHeading()
+		header, rule = p.accent.Render(clean(scope)), p.quiet.Render(clean(sharing))
+		if m.readingMemory() {
+			line, _, _ := strings.Cut(strings.TrimSpace(memoryTitle(m.currentNote)), "\n")
+			title += " · " + line
+		}
+	}
+	return []string{header, rule, p.accent.Render(clean(title)), p.quiet.Render(progress)}
+}
+
 // View renders a size-bounded alternate screen with contextual shortcuts.
 func (m *Model) View() tea.View {
 	screen := tea.NewView("")
@@ -789,13 +795,15 @@ func (m *Model) View() tea.View {
 	case inspect, review, confirm, groupPreview:
 		body = m.detailLines()
 		start := min(m.offset, max(0, len(body)-m.bodyHeight()))
-		if m.page == confirm && len(body) > m.bodyHeight() {
-			progress = fmt.Sprintf("Lines %d–%d of %d · PgUp/PgDn", start+1, start+m.bodyHeight(), len(body))
+		if (m.page == confirm || m.page == inspect) && len(body) > m.bodyHeight() {
+			progress = m.readerProgress(start, len(body))
 		}
 		body = body[start:]
 	default:
 		body = strings.Split(m.body(p), "\n")
 		switch m.page {
+		case notes:
+			progress = m.memoryProgress()
 		case home,
 			advanced,
 			agentsPage,
@@ -822,7 +830,7 @@ func (m *Model) View() tea.View {
 		}
 	}
 	status := m.pageStatus()
-	lines := []string{m.header(p), rule, p.accent.Render(clean(m.title())), p.quiet.Render(progress)}
+	lines := m.screenHeading(p, rule, progress)
 	for i := range m.bodyHeight() {
 		line := ""
 		if i < len(body) {
@@ -838,6 +846,9 @@ func (m *Model) View() tea.View {
 		status = p.alert.Render(clean(m.importStatus(status)))
 	}
 	var choices string
+	if m.page == notes {
+		choices = p.quiet.Render(clean(m.memoryPreview()))
+	}
 	if m.page == confirm {
 		labels := m.confirmChoices()
 		labels[m.confirmPos] = p.focus.Render("› " + labels[m.confirmPos])
@@ -934,7 +945,7 @@ func (m *Model) smallFooter() string {
 	case personalDefaults:
 		return "a Add  r Use  x Change  f Off  ?"
 	case notes:
-		return "Enter View  / Search  Esc Back"
+		return m.memoryFooter()
 	case home:
 		return "Enter Open  g Sharing  / Search  ?"
 	case adopt:
@@ -982,9 +993,6 @@ func (m *Model) rowLabel(r row) string {
 
 func (m *Model) rowHint(value, label string, width int) string {
 	hint := clean(value)
-	if m.page == notes && m.width >= wideMemories {
-		return ansi.Truncate(hint, width*2/3, "…")
-	}
 	if m.page == notes || m.page == scan || m.page == filterPicker || m.page == customise || m.page == cataloguePage {
 		return ansi.Truncate(hint, width/2, "…")
 	}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -72,7 +73,8 @@ func TestMemoryRows(t *testing.T) {
 		s.show("Another topic")
 		s.show("Check local changes")
 		s.show("Review translations")
-		s.show("Source claude · Private")
+		s.show("Source claude · revision 1")
+		s.show("Private")
 		s.show("alpha-")
 		s.show("revision 1")
 		if strings.Contains(s.model.View().Content, "---") || strings.Contains(s.model.View().Content, "metadata:") {
@@ -82,7 +84,8 @@ func TestMemoryRows(t *testing.T) {
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
 	s.press('j')
 	s.press('j')
-	s.show("Source claude · Private")
+	s.show("Source claude · revision 1")
+	s.show("Private")
 	for line := range strings.SplitSeq(s.model.View().Content, "\n") {
 		if ansi.StringWidth(line) > 36 {
 			t.Fatal("memory list overflowed narrow terminal")
@@ -147,7 +150,8 @@ func TestMemoryCopy(t *testing.T) {
 	s.press('\x13')
 	s.show("Save private memory?")
 	s.complete(s.press('y'))
-	s.show("Source cairn · Private")
+	s.show("Source cairn · revision 1")
+	s.show("Private")
 	s.press('s')
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
@@ -277,6 +281,15 @@ func TestReadNotesPendingCorrection(t *testing.T) {
 	}
 }
 
+func (s session) discardMemory() {
+	s.t.Helper()
+	s.press(tea.KeyEsc)
+	s.show("› Keep editing")
+	s.press(tea.KeyRight)
+	s.show("› Discard")
+	s.press(tea.KeyEnter)
+}
+
 func TestWriteNoteSearchSkills(t *testing.T) {
 	for _, action := range []string{"save", "cancel", "unavailable"} {
 		t.Run(action, func(t *testing.T) {
@@ -305,7 +318,7 @@ func TestWriteNoteSearchSkills(t *testing.T) {
 			if action == "cancel" {
 				s.show("Sharing changed")
 				s.show("Review migrations")
-				s.press(tea.KeyEsc)
+				s.discardMemory()
 				s.show("Skill · check-migrations")
 				s.press(tea.KeyEnter)
 				s.show("Verified installations  None")
@@ -422,7 +435,7 @@ func TestWriteNoteSharingChanged(t *testing.T) {
 			s.complete(s.press('y'))
 			s.show("Sharing changed")
 			s.show("Unsaved draft")
-			s.press(tea.KeyEsc)
+			s.discardMemory()
 			s.show("First note")
 			s.show("Second note")
 			view := ansi.Strip(s.model.View().Content)
@@ -466,7 +479,7 @@ func TestWriteNoteModuleSharingChanged(t *testing.T) {
 	s.complete(s.press('y'))
 	s.show("Sharing changed")
 	s.show("Local draft")
-	s.press(tea.KeyEsc)
+	s.discardMemory()
 	s.show("Sent to codex")
 }
 
@@ -597,7 +610,7 @@ func TestModuleDelivery(t *testing.T) {
 	}
 	s.complete(s.press('y'))
 	s.show("Sharing changed")
-	s.press(tea.KeyEsc)
+	s.discardMemory()
 	s.show("Module team/onboarding")
 	if strings.Contains(s.model.View().Content, "Sent to codex") {
 		t.Fatal("stale delivery after excluding the module")
@@ -665,4 +678,152 @@ func TestEditorTabs(t *testing.T) {
 	if err != nil || len(notes) != 1 || notes[0].Content != recipe || notes[0].Revision != 1 {
 		t.Fatal("editing changed the original recipe", err)
 	}
+}
+
+func BenchmarkMoveMemories(b *testing.B) {
+	for _, size := range []int{20, 10000} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			m, home := newProfile(b)
+			fixture(b, home, ".cairn/settings.toml", "version=1\nproviders=[]\n")
+			seedMemories(b, size)
+			complete := func(cmd tea.Cmd) {
+				b.Helper()
+				msg := cmd()
+				if batch, ok := msg.(tea.BatchMsg); ok {
+					msg = batch[0]()
+				}
+				m.Update(msg)
+			}
+			complete(m.Init())
+			m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+			m.Update(tea.PasteMsg{Content: "orchard"})
+			_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+			complete(cmd)
+			if view := m.View().Content; !strings.Contains(view, "Orchard note") {
+				b.Fatal(view)
+			}
+			b.ReportAllocs()
+			next := tea.KeyDown
+			for b.Loop() {
+				m.Update(tea.KeyPressMsg{Code: next})
+				m.View()
+				if next == tea.KeyDown {
+					next = tea.KeyUp
+				} else {
+					next = tea.KeyDown
+				}
+			}
+		})
+	}
+}
+
+func seedMemories(t testing.TB, size int) {
+	t.Helper()
+	changes := make([]service.Change, size)
+	for i := range changes {
+		id := fmt.Sprintf("note-%05d", i)
+		changes[i].Memory = models.Memory{
+			Entry: models.Entry{
+				ID: id, Kind: models.Note, Path: "notes/" + id + ".md", Revision: 1, Updated: time.Unix(int64(i), 0),
+				Scope: models.Scope{Project: "orchard"}, Source: models.Origin{Tool: "cairn", Format: "markdown"},
+			},
+			Content: fmt.Sprintf("Orchard note %05d", i),
+		}
+	}
+	if err := importStore(t).Save(t.Context(), changes); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEditorEscape(t *testing.T) {
+	s, _ := fresh(t)
+	seedMemories(t, 1)
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('e')
+	s.press(tea.KeyEsc)
+	s.show("› Orchard note 00000")
+	s.press('e')
+	s.model.Update(tea.PasteMsg{Content: " draft"})
+	s.press(tea.KeyEsc)
+	s.show("› Keep editing")
+	s.press(tea.KeyRight)
+	s.show("› Discard")
+	s.press(tea.KeyEsc)
+	s.show("Edit memory")
+	s.show("Orchard note 00000 draft")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEnter)
+	s.show("Orchard note 00000 draft")
+	s.discardMemory()
+	s.press('e')
+	s.show("Orchard note 00000")
+	if strings.Contains(s.model.View().Content, "draft") {
+		t.Fatal("discarded draft remained")
+	}
+}
+
+func TestWriteNoteOutsideFilter(t *testing.T) {
+	s, _ := fresh(t)
+	seedMemories(t, 2)
+	s.complete(s.model.Init())
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "pineapple"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("No matches")
+	s.show("› Clear filter")
+	s.press(tea.KeyEnter)
+	s.show("1 of 2")
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "pineapple"})
+	s.press(tea.KeyEnter)
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Plums"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.show("Memories / pineapple")
+	s.show("Saved outside this filter · View note")
+	s.show("› View note")
+	s.show("Clear filter")
+	if strings.Contains(s.model.View().Content, "No matches") {
+		t.Fatal("empty results hid saved note")
+	}
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("Saved outside this filter")
+	s.show("› View note")
+	s.show("Clear filter")
+	s.press(tea.KeyEnter)
+	s.show("Saved memory · Plums")
+	s.press(tea.KeyEsc)
+	s.show("Memories / pineapple")
+	s.show("› View note")
+	s.press('c')
+	s.show("› Plums")
+	s.show("1 of 3")
+}
+
+func TestFilteredMemories(t *testing.T) {
+	s, _ := fresh(t)
+	db := service.NewMemories(importStore(t))
+	for _, text := range []string{"Shared", "Shared", "Another"} {
+		if _, err := db.Add(t.Context(), models.Scope{}, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.complete(s.model.Init())
+	s.press('/')
+	s.model.Update(tea.PasteMsg{Content: "shared"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("1 of 1")
+	s.show("2 sources")
+	s.press('g')
+	s.show("1 of 2")
+	s.press(tea.KeyDown)
+	s.show("2 of 2")
+	s.press('g')
+	s.show("1 of 1")
+	s.press('c')
+	s.show("› Shared")
+	s.show("Another")
 }

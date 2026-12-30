@@ -417,7 +417,7 @@ func TestGroupPrivateConflictTotals(t *testing.T) {
 	s.totals("2 saved · 1 unchanged", "0 skipped · 1 pending", "1 conflict · 0 failed")
 }
 
-func importStore(t *testing.T) *repository.Notes {
+func importStore(t testing.TB) *repository.Notes {
 	t.Helper()
 	prefs, err := config.ReadSettings("")
 	if err != nil {

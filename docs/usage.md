@@ -21,6 +21,7 @@ Use this index to go from a task or command to the corresponding steps. Run `cai
 
 | Task | Menu or command |
 | --- | --- |
+| [Browse and edit memories](guides/memories.md#browse-and-edit-memories) | **/** to search, **t** to change layout, **e** to edit a local note |
 | <a name="review-memory-history"></a>[Review memory history](guides/memories.md#review-memory-history) | `cairn memory history ID` |
 | <a name="edit-a-reviewed-note-locally"></a>[Edit a reviewed note locally](guides/memories.md#edit-a-reviewed-note-locally) | `cairn memory pull`, `update`, `push` |
 | <a name="temporary-memories"></a>[Temporary memories](guides/memories.md#temporary-memories) | `cairn memory expiry`, `cairn memory archive` |

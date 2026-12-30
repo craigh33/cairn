@@ -89,6 +89,10 @@ type task func(context.Context) result
 const advanced = "Settings & tools"
 
 type memoryList struct {
+	noteResults  *memoryResults
+	currentNote  models.Memory
+	outside      models.Memory
+	reader       memoryReader
 	revisions    cli.MemoryHistory
 	archive      bool
 	expanded     bool
@@ -111,6 +115,7 @@ type Model struct {
 	savedFilters map[string]service.DeliveryFilter
 
 	history                     []location
+	compactNotes                bool
 	revisionIndex               int
 	confirmPos                  int
 	askFrom                     string
@@ -460,8 +465,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer m.checkPending(m.page, msg)
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = v.Width, v.Height
-		m.resize()
+		m.resizeWindow(v.Width, v.Height)
 		return m, nil
 	case weatherFrame:
 		return m, m.advanceWeather(v)
@@ -482,8 +486,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.keys(key)
 		}
 		if key == keyEsc {
-			m.cancelInput()
-			return m, nil
+			return m, m.escapeInput()
 		}
 		if m.page == entry && key == keyEnter {
 			return m, m.submit(m.field.Value())
@@ -592,9 +595,11 @@ func (m *Model) keys(key string) tea.Cmd {
 	case keyUp, "k":
 		m.move(-1)
 	case "pgdown":
-		m.move(m.rowsPerPage() - 1)
+		m.move(max(1, m.rowsPerPage()-1))
 	case "pgup":
-		m.move(1 - m.rowsPerPage())
+		m.move(-max(1, m.rowsPerPage()-1))
+	case "home", "end":
+		m.jump(key == "end")
 	case keyRight:
 		if m.page == choose && m.source == firstRun {
 			return nil
@@ -608,6 +613,21 @@ func (m *Model) keys(key string) tea.Cmd {
 		return m.shortcut(key)
 	}
 	return nil
+}
+
+func (m *Model) jump(end bool) {
+	switch m.page {
+	case notes:
+		m.pos = 0
+		if end {
+			m.pos = max(0, len(m.rows())-1)
+		}
+	case inspect:
+		m.offset = 0
+		if end {
+			m.offset = m.maxOffset()
+		}
+	}
 }
 
 func (m *Model) move(delta int) {
@@ -744,6 +764,9 @@ func (m *Model) filterItems() tea.Cmd {
 	return m.input(label, m.query, func(v string) tea.Cmd {
 		m.page = m.back
 		m.query = strings.TrimSpace(v)
+		if m.page == notes {
+			m.outside = models.Memory{}
+		}
 		m.pos = 0
 		return nil
 	})
@@ -867,7 +890,17 @@ func (m *Model) enterDetails() tea.Cmd {
 }
 
 func (m *Model) noteKey(key string) tea.Cmd {
-	if m.archive && key != "g" {
+	switch key {
+	case "t":
+		m.compactNotes = !m.compactNotes
+		return nil
+	case "c":
+		return m.clearMemoryFilter()
+	case "g":
+		m.toggleGroups()
+		return nil
+	}
+	if m.archive {
 		return nil
 	}
 	switch key {
@@ -875,10 +908,6 @@ func (m *Model) noteKey(key string) tea.Cmd {
 		return m.suggestMemory()
 	case "s":
 		return m.chooseDestination()
-	case "g":
-		m.expanded = !m.expanded
-		m.pos = 0
-		m.status = ""
 	case "a":
 		if m.noteProvider != "" || m.noteModule != "" && m.noteModule != cli.LocalModule {
 			m.status = "Open Local → Memories to add a memory"
@@ -920,8 +949,20 @@ func (m *Model) pickKey(key string) tea.Cmd {
 
 func (m *Model) tooSmall() bool { return m.width < minWidth || m.height < minHeight }
 
+func (m *Model) escapeInput() tea.Cmd {
+	if m.page == edit && m.back == notes && m.area.Value() != m.currentNote.Content {
+		return m.ask(discardDraft, "Your changes have not been saved.", func() tea.Cmd {
+			m.cancelPrompt()
+			m.cancelInput()
+			return nil
+		})
+	}
+	m.cancelInput()
+	return nil
+}
+
 func (m *Model) cancelInput() {
-	if m.back == threadContinue {
+	if m.back == threadContinue || m.page == edit && m.back == notes {
 		m.area = textarea.New()
 		m.submit = nil
 	}
@@ -1052,9 +1093,15 @@ func (m *Model) showShortcuts() {
 		m.show(shortcuts, preferenceHelp)
 	case personalDefaults:
 		m.show(shortcuts, defaultHelp)
+	case notes:
+		m.show(shortcuts, m.memoryFooter()+"\n\n"+
+			"/ filters the list. Press c to clear the filter.\n"+
+			"g groups or expands sources with identical text and scope.\n"+
+			"t switches between one and two lines per result for this session.\n"+
+			"PgUp and PgDn move a page. Home and End jump to the first or last row.\n"+
+			"Enter reads a memory. Press Enter again for actions.")
 	case home,
 		advanced,
-		notes,
 		library,
 		scan,
 		settings,

@@ -208,7 +208,7 @@ func (m *Model) openHealthMemory(item cli.HealthItem) tea.Cmd {
 			ui.actionGroup, ui.actionExternal = false, item.Module != cli.LocalModule
 			ui.actionOwned = !ui.actionExternal && item.Note.Source.Tool != obsidian.Tool
 			var b strings.Builder
-			fmt.Fprintln(&b, scopeLabel(item.Note.Scope))
+			ui.currentNote = item.Note
 			describeSources(&b, []models.Memory{item.Note}, ui.delivery)
 			ui.show(memoryDetails, b.String()+"\n"+item.Note.Content)
 		})

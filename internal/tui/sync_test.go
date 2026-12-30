@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-func fixture(t *testing.T, home, name, text string) {
+func fixture(t testing.TB, home, name, text string) {
 	t.Helper()
 	path := filepath.Join(home, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
