@@ -41,7 +41,7 @@ func TestGrantReplacementCheckout(t *testing.T) {
 	for _, tool := range []string{"codex", "claude", gravity} {
 		runProject(t, 0, "switch", tool, "--capture", "--apply")
 	}
-	runProject(t, 0, "agent", "wrap-up", "0", "Private handoff")
+	handoffCommand(t, switchStore, "wrap-up", "0", "Private handoff")
 	submitPrompt(t, "codex", repo, "For this repo, always run tests.")
 	review, err := cli.ProjectPreferences(t.Context(), switchStore)
 	if err != nil || len(review.Items) != 1 {
@@ -76,7 +76,7 @@ func TestGrantStorage(t *testing.T) {
 	home, repo := switchHome(t)
 	runProject(t, 0, "switch", "codex", "--capture", "--apply")
 	runProject(t, 0, "switch", "claude", "--capture", "--apply")
-	runProject(t, 0, "agent", "wrap-up", "0", "Private handoff")
+	handoffCommand(t, switchStore, "wrap-up", "0", "Private handoff")
 	submitPrompt(t, "codex", repo, "For this repo, always run tests.")
 	other := filepath.Join(home, "second-private.sqlite")
 	t.Setenv("CAIRN_DATABASE", other)
@@ -113,7 +113,7 @@ func TestGrantLegacyReceipts(t *testing.T) {
 	home, repo := switchHome(t)
 	runProject(t, 0, "switch", "codex", "--capture", "--apply")
 	project := projectStatus(t).Project
-	runProject(t, 0, "agent", "wrap-up", "0", "Private handoff")
+	handoffCommand(t, switchStore, "wrap-up", "0", "Private handoff")
 	submitPrompt(t, "codex", repo, "For this repo, always run tests.")
 	folder := filepath.Join(home, ".local", "state", "cairn", "recall")
 	files, err := filepath.Glob(filepath.Join(folder, "*.txt"))

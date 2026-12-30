@@ -256,7 +256,7 @@ func TestRecordSessionEnd(t *testing.T) {
 	if !cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("lost reminder")
 	}
-	runProject(t, 0, "agent", "wrap-up", view.Review, "Finish the migration")
+	handoffCommand(t, switchStore, "wrap-up", view.Review, "Finish the migration")
 	if cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("saving left a reminder")
 	}
@@ -312,7 +312,7 @@ func TestDismissHandoffReminder(t *testing.T) {
 			t.Fatal(err)
 		}
 		if action == "save" {
-			runProject(t, 0, "agent", "wrap-up", view.Review, "Finish the migration")
+			handoffCommand(t, switchStore, "wrap-up", view.Review, "Finish the migration")
 		} else if err = cli.DismissHandoffReminder(ctx, prefs, view); err != nil {
 			t.Fatal(err)
 		}
@@ -368,7 +368,7 @@ func TestHandoffReminderReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runProject(t, 0, "agent", "wrap-up", current.Review, "Finish the migration")
+	handoffCommand(t, switchStore, "wrap-up", current.Review, "Finish the migration")
 	if cli.HandoffReminder(ctx, prefs) {
 		t.Fatal("retained the reviewed reminder")
 	}

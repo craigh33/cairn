@@ -98,7 +98,7 @@ func TestSwitchAntigravityMemory(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Private progress")
 	if !strings.Contains(runProject(t, 0, "agent", "search", "memory"), "Private memory") {
 		t.Fatal("recall failed")
 	}
@@ -157,7 +157,7 @@ func TestAntigravityHook(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Private progress")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Private progress")
 	approvedSource(t, "project", "separate")
 	if projectStatus(t).Access {
 		t.Fatal("separate project inherited access")
@@ -187,7 +187,7 @@ func TestSwitchAntigravityScope(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	runProject(t, 0, "agent", "wrap-up", previous.Review, "Synthetic")
+	handoffCommand(t, switchStore, "wrap-up", previous.Review, "Synthetic")
 	for _, fields := range []map[string]any{
 		{"hookEventName": "PostInvocation"}, {"cwd": home}, {"cwd": ""}, {"workspacePaths": []string{repo, home}},
 		{"workspacePaths": []string{home}}, {"workspacePaths": nil}, {"rootConversationId": "another"}, {"rootConversationId": nil},

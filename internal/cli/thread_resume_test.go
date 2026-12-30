@@ -278,10 +278,15 @@ exec "$REAL_GIT" "$@"
 		t.Fatal(issue)
 	}
 	synctest.Test(t, func(t *testing.T) {
-		if issue = plan.Apply(t.Context(), testStore, &out); issue == nil || out.Len() != 0 {
-			t.Error("copied a discussion after disconnect")
-		}
+		issue = plan.Apply(t.Context(), testStore, &out)
 	})
+	generation, err := os.ReadFile(generations[0])
+	if err != nil || string(generation) != "82803252-a721-47d2-b857-60291f5a9df7" {
+		t.Fatal("expected a disconnect during the second branch check", err)
+	}
+	if issue == nil || !strings.Contains(issue.Error(), "checkout or agent access changed") || out.Len() != 0 {
+		t.Fatal("expected the disconnect to invalidate the copy", issue)
+	}
 }
 
 func TestPrepareThreadResume(t *testing.T) {
@@ -378,7 +383,10 @@ func TestPrepareThreadReply(t *testing.T) {
 				other = first.ThreadReplyOptions
 				conflict = firstErr
 			}
-			if !strings.Contains(conflict.Error(), "review") {
+			switch conflict.Error() {
+			case "discussion or checkout changed, review the reply again",
+				"discussion changed or was deleted, review again":
+			default:
 				t.Fatal("expected a stale discussion review", conflict)
 			}
 			review := prepareReply(t, other)
