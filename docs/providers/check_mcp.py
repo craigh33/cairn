@@ -26,22 +26,31 @@ TOOLS = [tool("search", ["query"], "Find a decision in the approved project."),
          tool("propose", ["topic", "text"], "Queue a private suggestion for review.")]
 
 
+class Refused(ValueError):
+    """The requested operation is outside the fixture grant."""
+
+
 def call(repo, binary, name, args):
     spec = next((t for t in TOOLS if t["name"] == name), None)
     if (not spec or not isinstance(args, dict) or set(args) != set(spec["inputSchema"]["required"])
             or not all(isinstance(v, str) and v.strip() and len(v) <= 500 for v in args.values())):
-        raise ValueError
+        raise Refused
     if Path.cwd().resolve() != repo:
-        raise ValueError
+        raise Refused
     # The CLI rechecks the local checkout grant on every call, including proposals.
     env = dict(HOME=str(repo.parent), PATH=os.defpath)
-    result = subprocess.run([binary, "agent", "search", "--", args.get("query") or args["topic"]],
-                            cwd=repo, env=env, capture_output=True, check=True, timeout=10)
+    try:
+        result = subprocess.run([binary, "agent", "search", "--", args.get("query") or args["topic"]],
+                                cwd=repo, env=env, capture_output=True, check=True, timeout=10)
+    except subprocess.CalledProcessError as error:
+        if b"enable project access in Switch agent first" in (error.stderr or b""):
+            raise Refused from error
+        raise
     found = json.loads(result.stdout)
     if found["project"] != "garden":
-        raise ValueError
+        raise Refused
     if name == "search":
-        return [note["text"] for note in found["notes"]]
+        return [dict(source=note["source"], text=note["text"]) for note in found["notes"]]
     topic, text = args["topic"].strip().casefold(), args["text"].strip()
     with closing(sqlite3.connect(repo.parent / "review.db")) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS pending(topic TEXT PRIMARY KEY, body TEXT NOT NULL)")
@@ -69,6 +78,8 @@ def serve(repo, binary):
             try:
                 value = call(repo, binary, params["name"], params.get("arguments"))
                 response["result"] = {"content": [{"type": "text", "text": json.dumps(value)}]}
+            except Refused:
+                response["result"] = {"isError": True, "content": [{"type": "text", "text": "Refused"}]}
             except (KeyError, ValueError, OSError, subprocess.SubprocessError, sqlite3.Error):
                 response["result"] = {"isError": True, "content": [{"type": "text", "text": "Unavailable"}]}
         elif method == "ping":
@@ -99,7 +110,8 @@ args = {json.dumps(args)}
             for tool_name, fields, expected in cases:
                 params = dict(threadId=thread["id"], server="fixture", tool=tool_name, arguments=fields)
                 result = rpc.call("mcpServer/tool/call", params)
-                if expected is None and result.get("isError"):
+                if (expected is None and result.get("isError")
+                        and result["content"][0]["text"] == "Refused"):
                     continue
                 if result.get("isError") or json.loads(result["content"][0]["text"]) != expected:
                     raise RuntimeError(f"Unexpected Codex {tool_name} result")
@@ -151,7 +163,11 @@ def claude(options, env, repo, args, cases, approved=True):
             messages = server.requests[index + 1]["messages"]
             result, = (part for message in messages for part in message["content"]
                        if isinstance(part, dict) and part.get("tool_use_id") == f"toolu_{index}")
-            if expected is None and result.get("is_error"):
+            if expected is None:
+                message = str(result["content"]).lower()
+                if (not result.get("is_error") or "permission" not in message or "denied" not in message
+                        or "Migrations use cedar" in json.dumps(server.requests)):
+                    raise RuntimeError("Expected a permission denial without project content")
                 continue
             if result.get("is_error") or json.dumps(expected) not in str(result["content"]):
                 raise RuntimeError("Unexpected Claude tool result")
@@ -167,7 +183,7 @@ def exercise(options, base):
     run("memory", "add", "Migrations at home")
     run("switch", "claude", "--project", "garden", "--with-memory", "--apply")
     args = ["-B", str(Path(__file__).resolve()), "--stdio", str(repo), "--cairn", str(options.cairn)]
-    search = ("search", {"query": "Migrations"}, [decision])
+    search = ("search", {"query": "Migrations"}, [dict(source="cairn", text=decision)])
     draft = {"topic": "release", "text": "Confirm a synthetic rollout"}
     claude(options, env, repo, args, [("search", search[1], None)], approved=False)
     print("Claude denied unapproved search", flush=True)
@@ -188,6 +204,8 @@ def exercise(options, base):
     denied = [("search", search[1], None), ("propose", draft, None)]
     codex(options, env, other, args, denied)
     run("agent", "disconnect")
+    if json.loads(run("agent", "status", "--json"))["access"]:
+        raise RuntimeError("Checkout still approved")
     codex(options, env, repo, args, denied)
     print("Scope and withdrawal passed")
 
