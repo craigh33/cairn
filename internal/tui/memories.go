@@ -375,8 +375,22 @@ func (m *Model) inModule(id string) bool {
 type memoryResults struct {
 	filter         memoryFilter
 	rows           []row
-	byID           map[string]int
+	byID           map[string]memoryPosition
 	notes, matches int
+}
+
+type memoryPosition struct {
+	row, index int
+}
+
+// A group has one visible row. Keep the focused source as its representative
+// so expanding it or opening actions returns to the same record.
+func (r *memoryResults) selectSource(id string) (int, bool) {
+	pos, found := r.byID[id]
+	if found {
+		r.rows[pos.row].index = pos.index
+	}
+	return pos.row, found
 }
 
 type memoryFilter struct {
@@ -389,7 +403,7 @@ func (m *Model) filteredMemories() *memoryResults {
 	if m.noteResults != nil && m.noteResults.filter == filter {
 		return m.noteResults
 	}
-	res := &memoryResults{filter: filter, byID: make(map[string]int)}
+	res := &memoryResults{filter: filter, byID: make(map[string]memoryPosition)}
 	type key struct {
 		scope models.Scope
 		text  string
@@ -402,10 +416,10 @@ func (m *Model) filteredMemories() *memoryResults {
 		k := key{n.Scope, n.Content}
 		if pos, ok := groups[k]; ok && !m.expanded {
 			res.rows[pos].copies++
-			res.byID[n.ID] = pos
+			res.byID[n.ID] = memoryPosition{pos, i}
 			continue
 		}
-		res.byID[n.ID] = len(res.rows)
+		res.byID[n.ID] = memoryPosition{len(res.rows), i}
 		if !m.expanded {
 			groups[k] = len(res.rows)
 		}
@@ -485,7 +499,7 @@ func (m *Model) focusSavedMemory(saved models.Memory, pos int) {
 
 func (m *Model) focusMemory(id string, fallback int) bool {
 	res := m.filteredMemories()
-	pos, ok := res.byID[id]
+	pos, ok := res.selectSource(id)
 	if !ok {
 		pos = max(0, min(fallback, len(res.rows)-1))
 	}
@@ -647,7 +661,7 @@ func (m *Model) inspectNote() tea.Cmd {
 			ui.currentNote, ui.actionGroup = note, len(sources) > 1
 			// Expiry and delivery filters can move or hide the inspected row.
 			res := ui.filteredMemories()
-			pos, found := res.byID[note.ID]
+			pos, found := res.selectSource(note.ID)
 			if !found || ui.memories[res.rows[pos].index].Revision != note.Revision {
 				ui.pos = max(0, min(ui.pos, res.notes-1))
 				ui.show(removedDetails, b.String()+"\n"+note.Content)

@@ -135,3 +135,23 @@ func TestMemoryLayout(t *testing.T) {
 	s.show("15 of 20")
 	s.show("revision 2")
 }
+
+func TestMemoryRowTemporary(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "sync", "--to", "codex", "--apply")
+	id := strings.Fields(memoryCommand(t, home, "memory", "add", "Seasonal advice"))[0]
+	approveMemoryCommand(t, home, "memory", "expiry", id, "--at", "2100-01-01T00:00:00Z")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Personal · Ready")
+	s.show("Active until 2100")
+	s.press(tea.KeyEsc)
+	memoryCommand(t, home, "agent", "portable", "codex")
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Personal · Sent")
+	s.show("Active until 2100")
+	s.press('t')
+	s.show("Personal · Sent")
+}

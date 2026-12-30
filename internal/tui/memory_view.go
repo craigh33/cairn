@@ -107,10 +107,11 @@ func (m *Model) memoryRow(r row) (row, string) {
 		state, meta = fmt.Sprintf("%d sources", r.copies), "Check sharing by source"
 	case d.Pending:
 		state, meta = "Pending", "Module change pending review"
-	case d.Expiry.Reason != "":
-		meta = d.Expiry.Reason
 	case meta != "":
 		meta += " · " + state
+		if d.Expiry.Reason != "" {
+			meta = d.Expiry.Reason + " · " + meta
+		}
 		switch {
 		case len(d.Active) != 0:
 			state = "Sent"
@@ -119,6 +120,8 @@ func (m *Model) memoryRow(r row) (row, string) {
 		default:
 			state = "Deferred"
 		}
+	case d.Expiry.Reason != "":
+		meta = d.Expiry.Reason
 	case n.Source.Tool != claudeName:
 		_, rest, _ := strings.Cut(strings.TrimSpace(n.Content), "\n")
 		meta, _, _ = strings.Cut(strings.TrimSpace(rest), "\n")
@@ -229,6 +232,9 @@ func (m *Model) memoryFooter() string {
 		action = res.rows[m.pos].label
 	}
 	if m.width < narrow {
+		if m.outside.ID != "" && m.pos == res.matches {
+			return "Enter View note  c Clear  ?  Esc"
+		}
 		return "Enter " + action + "  ?  Esc"
 	}
 	keys := "Enter " + action

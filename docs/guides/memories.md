@@ -6,7 +6,7 @@ Review earlier versions, correct a note or set an end date. Check the affected a
 
 ## Browse and edit memories
 
-From Overview, press **/** and type a phrase or project. Each result shows its title, scope and sharing status. The preview below the list shows the selected source and revision. Press **t** to switch between one and two lines per result for this session. Press **g** to expand identical notes by source.
+From Overview, press **/**, type a phrase or project and press **Enter**. Each result shows its title, scope and sharing status. The preview below the list shows the selected source and revision. Press **t** to switch between one and two lines per result for this session. Press **g** to expand identical notes by source.
 
 Press **Enter** to read a note. **PgUp** and **PgDn** move a page. **Home** and **End** jump to either end of the list or note. The line count excludes the source details. Press **Enter** again for actions.
 

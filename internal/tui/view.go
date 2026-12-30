@@ -354,6 +354,10 @@ func sectionSpacing(rows []row, count int) (bool, bool) {
 func (m *Model) listLines(rows []row, count, width int, p palette) []string {
 	grouped, spaced := sectionSpacing(rows, count)
 	start := max(0, m.pos-count+1)
+	if m.page == notes && m.outside.ID != "" && m.pos >= m.filteredMemories().matches {
+		// Keep View note and Clear filter together on the last page.
+		start = max(0, len(rows)-count)
+	}
 	lines := make([]string, 0, count)
 	for i := start; i < min(len(rows), start+count); i++ {
 		r := rows[i]
