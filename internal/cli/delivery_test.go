@@ -138,6 +138,24 @@ func TestPortableSessionLargeNote(t *testing.T) {
 	}
 }
 
+func TestPortableSessionWriteFailure(t *testing.T) {
+	switchHome(t)
+	runProject(t, 0, "memory", "add", "Private decision")
+	runProject(t, 0, "sync", "--to", "codex", "--apply")
+	prefs := checkSyncProviders(t, "codex")
+	var diag bytes.Buffer
+	cmd := cli.Command("test", failingHookWriter{}, &diag, switchStore, nil)
+	cmd.SetIn(strings.NewReader(startEvent))
+	cmd.SetArgs([]string{"agent", "portable", "codex"})
+	if err := cmd.ExecuteContext(t.Context()); err == nil {
+		t.Fatal("ignored startup write failure")
+	}
+	files, err := filepath.Glob(filepath.Join(prefs.PrivateDir, "delivery", "*-codex.json"))
+	if err != nil || len(files) != 0 {
+		t.Fatal("receipt after failed delivery", files, err)
+	}
+}
+
 func TestDeliveryReceipt(t *testing.T) {
 	switchHome(t)
 	id := strings.Fields(runProject(t, 0, "memory", "add", "First decision"))[0]

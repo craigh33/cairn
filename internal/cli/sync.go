@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/discovery"
 	"github.com/craigh33/cairn/internal/filesystem"
 	mapper "github.com/craigh33/cairn/internal/mappers/claude"
 	"github.com/craigh33/cairn/internal/repository"
@@ -125,9 +126,23 @@ func SyncMemories(ctx context.Context, prefs config.Settings, open OpenStore) (S
 
 // Overview holds local menu data read during the same refresh as the memories.
 type Overview struct {
+	Settings    config.Settings
+	Sources     []discovery.Provider
 	Pending     PendingPreferences
 	Modules     []ModuleInfo
 	ModuleError error
+}
+
+// Detect reads the saved settings and the enabled providers' current markers.
+// First launch needs this snapshot before installing any startup hooks.
+func (o *Overview) Detect(ctx context.Context) error {
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		return err
+	}
+	o.Settings = prefs
+	o.Sources, err = (Workspace{}).Detect(ctx, prefs.Enabled())
+	return err
 }
 
 // SyncOverview refreshes memories and reads the menu. First setup defers publication until approval.
@@ -151,6 +166,11 @@ func LocalOverview(
 ) (SyncReport, Overview, error) {
 	var menu Overview
 	report, err := syncMemories(ctx, prefs, open, &menu, publish, false)
+	if err == nil && !report.Coalesced && !report.GitUnavailable {
+		state, issue := GitSyncStatus(prefs)
+		report.GitUnavailable = issue != nil
+		report.GitPending = len(state.Pending)
+	}
 	return report, menu, err
 }
 

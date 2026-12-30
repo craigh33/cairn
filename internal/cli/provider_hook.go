@@ -4,12 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"reflect"
 	"strings"
 	"unicode/utf8"
-
-	google "github.com/craigh33/cairn/internal/mappers/antigravity"
 )
 
 const (
@@ -235,28 +232,4 @@ func (d *hookDecoder) object() (hookObject, error) {
 	}
 	_, err := d.Token()
 	return fields, err
-}
-
-// WriteProviderContext emits the receiving client's native session-start response.
-func WriteProviderContext(out io.Writer, tool string, message string) error {
-	if _, err := ProviderHookPath(tool); err != nil {
-		return err
-	}
-	if tool == kiroTool {
-		_, err := io.WriteString(out, message)
-		return err
-	}
-	if message == "" {
-		return writeJSON(out, struct{}{})
-	}
-	switch tool {
-	case antigravityTool:
-		return writeJSON(out, google.Startup(message, false))
-	case cursorTool:
-		return writeJSON(out, map[string]string{"additional_context": message})
-	default:
-		return writeJSON(out, hookObject{"hookSpecificOutput": hookObject{
-			"hookEventName": sessionEvent, "additionalContext": message,
-		}})
-	}
 }

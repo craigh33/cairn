@@ -310,11 +310,11 @@ func portableSession(ctx context.Context, tool string, input io.Reader, out io.W
 			return WriteProviderContext(out, tool, "")
 		}
 	}
-	startup, message, err := a.contextFor(ctx, current, tool, records, a.Limits[tool], nil)
+	startup, data, err := a.contextFor(ctx, current, tool, records, a.Limits[tool], nil)
 	if err != nil || ctx.Err() != nil || len(startup.Records) == 0 {
 		return WriteProviderContext(out, tool, "")
 	}
-	if err = WriteProviderContext(out, tool, message); err != nil {
+	if err = writeProviderBytes(out, tool, data); err != nil {
 		return err
 	}
 	startup.Offline = offline

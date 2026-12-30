@@ -13,6 +13,7 @@ import (
 
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -322,6 +323,127 @@ func TestConnectionsImportOnly(t *testing.T) {
 	if !slices.Equal(prefs.Portable.Providers, []string{"claude", "codex"}) {
 		t.Fatal("lost import-only source", prefs.Portable.Providers)
 	}
+}
+
+func TestStartProviders(t *testing.T) {
+	home := privateHome(t)
+	t.Chdir(home)
+	const topic = ".claude/projects/garden/memory/style.md"
+	write(t, home, topic, "Use native plants")
+	tools := []string{"codex"}
+	prefs := cli.InitialPreferences(checkSyncProviders(t), tools, true, true)
+	plan, err := cli.PrepareProviderSync(t.Context(), prefs, switchStore, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, home, topic, "Use native flowers")
+	if _, err = cli.StartProviders(t.Context(), prefs, switchStore, &plan); err == nil {
+		t.Fatal("accepted changed sources")
+	}
+	if _, err = os.Stat(prefs.Config.Root); !os.IsNotExist(err) {
+		t.Fatal("wrote settings without approval", err)
+	}
+	setup, err := cli.StartProviders(t.Context(), prefs, switchStore, nil)
+	if err != nil || setup.ConnectionError != nil || setup.Offline || setup.Report.New != 1 ||
+		!slices.Equal(setup.Menu.Settings.Enabled(), tools) {
+		t.Fatal("private refresh failed", setup.Report, setup.ConnectionError, err)
+	}
+	checkSyncProviders(t)
+	if _, err = os.Stat(filepath.Join(home, ".codex/hooks.json")); !os.IsNotExist(err) {
+		t.Fatal("private import installed a hook", err)
+	}
+}
+
+func TestConnectionsBusy(t *testing.T) {
+	home := privateHome(t)
+	t.Chdir(home)
+	ctx := t.Context()
+	tools := []string{"codex"}
+	prefs := cli.InitialPreferences(checkSyncProviders(t), tools, false, true)
+	plan, err := cli.PrepareProviderSync(ctx, prefs, switchStore, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := filesystem.TryLock(prefs.PrivateDir, "refresh.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if _, err = cli.StartProviders(ctx, prefs, switchStore, &plan); err == nil ||
+		!strings.Contains(err.Error(), "review setup again") {
+		t.Fatal("continued setup during a competing refresh", err)
+	}
+	saved := checkSyncProviders(t)
+	if !slices.Equal(saved.Enabled(), tools) {
+		t.Fatal("lost the saved import choices")
+	}
+	next, err := cli.PrepareConnections(ctx, saved, switchStore, tools, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = next.Apply(ctx, switchStore); err == nil || !strings.Contains(err.Error(), "review connections again") {
+		t.Fatal("connected during a competing refresh", err)
+	}
+	checkSyncProviders(t)
+	if _, err = os.Stat(filepath.Join(home, ".codex/hooks.json")); !os.IsNotExist(err) {
+		t.Fatal("installed a hook while busy", err)
+	}
+}
+
+func TestConnectionsInstallFailure(t *testing.T) {
+	t.Run("first", func(t *testing.T) { checkFailedInstall(t, true) })
+	t.Run("replacement", func(t *testing.T) { checkFailedInstall(t, false) })
+}
+
+func checkFailedInstall(t *testing.T, first bool) {
+	t.Helper()
+	home := privateHome(t)
+	t.Chdir(home)
+	ctx := t.Context()
+	tools := []string{"codex"}
+	if !first {
+		runProject(t, 0, "sync", "--to", "claude", "--apply")
+	}
+	write(t, home, ".claude/projects/garden/memory/style.md", "Keep this topic")
+	const hook = ".codex/hooks.json"
+	const changed = `{"existing":true}`
+	writes := 0
+	open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		if !cfg.ReadOnly {
+			writes++
+			// Neither a previous recipient nor the proposed one may see the new import.
+			checkSyncProviders(t)
+			if writes == 2 {
+				write(t, home, hook, changed)
+			}
+		}
+		return switchStore(ctx, cfg)
+	}
+	topics := true
+	var issue error
+	if first {
+		prefs := cli.InitialPreferences(checkSyncProviders(t), tools, topics, true)
+		plan, err := cli.PrepareProviderSync(ctx, prefs, switchStore, tools)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setup, err := cli.StartProviders(ctx, prefs, open, &plan)
+		if err != nil || setup.Report.New != 1 {
+			t.Fatal("lost first refresh", err, setup.Report)
+		}
+		issue = setup.ConnectionError
+	} else {
+		plan, err := cli.PrepareConnections(ctx, checkSyncProviders(t, "claude"), switchStore, tools, &topics)
+		if err != nil {
+			t.Fatal(err)
+		}
+		issue = plan.Apply(ctx, open)
+	}
+	if issue == nil || !strings.Contains(issue.Error(), "review provider files") {
+		t.Fatal("installed over a modified hook", issue)
+	}
+	checkFile(t, filepath.Join(home, hook), changed)
+	checkSyncProviders(t)
 }
 
 func TestConnectionsInterrupted(t *testing.T) {
