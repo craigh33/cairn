@@ -354,6 +354,55 @@ func TestStartProviders(t *testing.T) {
 	}
 }
 
+func TestStartProvidersOffline(t *testing.T) {
+	home := privateHome(t)
+	t.Chdir(home)
+	ctx := t.Context()
+	const topic = ".claude/projects/garden/memory/style.md"
+	write(t, home, topic, "First decision")
+	tools := []string{"codex"}
+	prefs := cli.InitialPreferences(checkSyncProviders(t), tools, true, true)
+	writes := 0
+	open := func(ctx context.Context, cfg config.Config) (*repository.Notes, error) {
+		if !cfg.ReadOnly {
+			writes++
+			if writes == 1 {
+				return unavailable(ctx, cfg)
+			}
+		}
+		return switchStore(ctx, cfg)
+	}
+	plan, err := cli.PrepareProviderSync(ctx, prefs, open, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, err := cli.StartProviders(ctx, prefs, open, &plan)
+	if err != nil || !setup.Offline || !slices.Equal(setup.Menu.Settings.Enabled(), tools) {
+		t.Fatal("lost the offline overview", err)
+	}
+	if writes != 1 || !errors.Is(setup.ConnectionError, repository.ErrDatabaseUnavailable) ||
+		!strings.Contains(setup.ConnectionError.Error(), "review") {
+		t.Fatal("expected a new review after a failed refresh", writes, setup.ConnectionError)
+	}
+	if _, err = os.Stat(filepath.Join(home, ".codex/hooks.json")); !os.IsNotExist(err) {
+		t.Fatal("installed a hook without importing the reviewed source", err)
+	}
+	saved := checkSyncProviders(t)
+	write(t, home, topic, "Updated decision")
+	topics := true
+	next, err := cli.PrepareConnections(ctx, saved, open, tools, &topics)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = next.Apply(ctx, open); err != nil {
+		t.Fatal(err)
+	}
+	checkSyncProviders(t, "codex")
+	if got := portableStart(t, "codex", startEvent); !strings.Contains(got, "Updated decision") {
+		t.Fatal("new review did not import and deliver the current source")
+	}
+}
+
 func TestConnectionsBusy(t *testing.T) {
 	home := privateHome(t)
 	t.Chdir(home)

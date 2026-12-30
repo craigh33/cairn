@@ -612,7 +612,10 @@ func StartProviders(
 	}
 	w := Workspace{Root: prefs.Config.Root, Repo: prefs.Machine.Repository, Project: prefs.Machine.Project}
 	setup.Adoption, setup.ScanError = w.Adoption(ctx, prefs.Enabled())
-	if review != nil {
+	if review != nil && setup.Offline {
+		// A later open could succeed without importing the reviewed sources.
+		setup.ConnectionError = fmt.Errorf("%w, review again after recovery", repository.ErrDatabaseUnavailable)
+	} else if review != nil {
 		setup.ConnectionError = review.applyAfterRefresh(ctx, open)
 	}
 	return setup, nil
