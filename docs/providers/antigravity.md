@@ -69,7 +69,11 @@ The [skills reference](https://antigravity.google/docs/skills/) requires a descr
 
 Google’s [learn command](https://antigravity.google/docs/commands/learn/) proposes a rule or skill and writes the approved change into an existing discovery location. Import the resulting file once. The proposal is not an additional memory record.
 
-The [migration guide](https://antigravity.google/docs/migration/workflows-to-skills/) says a skill wins over a same-name legacy workflow. Cairn checks for collisions from the selected workspace up to its nearest repository root. For example, a scan of `services/api` warns if its `review` skill would hide `.agents/workflows/review.md` at the root. Cairn skips staging that skill into a matching checkout. Choose a distinct name or leave the workflow in place. Outside a repository only the selected folder applies. Check `~/.gemini/config/global_workflows/` and `~/.gemini/config/workflows/` separately in a personal scan.
+### Workflow collisions
+
+The [migration guide](https://antigravity.google/docs/migration/workflows-to-skills/) says a skill wins over a same-name legacy workflow. Cairn checks for collisions from the selected workspace up to its nearest repository root. For example, a scan of `services/api` warns if its `review` skill would hide `.agents/workflows/review.md` at the root. Cairn skips staging that skill into a matching checkout. Choose a distinct name or leave the workflow in place.
+
+Staging a skill at the repository root cannot detect workflows in child directories. Scan each nested workspace you use before installing a root skill. A scan of `services/api` can warn about its own workflow colliding with that root skill. Outside a repository only the selected folder applies. Check `~/.gemini/config/global_workflows/` and `~/.gemini/config/workflows/` separately in a personal scan.
 
 Google documents `/migrate-workflows` for the App from 2.12.0, excluding the CLI and IDE. [Dynamic Workflows](https://antigravity.google/docs/dynamic-workflows/) are executable orchestration scripts and fall outside this transfer.
 

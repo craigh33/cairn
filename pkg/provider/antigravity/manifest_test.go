@@ -1,6 +1,8 @@
 package antigravity_test
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -214,5 +216,40 @@ func TestWorkflowCollision(t *testing.T) {
 				t.Errorf("%s %s has no warning about the overlapping workflow", client, item.Path)
 			}
 		}
+	}
+}
+
+func TestWorkflowInspectionErrors(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p, err := antigravity.New(dir, "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := models.Scope{Project: "demo", Directory: "api"}
+	put(t, dir, ".git", "worktree")
+	put(t, dir, "api/.agents/skills/review/SKILL.md", "---\ndescription: Review\n---\nCheck.")
+	items, err := p.Skills(t.Context(), scope)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+
+	// A directory at the workflow path blocks inspection without confirming a collision.
+	put(t, dir, ".agents/workflows/review.md/other", "unrelated")
+	if _, err := p.Skills(t.Context(), scope); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Error("scan lost the read error", err)
+	}
+	_, err = p.RenderSkill(t.Context(), items[0])
+	if err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Error("staging lost the read error", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := p.Skills(ctx, scope); !errors.Is(err, context.Canceled) {
+		t.Error("scan lost cancellation", err)
+	}
+	if _, err := p.RenderSkill(ctx, items[0]); !errors.Is(err, context.Canceled) {
+		t.Error("staging lost cancellation", err)
 	}
 }

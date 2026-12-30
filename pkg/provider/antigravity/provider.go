@@ -198,7 +198,7 @@ func (p Provider) bundles(
 				return nil, err
 			}
 			p.describeSkill(&item, name, personal, seen)
-			conflict, err := workflowCollision(plan, levels, path.Base(item.Path))
+			conflict, err := workflowCollision(ctx, plan, levels, path.Base(item.Path))
 			if err != nil {
 				return nil, err
 			}
@@ -238,10 +238,18 @@ func (p Provider) skillNames(plan *filesystem.Plan, scope models.Scope, inv inve
 	return names, nil
 }
 
-func workflowCollision(plan *filesystem.Plan, levels []models.Scope, command string) (bool, error) {
+func workflowCollision(
+	ctx context.Context,
+	plan *filesystem.Plan,
+	levels []models.Scope,
+	command string,
+) (bool, error) {
 	for _, level := range levels {
 		for _, base := range locations(level) {
 			for _, dir := range []string{"workflows", "global_workflows"} {
+				if err := ctx.Err(); err != nil {
+					return false, err
+				}
 				name := path.Join(level.Directory, base, dir, command+".md")
 				_, exists, err := plan.Read(name)
 				if err != nil || exists {
