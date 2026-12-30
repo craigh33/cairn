@@ -89,6 +89,8 @@ func TestImportGroupLocalSync(t *testing.T) {
 
 func TestIndependentImportApprovals(t *testing.T) {
 	s, home := mixedImport(t)
+	// Keep the full skill preview visible when the temporary home path wraps.
+	s.model.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	s.assertLibrary(0)
 	s.show("Portable Library")
 	s.press('j')
