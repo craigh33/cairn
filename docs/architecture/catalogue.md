@@ -90,7 +90,7 @@ go test -count=1 -v -run '^TestSourceModules$' ./internal/cli
 2. Refresh twice, then take the source offline. The updated decision stays available once per session. A new entry appears in `cairn module list --json` under `pending` and stays out of search and startup. The last approved skill survives a broken replacement. The backup has no changes.
 3. Compare a [new config, backup restore and clean clone](../backup.md). Local search works offline. A disabled module stays off. Approving the source alone or the agent alone cannot install a skill. After both approvals, check the permitted decision revision and the reviewed skill files.
 
-These checks exercise startup responses and installed files. Client discovery and model behaviour need separate checks.
+These checks exercise startup responses and installed files. Client discovery and model behaviour need separate checks. For an independent trial, use the [first-use and returning-user walkthrough](../memory-walkthrough.md).
 
 ## Optional pull request check
 
