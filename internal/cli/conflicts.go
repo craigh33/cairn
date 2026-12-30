@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/craigh33/cairn/internal/config"
+	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/repository"
 	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
@@ -25,27 +26,66 @@ const (
 
 type sourceKey struct{ channel, root, id string }
 
+// topicSpellings indexes each spelling by scope-qualified stable ID.
+// A live observation in any profile takes precedence over a deletion.
+type topicSpellings map[string]map[string]bool
+
 type comparisonSet struct {
-	preview bool
-	history map[sourceKey]repository.History
-	deleted map[string]repository.PortableDeletion
-	retired map[string]repository.Retirement
-	seen    map[sourceKey]bool
-	pending []MemoryConflict
-	cfg     config.Config
+	preview       bool
+	history       map[sourceKey]repository.History
+	deleted       map[string]repository.PortableDeletion
+	topics        map[string]topicSpellings
+	removedTopics map[string]repository.PortableDeletion
+	retired       map[string]repository.Retirement
+	seen          map[sourceKey]bool
+	pending       []MemoryConflict
+	cfg           config.Config
 }
 
 func newComparisons(history []repository.History, preview bool, prefs config.Settings) *comparisonSet {
 	set := &comparisonSet{
-		preview: preview,
-		history: map[sourceKey]repository.History{},
-		seen:    map[sourceKey]bool{},
-		cfg:     prefs.Config,
+		preview:       preview,
+		history:       map[sourceKey]repository.History{},
+		topics:        map[string]topicSpellings{},
+		removedTopics: map[string]repository.PortableDeletion{},
+		seen:          map[sourceKey]bool{},
+		cfg:           prefs.Config,
 	}
 	for _, h := range history {
 		set.history[sourceKey{h.Channel, h.Root, h.ID}] = h
+		if h.Channel == claudeTool && h.Topic != "" {
+			key := filesystem.PortablePathKey(h.Topic)
+			if set.topics[key] == nil {
+				set.topics[key] = topicSpellings{}
+			}
+			ids := set.topics[key][h.Topic]
+			if ids == nil {
+				ids = map[string]bool{}
+				set.topics[key][h.Topic] = ids
+			}
+			ids[h.ID] = ids[h.ID] || h.Agreement.Deleted == 0
+		}
+		if h.Agreement.Deleted > 0 {
+			set.recordDeletion(h)
+		}
 	}
 	return set
+}
+
+// A deletion belongs to the ID, but only Claude observations acknowledge
+// native text. Multiple profiles may have acknowledged different versions.
+func (set *comparisonSet) recordDeletion(h repository.History) {
+	d := set.removedTopics[h.ID]
+	if h.Agreement.Deleted < d.Revision {
+		return
+	}
+	if h.Agreement.Deleted > d.Revision {
+		d = repository.PortableDeletion{Revision: h.Agreement.Deleted}
+	}
+	if h.Channel == claudeTool && h.Agreement.Accepted != "" {
+		d.Fingerprints = append(d.Fingerprints, h.Agreement.Accepted)
+	}
+	set.removedTopics[h.ID] = d
 }
 
 func (r *refresh) observe(ctx context.Context, channel, root string, n models.Memory) error {
@@ -80,7 +120,12 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 		return ctx.Err()
 	}
 	set.seen[key] = true
-	if id := r.paths[n.Path]; id != "" && id != n.ID {
+	// Reserve incoming destinations in the provider preview even if a path
+	// conflict below prevents the transfer. Both owners must be withheld.
+	if set.preview && c.Change != nil {
+		r.incoming = append(r.incoming, n)
+	}
+	if r.paths.Conflicts(n.Entry) {
 		c.Reason = "path belongs to another memory"
 		c.Blocked = true
 	}
@@ -89,9 +134,6 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 		return nil
 	}
 	if set.preview {
-		if c.Change != nil {
-			r.incoming = append(r.incoming, n)
-		}
 		return nil
 	}
 	if c.Change == nil {
@@ -105,7 +147,7 @@ func (r *refresh) observe(ctx context.Context, channel, root string, n models.Me
 	}
 	if c.Change != nil {
 		r.byID[n.ID] = c.Change.Memory
-		r.paths[n.Path] = n.ID
+		r.paths.Reserve(n.Entry)
 		if c.Change.Expected == 0 {
 			r.New++
 		} else {
@@ -133,6 +175,11 @@ func (r *refresh) sourceHistory(
 		return h, "", nil
 	}
 	h := repository.History{Channel: key.channel, Root: key.root, ID: key.id}
+	if key.channel == claudeTool && r.byID[key.id].ID == "" {
+		if d := set.removedTopics[key.id]; d.Revision > 0 {
+			return deletedHistory(h, n, d)
+		}
+	}
 	if key.channel != repository.PortableSource || r.byID[key.id].ID != "" {
 		legacy, err := r.db.Baseline(ctx, key.root, key.id)
 		return h, legacy, err
@@ -150,7 +197,15 @@ func (r *refresh) sourceHistory(
 	if !ok {
 		return h, "", nil
 	}
-	hash, err := service.Fingerprint(n)
+	return deletedHistory(h, n, d)
+}
+
+func deletedHistory(
+	h repository.History,
+	n models.Memory,
+	d repository.PortableDeletion,
+) (repository.History, string, error) {
+	hash, err := service.SourceFingerprint(n)
 	if err != nil {
 		return h, "", err
 	}

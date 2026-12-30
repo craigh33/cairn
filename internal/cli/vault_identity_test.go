@@ -135,3 +135,86 @@ func TestMatchRestoredVaults(t *testing.T) {
 	runProject(t, 0, "memory", "push", first.ID)
 	runProject(t, 1, connect...)
 }
+
+func TestBindRestoredRelink(t *testing.T) {
+	home, dir, first := publicationHome(t, "Apricot")
+	archive := filepath.Join(dir, "Archive.md")
+	write(t, dir, "Archive.md", "Banana")
+	connect := []string{"vault", "connect", dir, "--apply"}
+	runProject(t, 0, connect...)
+	var other string
+	for _, n := range vaultRecords(t) {
+		if n.Content == "Banana" {
+			other = n.ID
+		}
+	}
+	if other == "" {
+		t.Fatal("missing original destination")
+	}
+	runProject(t, 0, append(connect, "--note", reviewPath)...)
+	if err := os.Rename(archive, filepath.Join(home, "previous.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, reviewPath), archive); err != nil {
+		t.Fatal(err)
+	}
+	move := []string{"vault", "review", first.ID, "--moved-to", "Archive.md"}
+	_, token, _ := strings.Cut(runProject(t, 0, move...), "--approve ")
+	runProject(t, 0, append(move, "--approve", strings.TrimSpace(token))...)
+	runProject(t, 0, "vault", "disconnect", "--apply")
+	write(t, dir, "Archive.md", "Apricot updated")
+	runProject(t, 0, connect...)
+	if n := privateVersion(t, first.ID); n.Revision != 3 || n.Content != "Apricot updated" {
+		t.Fatal("lost the reviewed relink")
+	}
+	if n := privateVersion(t, other); n.Revision != 1 || n.Content != "Banana" {
+		t.Fatal("changed the prior occupant")
+	}
+
+	// Moving the relinked copy again releases its former destination.
+	if err := os.Rename(archive, filepath.Join(dir, "Moved.md")); err != nil {
+		t.Fatal(err)
+	}
+	move = []string{"vault", "review", first.ID, "--moved-to", "Moved.md"}
+	_, token, _ = strings.Cut(runProject(t, 0, move...), "--approve ")
+	runProject(t, 0, append(move, "--approve", strings.TrimSpace(token))...)
+	runProject(t, 0, "vault", "disconnect", "--apply")
+	write(t, dir, "Archive.md", "Banana updated")
+	runProject(t, 0, connect...)
+	if privateVersion(t, other).Content != "Banana updated" || len(vaultRecords(t)) != 2 {
+		t.Fatal("stale link after a second move")
+	}
+}
+
+func TestBindRestoredDeletion(t *testing.T) {
+	home, dir, n := publicationHome(t, "first")
+	if err := os.Rename(filepath.Join(dir, reviewPath), filepath.Join(dir, "Archive.md")); err != nil {
+		t.Fatal(err)
+	}
+	move := []string{"vault", "review", n.ID, "--moved-to", "Archive.md"}
+	_, token, _ := strings.Cut(runProject(t, 0, move...), "--approve ")
+	runProject(t, 0, append(move, "--approve", strings.TrimSpace(token))...)
+	runProject(t, 0, "memory", "delete", "--revision", "2", n.ID)
+	runProject(t, 0, "vault", "disconnect", "--apply")
+	profile, err := os.ReadFile(filepath.Join(home, ".local/state/cairn/obsidian.toml"))
+	if err != nil || strings.Contains(string(profile), "Archive.md") || strings.Contains(string(profile), dir) {
+		t.Fatal("retained a folder or path after disconnect", err)
+	}
+	write(t, dir, reviewPath, "replacement")
+	runProject(t, 0, "vault", "connect", dir, "--apply")
+	got := vaultRecords(t)
+	if len(got) != 1 || got[0].Content != "replacement" || got[0].ID == n.ID {
+		t.Fatal("reused the deleted identity")
+	}
+	if r := runRefresh(t); r.VaultConflicts != 1 || r.New != 0 || len(vaultRecords(t)) != 1 {
+		t.Fatal("restored a deleted private copy", r)
+	}
+	if out := runProject(t, 0, "vault", "review", n.ID); !strings.Contains(out, "private copy absent") {
+		t.Fatal(out)
+	}
+	runProject(t, 0, reviewArgs(t, n.ID, cli.KeepVault)...)
+	if len(vaultRecords(t)) != 2 || privateVersion(t, n.ID).Content != "first" ||
+		privateVersion(t, got[0].ID).Content != "replacement" {
+		t.Fatal("explicit restore changed an identity")
+	}
+}

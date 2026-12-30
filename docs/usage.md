@@ -23,7 +23,7 @@ brew install craigh33/cairn/cairn-rc
 
 1. On a new machine, [restore your trusted library](#restore-on-another-machine) first. Run `cairn` from any directory. With a saved provider list, [refresh starts immediately](#automatic-memory-sync).
 2. If prompted, check the suggested providers. **Space** toggles each one. Press **c** to limit the highlighted agent before connecting. Leave all unchecked for a standalone library. **Enter** previews the supported directions. With no agents selected, it starts a standalone library.
-3. Review [automatic sync to providers](#sync-to-your-providers). Choose **Apply** to connect, **Private** to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
+3. Review [automatic sync to providers](#sync-to-your-providers). Choose **Apply** to connect, **Private** (or press **p**) to import without delivery or **Cancel** to go back. Cairn saves the provider list in `~/.cairn/settings.toml`. Delivery approval stays on this machine.
 4. Leave the project blank for personal notes. **Settings → Project** sets a project for new memories and file imports. You can browse all projects from Overview.
 
 Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. **Esc** returns one step or cancels a preview. On confirmation screens, scroll with **↑ ↓**, choose with **← →** and press **Enter**. **Cancel** starts selected. **?** shows help and **q** quits.
@@ -38,7 +38,7 @@ Overview lists **Local** and each external module with its source. Opening a mod
 
 | Task | From Overview |
 | --- | --- |
-| Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review and choose **Apply**. |
+| Save a decision | **Local → Memories → Add memory**. Write the note, press **Ctrl+S** to review sharing and choose **Apply**. If sharing changes, Cairn keeps your draft open. Press **Ctrl+S** to review again. |
 | Find a note or skill | Press **/** and enter a phrase, project, source or recipient. |
 | Edit or remove a note | Open the memory, then press **Enter** for actions. Choose **Remove on this machine** or [**Retire from my library**](#retire-a-memory). Expand identical sources before changing one copy. |
 | Compare or restore a version | Open a memory in **Memories → Enter → History**. Choose an earlier version to compare or restore. |
@@ -149,6 +149,8 @@ Cairn skips notes with directory or recipient restrictions, suspected secrets, c
 
 If the private database is unreachable, approved hooks can use the last verified copy on this machine. Check the last sync on Overview. Disabling an agent or module and narrowing a filter work offline. Wider access requires a successful review with the database available. A deletion made elsewhere can reach this machine only after it reconnects.
 
+If the checkout is unavailable, `cairn sync --to none --apply` can still stop an existing connection on this machine. Restoring the checkout keeps delivery off. Your filters and portable import settings stay unchanged. Reconnect after restoring the checkout.
+
 If the SQLite file is missing or replaced, Cairn stops delivery and keeps the saved filters. Restore the original file to resume or review connections for the new database before changing filters. If you run `cairn sync --to none --apply` during the outage, you must reconnect after restoring the file. Your filters still apply.
 
 ### Automate delivery
@@ -190,7 +192,7 @@ To refresh while Cairn is closed or repair a timer after a Homebrew upgrade, see
 
 ### Your local module
 
-Open **Local → Memories**. The module shows how many memories are in your database and how many copies are in `~/.cairn`. Each note shows its own copy status. The local module uses the existing `entries` in `cairn.json` and keeps their paths and IDs.
+Open **Local → Memories**. The terminal shows active memories and the number of portable copies in `~/.cairn`. **Local → Archive** counts expired or held notes separately. The `cairn module list` total still includes archived notes. Each note shows its own copy status. The local module uses the existing `entries` in `cairn.json` and keeps their paths and IDs.
 
 Connecting agents keeps eligible notes in your dotfiles. With sync off, choose **Local → Sharing → Sync to .cairn only** for a portable copy without agent access. **Agent access** applies across modules. Review changes to connected agents carefully. The command below stops delivery to existing recipients. Git backup and two-way Git sync each need separate approval.
 
@@ -283,7 +285,7 @@ Repeat the selected change with `--approve CODE` from the preview. Dates use the
 
 Reviewing the same Git condition in a new checkout saves evidence on this machine only. The portable revision stays unchanged. If a newer synced revision shortens a deadline and there are no local edits, Cairn accepts the earlier date. Extending or removing the deadline requires review. To accept a changed tag, branch or permanent revision from another machine, review that same change here. Cairn keeps checkout approvals local. If both the text and expiry changed, publish the expiry separately with the original text. Sync and review that revision before sharing the text edit.
 
-Once Cairn observes expiry, the memory leaves normal search, recall and startup on that machine. Restoring a backup retains the condition. Existing conversations, source files and previously exported copies stay in place.
+Once Cairn observes expiry, the memory leaves normal search, recall and startup on that machine. If a note expires while the list is open, its details show the expiry without offering actions. Open **Local → Archive** to review it. Restoring a backup retains the condition. Existing conversations, source files and previously exported copies stay in place.
 
 ## Automatic memory sync
 
@@ -292,7 +294,7 @@ Launch, **r** on Overview and `cairn sync` refresh the private database across p
 | Source | What refreshes |
 | --- | --- |
 | Trusted `.cairn/cairn.json` | Inactive notes in the portable library |
-| [Claude Code](providers/claude.md#learned-memory), when enabled | Local project topics, including files missing from the index. Each store gets a project label with a short digest. |
+| [Claude Code](providers/claude.md#learned-memory), when enabled | Local project topics, including files missing from the index. Each store gets a project label with a short digest. Moving the Claude profile preserves local deletions. Review changed copies with `cairn conflicts`. |
 | Approved modules | Enabled, unpaused branches refresh into private snapshots. Pinned Git revisions stay fixed. |
 | [Obsidian](#connect-an-optional-obsidian-folder), if connected | Only the paths you selected |
 | [Codex](providers/codex.md), [Cursor](providers/cursor.md), [Kiro](providers/kiro.md) and [Antigravity](providers/antigravity.md) | Bring in reviewed Markdown excerpts manually. Generated stores, session histories and JSONL exports stay outside the scan. |
@@ -328,6 +330,8 @@ Save just the decision in a separate Markdown file outside generated memory dire
 3. Press **Enter** to inspect the path, status, scope and text. **Esc** returns to the list. Use **/** to filter by filename, provider, scope or action. Start with nothing selected.
 4. Select with **Space** and press **r** to review. Selections hidden by the filter still count. Cairn skips repeated text only when the scope and sharing restrictions match. Press **d** to include duplicates or toggle back.
 5. Press **y** to confirm or **Esc** to revise. Cairn highlights the first saved note in **Memories**. An unchanged or fully skipped selection writes nothing. With provider sync enabled, eligible imports also go to your dotfiles and selected providers.
+
+To see the saved notes for one provider, highlight it in **Import files** and press **n**. Editing, sharing or deleting a note keeps that provider and scope selected. Open **All memories** to include connected modules.
 
 Cairn hides suspected secrets and blocks invalid topics. Fix or redact the original and press **s** in the results to rescan. This clears the selection and filter. For an unreadable file, check permissions and reopen it with **f**. Automatic refresh leaves manual excerpts alone.
 
@@ -445,6 +449,8 @@ To wrap up directly in Cairn, open **Local → Branch handoff** in the approved 
 
 Cairn saves a private summary, the base commit and a fingerprint of the working tree. If the handoff is stale, check the current files before resuming. Choose **Refresh branch** after switching branches.
 
+A tracked symlink can point directly to a tracked regular file in the same checkout. Use a relative path such as `guide.md` or `../guide.md`. Cairn compares the link text without following it. Changing the link or the file requires a fresh review. If a link prevents comparison, check for missing files, absolute paths or links to other links.
+
 Changes inside a Git submodule also require a fresh review. You can leave a deinitialized submodule empty. If Cairn cannot inspect a submodule, back up any local files in that directory. Repair the checkout or move those files to a safe location and leave the directory empty. Then refresh the branch.
 
 If Git takes too long to identify the branch, Cairn retries once. If the final branch check times out after scanning files, Cairn stops the save or clear. Choose **Refresh branch** to review the latest files. Startup keeps its one-second limit and skips the handoff notice if it cannot verify the branch.
@@ -490,7 +496,7 @@ Cairn checks short English requests locally. You can put a rule like “Always r
 Open the project checkout and enable project access in **Switch agent**. The author and recipient use the same project label. Open **Settings → Team suggestions**.
 
 1. **Offer project items** lists supported [portable preferences](#take-a-preference-to-another-machine) and [imported project files](#update-providers-from-cairn). Press **Space** or **Enter** to toggle each item, then choose **Review selected items**. Choose a new or empty folder outside your library and provider directories. Check the wording before sharing the folder.
-2. **Review a folder** reads a local copy. Use **Compare another folder** to see differences between sources with distinct folder names. Rules with the same scope and selectors appear together even when their filenames differ. Choose a suggestion and preview the recipient. **Esc** leaves it pending. **Keep local** records your choice on this machine for that revision.
+2. **Review a folder** reads a local copy. Use **Compare another folder** to see differences between sources with distinct folder names. Rules with the same scope and selectors appear together even when their filenames or selector order differ. Cairn keeps the chosen rule’s original wording and selector order. Choose a suggestion and preview the recipient. **Esc** leaves it pending. **Keep local** records your choice on this machine for that revision.
 3. Approve one document for one enabled provider or save a preference for separate recipient review. A source change requires another review. Opening Cairn and running sync leave these suggestions alone.
 
 | Offered item | Where it can go |
@@ -513,7 +519,7 @@ cairn team accept design/PREFERENCE_KEY --from ./design
 cairn team remove .claude/rules/docs.md --to claude
 ```
 
-**Remove from** works without the source folder. Enter the project-relative file path. Cairn only replaces or removes a file that still matches its local approval. Move an unmanaged file aside before accepting a suggestion. To withdraw an edited file, preserve your edits and restore the approved copy first. Remove a saved preference in **Project preferences**.
+**Remove from** works without the source folder. Enter the project-relative file path. Cairn only replaces or removes a file that still matches its local approval. Move an unmanaged file aside before accepting a suggestion. If you edited a previously accepted file, move it aside, then review and approve **Remove from** for the same path and provider to clear the previous approval. You can then review the new suggestion. For example, after moving an edited `CLAUDE.md`, preview `cairn team remove CLAUDE.md --to claude` and repeat it with the approval code. Remove a saved preference in **Project preferences**.
 
 ### Personal defaults
 
@@ -708,7 +714,7 @@ Press **s** on Overview, then **o**. Choose a folder such as `~/Notes/Work/Decis
 
 The database receives complete Markdown, including properties. **x** on Overview includes [vault changes](providers/obsidian.md#review-changes-at-the-end-of-the-day). Choosing **Local** there can write to the vault. See [Obsidian setup and recovery](providers/obsidian.md) for CLI previews, publication and disconnect.
 
-When you move a note, [relink its missing path](providers/obsidian.md#review-changes-at-the-end-of-the-day) to keep its ID. You can then select a new note at the old path.
+When you move a note, [relink its missing path](providers/obsidian.md#review-changes-at-the-end-of-the-day) to keep its ID. You can then select a new note at the old path. Reconnecting the same vault preserves reviewed moves and leaves deleted copies pending until you choose to restore them.
 
 ## Update providers from Cairn
 
@@ -852,6 +858,8 @@ Verify discovery and activation in the client. [Provider checks](providers/READM
 
 ### Edit a reviewed note locally
 
+If the terminal editor would change the original formatting, such as expanding a tab in a Makefile recipe, Cairn leaves the note untouched. Use `cairn memory update` with the exact replacement text for a local note. For a module entry, preview `cairn module correct ALIAS/MODULE/ENTRY --text TEXT` and approve the private correction.
+
 Choose an inactive note ID from `cairn inventory`. Replace `1` with the current revision from `show`.
 
 ```sh
@@ -862,3 +870,5 @@ cairn memory push --dry-run ID
 ```
 
 After checking the preview, run `cairn memory push ID` to put this inactive note in the library. Pull and push accept `--root` and never contact a Git remote. A deletion or conflicting edit stops the transfer. [Compare both versions](#review-a-memory-conflict) before retrying.
+
+Push, pull and automatic refresh treat filenames that differ only in case or Unicode normalization as the same portable path. If two IDs claim one path, refresh reports the conflict and continues with unrelated notes. Rename one source file and reimport it with `--keep-duplicates` using the original provider and scope. Verify the new copy before retiring the old ID.

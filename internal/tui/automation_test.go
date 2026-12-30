@@ -11,6 +11,8 @@ import (
 
 	"github.com/craigh33/cairn/internal/backup"
 	"github.com/craigh33/cairn/internal/filesystem"
+	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestAutomationSchedule(t *testing.T) {
@@ -447,4 +449,42 @@ func TestExportSelection(t *testing.T) {
 	s.show("[x] personal · Private memory")
 	s.press('x')
 	s.show("[ ] personal · Private memory")
+}
+
+func TestExportKey(t *testing.T) {
+	s, home := fresh(t)
+	s.complete(s.model.Init())
+	svc := service.NewMemories(importStore(t))
+	n, err := svc.Add(t.Context(), models.Scope{}, "Original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.press('b')
+	for _, after := range []bool{false, true} {
+		s.complete(s.press('e'))
+		s.show("[ ] personal · Private copy")
+		s.press(' ')
+		s.press(tea.KeyEnter)
+		s.model.Update(tea.PasteMsg{Content: "copy"})
+		if after {
+			s.complete(s.press(tea.KeyEnter))
+			s.show("Write new configuration?")
+		}
+		n, err = svc.Update(t.Context(), n.ID, n.Revision, n.Content+" edited")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after {
+			s.complete(s.press('y'))
+		} else {
+			s.complete(s.press(tea.KeyEnter))
+		}
+		s.show("Private copy changed")
+		if _, err = os.Stat(filepath.Join(home, "copy")); !os.IsNotExist(err) {
+			t.Fatal("wrote an unselected revision")
+		}
+	}
+	s.complete(s.press('e'))
+	s.show("[ ] personal · Private copy")
+	s.show("r3")
 }

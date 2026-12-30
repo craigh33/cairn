@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -141,6 +142,42 @@ func TestConfigChoices(t *testing.T) {
 	checkFile(t, filepath.Join(home, ".cairn", note.Path), "Earlier copy")
 }
 
+func TestSelectedConfig(t *testing.T) {
+	privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Reviewed copy"))[0]
+	choices, err := cli.ConfigChoices(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range choices {
+		choices[i].Selected = c.Explicit && c.EntryID == id
+	}
+	selected := cli.SelectedConfig(choices)
+	target := filepath.Join(t.TempDir(), "copy")
+	plan, err := cli.PrepareConfigExport(t.Context(), switchStore, target, selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runProject(t, 0, "memory", "update", "--revision", "1", id, "Private replacement")
+	if err = plan.Apply(t.Context()); !errors.Is(err, cli.ErrExportSelectionChanged) {
+		t.Fatal("expected a stale review", err)
+	}
+	if _, err = cli.PrepareConfigExport(
+		t.Context(),
+		switchStore,
+		target,
+		selected,
+	); !errors.Is(
+		err,
+		cli.ErrExportSelectionChanged,
+	) {
+		t.Fatal("expected a changed selection on retry", err)
+	}
+	if _, err = os.Stat(target); !os.IsNotExist(err) {
+		t.Fatal("created a destination")
+	}
+}
+
 func TestConfigExportCorrection(t *testing.T) {
 	home := privateHome(t)
 	dir := filepath.Join(home, "author")
@@ -202,5 +239,68 @@ func TestConfigExportLocal(t *testing.T) {
 	checkFile(t, filepath.Join(target, got.Entries[0].Path), "Public decision")
 	if _, err = os.Stat(filepath.Join(target, "settings.toml")); !os.IsNotExist(err) {
 		t.Fatal("included unselected preferences")
+	}
+}
+
+func TestSelectedConfigCorrection(t *testing.T) {
+	home := privateHome(t)
+	dir := filepath.Join(home, "author")
+	file := noteFile(t, home, "recipe.md", "Original recipe")
+	approvedSource(t, "source", "init", dir, "--module", "team", "--file", "recipe="+file)
+	approvedSource(t, "source", "add", dir, "--module", "team", "--to", "codex")
+	approvedSource(t, "module", "correct", "author/team/recipe", "--text", "Local recipe")
+	choices, err := cli.ConfigChoices(t.Context(), switchStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range choices {
+		choices[i].Selected = c.Explicit && strings.Contains(c.Label, "Detach correction")
+	}
+	selected := cli.SelectedConfig(choices)
+	grants, err := filepath.Glob(filepath.Join(home, ".local/state/cairn/modules/*/author/team.json"))
+	if err != nil || len(grants) != 1 || len(selected.Corrections) != 1 {
+		t.Fatal("expected a single correction and grant", err)
+	}
+	grant := grants[0]
+	target := filepath.Join(t.TempDir(), "copy")
+	if err = os.Rename(grant, grant+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cli.PrepareConfigExport(
+		t.Context(),
+		switchStore,
+		target,
+		selected,
+	); !errors.Is(
+		err,
+		cli.ErrExportSelectionChanged,
+	) {
+		t.Fatal("missing grant did not invalidate the selection", err)
+	}
+	if err = os.Mkdir(grant, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cli.PrepareConfigExport(
+		t.Context(),
+		switchStore,
+		target,
+		selected,
+	); err == nil ||
+		errors.Is(err, cli.ErrExportSelectionChanged) {
+		t.Fatal("read failure invalidated the selection", err)
+	}
+	if err = os.Remove(grant); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(grant+".away", grant); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := cli.PrepareConfigExport(t.Context(), switchStore, target, selected)
+	if err != nil {
+		t.Fatal("failed to retry the same correction", err)
+	}
+	approvedSource(t, "module", "correct", "author/team/recipe", "--text", "Another recipe")
+	if err = plan.Apply(t.Context()); !errors.Is(err, cli.ErrExportSelectionChanged) {
+		t.Fatal("edited correction did not invalidate the reviewed export", err)
 	}
 }

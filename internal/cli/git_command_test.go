@@ -50,3 +50,32 @@ func TestGitSyncCommand(t *testing.T) {
 	runProject(t, 0, "repo", "sync", "disconnect")
 	runProject(t, 0, "repo", "push", "--dry-run")
 }
+
+func TestManageGitSync(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("requires Git")
+	}
+	home := privateHome(t)
+	t.Chdir(home)
+	remote := filepath.Join(t.TempDir(), "dotfiles.git")
+	sourceGit(t, home, "init", "--bare", "--template=", "-b", "main", remote)
+	runProject(t, 0, "memory", "add", "Portable")
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	approvedSource(t, "repo", "sync", "enable", remote)
+	t.Setenv("PATH", "")
+	write(t, home, ".cairn/settings.toml", "[invalid")
+	runProject(t, 1, "repo", "sync", "run")
+	for _, action := range []string{"status", "pause", "disconnect"} {
+		out := execute(t, unavailable, 0, "repo", "sync", action)
+		if !strings.Contains(
+			out,
+			map[string]string{"status": "enabled", "pause": "paused", "disconnect": "disconnected"}[action],
+		) {
+			t.Fatal(out)
+		}
+	}
+	write(t, home, ".cairn/settings.toml", "version=1\n")
+	if !strings.Contains(runProject(t, 0, "repo", "sync", "status"), "disconnected") {
+		t.Fatal("connection revived")
+	}
+}

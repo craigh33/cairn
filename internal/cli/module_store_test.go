@@ -31,6 +31,22 @@ func TestLocalModuleCopies(t *testing.T) {
 	}
 }
 
+func TestModulesArchive(t *testing.T) {
+	privateHome(t)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Old decision"))[0]
+	runProject(t, 0, "memory", "add", "Current decision")
+	approvedSource(t, "memory", "expiry", id, "--at", "2020-01-01T00:00:00Z")
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := cli.Modules(t.Context(), prefs, testStore)
+	if err != nil || len(items) != 1 || items[0].Memories != 2 || items[0].Archived != 1 ||
+		items[0].ActiveMemories() != 1 {
+		t.Fatal(items, err)
+	}
+}
+
 func TestModules(t *testing.T) {
 	src, err := filepath.Abs("../repository/modules/testdata/catalogue")
 	if err != nil {

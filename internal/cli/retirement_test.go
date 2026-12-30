@@ -11,6 +11,7 @@ import (
 	"github.com/craigh33/cairn/internal/cli"
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/pkg/models"
+	"github.com/craigh33/cairn/pkg/service"
 )
 
 func TestRetireCommand(t *testing.T) {
@@ -549,5 +550,26 @@ func TestRetirementModules(t *testing.T) {
 	got := startWithStore(t, "codex", testStore)
 	if !strings.Contains(got, "team/go-standards/decision") || !strings.Contains(got, "team/onboarding/decision") {
 		t.Fatal(got)
+	}
+}
+
+func TestRetirementAlias(t *testing.T) {
+	home := privateHome(t)
+	first := noteFile(t, home, "Choice.md", "Old choice")
+	id := save(t, "--from", "codex", "--file", first).IDs[0]
+	old := privateVersion(t, id)
+	runProject(t, 0, "sync", "--to", "local", "--apply")
+	approvedSource(t, "memory", "retire", id)
+	second := noteFile(t, home, "other/choice.md", "Survivor")
+	kept := save(t, "--from", "claude", "--file", second).IDs[0]
+	runProject(t, 0, "sync")
+	survivor := privateVersion(t, kept)
+	_, db := portableStore(t)
+	t.Setenv("CAIRN_ROOT", filepath.Join(home, ".cairn"))
+	if err := db.Save(t.Context(), []service.Change{{Memory: old}, {Memory: survivor}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := runRefresh(t); r.Retired != 1 || len(r.Conflicts) != 0 || r.Unchanged != 1 {
+		t.Fatal(r)
 	}
 }

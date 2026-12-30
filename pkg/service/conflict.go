@@ -36,7 +36,7 @@ func CompareMemory(source, local models.Memory, prior Agreement, legacy string) 
 	if _, err := Reconcile(source, models.Memory{}, ""); err != nil {
 		return c, err
 	}
-	key, err := sourceFingerprint(source)
+	key, err := SourceFingerprint(source)
 	if err != nil {
 		return c, err
 	}
@@ -46,6 +46,10 @@ func CompareMemory(source, local models.Memory, prior Agreement, legacy string) 
 		return c, nil
 	}
 	if key != prior.Accepted && local.Expiry != nil && !local.Expiry.Allows(source.Expiry) {
+		if c.topicEdit() {
+			c.Reason = "Claude topic changed, local expiry will be kept"
+			return c, nil
+		}
 		c.Reason = "review the local expiry before changing this condition"
 		c.Blocked = true
 		return c, nil
@@ -73,6 +77,17 @@ func CompareMemory(source, local models.Memory, prior Agreement, legacy string) 
 		return c, nil
 	}
 	return c.compareChanges(key, legacy)
+}
+
+// Claude topics have no portable revision or expiry. Only the text may
+// differ from the last agreed source when the private copy has an expiry.
+func (c Comparison) topicEdit() bool {
+	n := c.Incoming
+	if n.Source.Tool != "claude" || n.Source.Format != "auto-memory" || n.Revision != 0 || !n.Updated.IsZero() ||
+		n.Expiry != nil {
+		return false
+	}
+	return c.Local.Expiry != nil && c.History.Accepted != "" && reflect.DeepEqual(n.Entry, c.History.Base.Entry)
 }
 
 func (c Comparison) staleRevision(key, legacy string) bool {
@@ -147,7 +162,7 @@ func MatchesRetirement(marker models.Retirement, n models.Memory) bool {
 
 // RetirementFingerprints recognises a first native import even if its local timestamp changes.
 func RetirementFingerprints(n models.Memory) ([]string, error) {
-	hash, err := sourceFingerprint(n)
+	hash, err := SourceFingerprint(n)
 	if err != nil {
 		return nil, err
 	}
@@ -155,11 +170,12 @@ func RetirementFingerprints(n models.Memory) ([]string, error) {
 		return []string{hash}, nil
 	}
 	n.Revision, n.Updated = 0, time.Time{}
-	native, err := sourceFingerprint(n)
+	native, err := SourceFingerprint(n)
 	return []string{hash, native}, err
 }
 
-func sourceFingerprint(n models.Memory) (string, error) {
+// SourceFingerprint compares native topics without inventing a new timestamp on each read.
+func SourceFingerprint(n models.Memory) (string, error) {
 	if n.Revision == 0 && n.Updated.IsZero() {
 		n.Revision = 1
 		n.Updated = time.Unix(0, 0).UTC()
@@ -173,11 +189,16 @@ func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 	if c.Reason == "" || c.Blocked {
 		return c, errors.New("review the source and scope first")
 	}
-	key, err := sourceFingerprint(c.Incoming)
+	key, err := SourceFingerprint(c.Incoming)
 	if err != nil {
 		return c, err
 	}
 	c.Next = Agreement{Base: c.Incoming, Accepted: key}
+	// Keep the native agreement unmodified so the next refresh recognises it.
+	expiry := c.Incoming.Expiry
+	if c.topicEdit() {
+		expiry = c.Local.Expiry
+	}
 	mine := text == nil
 	if mine {
 		if c.Local.ID == "" {
@@ -185,7 +206,7 @@ func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 			c.Next.Deleted = max(1, c.History.Deleted)
 			return c, nil
 		}
-		if reflect.DeepEqual(c.Local.Expiry, c.Incoming.Expiry) && c.Local.Revision > c.Incoming.Revision {
+		if reflect.DeepEqual(c.Local.Expiry, expiry) && c.Local.Revision > c.Incoming.Revision {
 			return c, nil
 		}
 		text = &c.Local.Content
@@ -196,8 +217,8 @@ func (c Comparison) ResolveMemory(text *string) (Comparison, error) {
 	n := c.Incoming
 	if (mine || *text != n.Content) && c.Local.ID != "" {
 		n = c.Local
-		n.Expiry = c.Incoming.Expiry
 	}
+	n.Expiry = expiry
 	revision := max(c.Local.Revision, c.History.Deleted)
 	if *text != c.Incoming.Content || n.Revision <= revision {
 		revision = max(revision, c.Incoming.Revision)

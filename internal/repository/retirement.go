@@ -137,13 +137,8 @@ func retire(ctx context.Context, tx *sql.Tx, r Retirement, current models.Memory
 			return errors.New("memory changed, review again")
 		}
 	}
-	if _, err = tx.ExecContext(
-		ctx,
-		`UPDATE cairn_memory_history SET version=version+1,deleted=$1,payload='{}' WHERE id=$2`,
-		m.Revision,
-		m.ID,
-	); err != nil {
-		return failure(ctx)
+	if err = deleteHistory(ctx, tx, m.ID, m.Revision); err != nil {
+		return err
 	}
 	if clearHistory {
 		if _, err = tx.ExecContext(ctx, "DELETE FROM cairn_revisions WHERE stream='' AND id=$1", m.ID); err != nil {
