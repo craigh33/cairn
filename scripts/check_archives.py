@@ -24,22 +24,26 @@ def require(condition, message):
         raise SystemExit(message)
 
 
+def retry_sharing_violation(remove, *args):
+    # Windows can briefly keep either executable open after the CLI exits.
+    retries = 5
+    for attempt in range(retries + 1):
+        try:
+            remove(*args)
+            return
+        except PermissionError as error:
+            if getattr(error, "winerror", None) != 32 or attempt == retries:
+                raise
+            time.sleep(0.05 * 2**attempt)
+
+
 @contextmanager
 def smoke_home():
     home = tempfile.mkdtemp(prefix="cairn smoke ")
     try:
         yield home
     finally:
-        # Windows can briefly keep the installed executable open after the CLI exits.
-        retries = 5
-        for attempt in range(retries + 1):
-            try:
-                shutil.rmtree(home)
-                break
-            except PermissionError as error:
-                if getattr(error, "winerror", None) != 32 or attempt == retries:
-                    raise
-                time.sleep(0.05 * 2**attempt)
+        retry_sharing_violation(shutil.rmtree, home)
 
 
 def check_cli(binary, tag):
@@ -64,7 +68,7 @@ def check_cli(binary, tag):
         require(installed.is_file(), "User install failed")
         require(not (Path(home) / ".cairn").exists(), "Install created a library")
         run("install")
-        executable.unlink()
+        retry_sharing_violation(executable.unlink)
         executable = installed
         require(run("--version") == f"cairn {tag}", "Installed version differs")
         run("init")
