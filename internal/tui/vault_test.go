@@ -243,6 +243,12 @@ func TestVaultReviewShortcuts(t *testing.T) {
 		t.Fatal("offered to relink a readable note")
 	}
 	s.press(tea.KeyEsc)
+	s.complete(s.press('b'))
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 24})
+	s.show("Also retain this private\n  revision as an inactive copy")
+	s.show("--- private")
+	s.press(tea.KeyEsc)
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	s.press(tea.KeyEsc)
 	if err := os.Rename(filepath.Join(home, "Hill/Plan.md"), filepath.Join(home, "Hill/New.md")); err != nil {
 		t.Fatal(err)

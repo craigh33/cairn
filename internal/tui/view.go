@@ -188,6 +188,10 @@ func (m *Model) reviewLines() []string {
 	private := m.sourceNote.path != "" &&
 		(m.page == confirm && m.askFrom == scan || m.page == inspect && m.back == scan)
 	bodies := m.sourceNote.bodies
+	var vaultHeader string
+	if m.page == confirm && m.prompt == "Apply Obsidian choice?" {
+		vaultHeader, _, _ = strings.Cut(m.detail, "\n--- ")
+	}
 	offset := 0
 	for i, line := range parts {
 		for len(bodies) > 0 && offset >= bodies[0].end {
@@ -197,7 +201,7 @@ func (m *Model) reviewLines() []string {
 		switch {
 		case private && (len(bodies) == 0 || offset < bodies[0].start),
 			m.page == confirm && m.prompt == "Restore Git backup?" && i == 1,
-			m.page == confirm && m.prompt == "Apply Obsidian choice?" && i < 2:
+			offset < len(vaultHeader):
 			parts[i] = ansi.Wordwrap(parts[i], m.bodyWidth(), "")
 		}
 		offset += len(line) + 1
