@@ -18,6 +18,7 @@ func TestPersonalDefaults(t *testing.T) {
 	t.Chdir(filepath.Join(home, "garden"))
 	s.complete(s.model.Init())
 	s.press('s')
+	s.press('s')
 	s.show("p Defaults")
 	s.complete(s.press('p'))
 	s.show("No personal defaults yet")
@@ -32,7 +33,7 @@ func TestPersonalDefaults(t *testing.T) {
 	s.press('r')
 	s.show("Enable startup")
 	s.press(tea.KeyEsc)
-	s.show("Settings")
+	s.show("Import sources & storage")
 	s.press(tea.KeyEsc)
 	s.complete(s.press('w'))
 	s.press('s')
@@ -77,6 +78,7 @@ func TestPersonalDefaults(t *testing.T) {
 
 func TestDefaultSkippedAfterProjectApprovals(t *testing.T) {
 	s, home := recipientSession(t)
+	s.press('s')
 	s.press('s')
 	s.complete(s.press('p'))
 	for i := range 2 {
@@ -136,6 +138,7 @@ func TestPausedDefaultCanBeRevoked(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.complete(s.press('y'))
 	s.press(tea.KeyEsc)
+	s.press('s')
 	s.press('s')
 	s.complete(s.press('p'))
 	s.press('a')

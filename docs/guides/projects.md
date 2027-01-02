@@ -12,7 +12,7 @@ Run Cairn inside the Git checkout and open **Project recognition** on Overview. 
 2. Check the owner and repository before accepting a suggestion. SSH and HTTPS addresses can match. Missing remotes, multiple remotes and conflicting matches need a manual choice. Choose **Keep separate** for a distinct local project or **Skip suggestions** for this checkout.
 3. Press **Enter** to review. Choose **Apply** to confirm or press **Esc** to cancel. Open [Switch agent](#switch-agents) separately to grant access. A match carries no permissions, hooks or handoffs from another checkout. All-project provider sync remains independent.
 
-Once confirmed, the terminal uses this project for new memories and manual scans in this checkout. **Settings → Default project** still applies elsewhere. Press **p** on Overview to see the current choice. The CLI still defaults to personal notes. Include `--project garden` before the text in `cairn memory add` and `cairn memory search` for that project.
+Once confirmed, the terminal uses this project for new memories and manual scans in this checkout. **Settings → Import sources & storage → Default project** still applies elsewhere. Press **p** on Overview to see the current choice. The CLI still defaults to personal notes. Include `--project garden` before the text in `cairn memory add` and `cairn memory search` for that project.
 
 Check the preview before changing projects. It lists any access, startup hooks, capture or session-end reminders that will pause or resume on this checkout. Use **Project recognition → Undo project choice** to remove the saved choice. The portable fingerprint stays available to other checkouts.
 

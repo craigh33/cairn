@@ -40,6 +40,101 @@ func TestOverviewRows(t *testing.T) {
 	s.show("2 memories · 0 skills")
 }
 
+func TestSettingsRows(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	s.press('s')
+	s.show("Settings & tools")
+	menu := s.model.View().Content
+	s.press(tea.KeyEsc)
+	for range 5 {
+		s.press(tea.KeyDown)
+	}
+	s.press(tea.KeyEnter)
+	if s.model.View().Content != menu {
+		t.Fatal("Settings and s opened different menus")
+	}
+	s.press('s')
+	s.show("Import sources & storage")
+	s.press('?')
+	s.show("Home First")
+	s.show("End Last")
+	s.press(tea.KeyEnd)
+	s.press(tea.KeyEsc)
+	for _, label := range []string{
+		"APPEARANCE · SETTINGS.TOML", "SOURCES · SETTINGS.TOML", "PROJECTS · PROFILE.TOML", "STORAGE · PROFILE.TOML",
+		"› Theme", "Providers", "Default project", "Database file", "Database type", "PostgreSQL service",
+	} {
+		s.show(label)
+	}
+	s.press(tea.KeyDown)
+	s.show("providers · portable")
+	if strings.Contains(s.model.View().Content, "portable · portable") {
+		t.Fatal("duplicated scope")
+	}
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("Sources · settings.toml")
+	s.press(tea.KeyPgDown)
+	s.show("Storage · profile.toml")
+	s.show("› Database file")
+	s.show("sqlite_path")
+	s.press(tea.KeyDown)
+	s.show("› PostgreSQL service")
+	s.show("postgres_service")
+	s.press(tea.KeyDown)
+	s.show("Projects · profile.toml")
+	s.show("› Default project")
+	s.press(tea.KeyHome)
+	s.show("› Theme")
+	s.show("Appearance · settings.toml")
+	s.press(tea.KeyEnd)
+	s.show("› Default project")
+	s.show("Projects · profile.toml")
+	s.press(tea.KeyEsc)
+	s.show("Settings & tools")
+}
+
+func TestSettingsEnvironmentOverride(t *testing.T) {
+	s, _ := fresh(t)
+	t.Setenv("CAIRN_DRIVER", "sqlite")
+	s.complete(s.model.Init())
+	s.press('s')
+	s.press('s')
+	for range 3 {
+		s.press(tea.KeyDown)
+	}
+	s.show("› Database type")
+	s.show("driver · CAIRN_DRIVER")
+	for _, key := range []rune{'?', tea.KeyEsc} {
+		s.press(key)
+		screen := s.model.View().Content
+		if strings.Contains(screen, "Enter Edit") || strings.Contains(screen, "r Reset") {
+			t.Fatal("offered to change an environment override")
+		}
+	}
+	s.press('r')
+	s.show("Unset CAIRN_DRIVER")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.press(tea.KeyEnd)
+	s.show("› Default project")
+	s.show("project · default")
+	for range 3 {
+		s.press(tea.KeyUp)
+	}
+	s.press(tea.KeyEnter)
+	s.show("Unset CAIRN_DRIVER")
+	s.press(tea.KeyDown)
+	s.show("› Database file")
+	s.show("Enter Edit")
+	s.show("sqlite_path · default")
+	s.press(tea.KeyF2)
+	s.show("Status details")
+	s.show("sqlite_path · default")
+	if strings.Contains(s.model.View().Content, "CAIRN_DRIVER") {
+		t.Fatal("status still describes the previous field")
+	}
+}
+
 func TestReturnPage(t *testing.T) {
 	s, home := fresh(t)
 	fixture(t, home, ".claude/projects/demo/memory/one.md", "Keep the tests isolated")

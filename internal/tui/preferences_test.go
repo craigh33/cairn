@@ -10,6 +10,7 @@ func TestChangeSettingInvalidTheme(t *testing.T) {
 	s, _ := fresh(t)
 	s.complete(s.model.Init())
 	s.press('s')
+	s.press('s')
 	s.press(tea.KeyEnter)
 	s.model.Update(tea.PasteMsg{Content: "invalid"})
 	s.press(tea.KeyEnter)

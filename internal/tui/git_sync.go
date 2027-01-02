@@ -57,7 +57,7 @@ func (g *gitMenu) rows() []string {
 	}
 }
 
-func (g *gitMenu) view(pos, height int) string {
+func (g *gitMenu) heading() string {
 	var b strings.Builder
 	state := "Off"
 	if g.err != nil {
@@ -90,17 +90,7 @@ func (g *gitMenu) view(pos, height int) string {
 	default:
 		b.WriteString("Sync portable files on open, manual sync and scheduled refresh\n")
 	}
-	height = max(1, height-2)
-	rows := g.rows()
-	start := max(0, pos-height+1)
-	for i := start; i < min(len(rows), start+height); i++ {
-		mark := " "
-		if i == pos {
-			mark = "›"
-		}
-		fmt.Fprintf(&b, "%s %s\n", mark, clean(rows[i]))
-	}
-	return strings.TrimSuffix(b.String(), "\n")
+	return b.String()
 }
 
 func (m *Model) gitKey(key string, g *gitMenu) tea.Cmd {

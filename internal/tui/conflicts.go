@@ -25,19 +25,45 @@ func (m *Model) openConflicts() tea.Cmd {
 type reviewCursor struct {
 	key, nextVaultID string
 	saved            string
+	fromSettings     bool
 }
 
 // Rebuild from read-only comparisons. Sync could import an unrelated change.
 func reviewQueue(ctx context.Context, open cli.OpenStore, after reviewCursor) result {
-	list, err := cli.Conflicts(ctx, open, cli.ReviewedInput{})
-	if err != nil {
-		if after.saved != "" {
-			return reviewReloadFailed()
+	var list []cli.MemoryConflict
+	if !after.fromSettings {
+		var err error
+		list, err = cli.Conflicts(ctx, open, cli.ReviewedInput{})
+		if err != nil {
+			if after.saved != "" {
+				return reviewReloadFailed()
+			}
+			return result{err: err}
 		}
-		return result{err: err}
 	}
 	v, vaultErr := reviewVaultSelection(ctx, open)
-	if len(list) == 0 && len(v.changes) == 0 {
+	next := after.show(ctx, list, v, vaultErr)
+	if after.nextVaultID == "" || vaultErr != nil {
+		return next
+	}
+	return result{apply: func(ui *Model) {
+		next.apply(ui)
+		// Only the selected paths were rechecked. Keep warnings from the folder preview.
+		ui.issues = slices.DeleteFunc(
+			ui.issues,
+			func(issue syncIssue) bool { return issue.vault == vaultSelectionIssue },
+		)
+		if n := len(v.changes); n > 0 {
+			ui.issues = append(ui.issues, vaultChangeIssue(n))
+		}
+	}}
+}
+
+func (after reviewCursor) show(ctx context.Context, list []cli.MemoryConflict, v vaultState, vaultErr error) result {
+	if after.fromSettings && len(v.changes) > 0 {
+		after.saved += " · x Check remaining changes"
+	}
+	if after.fromSettings || len(list) == 0 && len(v.changes) == 0 {
 		return after.complete(ctx, vaultErr)
 	}
 	return result{apply: func(ui *Model) {
@@ -140,22 +166,13 @@ func (m *Model) conflictStatus() string {
 
 func (m *Model) conflictFooter() string {
 	if m.pos >= len(m.conflicts) {
-		if m.width < narrow {
-			return "Enter Review  Esc Back"
-		}
 		return "Enter Review Obsidian changes  Esc Back"
 	}
 	if m.conflicts[m.pos].Blocked {
-		return "Enter Inspect  Esc Back"
+		return "Enter Inspect  f Full  Esc Back"
 	}
 	if m.conflicts[m.pos].Deleted() {
-		if m.width < narrow {
-			return "Enter Inspect  Esc Defer"
-		}
-		return "Enter Inspect  m Keep deleted  i Restore  e Merge  Esc Defer"
-	}
-	if m.width < narrow {
-		return "Enter Diff  f Full  Esc Defer"
+		return "Enter Inspect  f Full  m Keep deleted  i Restore  e Merge  Esc Defer"
 	}
 	return "Enter Diff  f Full  m Mine  i Incoming  e Merge  Esc Defer"
 }

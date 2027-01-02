@@ -18,7 +18,12 @@ import (
 
 const topicKey = "claude-topics"
 
+// A private preview interleaves labels with literal Markdown. Keep the byte
+// ranges so resizing never has to infer which lines came from a file.
+type noteBody struct{ start, end int }
+
 type noteSource struct {
+	bodies  []noteBody
 	path    string
 	topics  bool
 	states  map[string]service.PrivateNoteStatus
@@ -26,15 +31,11 @@ type noteSource struct {
 }
 
 func (m *Model) findTopics() tea.Cmd {
+	if topics := m.topicSource(); topics.action == "" {
+		m.status = topics.status
+		return nil
+	}
 	if !slices.Contains(m.prefs.Enabled(), claudeName) {
-		if !m.prefs.Portable.ImportsClaudeTopics() {
-			m.status = "Enable Claude Code in Settings"
-			return nil
-		}
-		if m.pendingImports() || len(m.selected) > 0 {
-			m.status = "Finish selected imports first"
-			return nil
-		}
 		m.providerPicker(settings)
 		m.status = "Auto on · Pick for manual review"
 		return nil
@@ -74,6 +75,10 @@ func (m *Model) reviewedFile() tea.Cmd {
 		return m.chooseFile(claudeName)
 	}
 	if p.NeedsProject {
+		if len(m.groups) > 0 {
+			m.status = reviewImportsFirst
+			return nil
+		}
 		m.status = "Press p to choose a project first"
 		return nil
 	}
@@ -154,7 +159,7 @@ func (m *Model) scanNotes(w cli.Workspace, src noteSource) tea.Cmd {
 	})
 }
 
-func (src noteSource) read(ctx context.Context, w cli.Workspace) inventoryResult {
+func (src *noteSource) read(ctx context.Context, w cli.Workspace) inventoryResult {
 	if !src.topics {
 		items, err := w.ReviewedFile(src.path)
 		return inventoryResult{items: items, err: err}

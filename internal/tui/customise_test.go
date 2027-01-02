@@ -111,6 +111,37 @@ func TestCustomiseStaleFilters(t *testing.T) {
 	}
 }
 
+func TestCustomiseShortcuts(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	s.press('g')
+	s.press(' ')
+	s.complete(s.press('c'))
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("e Type IDs")
+	for _, row := range []struct {
+		down  int
+		label string
+	}{{6, "All synced notes"}, {3, "All approved module skills"}, {1, "Pause memory delivery"}} {
+		for range row.down {
+			s.press(tea.KeyDown)
+		}
+		s.show("› " + row.label)
+		s.press('?')
+		s.show("Keyboard shortcuts")
+		if strings.Contains(s.model.View().Content, "e Type IDs") {
+			t.Fatal("offered typing on", row.label)
+		}
+		s.press(tea.KeyEsc)
+		before := s.model.View().Content
+		if s.press('e') != nil || s.model.View().Content != before {
+			t.Fatal("typing shortcut changed", row.label)
+		}
+	}
+	s.press(tea.KeyEnter)
+	s.show("› Resume memory delivery")
+}
+
 func TestCustomisePause(t *testing.T) {
 	s, home := firstSession(t)
 	fixture(t, home, ".claude/projects/garden/memory/topic.md", "Use fixtures")

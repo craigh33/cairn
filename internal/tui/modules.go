@@ -62,7 +62,7 @@ func (m *Model) openModule(item cli.ModuleInfo) {
 func (m *Model) moduleTitle() string {
 	name := m.modules.current.Key
 	if m.modules.current.Writable {
-		name = "Local"
+		name = localLabel
 	}
 	switch m.page {
 	case cataloguePage, pinnedSourcesPage:
@@ -79,23 +79,27 @@ func (m *Model) moduleTitle() string {
 func (m *Model) moduleFooter() string {
 	const toggle = "Space Toggle  Enter Toggle  Esc"
 	switch m.page {
+	case modulesPage:
+		actions := "Enter Open  g Sharing  a Add source  ↑↓ Move  Esc Back"
+		if m.modules.current.Writable && len(m.receivers) == 0 && !m.syncEnabled {
+			actions += "  l Dotfiles only"
+		}
+		return actions
 	case threadsPage:
 		return "Enter Open  / Search  Esc Back"
 	case threadMessages:
 		if len(m.selected) > 0 {
-			return "Enter Actions  Space Pick  Esc"
-		}
-		if m.width < narrow {
-			return "Enter Read  Space Pick  / Find"
+			return "Enter Actions  Space Pick  / Search  Esc"
 		}
 		return "Enter Read  Space Pick  / Search  Esc Back"
 	case cataloguePage:
 		if m.pos < len(m.modules.available) {
-			return "Space Pick  Enter Options  Esc"
+			return "Space Pick  Enter Options  s Skills  t Recipients  f Git ref  Esc"
 		}
 		if m.pos == len(m.modules.available) {
-			return toggle
+			return toggle + "  f Git ref"
 		}
+		return "Enter Open  f Git ref  Esc Back"
 	case moduleOptions:
 		if m.pos < 2 {
 			return toggle
@@ -111,7 +115,7 @@ func (m *Model) moduleFooter() string {
 			return "Space Pick  Enter Toggle  Esc"
 		}
 	}
-	return "↑↓ Move  Enter Open  Esc Back"
+	return openActions
 }
 
 func (m *Model) moduleRows() []row {

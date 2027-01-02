@@ -165,7 +165,7 @@ func (m *Model) vaultKey(key string) tea.Cmd {
 func (m *Model) vaultStatus() string {
 	v := m.vault
 	if v.changes != nil {
-		return "Enter Compare · Esc Defer"
+		return fmt.Sprintf("Change %d of %d · %s", m.pos+1, len(v.changes), v.changes[m.pos].State)
 	}
 	if !v.reviewed {
 		return "Optional · local Markdown only"
@@ -224,7 +224,7 @@ func vaultOverview(ctx context.Context, message string, report cli.SyncReport, i
 	return result{apply: func(ui *Model) {
 		next.apply(ui)
 		// A vault check supersedes only the previous vault findings, even when clean.
-		ui.issues = slices.DeleteFunc(ui.issues, func(issue syncIssue) bool { return issue.vault })
+		ui.issues = slices.DeleteFunc(ui.issues, func(issue syncIssue) bool { return issue.vault != noVaultIssue })
 		ui.issues = append(ui.issues, issues...)
 	}}
 }
@@ -242,7 +242,9 @@ func vaultImportIssues(report cli.SyncReport, skipped map[string]int) []syncIssu
 	}
 	issues = append(issues, refreshIssues(report)...)
 	for i := range issues {
-		issues[i].vault = true
+		if issues[i].vault == noVaultIssue {
+			issues[i].vault = vaultPreviewIssue
+		}
 	}
 	return issues
 }
@@ -286,18 +288,59 @@ func (m *Model) vaultChanges() tea.Cmd {
 	})
 }
 
+type vaultChoice struct {
+	key, label, choice string
+}
+
+func (m *Model) vaultChoices() []vaultChoice {
+	c := &m.vault.changes[m.pos]
+	vault := vaultChoice{"v", "Vault", cli.KeepVault}
+	unselect := vaultChoice{"u", "Unselect", cli.StopTracking}
+	switch {
+	case c.HasVaultCopy() && c.HasPrivateCopy():
+		return []vaultChoice{{"l", localLabel, cli.KeepLocal}, vault, {"b", "Both", cli.KeepBoth}, unselect}
+	case c.HasVaultCopy():
+		return []vaultChoice{vault, unselect}
+	case c.CanRelink():
+		return []vaultChoice{{"m", "Move", ""}, unselect}
+	default:
+		return []vaultChoice{unselect}
+	}
+}
+
+func (m *Model) vaultFooter() string {
+	switch {
+	case m.vault.changes != nil:
+		actions := []string{"Enter Compare"}
+		for _, a := range m.vaultChoices() {
+			actions = append(actions, a.key+" "+a.label)
+		}
+		return strings.Join(append(actions, "Esc Defer"), "  ")
+	case m.vault.reviewed && len(m.vault.plan.Files) == 0:
+		return "Enter Review  p Scope  r Review  Esc Back"
+	case len(m.vault.plan.Files) == 0:
+		return "Enter Open  Esc Back"
+	case m.vault.project == "":
+		return "Space Pick  a All  p Project  r Review  Enter View  Esc Back"
+	default:
+		return "Space Pick  a All  p Project  g Agents  r Review  Enter View  Esc Back"
+	}
+}
+
 func (m *Model) resolveVault(key string) tea.Cmd {
-	if key == "m" {
-		return m.input("New relative Markdown path", "", func(name string) tea.Cmd {
-			m.page = vaultPage
-			return m.previewChoice("", name)
-		})
+	for _, a := range m.vaultChoices() {
+		if a.key != key {
+			continue
+		}
+		if key == "m" {
+			return m.input("New relative Markdown path", "", func(name string) tea.Cmd {
+				m.page = vaultPage
+				return m.previewChoice("", name)
+			})
+		}
+		return m.previewChoice(a.choice, "")
 	}
-	choice := map[string]string{"l": cli.KeepLocal, "v": cli.KeepVault, "b": cli.KeepBoth, "u": cli.StopTracking}[key]
-	if choice == "" {
-		return nil
-	}
-	return m.previewChoice(choice, "")
+	return nil
 }
 
 func (m *Model) previewChoice(choice, name string) tea.Cmd {
@@ -318,14 +361,12 @@ func (m *Model) previewChoice(choice, name string) tea.Cmd {
 					if err := r.Apply(ctx, open); err != nil {
 						return result{err: err}
 					}
-					if !overview {
-						return refreshed(ctx, "Obsidian change reviewed · x Check remaining changes", cli.SyncReport{})
+					after := reviewCursor{
+						nextVaultID:  nextID,
+						saved:        "Obsidian change reviewed",
+						fromSettings: !overview,
 					}
-					return reviewQueue(
-						ctx,
-						open,
-						reviewCursor{nextVaultID: nextID, saved: "Obsidian change reviewed"},
-					)
+					return reviewQueue(ctx, open, after)
 				})
 			})
 		}}

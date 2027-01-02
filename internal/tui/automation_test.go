@@ -15,6 +15,33 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+func TestAutomationPaging(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	s.press('b')
+	s.model.Update(tea.WindowSizeMsg{Width: 54, Height: 16})
+	s.show("Publish · 1 of 14")
+	s.show("› e   Export → New config")
+	s.show("No Git push recorded here")
+	s.press(tea.KeyPgDown)
+	s.show("Back up · 7 of 14")
+	s.show("› d   Two-way Git sync")
+	s.press(tea.KeyDown)
+	s.show("Restore · 8 of 14")
+	s.show("› b   Restore Git backup")
+	s.press(tea.KeyEnd)
+	s.show("Schedule · 14 of 14")
+	s.show("› x   Disable background sync")
+	s.press(tea.KeyPgUp)
+	s.show("Restore · 8 of 14")
+	s.press(tea.KeyHome)
+	s.show("Publish · 1 of 14")
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 32})
+	for _, section := range []string{"PUBLISH", "BACK UP", "RESTORE", "SCHEDULE"} {
+		s.show(section)
+	}
+}
+
 func TestAutomationSchedule(t *testing.T) {
 	s, home := fresh(t)
 	s.complete(s.model.Init())
@@ -49,26 +76,40 @@ func TestAutomationSchedule(t *testing.T) {
 	s.show("Overview")
 }
 
+func resolvedHome(t *testing.T, home string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
 func TestAutomationExport(t *testing.T) {
 	s, home := fresh(t)
+	fixture(t, home, "garden/.git/HEAD", "fixture")
+	t.Chdir(filepath.Join(home, "garden"))
 	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	resolved := resolvedHome(t, home)
 	s.complete(s.model.Init())
+	s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 32})
 	s.press('b')
 	s.complete(s.press('e'))
 	s.show("[ ] Portable settings")
 	s.press('a')
-	s.show("[x] Portable settings")
+	s.show("[✓] Portable settings")
 	s.press('x')
 	s.show("[ ] Portable settings")
 	s.press(' ')
-	s.show("[x] Portable settings")
+	s.show("[✓] Portable settings")
 	for _, confirm := range []bool{false, true} {
 		s.press(tea.KeyEnter)
-		for _, r := range "copy" {
+		for _, r := range "~/copy" {
 			s.press(r)
 		}
 		s.complete(s.press(tea.KeyEnter))
 		s.show("Write new configuration?")
+		s.show("New configuration · " + filepath.Join(resolved, "copy"))
 		s.show("settings.toml")
 		if confirm {
 			s.complete(s.press('y'))
@@ -80,11 +121,50 @@ func TestAutomationExport(t *testing.T) {
 			}
 		}
 	}
+	if _, err := os.Lstat("~"); !os.IsNotExist(err) {
+		t.Fatal("export created a literal ~ in the checkout", err)
+	}
 	for _, file := range []string{"settings.toml", "cairn.json"} {
 		if _, err := os.Stat(filepath.Join(home, "copy", file)); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestDestinationInput(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "garden/.git/HEAD", "fixture")
+	t.Chdir(filepath.Join(home, "garden"))
+	s.complete(s.model.Init())
+	s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 32})
+	s.press('b')
+	s.complete(s.press('e'))
+	for _, tc := range []struct{ path, want string }{
+		{"~/garden", "choose a new or empty directory"},
+		{"~/.cairn/copy", "separate from the current library"},
+	} {
+		s.press(tea.KeyEnter)
+		s.model.Update(tea.PasteMsg{Content: tc.path})
+		s.complete(s.press(tea.KeyEnter))
+		s.show(tc.want)
+	}
+	resolved := resolvedHome(t, home)
+	for _, path := range []string{"copy", filepath.Join(home, "garden", "copy")} {
+		s.press(tea.KeyEnter)
+		s.model.Update(tea.PasteMsg{Content: path})
+		s.complete(s.press(tea.KeyEnter))
+		s.show("New configuration · " + filepath.Join(resolved, "garden", "copy"))
+		s.press(tea.KeyEsc)
+	}
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	s.press(tea.KeyEnter)
+	s.model.Update(tea.PasteMsg{Content: "~/copy"})
+	if s.press(tea.KeyEnter) != nil {
+		t.Fatal("started preview without a home directory")
+	}
+	s.show("Home directory unavailable")
+	s.show("New configuration directory")
 }
 
 func TestPublishModule(t *testing.T) {
@@ -114,7 +194,7 @@ func TestPublishModule(t *testing.T) {
 	s.press(tea.KeyDown)
 	s.show("Publish module · ID check-migrations")
 	s.press(' ')
-	s.show("› [x]")
+	s.show("› [✓]")
 	s.model.Update(tea.WindowSizeMsg{Width: 128, Height: 45})
 	dir := filepath.Join(home, "team")
 	for _, action := range []string{"cancel", "change", "save"} {
@@ -235,6 +315,7 @@ func TestBackupAddress(t *testing.T) {
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
 	s.press(tea.KeyEnter)
 	for _, value := range []string{"team/dotfiles", "-team", "-review"} {
 		for _, r := range value {
@@ -303,6 +384,12 @@ func TestReviewBackup(t *testing.T) {
 	s.complete(s.press('u'))
 	s.complete(s.press('y'))
 	s.show("Backup pushed")
+	s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 32})
+	s.press('l')
+	s.show("Last Git backup")
+	s.show("UTC · cairn · " + remote + "/.cairn")
+	s.press(tea.KeyEsc)
+	s.show("Last push")
 	s.complete(s.press('u'))
 	s.show("No changes.")
 	s.press(tea.KeyEsc)
@@ -344,8 +431,9 @@ func TestRestoreBackup(t *testing.T) {
 			t.Fatal(e, string(data))
 		}
 	}
+	t.Chdir(author)
 	s.complete(s.model.Init())
-	s.model.Update(tea.WindowSizeMsg{Width: 130, Height: 35})
+	s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 35})
 	s.press('b')
 	s.show("Restore Git backup")
 	s.press('b')
@@ -361,6 +449,10 @@ func TestRestoreBackup(t *testing.T) {
 	s.press('b')
 	s.show("Working branch · working")
 	s.show("Base branch · trunk")
+	s.press('?')
+	s.show("w Working branch · working")
+	s.show("b Base branch · trunk")
+	s.press(tea.KeyEsc)
 	s.press(tea.KeyEnter)
 	s.show("New or empty directory for working")
 	s.model.Update(tea.PasteMsg{Content: "copy"})
@@ -368,20 +460,35 @@ func TestRestoreBackup(t *testing.T) {
 	s.show("working branch missing")
 	s.show("Base branch · trunk")
 	s.press(tea.KeyDown)
-	dir := filepath.Join(home, "copy")
+	dir := filepath.Join(resolvedHome(t, home), "copy")
 	for _, action := range []string{"cancel", "move", "restore"} {
 		s.press(tea.KeyEnter)
 		s.show("New or empty directory for trunk")
-		s.model.Update(tea.PasteMsg{Content: "copy"})
+		s.model.Update(tea.PasteMsg{Content: "~/copy"})
 		s.complete(s.press(tea.KeyEnter))
+		s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+		s.show("Restore into " + filepath.VolumeName(dir) + string(filepath.Separator))
+		s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 35})
 		s.show("Restore Git backup?")
+		s.show("New or empty directory only · Current library unchanged")
 		s.show("backup.git")
 		s.show("Branch trunk (base) at")
-		s.show("copy")
+		s.show("Restore into " + dir)
 		s.show("cairn.json")
 		s.show("› Cancel")
 		switch action {
 		case "cancel":
+			s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 35})
+			s.show("New or empty directory only ·\n  Current library unchanged")
+			s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 35})
+			s.show("New or empty directory only · Current library unchanged")
+			s.press('?')
+			if s.press('y') != nil {
+				t.Fatal("help approved a restore")
+			}
+			s.press(tea.KeyEsc)
+			s.show("Restore Git backup?")
+			s.show("› Cancel")
 			s.press(tea.KeyEsc)
 		case "move":
 			cmd := exec.CommandContext(t.Context(), git, "-C", remote, "update-ref", "refs/heads/trunk", "later")
@@ -399,6 +506,9 @@ func TestRestoreBackup(t *testing.T) {
 		if _, err = os.Stat(dir); !os.IsNotExist(err) {
 			t.Fatal("wrote without a current approval", action, err)
 		}
+	}
+	if _, err = os.Lstat("~"); !os.IsNotExist(err) {
+		t.Fatal("restore created a literal ~ in the checkout", err)
 	}
 	if data, e := os.ReadFile(filepath.Join(dir, "cairn.json")); e != nil || string(data) != manifest {
 		t.Fatal("restored manifest", e, string(data))
@@ -428,16 +538,16 @@ func TestExportSelection(t *testing.T) {
 	s.press('b')
 	s.complete(s.press('e'))
 	s.press('l')
-	s.show("[x] personal · note")
+	s.show("[✓] personal · note")
 	s.show("[ ] personal · Private copy")
 	s.show("[ ] Portable settings")
 	s.press(' ')
 	s.show("[ ] personal · note")
-	s.show("[x] personal · Private copy")
+	s.show("[✓] personal · Private copy")
 	s.press('a')
-	s.show("[x] personal · note")
+	s.show("[✓] personal · note")
 	s.show("[ ] personal · Private copy")
-	s.show("[x] Portable settings")
+	s.show("[✓] Portable settings")
 	s.press(tea.KeyEsc)
 	s.complete(s.press('m'))
 	s.show("[ ] personal · Private memory")
@@ -446,7 +556,7 @@ func TestExportSelection(t *testing.T) {
 	s.press(tea.KeyDown)
 	s.press(' ')
 	s.show("[ ] personal · Portable memory")
-	s.show("[x] personal · Private memory")
+	s.show("[✓] personal · Private memory")
 	s.press('x')
 	s.show("[ ] personal · Private memory")
 }

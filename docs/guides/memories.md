@@ -8,7 +8,9 @@ Review earlier versions, correct a note or set an end date. Check the affected a
 
 From Overview, press **/**, type a phrase or project and press **Enter**. Each result shows its title, scope and sharing status. The preview below the list shows the selected source and revision. Press **t** to switch between one and two lines per result for this session. Press **g** to expand identical notes by source.
 
-Press **Enter** to read a note. **PgUp** and **PgDn** move a page. **Home** and **End** jump to either end of the list or note. The line count excludes the source details. Press **Enter** again for actions.
+Press **Enter** to read a note. If the source details would fill the screen, Cairn opens at the note text. Press **Home** to see the sources. The line count excludes the source details. Press **Enter** again for actions.
+
+In a list or an open note, **PgUp** and **PgDn** move a page. **Home** and **End** jump to the top and bottom.
 
 Press **e** on a local result to edit it. Check the project or **Personal** heading, then press **Ctrl+S** to review the text and who can receive it. The original scope stays attached even if your default project differs. **Esc** returns from review to the editor. If the text has changed, pressing **Esc** in the editor offers **Keep editing** or **Discard**. Press **→** then **Enter** to discard the changes.
 

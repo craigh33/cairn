@@ -18,7 +18,13 @@ From Overview, press **b** for **Backup & automation**. Choose **g** for a direc
 
 To recover from Git, set the same repository and branches on the new machine. If the backup uses a custom folder, repeat your original `cairn repo set` command with the same `--path` first.
 
-Choose **Restore Git backup** and select **Working branch** or **Base branch**. Choose the base after a merge if the working branch was deleted. Enter a new or empty directory and check the repository, branch, commit and files. Press **y** to restore or **Esc** to cancel. If the branch moves, review it again. Your current library and agent approvals stay unchanged.
+Choose **Restore Git backup** and select **Working branch** or **Base branch**. Choose the base after a merge if the working branch was deleted. Enter a new or empty directory outside your active library. Use `~/copy` under your home directory, `./copy` under the current directory or an absolute path.
+
+Check the full destination at the top of the review, then the repository, branch, commit and files. Press **y** to restore or **Esc** to cancel. If the branch moves, review it again. Your current library and agent approvals stay unchanged.
+
+### Undo a misplaced copy
+
+Anyone with read access to the destination can read the exported or restored files. If you chose the wrong directory, check the full path against your active library before using the copy. Remove only the files Cairn created there, then repeat the export or restore with the intended destination. If the copy is inside a Git checkout, check `git status` before committing.
 
 ## Try it offline
 
