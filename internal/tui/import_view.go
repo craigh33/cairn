@@ -16,7 +16,7 @@ func (m *Model) privateScan() bool {
 	return m.page == scan && m.sourceNote.path != ""
 }
 
-func (src noteSource) blockedReason(id string) string {
+func (src *noteSource) blockedReason(id string) string {
 	_, retired := src.retired[id]
 	switch {
 	case src.states[id] == service.NoteBlocked:
@@ -124,7 +124,16 @@ func (m *Model) hiddenSelections() int {
 	return hidden
 }
 
+func (src *noteSource) writeBody(b *strings.Builder, data []byte) {
+	start := b.Len()
+	b.Write(data)
+	if src.path != "" {
+		src.bodies = append(src.bodies, noteBody{start, b.Len()})
+	}
+}
+
 func (m *Model) noteReviewDetail(plan cli.GroupReview, items []models.Artifact) string {
+	m.sourceNote.bodies = nil
 	var detail strings.Builder
 	fmt.Fprintf(
 		&detail,
@@ -153,7 +162,9 @@ func (m *Model) noteReviewDetail(plan cli.GroupReview, items []models.Artifact) 
 			fmt.Fprintf(&detail, "\nUnchanged · %s\n", label)
 			continue
 		}
-		fmt.Fprintf(&detail, "\n── %s · %s ──\n%s\n", label, action, item.Files[0].Data)
+		fmt.Fprintf(&detail, "\n── %s · %s ──\n", label, action)
+		m.sourceNote.writeBody(&detail, item.Files[0].Data)
+		detail.WriteByte('\n')
 	}
 	return detail.String()
 }

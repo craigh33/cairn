@@ -18,7 +18,12 @@ import (
 
 const topicKey = "claude-topics"
 
+// A private preview interleaves labels with literal Markdown. Keep the byte
+// ranges so resizing never has to infer which lines came from a file.
+type noteBody struct{ start, end int }
+
 type noteSource struct {
+	bodies  []noteBody
 	path    string
 	topics  bool
 	states  map[string]service.PrivateNoteStatus
@@ -154,7 +159,7 @@ func (m *Model) scanNotes(w cli.Workspace, src noteSource) tea.Cmd {
 	})
 }
 
-func (src noteSource) read(ctx context.Context, w cli.Workspace) inventoryResult {
+func (src *noteSource) read(ctx context.Context, w cli.Workspace) inventoryResult {
 	if !src.topics {
 		items, err := w.ReviewedFile(src.path)
 		return inventoryResult{items: items, err: err}

@@ -10,7 +10,7 @@ Choose where Cairn keeps your settings, share an instruction or review a provide
 
 On Overview, open **Settings** or press **s**. Both open **Settings & tools**. Choose **Import sources & storage** or press **s** again. **Appearance** and **Sources** use the portable `settings.toml`. **Storage** and **Projects** use the local `profile.toml`.
 
-Use the arrow keys to move between fields, or press **Home** for the first field and **End** for the last. The status line shows the exact key and the source of the current value. For example, **Database file** shows `sqlite_path`. Press **Enter** to edit or **r** to reset. Review the value and destination before applying, or press **Esc** to cancel.
+Use **↑** and **↓** to move between fields, or press **Home** for the first field and **End** for the last. The status line shows the exact key and the source of the current value. For example, **Database file** shows `sqlite_path`. Press **Enter** to edit or **r** to reset. Review the value and destination before applying, or press **Esc** to cancel.
 
 If the footer shows **Enter Explain**, an environment variable controls that field. Press **Enter** for the variable name. Unset it and reopen Cairn to edit or reset the saved value.
 
