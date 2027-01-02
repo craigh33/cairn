@@ -11,7 +11,7 @@ Open **Settings → Backup & automation** or press **b** on Overview. The list s
 | **Restore** | Review the source branch, commit and files before writing to a new or empty directory. The active library stays unchanged. |
 | **Schedule** | Review the background sync status, change the interval, run once, pause, resume or disable the schedule. |
 
-Press **l** in the main backup list to see the last successful backup push for the current destination, including its UTC time, working branch and repository folder. Cairn records this locally when a push changes the branch. A preview or an unchanged backup leaves the time alone. For GitHub, check the pull request separately to see whether it was created or merged.
+Press **l** in the main backup list to see the last successful backup push for the current destination, including its UTC time, working branch and repository folder. Cairn [records this locally](../architecture/storage.md#git-backup-history) when a push creates or advances a branch, even if the new branch matches the base files. Previewing a backup, saving the same destination again or leaving the branch unchanged preserves the time. For GitHub, check the pull request separately to see whether it was created or merged.
 
 | Goal | Start with |
 | --- | --- |

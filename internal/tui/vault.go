@@ -165,7 +165,7 @@ func (m *Model) vaultKey(key string) tea.Cmd {
 func (m *Model) vaultStatus() string {
 	v := m.vault
 	if v.changes != nil {
-		return "Enter Compare · Esc Defer"
+		return fmt.Sprintf("Change %d of %d · %s", m.pos+1, len(v.changes), v.changes[m.pos].State)
 	}
 	if !v.reviewed {
 		return "Optional · local Markdown only"

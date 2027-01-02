@@ -98,6 +98,75 @@ func TestRepoBackup(t *testing.T) {
 	requireNoSetupFiles(t, target, "repo.json")
 }
 
+func TestRepoBackupNewBranch(t *testing.T) {
+	home, repo := projectHome(t)
+	remote := filepath.Join(home, "bare")
+	sourceGit(t, repo, "clone", "--bare", "--no-local", ".", remote)
+	id := strings.Fields(runProject(t, 0, "memory", "add", "Remember oak"))[0]
+	runProject(t, 0, "memory", "push", id)
+	runProject(t, 0, "repo", "set", remote)
+	approvedSource(t, "repo", "push")
+
+	// The base contains all the same files, but the working branch is new.
+	runProject(t, 0, "repo", "set", remote, "--base", "cairn", "--branch", "copy")
+	prefs, err := config.ReadSettings("")
+	if err != nil || cli.LastRepoPush(prefs) != "No Git push recorded here" {
+		t.Fatal("changed destination retained an unrelated push", err)
+	}
+	p, err := cli.PrepareRepoPush(t.Context())
+	if err != nil || !p.Empty() || p.Tips.Head != "" || !p.NeedsApproval() {
+		t.Fatal("expected a new branch with no file changes", err)
+	}
+	if err := p.Apply(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	last := cli.LastRepoPush(prefs)
+	if !strings.Contains(last, "UTC · copy · "+remote+"/.cairn") {
+		t.Fatal("missing push for a new branch", last)
+	}
+	runProject(t, 0, "repo", "set", remote, "--base", "cairn", "--branch", "copy")
+	if got := cli.LastRepoPush(prefs); got != last {
+		t.Fatal("saving the same destination lost its push", got)
+	}
+}
+
+func TestLastRepoPush(t *testing.T) {
+	privateHome(t)
+	prefs, err := config.ReadSettings("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const noPush = "No Git push recorded here"
+	if got := cli.LastRepoPush(prefs); got != noPush {
+		t.Fatal("missing binding", got)
+	}
+	const remote = "git@github.com:fixture/dotfiles.git"
+	storage, err := prefs.GrantStorageID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(map[string]any{
+		"github": remote, "storage": storage, "base": "main", "branch": "cairn", "folder": ".cairn",
+		"review": true, "pushedAt": 1, "pushedBranch": "one-off",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, prefs.PrivateDir, "repo.json", string(data))
+	runProject(t, 0, "repo", "set", "--github", remote)
+	if got := cli.LastRepoPush(prefs); got != "Last push 1970-01-01 00:00 UTC · one-off · "+remote+"/.cairn" {
+		t.Fatal("saving the same GitHub destination lost the one-off branch", got)
+	}
+	runProject(t, 0, "repo", "set", remote)
+	if got := cli.LastRepoPush(prefs); got != noPush {
+		t.Fatal("changed route retained a push", got)
+	}
+	write(t, prefs.PrivateDir, "repo.json", "{")
+	if got := cli.LastRepoPush(prefs); !strings.Contains(got, "unavailable") {
+		t.Fatal("unreadable backup history", got)
+	}
+}
+
 func checkBackupPreview(t *testing.T, preview, home, remote, content, preference string) cli.RepoPush {
 	t.Helper()
 	var p cli.RepoPush

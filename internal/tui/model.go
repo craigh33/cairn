@@ -689,7 +689,7 @@ func (m *Model) move(delta int) {
 	}
 	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
 	switch m.page {
-	case switchAgent, importGroups, providers, preferences, recipients, defaultAgents:
+	case switchAgent, importGroups, providers, preferences, recipients, defaultAgents, settings:
 		m.status = ""
 	}
 }
@@ -916,7 +916,7 @@ func (m *Model) enter() tea.Cmd {
 	case vaultPage:
 		return m.vaultEnter()
 	case settings:
-		return m.setting()
+		return m.settingsKey(keyEnter)
 	case providers:
 		return m.openSource()
 	case targets:
@@ -1102,18 +1102,6 @@ func (m *Model) escape() tea.Cmd {
 		m.returnToProviders()
 	default:
 		m.returnPage()
-	}
-	return nil
-}
-
-func (m *Model) settingsKey(key string) tea.Cmd {
-	switch key {
-	case "o":
-		return m.openVault()
-	case "p":
-		return m.openDefaults()
-	case "r":
-		return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
 	}
 	return nil
 }

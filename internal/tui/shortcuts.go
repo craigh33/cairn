@@ -101,6 +101,10 @@ func footerLabel(action string, compact bool) string {
 		return action
 	}
 	switch action {
+	case "Enter Review Obsidian changes":
+		return "Enter Review Obsidian"
+	case "Enter Inspect":
+		return "Enter View"
 	case "c Clear filter":
 		return "c Clear"
 	case "g Sync to providers":

@@ -33,7 +33,7 @@ On first launch, choose how to start.
 
 Cairn saves your provider list and topic preference in `~/.cairn/settings.toml`. Delivery approval stays on this machine. To stop future imports, press **g** on Overview, clear **Import Claude Code topics** and review with **Enter**. To stop sharing too, clear the recipients. Already imported notes stay in your library.
 
-Leave the project blank for personal notes. **Settings → Project** sets a project for new memories and file imports. You can browse all projects from Overview.
+Leave the project blank for personal notes. **Settings → Import sources & storage → Default project** sets a project for new memories and file imports outside a recognised checkout. You can browse all projects from Overview.
 
 Use **↑ ↓** to move, **Enter** to open a row and **Space** to check a box. **Esc** returns one step or cancels a preview. On confirmation screens, scroll with **↑ ↓**, choose with **← →** and press **Enter**. **Cancel** starts selected, or **Keep editing** if you leave a changed draft. **q** quits from a menu.
 

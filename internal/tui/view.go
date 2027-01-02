@@ -523,10 +523,13 @@ func (m *Model) footer() string {
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
-		return "Enter Edit   p Defaults   o Obsidian   r Reset   Esc Back"
+		if _, locked := m.selectedSetting(); locked {
+			return "Enter Explain  p Defaults  o Obsidian  Esc Back"
+		}
+		return "Enter Edit  p Defaults  o Obsidian  r Reset  Esc Back"
 	case vaultPage:
 		if m.vault.changes != nil {
-			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
+			return "Enter Compare  l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
 		}
 		if m.vault.reviewed && len(m.vault.plan.Files) == 0 {
 			return "p Scope  r Review  Esc Back"
@@ -657,7 +660,7 @@ func (m *Model) pageStatus() string {
 	case personalDefaults:
 		return "Editing or removing a default affects all projects"
 	case settings:
-		f := m.prefs.Fields()[m.pos]
+		f, _ := m.selectedSetting()
 		return f.Key + " · " + f.Source + " · " + cmp.Or(f.Value, "Default")
 	case welcome, providerSync, choose:
 		return m.choiceStatus()

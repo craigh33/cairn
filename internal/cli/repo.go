@@ -19,6 +19,7 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 	"github.com/craigh33/cairn/internal/filesystem"
 	"github.com/craigh33/cairn/internal/github"
+	"github.com/craigh33/cairn/pkg/models"
 	"github.com/craigh33/cairn/pkg/service"
 )
 
@@ -29,6 +30,8 @@ const (
 	fromBase       = "base"
 	localRepoLabel = "[local repository]"
 )
+
+var errRepoNotSet = errors.New("bind a backup with cairn repo set first")
 
 type boundRepo struct {
 	backup.Binding
@@ -95,12 +98,28 @@ func setRepo(ctx context.Context, binding backup.Binding) error {
 	if err != nil {
 		return err
 	}
-	var prev boundRepo
-	if b.Review && json.Unmarshal(prior, &prev) == nil && prev.Review &&
-		b.Storage == prev.Storage && b.Remote == prev.GitHub && b.Folder == prev.Folder {
-		b.Heads = prev.Heads
+	if prev, ok := decodeRepo(prior); ok && b.Storage == prev.Storage && b.Review == prev.Review &&
+		b.Remote == prev.Remote && b.Folder == prev.Folder {
+		if b.Review {
+			b.Heads = prev.Heads
+		}
+		// Rebinding still clears the direct branch guard after a manual reconciliation.
+		if b.Base == prev.Base && b.Branch == prev.Branch {
+			b.PushedAt, b.PushedBranch = prev.PushedAt, prev.PushedBranch
+		}
 	}
 	return b.save(prefs.PrivateDir, prior)
+}
+
+func decodeRepo(data []byte) (boundRepo, bool) {
+	var b boundRepo
+	if json.Unmarshal(data, &b) != nil || b.Review != (b.GitHub != "") || b.Review && b.Remote != "" {
+		return boundRepo{}, false
+	}
+	if b.Review {
+		b.Remote = b.GitHub
+	}
+	return b, b.Validate() == nil
 }
 
 func readRepo(prefs config.Settings) (boundRepo, []byte, error) {
@@ -109,16 +128,14 @@ func readRepo(prefs config.Settings) (boundRepo, []byte, error) {
 		return b, nil, err
 	}
 	data, found, err := filesystem.NewPlan(prefs.PrivateDir).Read(repoFile)
-	if err != nil || !found {
-		return b, nil, errors.New("bind a backup with cairn repo set first")
+	if err != nil {
+		return b, nil, errors.New("cannot read the local backup binding")
 	}
-	if json.Unmarshal(data, &b) != nil || b.Review != (b.GitHub != "") || b.Review && b.Remote != "" {
-		return b, nil, errors.New("invalid local backup binding, review cairn repo set")
+	if !found {
+		return b, nil, errRepoNotSet
 	}
-	if b.Review {
-		b.Remote = b.GitHub
-	}
-	if b.Validate() != nil {
+	b, ok := decodeRepo(data)
+	if !ok {
 		return b, nil, errors.New("invalid local backup binding, review cairn repo set")
 	}
 	key, err := prefs.GrantStorageID()
@@ -128,12 +145,15 @@ func readRepo(prefs config.Settings) (boundRepo, []byte, error) {
 	return b, data, nil
 }
 
-// LastRepoPush reports the most recent changed Git backup for this binding.
+// LastRepoPush reports the most recent Git backup that created or advanced a branch for this binding.
 // A successful push does not imply a pull request was created or merged.
 func LastRepoPush(prefs config.Settings) string {
 	b, _, err := readRepo(prefs)
-	if err != nil || b.PushedAt <= 0 || b.PushedBranch == "" {
+	if errors.Is(err, errRepoNotSet) || err == nil && b.PushedAt == 0 && b.PushedBranch == "" {
 		return "No Git push recorded here"
+	}
+	if err != nil || b.PushedAt <= 0 || b.PushedBranch == "" || !models.ValidRef(b.PushedBranch) {
+		return "Git backup history unavailable · Check the local binding"
 	}
 	return fmt.Sprintf("Last push %s · %s · %s/%s", time.Unix(b.PushedAt, 0).UTC().Format("2006-01-02 15:04 UTC"),
 		b.PushedBranch, b.Remote, b.Folder)
@@ -377,7 +397,7 @@ func (p *RepoPush) recordPush(b *boundRepo, head string) {
 	} else {
 		b.Published = head
 	}
-	if !p.Empty() {
+	if head != p.Tips.Head {
 		b.PushedAt = time.Now().Unix()
 		b.PushedBranch = p.binding.Branch
 	}

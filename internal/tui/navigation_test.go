@@ -83,6 +83,41 @@ func TestSettingsRows(t *testing.T) {
 	s.show("Settings & tools")
 }
 
+func TestSettingsEnvironmentOverride(t *testing.T) {
+	s, _ := fresh(t)
+	t.Setenv("CAIRN_DRIVER", "sqlite")
+	s.complete(s.model.Init())
+	s.press('s')
+	s.press('s')
+	for range 3 {
+		s.press(tea.KeyDown)
+	}
+	s.show("› Database type")
+	s.show("driver · CAIRN_DRIVER")
+	for _, key := range []rune{'?', tea.KeyEsc} {
+		s.press(key)
+		screen := s.model.View().Content
+		if strings.Contains(screen, "Enter Edit") || strings.Contains(screen, "r Reset") {
+			t.Fatal("offered to change an environment override")
+		}
+	}
+	s.press('r')
+	s.show("Unset CAIRN_DRIVER")
+	s.press(tea.KeyEnter)
+	s.show("Unset CAIRN_DRIVER")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.press(tea.KeyDown)
+	s.show("› Database file")
+	s.show("Enter Edit")
+	s.show("sqlite_path · default")
+	s.press(tea.KeyF2)
+	s.show("Status details")
+	s.show("sqlite_path · default")
+	if strings.Contains(s.model.View().Content, "CAIRN_DRIVER") {
+		t.Fatal("status still describes the previous field")
+	}
+}
+
 func TestReturnPage(t *testing.T) {
 	s, home := fresh(t)
 	fixture(t, home, ".claude/projects/demo/memory/one.md", "Keep the tests isolated")

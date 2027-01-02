@@ -143,10 +143,10 @@ func (m *Model) conflictFooter() string {
 		return "Enter Review Obsidian changes  Esc Back"
 	}
 	if m.conflicts[m.pos].Blocked {
-		return "Enter Inspect  Esc Back"
+		return "Enter Inspect  f Full  Esc Back"
 	}
 	if m.conflicts[m.pos].Deleted() {
-		return "Enter Inspect  m Keep deleted  i Restore  e Merge  Esc Defer"
+		return "Enter Inspect  f Full  m Keep deleted  i Restore  e Merge  Esc Defer"
 	}
 	return "Enter Diff  f Full  m Mine  i Incoming  e Merge  Esc Defer"
 }

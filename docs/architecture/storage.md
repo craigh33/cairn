@@ -6,6 +6,19 @@ For PostgreSQL, configure a service in `~/.pg_service.conf` and keep authenticat
 
 `CAIRN_DRIVER` and `CAIRN_DATABASE` override the local profile. The settings display masks an external connection. Use a dedicated database with permission to create tables and indexes. Never commit credentials. Explicit `--driver` and `--database` flags override environment values. Use a path for SQLite and a DSN for PostgreSQL. The CLI reports generic connection errors.
 
+## Git backup history
+
+The private file `~/.local/state/cairn/repo.json` binds [one-way Git backups](../guides/backup.md) to this machine's library and database. Keep it out of Git. When a backup creates or advances a working branch, Cairn records two optional fields in this file.
+
+| Field | Value |
+| --- | --- |
+| `pushedAt` | The push completion time as a Unix timestamp in whole seconds since 1970-01-01 00:00 UTC. |
+| `pushedBranch` | The branch that received the push, including any one-off `--branch` override. |
+
+Saving the same binding retains the last push. Saving a binding with a different library, database, repository, folder, base branch, working branch or GitHub review mode clears it. This record covers the Git push only. Check GitHub separately for pull request creation or merge.
+
+Older bindings without these fields still work. Cairn shows no recorded push until the next branch update. If the binding is unreadable or belongs to a different library, Cairn reports that the history is unavailable. Older versions that understand the binding ignore the extra fields and may drop them when rewriting the file.
+
 ## Subscriptions and startup delivery
 
 Schema 8 adds a store identity and versioned module records keyed by library, repository alias and module. A single database transaction checks the expected versions of all records in a refresh batch. Accepted entries, the previous version, local corrections and pending items stay in private state. The private profile contains local approvals, last approved content and hook receipts. Protect this directory like the database. Keep both out of Git.
