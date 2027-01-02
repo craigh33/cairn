@@ -441,7 +441,7 @@ func (m *Model) goTo(page string) {
 
 func (m *Model) failedRefresh(issues []syncIssue) {
 	// A failed retry cannot confirm publication of a previously committed change.
-	m.issues = slices.DeleteFunc(m.issues, func(issue syncIssue) bool { return !issue.afterSave })
+	m.issues = slices.DeleteFunc(m.issues, func(issue syncIssue) bool { return len(issue.savedIDs) == 0 })
 	m.issues = append(m.issues, issues...)
 	m.pos = 0
 }

@@ -238,7 +238,7 @@ func (m *Model) saveNotes(plan cli.GroupReview, status string) tea.Cmd {
 		finish := func(ui *Model) {
 			ui.status = status
 			if plan.SyncNotice != "" {
-				ui.savedSyncIssue(syncErr, false)
+				ui.savedSyncIssue(syncErr, false, "")
 			}
 		}
 		db, err := open(ctx, prefs.Config)

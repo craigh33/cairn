@@ -309,7 +309,7 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 				ui.query = query
 				ui.focusSavedMemory(saved.Note, pos)
 				ui.status = message
-				ui.savedSyncIssue(saved.SyncErr, value == "")
+				ui.savedSyncIssue(saved.SyncErr, value == "", saved.Note.ID)
 			})
 			if next.err == nil {
 				return next
@@ -320,7 +320,7 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 		return result{moduleError: err, apply: func(ui *Model) {
 			ui.goTo(home)
 			ui.status = message + " · Memories unavailable"
-			ui.savedSyncIssue(saved.SyncErr, value == "")
+			ui.savedSyncIssue(saved.SyncErr, value == "", saved.Note.ID)
 		}}
 	})
 }

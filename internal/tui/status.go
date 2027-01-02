@@ -15,8 +15,10 @@ import (
 const failedPrefix = "Failed · "
 
 type syncIssue struct {
-	summary, remedy  string
-	afterSave, vault bool
+	summary, remedy string
+	vault           bool
+	// Only a full refresh can confirm a deletion or a batch import without an individual ID.
+	savedIDs []string
 }
 
 func refreshIssues(report cli.SyncReport) []syncIssue {
@@ -92,11 +94,32 @@ func refreshIssues(report cli.SyncReport) []syncIssue {
 	return issues
 }
 
-func (m *Model) savedSyncIssue(err error, deleted bool) {
-	// Publication checks all eligible notes. Supersede only the previous save issue.
-	m.issues = slices.DeleteFunc(m.issues, func(issue syncIssue) bool { return issue.afterSave })
+func (m *Model) savedSyncIssue(err error, deleted bool, id string) {
+	// A successful write can still leave an older copy withheld. Only a freshly
+	// loaded memory list can confirm those specific revisions were published.
+	i := slices.IndexFunc(m.issues, func(issue syncIssue) bool { return len(issue.savedIDs) > 0 })
+	var pending []string
+	if i >= 0 {
+		pending = m.issues[i].savedIDs
+		m.issues = slices.Delete(m.issues, i, i+1)
+		if m.page == notes {
+			pending = slices.DeleteFunc(pending, func(key string) bool {
+				return key != "" && m.delivery[key].Copy == cli.CopyCurrent
+			})
+		}
+	}
 	if err == nil {
+		if len(pending) > 0 {
+			m.issues = append(m.issues, syncIssue{
+				summary:  "Pending · Earlier sync",
+				remedy:   "An earlier change was saved locally and may still need sync. Press r on Overview to check its current status.",
+				savedIDs: pending,
+			})
+		}
 		return
+	}
+	if !slices.Contains(pending, id) {
+		pending = append(pending, id)
 	}
 	summary := "Saved locally · Sync failed"
 	if deleted {
@@ -106,7 +129,7 @@ func (m *Model) savedSyncIssue(err error, deleted bool) {
 	if !errors.Is(err, cli.ErrImportSync) {
 		remedy += " " + clean(err.Error())
 	}
-	issue := syncIssue{summary: summary, afterSave: true, remedy: remedy}
+	issue := syncIssue{summary: summary, savedIDs: pending, remedy: remedy}
 	m.status = issue.summary + "\n" + issue.remedy
 	m.issues = append([]syncIssue{issue}, m.issues...)
 }
