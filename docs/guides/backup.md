@@ -24,7 +24,9 @@ Press **l** in the main backup list to see the last successful backup push for t
 
 ## Export a new configuration
 
-Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings. **x** clears the selection. Select references, private notes and detached corrections individually. If a selected private note or correction changes, Cairn clears the selection. Press **e** to review the latest copies. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
+Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings. **x** clears the selection. Select references, private notes and detached corrections individually. If a selected private note or correction changes, Cairn clears the selection. Press **e** to review the latest copies.
+
+Press **Enter** and choose a new or empty directory. For both export and Git restore, `~/copy` means a folder under your home directory, even when you start Cairn in a checkout. Use `./copy` for a folder in the current directory or enter an absolute path. Check the full destination, file list and audience, then press **y** to write or **Esc** to cancel. If you chose the wrong directory, [undo the misplaced copy](restore.md#undo-a-misplaced-copy).
 
 ```sh
 cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
@@ -140,15 +142,15 @@ Cairn checks up to 100 commits and 128 MiB of distinct backup file revisions, in
 
 ## Recover on another machine
 
-To recover only the portable library, repeat `cairn repo set` on the new machine with the original repository, branches and folder. In **Backup & automation → Restore Git backup**, choose **Working branch** or **Base branch**. Select an empty directory outside your active library and check the branch, commit and files. Press **y** to restore or **Esc** to cancel. The restored copy starts without agent access.
+To recover only the portable library, repeat `cairn repo set` on the new machine with the original repository, branches and folder. In **Backup & automation → Restore Git backup**, choose **Working branch** or **Base branch**. Enter a new or empty directory outside your active library, such as `~/recovered/.cairn`. Check the full destination at the top of the review, then the branch, commit and files. Press **y** to restore or **Esc** to cancel. The restored copy starts without agent access. Anyone with read access to the destination can read the selected files. [Undo a misplaced copy](restore.md#undo-a-misplaced-copy) before using it.
 
 ### After merging a backup
 
 If the working branch was deleted after merge, choose **Base branch**. On the command line, preview the configured base explicitly and use the approval code from that preview or its JSON `approval` field.
 
 ```sh
-cairn repo restore ./recovered/.cairn --from base
-cairn repo restore ./recovered/.cairn --from base --apply --approve CODE
+cairn repo restore "$HOME/recovered/.cairn" --from base
+cairn repo restore "$HOME/recovered/.cairn" --from base --apply --approve CODE
 ```
 
 The code pins the repository, branch, commit, folder, portable files and destination. A changed selection or branch tip requires another preview. Cairn never switches branches during restore.
@@ -158,8 +160,8 @@ The code pins the repository, branch, commit, folder, portable files and destina
 The default source is the working branch. Use the full commit from the preview or its JSON `commit` field.
 
 ```sh
-cairn repo restore ./recovered/.cairn
-cairn repo restore ./recovered/.cairn --apply --commit COMMIT_FROM_PREVIEW
+cairn repo restore "$HOME/recovered/.cairn"
+cairn repo restore "$HOME/recovered/.cairn" --apply --commit COMMIT_FROM_PREVIEW
 ```
 
 With `--github`, Cairn checks the fetch address before preview and restore. Remove any Git URL rewrite that redirects the source. You can still recover a working branch after the base advances.
@@ -169,17 +171,17 @@ If the working branch moves, the pinned restore stops before writing. Review the
 To inspect the whole repository, clone the working branch into a fresh directory.
 
 ```sh
-git clone --branch cairn git@example.org:me/dotfiles.git ./recovered
-cairn init --root "$PWD/recovered/.cairn"
-cairn inventory --root "$PWD/recovered/.cairn"
+git clone --branch cairn git@example.org:me/dotfiles.git "$HOME/recovered"
+cairn init --root "$HOME/recovered/.cairn"
+cairn inventory --root "$HOME/recovered/.cairn"
 ```
 
 ### Use the recovered library
 
-To use the recovered library, set its path locally and refresh.
+Set the root to the directory containing the restored `cairn.json`, then refresh. If you chose another destination, use its absolute path in the first command.
 
 ```sh
-cairn settings set root "$PWD/recovered/.cairn"
+cairn settings set root "$HOME/recovered/.cairn"
 cairn sync
 cairn memory search KEYWORD
 cairn module list

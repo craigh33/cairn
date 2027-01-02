@@ -493,10 +493,11 @@ func (p *RepoRestore) read(ctx context.Context) error {
 	return nil
 }
 
-// Summary shows the source revision and destination without revealing file contents.
+// Summary shows the destination first so it stays visible on small screens.
 func (p *RepoRestore) Summary() string {
-	return fmt.Sprintf("Backup %s · %s/\nBranch %s (%s) at %s\nRestore into %s\n%s",
-		p.Remote, p.Folder, p.Branch, p.From, p.Commit, p.Destination, p.Inventory.Summary())
+	return fmt.Sprintf("Restore into %s\nNew or empty directory only · Current library unchanged\n"+
+		"Backup %s · %s/\nBranch %s (%s) at %s\n%s",
+		p.Destination, p.Remote, p.Folder, p.Branch, p.From, p.Commit, p.Inventory.Summary())
 }
 
 // Apply rechecks the selected source, commit and files against this review.

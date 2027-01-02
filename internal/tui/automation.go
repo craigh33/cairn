@@ -270,6 +270,21 @@ func (m *Model) automationAction(key string) tea.Cmd {
 	return nil
 }
 
+func (m *Model) destinationInput(label string, submit func(string) tea.Cmd) tea.Cmd {
+	return m.input(label, "", func(dir string) tea.Cmd {
+		if dir == "~" || strings.HasPrefix(filepath.ToSlash(dir), "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil || !filepath.IsAbs(home) {
+				m.status = "Home directory unavailable · Check HOME or USERPROFILE"
+				return nil
+			}
+			dir = filepath.Join(home, dir[1:])
+		}
+		m.cancelInput()
+		return submit(dir)
+	})
+}
+
 func (m *Model) restoreBackup(key string) tea.Cmd {
 	var branch, from string
 	switch key {
@@ -280,8 +295,7 @@ func (m *Model) restoreBackup(key string) tea.Cmd {
 	default:
 		return nil
 	}
-	return m.input("New or empty directory for "+clean(branch), "", func(path string) tea.Cmd {
-		m.cancelInput()
+	return m.destinationInput("New or empty directory for "+clean(branch), func(path string) tea.Cmd {
 		return m.run("Checking Git backup", false, func(ctx context.Context) result {
 			p, err := cli.PrepareRepoRestore(ctx, path, from)
 			return result{err: err, apply: func(ui *Model) {
@@ -289,13 +303,9 @@ func (m *Model) restoreBackup(key string) tea.Cmd {
 					ui.status = "Backup branch changed · Reopen Restore Git backup"
 					return
 				}
-				ui.ask(
-					"Restore Git backup?",
-					"New or empty directory only · Current library unchanged\n"+p.Summary(),
-					func() tea.Cmd {
-						return ui.applyAutomation("Backup restored · Current library unchanged", p.Apply)
-					},
-				)
+				ui.ask("Restore Git backup?", p.Summary(), func() tea.Cmd {
+					return ui.applyAutomation("Backup restored · Current library unchanged", p.Apply)
+				})
 			}}
 		})
 	})
@@ -442,8 +452,7 @@ func (m *Model) exportKey(key string) tea.Cmd {
 }
 
 func (m *Model) reviewExport(choices []cli.ExportChoice) tea.Cmd {
-	return m.input("New configuration directory", "", func(path string) tea.Cmd {
-		m.cancelInput()
+	return m.destinationInput("New configuration directory", func(path string) tea.Cmd {
 		open := m.open
 		selection := cli.SelectedConfig(choices)
 		return m.run("Preparing new config", false, func(ctx context.Context) result {

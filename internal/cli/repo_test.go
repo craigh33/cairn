@@ -308,7 +308,14 @@ func TestPrepareRepoRestore(t *testing.T) {
 		t.Fatal(raw, err)
 	}
 	summary := runProject(t, 0, "repo", "restore", target, "--from", "base")
-	for _, want := range []string{"Branch main", head, entry.Path, "recovered", "--from base --apply --approve " + plan.Approval} {
+	resolved, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(summary, "Restore into "+filepath.Join(resolved, "recovered")+"\n") {
+		t.Fatal(summary)
+	}
+	for _, want := range []string{"Branch main", head, entry.Path, "--from base --apply --approve " + plan.Approval} {
 		if !strings.Contains(summary, want) {
 			t.Fatal(summary)
 		}
