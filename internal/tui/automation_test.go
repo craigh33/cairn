@@ -76,15 +76,21 @@ func TestAutomationSchedule(t *testing.T) {
 	s.show("Overview")
 }
 
+func resolvedHome(t *testing.T, home string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
 func TestAutomationExport(t *testing.T) {
 	s, home := fresh(t)
 	fixture(t, home, "garden/.git/HEAD", "fixture")
 	t.Chdir(filepath.Join(home, "garden"))
 	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
-	resolved, err := filepath.EvalSymlinks(home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resolved := resolvedHome(t, home)
 	s.complete(s.model.Init())
 	s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 32})
 	s.press('b')
@@ -142,10 +148,7 @@ func TestDestinationInput(t *testing.T) {
 		s.complete(s.press(tea.KeyEnter))
 		s.show(tc.want)
 	}
-	resolved, err := filepath.EvalSymlinks(home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resolved := resolvedHome(t, home)
 	for _, path := range []string{"copy", filepath.Join(home, "garden", "copy")} {
 		s.press(tea.KeyEnter)
 		s.model.Update(tea.PasteMsg{Content: path})
@@ -457,11 +460,7 @@ func TestRestoreBackup(t *testing.T) {
 	s.show("working branch missing")
 	s.show("Base branch · trunk")
 	s.press(tea.KeyDown)
-	resolved, err := filepath.EvalSymlinks(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(resolved, "copy")
+	dir := filepath.Join(resolvedHome(t, home), "copy")
 	for _, action := range []string{"cancel", "move", "restore"} {
 		s.press(tea.KeyEnter)
 		s.show("New or empty directory for trunk")

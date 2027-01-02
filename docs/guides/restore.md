@@ -22,6 +22,10 @@ Choose **Restore Git backup** and select **Working branch** or **Base branch**. 
 
 Check the full destination at the top of the review, then the repository, branch, commit and files. Press **y** to restore or **Esc** to cancel. If the branch moves, review it again. Your current library and agent approvals stay unchanged.
 
+### Undo a misplaced copy
+
+Anyone with read access to the destination can read the exported or restored files. If you chose the wrong directory, check the full path against your active library before using the copy. Remove only the files Cairn created there, then repeat the export or restore with the intended destination. If the copy is inside a Git checkout, check `git status` before committing.
+
 ## Try it offline
 
 On macOS or Linux with `cairn` on PATH, paste this **whole block** into your shell. It runs one temporary session with an empty home and the default SQLite store. You need no agent, account or source checkout. Running just the inner commands would use your normal profile and its sharing settings.
