@@ -232,6 +232,32 @@ func vaultConflict(t *testing.T) (session, string) {
 	return s, home
 }
 
+func TestVaultReviewLocalDisclosure(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "garden/.git/HEAD", "fixture")
+	t.Chdir(filepath.Join(home, "garden"))
+	fixture(t, home, "Hill/Plan.md", "original")
+	s.complete(s.model.Init())
+	s.press('s')
+	s.press('s')
+	s.press('o')
+	s.model.Update(tea.PasteMsg{Content: "~/Hill"})
+	s.complete(s.press(tea.KeyEnter))
+	s.press(' ')
+	s.press('p')
+	s.press('.')
+	s.press(tea.KeyEnter)
+	s.press('g')
+	s.press('r')
+	s.complete(s.press('y'))
+	fixture(t, home, "Hill/Plan.md", "changed in vault")
+	s.complete(s.press('x'))
+	s.complete(s.press('l'))
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 24})
+	s.show("The published body will be\n  searchable in the approved")
+	s.show("-changed in vault")
+}
+
 func TestVaultReviewShortcuts(t *testing.T) {
 	s, home := vaultConflict(t)
 	s.complete(s.press('x'))

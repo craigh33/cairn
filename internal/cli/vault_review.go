@@ -206,7 +206,7 @@ func (r *VaultResolution) prepare(ctx context.Context, open OpenStore) error {
 		r.publication = pub
 		r.details = pub.Details()
 		if c.plan.prior.Repository != "" {
-			r.details += "\nThe published body will be searchable in the approved repository."
+			r.details = "The published body will be searchable in the approved repository.\n" + r.details
 		}
 	case KeepVault, KeepBoth:
 		if err := r.inbound(); err != nil {
