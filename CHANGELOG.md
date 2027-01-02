@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.0](https://github.com/craigh33/cairn/compare/v0.7.0...v0.8.0) (2027-01-02)
+
+
+### Features
+
+* **cli:** review module licence terms before publishing ([#294](https://github.com/craigh33/cairn/issues/294)) ([481b9b5](https://github.com/craigh33/cairn/commit/481b9b5c604ff7cc60d06e44cef867e5138ca717))
+
+
+### Bug Fixes
+
+* **antigravity:** check parent workflows for nested staging directories ([#342](https://github.com/craigh33/cairn/issues/342)) ([8fa10ee](https://github.com/craigh33/cairn/commit/8fa10ee53b6720bf02ad6203d0a2534a37b6c932))
+* **antigravity:** check workflow collisions across workspace ancestors ([#318](https://github.com/craigh33/cairn/issues/318)) ([f67b2be](https://github.com/craigh33/cairn/commit/f67b2be5dbcda8a483f53d33d24bbc954e83de5f))
+* **brew:** show channel versions with single-formula trust ([#284](https://github.com/craigh33/cairn/issues/284)) ([6412b34](https://github.com/craigh33/cairn/commit/6412b34d0d9e702a06b6d537e8dcb063df292023))
+* **ci:** retry Windows sharing violations during smoke test cleanup ([#334](https://github.com/craigh33/cairn/issues/334)) ([7b2040b](https://github.com/craigh33/cairn/commit/7b2040bd646ac89d1945ed25b9ab00457240fb40))
+* **ci:** tolerate transient Windows locks on both smoke executables ([#336](https://github.com/craigh33/cairn/issues/336)) ([6f74786](https://github.com/craigh33/cairn/commit/6f747868c0969af8fbc82cc53be32730ce8434ac))
+* **cli:** show valid skill actions and project filters in help ([#308](https://github.com/craigh33/cairn/issues/308)) ([969ae0c](https://github.com/craigh33/cairn/commit/969ae0ce08eca445f3637e401d31f5ad30fecf4a))
+* **cursor:** reject ambiguous activation and recheck skill restrictions ([#317](https://github.com/craigh33/cairn/issues/317)) ([35a656e](https://github.com/craigh33/cairn/commit/35a656e8c753ec13a1fb6f812cd2ee02462f94d7))
+* **kiro:** reject blank and conflicting steering controls ([#316](https://github.com/craigh33/cairn/issues/316)) ([715941c](https://github.com/craigh33/cairn/commit/715941c8826f3afaf57f43926907d5f8b87d0c96))
+* **memory:** share search results and prevent duplicate saves after refresh failures ([#306](https://github.com/craigh33/cairn/issues/306)) ([f939c0f](https://github.com/craigh33/cairn/commit/f939c0f6bdce1242f765098a6db96656126aafc7))
+* **tui:** adapt contrast and artwork spacing and expose recovery details ([#348](https://github.com/craigh33/cairn/issues/348)) ([55ae3f9](https://github.com/craigh33/cairn/commit/55ae3f9bbd45fb2785bfde71c10c522e70272925))
+* **tui:** import reviewed Markdown without enabling a provider ([#299](https://github.com/craigh33/cairn/issues/299)) ([c7a0b10](https://github.com/craigh33/cairn/commit/c7a0b109ab4d3dc8eeb75a76744395a5f46e18a6))
+* **tui:** make shortcuts searchable and clarify settings and backup navigation ([#356](https://github.com/craigh33/cairn/issues/356)) ([3696574](https://github.com/craigh33/cairn/commit/36965746938fa94f4e8d2f21664a96b01cbd4063))
+* **tui:** preserve memory context and drafts while navigating large results ([#344](https://github.com/craigh33/cairn/issues/344)) ([c647455](https://github.com/craigh33/cairn/commit/c647455bcebca4625e041ea2b16b89c0356649cc))
+* **tui:** refresh vault warnings and improve narrow reviews and settings navigation ([#360](https://github.com/craigh33/cairn/issues/360)) ([4bae260](https://github.com/craigh33/cairn/commit/4bae2600b88b4c91466349dac8d6f1dd4def8cb9))
+* **tui:** resolve home-relative export and restore destinations before review ([#359](https://github.com/craigh33/cairn/issues/359)) ([a609b72](https://github.com/craigh33/cairn/commit/a609b72250add6dde739953b2d0ebdba5b600117))
+* **tui:** separate first-run choices and make import sources discoverable ([#345](https://github.com/craigh33/cairn/issues/345)) ([5f206f2](https://github.com/craigh33/cairn/commit/5f206f2dbb9d9cd8f0850aa0f9885a251ecec8fa))
+
 ## [0.7.0](https://github.com/craigh33/cairn/compare/v0.6.0...v0.7.0) (2026-12-30)
 
 
