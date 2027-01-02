@@ -38,6 +38,16 @@ func TestOptionalVault(t *testing.T) {
 	fixture(t, home, "Work Notes/Plan.md", "Revised hill plan")
 	s.complete(s.model.Init())
 	s.show("1 updated")
+	if err := os.Rename(filepath.Join(home, "Work Notes/Plan.md"), filepath.Join(home, "moved.md")); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, home, ".claude/projects/demo/memory/skip.md", "password=excluded")
+	s.complete(s.press('r'))
+	s.show("› 2 issues · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · Obsidian · 1 change")
+	s.show("Pending · 1 skipped")
+	s.press(tea.KeyEsc)
 	s.press('s')
 	s.press('o')
 	s.press('j')
@@ -46,6 +56,81 @@ func TestOptionalVault(t *testing.T) {
 	s.show("Disconnect Obsidian?")
 	s.complete(s.press('y'))
 	s.show("Disconnected")
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · 1 skipped")
+	if strings.Contains(s.model.View().Content, "Obsidian") {
+		t.Fatal("disconnected vault left a stale issue")
+	}
+}
+
+func TestReviewVaultSkipped(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "Hill/Plan.md", "Notes to keep")
+	fixture(t, home, "Hill/Empty.md", "")
+	s.complete(s.model.Init())
+	s.press('s')
+	s.press('o')
+	s.model.Update(tea.PasteMsg{Content: "Hill"})
+	s.complete(s.press(tea.KeyEnter))
+	s.press(' ')
+	s.press('r')
+	s.show("Skipped 1 · empty body")
+	s.complete(s.press('y'))
+	s.show("1 new")
+	s.show("1 skipped")
+	s.press('/')
+	s.press(tea.KeyEsc)
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · Obsidian · 1 skipped")
+	s.show("empty body")
+	s.show("Replace folder or scope")
+}
+
+func TestReviewVaultRecheck(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".local/state/cairn/git-sync.json", "broken")
+	fixture(t, home, "Hill/Plan.md", "Keep this note")
+	fixture(t, home, "Hill/A.md", "")
+	fixture(t, home, "Hill/B.md", "")
+	s.complete(s.model.Init())
+	s.show("Failed · Git sync unavailable")
+	for _, count := range []int{2, 1, 0} {
+		s.press('s')
+		s.press('o')
+		if count == 2 {
+			s.model.Update(tea.PasteMsg{Content: "Hill"})
+		} else {
+			s.press(tea.KeyDown)
+			s.show("› Replace folder or scope")
+			s.press(tea.KeyEnter)
+		}
+		s.complete(s.press(tea.KeyEnter))
+		s.press('a')
+		s.press('r')
+		s.complete(s.press('y'))
+		if count > 0 {
+			s.show("› 2 issues · Enter to review")
+		} else {
+			s.show("› 1 issue · Enter to review")
+		}
+		s.press(tea.KeyEnter)
+		s.show("Failed · Git sync unavailable")
+		switch count {
+		case 2:
+			s.show("Obsidian · 2 skipped")
+			fixture(t, home, "Hill/A.md", "Repaired A")
+		case 1:
+			s.show("Obsidian · 1 skipped")
+			fixture(t, home, "Hill/B.md", "Repaired B")
+		case 0:
+			if strings.Contains(s.model.View().Content, "Obsidian") {
+				t.Fatal("repaired vault left a stale issue")
+			}
+		}
+		s.press(tea.KeyEsc)
+	}
 }
 
 func TestReviewFromOverview(t *testing.T) {
@@ -83,6 +168,15 @@ func TestVaultOfflineDuringReview(t *testing.T) {
 	if err := os.Rename(filepath.Join(home, "Hill"), filepath.Join(home, "offline")); err != nil {
 		t.Fatal(err)
 	}
+	s.complete(s.press('r'))
+	s.show("Failed · Obsidian unavailable")
+	s.press(tea.KeyEnter)
+	s.show("Sync issues")
+	s.show("Check the vault location")
+	if strings.Contains(s.model.View().Content, "1 skipped") {
+		t.Fatal("unavailable vault counted twice")
+	}
+	s.press(tea.KeyEsc)
 	s.complete(s.press('x'))
 	s.show("Obsidian unavailable")
 	s.show("source unavailable")

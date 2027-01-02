@@ -37,6 +37,8 @@ When running directly from that folder, replace `cairn` in the examples with `./
 
 Run `cairn` in a terminal. On first launch, select **Start empty** to leave agent imports and delivery off. Choose **Import privately** to review incoming sources without sharing, or **Review sharing** to choose startup recipients. With saved settings, Cairn immediately refreshes portable notes and any enabled topic imports.
 
+If the automatic colours are hard to read, run `cairn settings set theme light` for a light background or `cairn settings set theme dark` for a dark one. Run `cairn settings reset theme` to restore automatic detection before using these settings with an older version.
+
 1. **Save a personal note.** Open **Local → Memories → Add memory**. Type “Water the cedar on Tuesdays.” and press **Ctrl+S**. Check the review. Press **→** to move from **Cancel** to **Apply**, then **Enter** to save.
 2. **Find it.** Return to Overview with **Esc**. Press **/**, type `cedar` and press **Enter**. With sync off, the new note stays in the private database. To remove this example, open it, press **Enter** for actions and review **Remove on this machine**. This deletes its private history too.
 

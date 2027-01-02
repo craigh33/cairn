@@ -183,7 +183,7 @@ func (m *Model) editor(existing bool) tea.Cmd {
 		}
 		sharing, err := cli.ReviewMemorySharing(m.prefs.Config)
 		if err != nil {
-			m.status = err.Error()
+			m.status = failedPrefix + err.Error()
 			return nil
 		}
 		m.syncEnabled = sharing.Enabled
@@ -296,9 +296,6 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 		if value == "" {
 			message = "Memory deleted on this machine"
 		}
-		if saved.SyncErr != nil {
-			message += " · Sync incomplete, refresh to retry"
-		}
 		var list []models.Memory
 		if tool != "" {
 			list, err = db.ListBySource(ctx, note.Scope, tool)
@@ -312,6 +309,7 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 				ui.query = query
 				ui.focusSavedMemory(saved.Note, pos)
 				ui.status = message
+				ui.savedSyncIssue(saved.SyncErr, value == "", saved.Note.ID)
 			})
 			if next.err == nil {
 				return next
@@ -322,6 +320,7 @@ func (m *Model) writeNote(note models.Memory, value string, sharing cli.MemorySh
 		return result{moduleError: err, apply: func(ui *Model) {
 			ui.goTo(home)
 			ui.status = message + " · Memories unavailable"
+			ui.savedSyncIssue(saved.SyncErr, value == "", saved.Note.ID)
 		}}
 	})
 }

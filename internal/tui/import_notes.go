@@ -231,10 +231,15 @@ func (m *Model) saveNotes(plan cli.GroupReview, status string) tea.Cmd {
 	prefs, open := m.prefs, m.open
 	prefs.Config.ReadOnly = true
 	return m.run("Importing private memories", true, func(ctx context.Context) result {
-		if err := plan.Save(ctx, open); errors.Is(err, cli.ErrImportSync) {
-			status += " · " + err.Error()
-		} else if err != nil {
-			return retryNotes(err)
+		syncErr := plan.Save(ctx, open)
+		if syncErr != nil && !errors.Is(syncErr, cli.ErrImportSync) {
+			return retryNotes(syncErr)
+		}
+		finish := func(ui *Model) {
+			ui.status = status
+			if plan.SyncNotice != "" {
+				ui.savedSyncIssue(syncErr, false, "")
+			}
 		}
 		db, err := open(ctx, prefs.Config)
 		var list []models.Memory
@@ -242,16 +247,21 @@ func (m *Model) saveNotes(plan cli.GroupReview, status string) tea.Cmd {
 			defer db.DB.Close()
 			list, err = db.ListAll(ctx)
 		}
-		if err != nil {
-			return result{apply: func(ui *Model) {
-				ui.goTo(home)
-				ui.status = status + " · Open Memories to refresh"
-			}}
+		if err == nil {
+			next := loadedMemories(ctx, prefs, db, list, func(ui *Model) {
+				ui.focusImported(plan.FirstPrivateNote())
+				finish(ui)
+			})
+			if next.err == nil {
+				return next
+			}
 		}
-		return loadedMemories(ctx, prefs, db, list, func(ui *Model) {
-			ui.focusImported(plan.FirstPrivateNote())
-			ui.status = status
-		})
+		// A failed list or delivery reload must never re-open the committed import.
+		return result{apply: func(ui *Model) {
+			ui.goTo(home)
+			status += " · Open Memories to refresh"
+			finish(ui)
+		}}
 	})
 }
 

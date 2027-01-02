@@ -82,7 +82,9 @@ To delete this private example, open the note, press **Enter** for actions and c
 
 ## Everyday tasks
 
-If **Memory saved** appears with **Sync incomplete** or **Memories unavailable**, the note is already stored locally. Resolve any library or connection problem, then press **r** on Overview or run `cairn sync`. Saving the same draft again can create a duplicate.
+**Saved locally · Sync failed** means the note is safe in the private database. [Review the error and retry sync](refresh.md#review-a-status-or-retry-sync) with **r** on Overview. Saving the same draft again can create a duplicate.
+
+**Memory saved · Memories unavailable** means the list could not reload after saving. Check your library or database connection and reopen Memories.
 
 | Task | From Overview |
 | --- | --- |

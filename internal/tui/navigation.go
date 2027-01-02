@@ -200,7 +200,7 @@ func (m *Model) overviewRows() []row {
 	)
 	repair := m.repair.Attention()
 	attention := m.attentionRows(repair)
-	if repair != "" {
+	if repair != "" || len(m.issues) > 0 {
 		rows = append(attention, rows...)
 	} else {
 		rows = append(rows, attention...)
@@ -240,6 +240,9 @@ func (m *Model) localHint(item cli.ModuleInfo, offline bool, count string) strin
 
 func (m *Model) attentionRows(repair string) []row {
 	var attention []row
+	if len(m.issues) > 0 {
+		attention = append(attention, m.issueRow())
+	}
 	if repair != "" {
 		attention = append(attention, row{label: projectConnections, hint: repair, open: m.openProjectRepair})
 	}

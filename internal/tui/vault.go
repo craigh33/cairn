@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -23,7 +25,7 @@ type vaultState struct {
 func (m *Model) openVault() tea.Cmd {
 	p, err := cli.OpenVault()
 	if err != nil {
-		m.status = err.Error()
+		m.status = failedPrefix + err.Error()
 		return nil
 	}
 	m.goTo(vaultPage)
@@ -107,7 +109,7 @@ func (m *Model) vaultEnter() tea.Cmd {
 				if err := p.Disconnect(); err != nil {
 					return result{err: err}
 				}
-				return refreshed(ctx, "Disconnected · private copies retained", cli.SyncReport{})
+				return vaultOverview(ctx, "Disconnected · private copies retained", cli.SyncReport{}, nil)
 			})
 		})
 	}
@@ -189,7 +191,7 @@ func (m *Model) reviewVault() tea.Cmd {
 	}
 	p, err := v.plan.Select(names, v.project, v.here, v.agents)
 	if err != nil {
-		m.status = err.Error()
+		m.status = failedPrefix + err.Error()
 		return nil
 	}
 	detail := "Refresh selected paths on launch and sync.\n"
@@ -206,11 +208,43 @@ func (m *Model) reviewVault() tea.Cmd {
 				return result{err: err}
 			}
 			if len(names) == 0 {
-				return refreshed(ctx, "Connected for publishing only", report)
+				return vaultOverview(ctx, "Connected for publishing only", report, nil)
 			}
-			return refreshed(ctx, refreshStatus(report), report)
+			issues := vaultImportIssues(report, p.Skipped)
+			return vaultOverview(ctx, refreshStatus(report, issues), report, issues)
 		})
 	})
+}
+
+func vaultOverview(ctx context.Context, message string, report cli.SyncReport, issues []syncIssue) result {
+	next := refreshed(ctx, message, report)
+	if next.err != nil {
+		return next
+	}
+	return result{apply: func(ui *Model) {
+		next.apply(ui)
+		// A vault check supersedes only the previous vault findings, even when clean.
+		ui.issues = slices.DeleteFunc(ui.issues, func(issue syncIssue) bool { return issue.vault })
+		ui.issues = append(ui.issues, issues...)
+	}}
+}
+
+func vaultImportIssues(report cli.SyncReport, skipped map[string]int) []syncIssue {
+	var issues []syncIssue
+	// The preview knows why files were skipped. Keep the reasons without retaining paths.
+	for _, reason := range slices.Sorted(maps.Keys(skipped)) {
+		n := skipped[reason]
+		report.Skipped -= n
+		issues = append(issues, syncIssue{
+			summary: fmt.Sprintf("Pending · Obsidian · %d skipped · %s", n, reason),
+			remedy:  "Check the Markdown files, then choose Replace folder or scope in Obsidian to review them again.",
+		})
+	}
+	issues = append(issues, refreshIssues(report)...)
+	for i := range issues {
+		issues[i].vault = true
+	}
+	return issues
 }
 
 func reviewVaultSelection(ctx context.Context, open cli.OpenStore) (vaultState, error) {

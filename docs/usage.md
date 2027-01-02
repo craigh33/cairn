@@ -59,6 +59,7 @@ Use this index to go from a task or command to the corresponding steps. Run `cai
 | Task | Menu or command |
 | --- | --- |
 | <a name="automatic-memory-sync"></a>[Automatic memory sync](guides/refresh.md#automatic-memory-sync) | `cairn sync --json` |
+| [Read the full status or retry sync](guides/refresh.md#review-a-status-or-retry-sync) | **F2** for status, **Enter** on the issue count, **r** on Overview to retry |
 | <a name="review-a-memory-conflict"></a>[Review a memory conflict](guides/refresh.md#review-a-memory-conflict) | **Settings → Memory conflicts** |
 | <a name="review-from-the-command-line"></a>[Review from the command line](guides/refresh.md#review-from-the-command-line) | `cairn conflicts --report` |
 
@@ -115,6 +116,7 @@ Use this index to go from a task or command to the corresponding steps. Run `cai
 | Task | Menu or command |
 | --- | --- |
 | <a name="preferences-that-travel-with-you"></a>[Preferences that travel with you](guides/configuration.md#preferences-that-travel-with-you) | `cairn settings list --json` |
+| [Choose terminal colours](guides/configuration.md#choose-terminal-colours) | `cairn settings set theme light`, `cairn settings reset theme` |
 | <a name="share-a-memory"></a>[Share a memory](guides/configuration.md#share-a-memory) | **s** on a memory |
 | <a name="update-providers-from-cairn"></a>[Update providers from Cairn](guides/configuration.md#update-providers-from-cairn) | **Adopt configuration**, **Managed files** |
 | <a name="restore-into-a-staging-directory"></a>[Restore into a staging directory](guides/configuration.md#restore-into-a-staging-directory) | `cairn inventory`, `cairn diff`, `cairn apply` |

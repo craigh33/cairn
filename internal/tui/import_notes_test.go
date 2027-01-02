@@ -640,3 +640,46 @@ func TestFindTopicsAutomaticOnly(t *testing.T) {
 		t.Fatal("review changed providers or automatic topic import", err)
 	}
 }
+
+func TestImportSyncFailure(t *testing.T) {
+	for _, mode := range []string{"file", "batch"} {
+		t.Run(mode, func(t *testing.T) {
+			s, home := fresh(t)
+			memoryCommand(t, home, "sync", "--to", "local", "--apply")
+			fixture(t, home, "ferry.md", "Bring the map")
+			s.startDiscovery()
+			if mode == "batch" {
+				s.addFile("ferry.md")
+				s.press('b')
+				s.complete(s.press(tea.KeyEnter))
+			} else {
+				s.reviewFile("~/ferry.md")
+			}
+			// Fail publication after the private save without changing the reviewed source.
+			dir := filepath.Join(home, ".cairn")
+			if err := os.Chmod(dir, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(dir, 0o700); err != nil {
+					t.Error(err)
+				}
+			})
+			if err := os.WriteFile(filepath.Join(dir, "probe"), nil, 0o600); err == nil {
+				t.Skip("this filesystem permits writing to read-only directories")
+			}
+			s.complete(s.press('y'))
+			s.show("Saved locally · Sync failed")
+			s.press(tea.KeyF2)
+			s.show("On Overview, press r")
+			s.press(tea.KeyEsc)
+			if mode == "batch" {
+				s.press(tea.KeyDown)
+				s.press(tea.KeyEsc)
+			}
+			s.press(tea.KeyEsc)
+			s.show("1 issue · Enter to review")
+			checkPrivateCount(t, 1)
+		})
+	}
+}

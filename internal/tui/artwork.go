@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"image"
-	"os"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -10,14 +8,14 @@ import (
 
 	"github.com/craigh33/cairn/docs/images"
 	"github.com/craigh33/cairn/internal/brand"
-	"github.com/craigh33/cairn/internal/config"
 )
 
 const (
 	shortcuts = "Keyboard shortcuts"
-	artWidth  = 22
-	artHeight = 11
-	artGap    = 3
+	artWidth  = 16
+	artHeight = 8
+	artGap    = 2
+	menuWidth = 58
 	artTop    = 4
 )
 
@@ -25,14 +23,26 @@ func (m *Model) illustrated() bool {
 	switch m.page {
 	case welcome, home:
 		return true
-	case inspect:
-		return m.prompt == shortcuts
 	}
 	return false
 }
 
 func (m *Model) hasRoom() bool {
-	return m.illustrated() && m.width >= narrow && m.bodyHeight() >= artHeight
+	if !m.illustrated() || m.bodyHeight() < artHeight || m.contentWidth() < menuWidth+artGap+artWidth {
+		return false
+	}
+	if m.page == home {
+		// Module names are the only unbounded menu labels. Computing the
+		// complete rows here would ask for the body width again.
+		for _, item := range m.modules.items {
+			_, label, _ := strings.Cut(item.Key, "/")
+			// Keep the focus marker, the label and room for a separated hint.
+			if ansi.StringWidth(label)+5 > m.contentWidth()-artWidth-artGap {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (m *Model) bodyWidth() int {
@@ -51,7 +61,7 @@ func (m *Model) decorate(screen *tea.View, lines []string, p palette) {
 	const left = horizontalPadding / 2
 	col := m.contentWidth() - artWidth
 	for i := artTop; i < len(lines); i++ {
-		lines[i] = ansi.Truncate(lines[i], m.bodyWidth(), "…")
+		lines[i] = ansi.Truncate(lines[i], col-artGap, "…")
 	}
 	if !m.plain() && m.logo != nil {
 		screen.Images = []tea.Image{{Image: m.logo, X: left + col, Y: artTop, Width: artWidth, Height: artHeight}}
@@ -63,16 +73,8 @@ func (m *Model) decorate(screen *tea.View, lines []string, p palette) {
 	}
 }
 
-func (m *Model) plain() bool {
-	return m.prefs.Portable.Theme == config.Plain || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb"
-}
-
 func (m *Model) loadArtwork() {
 	if m.logo == nil && !m.plain() {
 		m.logo = images.Logo()
 	}
-}
-
-type artwork struct {
-	logo image.Image
 }

@@ -224,9 +224,9 @@ func (m *Model) groupPreviewKey(key string) tea.Cmd {
 		m.move(-1)
 	case keyDown, "j":
 		m.move(1)
-	case "pgup":
+	case keyPgUp:
 		m.move(-m.bodyHeight())
-	case "pgdown":
+	case keyPgDown:
 		m.move(m.bodyHeight())
 	}
 	plan := m.groupPreview
@@ -252,8 +252,8 @@ func (m *Model) groupPreviewKey(key string) tea.Cmd {
 		}
 		return result{apply: func(ui *Model) {
 			ui.finishGroup(plan)
-			if err != nil {
-				ui.status = err.Error()
+			if plan.SyncNotice != "" {
+				ui.savedSyncIssue(err, false, "")
 			}
 		}}
 	})

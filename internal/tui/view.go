@@ -3,7 +3,6 @@ package tui
 import (
 	"cmp"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"unicode"
@@ -181,29 +180,6 @@ func clean(s string) string {
 	}, s)
 }
 
-type palette struct {
-	accent, quiet, focus, alert lipgloss.Style
-}
-
-func colours(theme string) palette {
-	if theme == config.Plain || os.Getenv("NO_COLOR") != "" {
-		return palette{}
-	}
-	accent := "#63D9B4"
-	switch theme {
-	case "heather":
-		accent = "#C9A2FF"
-	case "ocean":
-		accent = "#72C5FF"
-	}
-	return palette{
-		accent: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color(accent)),
-		quiet:  lipgloss.NewStyle().Foreground(lipgloss.Color("#96A4B6")),
-		focus:  lipgloss.NewStyle().Bold(true).Background(lipgloss.Color(accent)).Foreground(lipgloss.Color("#10232A")),
-		alert:  lipgloss.NewStyle().Foreground(lipgloss.Color("#F2BB78")),
-	}
-}
-
 func (m *Model) scopeName() string {
 	page := m.page
 	switch m.page {
@@ -265,7 +241,7 @@ func (m *Model) detailLines() []string {
 		connectModules,
 	}
 	prose := slices.Contains(summaries, m.prompt) || strings.HasPrefix(m.prompt, filterReview)
-	if m.illustrated() || (m.page == confirm && prose) {
+	if m.prompt == shortcuts || (m.page == confirm && prose) {
 		body = ansi.Wrap(body, m.bodyWidth(), "")
 	}
 	return strings.Split(ansi.Hardwrap(body, m.bodyWidth(), true), "\n")
@@ -289,6 +265,9 @@ func (m *Model) body(p palette) string {
 	case unavailable:
 		if m.cancel != nil {
 			return ""
+		}
+		if len(m.issues) > 0 {
+			return p.focus.Render("› " + m.issueRow().label)
 		}
 		return ansi.Wrap("Check your local profile and settings.toml, then press Enter to retry.", m.contentWidth(), "")
 	case entry:
@@ -432,7 +411,8 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 	}
 	if m.width >= narrow && r.hint != "" {
 		hint := m.rowHint(r.hint, label, width)
-		left := max(width-lipgloss.Width(hint)-3, 1)
+		const maxGap = 4
+		left := min(lipgloss.Width(label)+maxGap-2, max(width-lipgloss.Width(hint)-2, 1))
 		label = lipgloss.NewStyle().Width(left).Render(ansi.Truncate(label, left, "…")) + "  " + hint
 	}
 	label = ansi.Truncate(label, width, "…")
@@ -580,10 +560,10 @@ func (m *Model) footer() string {
 	case share:
 		return m.shareFooter()
 	case unavailable:
-		if m.cancel != nil {
-			return ""
+		if len(m.issues) > 0 {
+			return "Enter Review  r Retry  Esc Quit"
 		}
-		return "Enter  Retry    Esc  Quit"
+		return "Enter Retry  Esc Quit"
 	case entry:
 		return "Enter  Continue    Esc  Cancel"
 	case edit:
@@ -625,6 +605,9 @@ func (m *Model) footer() string {
 func (m *Model) title() string {
 	if m.page == unavailable && m.cancel != nil {
 		return "Opening Cairn"
+	}
+	if m.page == unavailable && len(m.issues) > 0 {
+		return "Could not refresh library"
 	}
 	switch m.page {
 	case threadMessages:
@@ -802,8 +785,11 @@ func (m *Model) View() tea.View {
 		screen.SetContent("Enlarge the terminal or press Ctrl+C.")
 		return screen
 	}
-	p := colours(m.prefs.Portable.Theme)
+	p := m.colours()
 	width := m.contentWidth()
+	if m.statusReview != nil {
+		return m.statusReview.view(p, width, m.height)
+	}
 	rule := p.quiet.Render(strings.Repeat("─", width))
 	var body []string
 	progress := ""
@@ -845,7 +831,7 @@ func (m *Model) View() tea.View {
 			}
 		}
 	}
-	status := m.pageStatus()
+	status := m.importStatus(m.pageStatus())
 	lines := m.screenHeading(p, rule, progress)
 	for i := range m.bodyHeight() {
 		line := ""
@@ -855,18 +841,27 @@ func (m *Model) View() tea.View {
 		lines = append(lines, line)
 	}
 	m.decorate(&screen, lines, p)
-	footer := m.footer()
-	if m.cancel != nil && m.weather.visible {
-		status, footer = m.weatherLines(p)
-	} else {
-		status = p.alert.Render(clean(m.importStatus(status)))
-	}
-	lines = append(lines, m.choiceLine(p), status, rule, footer)
+	lines = append(lines, m.bottomLines(p, status, rule)...)
 	for i, line := range lines {
 		lines[i] = "  " + ansi.Truncate(line, width, "…")
 	}
 	screen.SetContent(strings.Join(lines, "\n"))
 	return screen
+}
+
+func (m *Model) bottomLines(p palette, status, rule string) []string {
+	footer := m.footer()
+	choices := m.choiceLine(p)
+	if m.cancel != nil && m.weather.visible {
+		status, footer = m.weatherLines(p)
+	} else {
+		var extra string
+		expand := choices == "" || m.page == notes && strings.Contains(status, " · Sync failed")
+		extra, status = p.status(status, m.contentWidth(), expand)
+		choices = cmp.Or(extra, choices)
+		footer = p.quiet.Render(footer)
+	}
+	return []string{choices, status, rule, footer}
 }
 
 func (m *Model) choiceLine(p palette) string {
@@ -1034,8 +1029,8 @@ func (m *Model) rowHint(value, label string, width int) string {
 	if m.page == notes || m.page == scan || m.page == filterPicker || m.page == customise || m.page == cataloguePage {
 		return ansi.Truncate(hint, width/2, "…")
 	}
-	if m.hasRoom() || m.page == providerSync || m.page == choose || m.page == home || m.page == advanced {
-		return ansi.Truncate(hint, max(1, width-lipgloss.Width(label)-3), "…")
+	if m.page == providerSync || m.page == choose || m.page == home || m.page == advanced {
+		return ansi.Truncate(hint, max(1, width-lipgloss.Width(label)-2), "…")
 	}
 	return ansi.Truncate(hint, width*2/3, "…")
 }

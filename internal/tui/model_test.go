@@ -209,6 +209,82 @@ func TestSynced(t *testing.T) {
 	s.show("Git · 2 need review")
 }
 
+func TestOpenLibraryInvalidSettings(t *testing.T) {
+	const settingsFile = ".cairn/settings.toml"
+	const repaired = "version=1\nproviders=[]\n"
+	t.Run("refresh", func(t *testing.T) {
+		s, home := fresh(t)
+		fixture(t, home, ".local/state/cairn/git-sync.json", "broken")
+		s.complete(s.model.Init())
+		s.show("Failed · Git sync unavailable")
+		if err := os.Remove(filepath.Join(home, ".local/state/cairn/git-sync.json")); err != nil {
+			t.Fatal(err)
+		}
+		fixture(t, home, settingsFile, "broken")
+		s.press(tea.KeyDown)
+		s.complete(s.press('r'))
+		s.show("Failed · invalid or unsupported settings in settings.toml")
+		s.press('/')
+		s.press(tea.KeyEsc)
+		s.show("› 1 issue · Enter to review")
+		s.press(tea.KeyEnter)
+		s.show("Failed · invalid or unsupported settings in settings.toml")
+		s.show("Check settings.toml")
+		s.show("press r on Overview")
+		if strings.Contains(s.model.View().Content, "Git sync unavailable") {
+			t.Fatal("old refresh issues survived the settings failure")
+		}
+		s.press(tea.KeyEsc)
+		fixture(t, home, settingsFile, repaired)
+		s.complete(s.press('r'))
+		s.show("› Local")
+	})
+	t.Run("launch", func(t *testing.T) {
+		s, home := fresh(t)
+		fixture(t, home, settingsFile, "broken")
+		s.complete(s.model.Init())
+		s.show("Could not load settings")
+		s.show("press Enter to retry")
+		fixture(t, home, settingsFile, repaired)
+		s.complete(s.press(tea.KeyEnter))
+		s.show("› Local")
+	})
+}
+
+func TestSyncResultPartialFailure(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "sync", "--to", "local", "--apply")
+	fixture(t, home, ".local/state/cairn/git-sync.json", "broken")
+	s.complete(s.model.Init())
+	s.show("Failed · Git sync unavailable")
+	if err := os.Remove(filepath.Join(home, ".local/state/cairn/git-sync.json")); err != nil {
+		t.Fatal(err)
+	}
+	s.press(tea.KeyDown)
+	fixture(t, home, ".cairn/cairn.json", "broken")
+	s.complete(s.press('r'))
+	s.show("Failed · invalid portable manifest")
+	s.show("› 3 issues · Enter to review")
+	s.press('/')
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEnter)
+	s.show("Failed · invalid portable manifest")
+	s.show(".cairn/cairn.json")
+	s.show("press r on Overview")
+	s.show("Failed · 2 module errors")
+	s.show("Pending · 1 skipped")
+	s.show("Check source files")
+	if strings.Contains(s.model.View().Content, "Git sync unavailable") {
+		t.Fatal("refresh retained a stale Git failure")
+	}
+	s.press(tea.KeyEsc)
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	s.complete(s.press('r'))
+	if strings.Contains(s.model.View().Content, "Enter to review") {
+		t.Fatal("successful refresh retained old issues")
+	}
+}
+
 func TestPrivateNotes(t *testing.T) {
 	s, home := fresh(t)
 	s.setup(home)
@@ -293,4 +369,23 @@ func TestDefaultStart(t *testing.T) {
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("No notes")
+}
+
+func TestSyncResultAtLaunch(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "sync", "--to", "local", "--apply")
+	fixture(t, home, ".cairn/cairn.json", "broken")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.complete(s.model.Init())
+	s.show("› 3 issues · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show(".cairn/cairn.json")
+	s.press(tea.KeyPgDown)
+	s.show("Failed · 2 module errors")
+	s.show("Pending · 1 skipped")
+	s.press(tea.KeyEsc)
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	s.complete(s.press('r'))
+	s.show("Overview")
+	s.show("› Local")
 }
