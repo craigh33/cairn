@@ -224,6 +224,56 @@ func vaultConflict(t *testing.T) (session, string) {
 	return s, home
 }
 
+func TestVaultReviewShortcuts(t *testing.T) {
+	s, home := vaultConflict(t)
+	s.complete(s.press('x'))
+	s.press('?')
+	s.show("l Local")
+	s.show("v Vault")
+	s.show("b Both")
+	if strings.Contains(s.model.View().Content, "m Move") {
+		t.Fatal("offered to relink a readable note")
+	}
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	if err := os.Rename(filepath.Join(home, "Hill/Plan.md"), filepath.Join(home, "Hill/New.md")); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('x'))
+	s.press('?')
+	s.show("m Move")
+	s.show("u Unselect")
+	for _, action := range []string{"l Local", "v Vault", "b Both"} {
+		if strings.Contains(s.model.View().Content, action) {
+			t.Fatal("offered to resolve a moved note", action)
+		}
+	}
+	s.press(tea.KeyEsc)
+	s.press('m')
+	s.model.Update(tea.PasteMsg{Content: "New.md"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Relink Plan.md to New.md")
+}
+
+func TestVaultReviewNoPrivateCopy(t *testing.T) {
+	s, _ := vaultConflict(t)
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('d')
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('x'))
+	s.show("private copy absent")
+	s.press('?')
+	s.show("v Vault")
+	s.show("u Unselect")
+	for _, action := range []string{"l Local", "m Move", "b Both"} {
+		if strings.Contains(s.model.View().Content, action) {
+			t.Fatal("offered an action that requires a private copy", action)
+		}
+	}
+}
+
 func TestVaultReviewFromSettings(t *testing.T) {
 	s, _ := vaultConflict(t)
 	s.press('s')

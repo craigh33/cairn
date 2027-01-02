@@ -18,6 +18,7 @@ import (
 )
 
 const finishImports = "Finish selected imports first"
+const reviewImportsFirst = "b Review imports · Esc clears selections before changing scope"
 
 const claudeName = "claude"
 const manualSource = "manual"
@@ -89,11 +90,20 @@ type sourcePrompt struct {
 	hint, status, action string
 }
 
-func (m *Model) topicSource(needsProject bool) sourcePrompt {
+func (m *Model) topicSource() sourcePrompt {
 	if !slices.Contains(m.prefs.Enabled(), claudeName) {
+		if !m.prefs.Portable.ImportsClaudeTopics() {
+			return sourcePrompt{status: "Enable Claude Code in Settings"}
+		}
+		if m.pendingImports() || len(m.selected) > 0 {
+			return sourcePrompt{hint: "Automatic", status: finishImports}
+		}
 		return sourcePrompt{hint: "Automatic", status: "Automatic · Every refresh", action: "Providers"}
 	}
-	if needsProject {
+	if m.project == "" {
+		if len(m.groups) > 0 {
+			return sourcePrompt{hint: "Choose a project", status: reviewImportsFirst}
+		}
 		return sourcePrompt{hint: "Choose a project", status: "Choose a project to see topics", action: projectAction}
 	}
 	return sourcePrompt{
@@ -111,7 +121,7 @@ func (m *Model) sourceRows() []row {
 			rows = append(rows, row{label: "Markdown file…", hint: "One file · Manual import", section: "Memories"})
 			continue
 		case topicKey:
-			hint := m.topicSource(p.NeedsProject).hint
+			hint := m.topicSource().hint
 			rows = append(rows, row{label: "Claude Code topics…", hint: hint})
 			continue
 		}
@@ -184,7 +194,7 @@ func (m *Model) providerStatus() string {
 		}
 		return "One file · No automatic rereads"
 	case topicKey:
-		return m.topicSource(p.NeedsProject).status
+		return m.topicSource().status
 	}
 	if len(m.groups) > 0 {
 		return fmt.Sprintf("b Review imports (%d) · Esc clears selections", len(m.groups))
@@ -209,17 +219,18 @@ func (m *Model) providerStatus() string {
 
 func (m *Model) providerFooter() string {
 	p := m.sources[m.pos]
+	topics := m.topicSource()
 	free := !m.pendingImports() && len(m.selected) == 0
-	var footer string
+	footer := "↑↓ Move"
 	switch p.Tool {
 	case manualSource:
 		if free {
 			footer = "Enter Choose file  f Markdown file"
-		} else {
-			footer = "↑↓ Move"
 		}
 	case topicKey:
-		footer = "Enter " + m.topicSource(p.NeedsProject).action
+		if topics.action != "" {
+			footer = "Enter " + topics.action
+		}
 		if slices.Contains(m.prefs.Enabled(), claudeName) {
 			footer += "  f Markdown file"
 		}
@@ -229,7 +240,7 @@ func (m *Model) providerFooter() string {
 			footer += "  n Notes"
 		}
 	}
-	if m.prefs.Portable.ImportsClaudeTopics() || slices.Contains(m.prefs.Enabled(), claudeName) {
+	if topics.action != "" {
 		footer += "  m Claude Code topics"
 	}
 	if len(m.groups) > 0 {
@@ -300,7 +311,7 @@ func (m *Model) providerKey(key string) tea.Cmd {
 		return nil
 	}
 	if len(m.groups) > 0 && (key == "r" || key == "p") {
-		m.status = "b Review imports · Esc clears selections before changing scope"
+		m.status = reviewImportsFirst
 		return nil
 	}
 	tool := m.sources[m.pos].Tool

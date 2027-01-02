@@ -18,7 +18,7 @@ import (
 // private revision, and require fresh agent consent for the changed selection.
 func (c *VaultChange) Relink(ctx context.Context, name string) (VaultResolution, error) {
 	v := c.plan.prior
-	if c.source.Content != "" || c.local.ID == "" || slices.Contains(v.Notes, name) {
+	if c.HasVaultCopy() || !c.HasPrivateCopy() || slices.Contains(v.Notes, name) {
 		return VaultResolution{}, errors.New("choose a missing import and an unselected replacement path")
 	}
 	if err := c.plan.verify(); err != nil {

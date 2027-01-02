@@ -54,7 +54,7 @@ Press **r** on Overview or run `cairn sync`. Cairn checks the last agreed privat
 
 Press **x** on Overview. Cairn opens the vault changes directly if only Obsidian needs review. If other memories need attention too, highlight **Obsidian** and press **Enter**. You can also open **Settings → Import sources & storage → Obsidian → Review changes**.
 
-Choose a path and press **Enter** to compare the copies. Pick an action, check the preview and press **y** to confirm. **Esc** cancels.
+Choose a path and press **Enter** to compare the copies. Press **?** to see the actions available for that path. For example, a moved file with a private copy offers **m** to relink it and **u** to stop tracking it. Pick an action, check the preview and press **y** to confirm. **Esc** cancels.
 
 | Key | CLI choice | Result |
 | --- | --- | --- |

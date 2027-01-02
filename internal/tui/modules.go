@@ -62,7 +62,7 @@ func (m *Model) openModule(item cli.ModuleInfo) {
 func (m *Model) moduleTitle() string {
 	name := m.modules.current.Key
 	if m.modules.current.Writable {
-		name = "Local"
+		name = localLabel
 	}
 	switch m.page {
 	case cataloguePage, pinnedSourcesPage:

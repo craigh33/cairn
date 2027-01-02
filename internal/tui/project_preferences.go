@@ -61,7 +61,7 @@ func loadPreferences(ctx context.Context, open cli.OpenStore) result {
 func (m *Model) preferenceRows() []row {
 	rows := make([]row, 0, len(m.rules.Items))
 	for i, r := range m.rules.Items {
-		status := "Review"
+		status := reviewLabel
 		if len(r.Targets) > 0 {
 			status = recipientLabels(m.rules.Setup, r.Targets)
 		}

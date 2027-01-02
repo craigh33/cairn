@@ -660,6 +660,46 @@ func TestFindTopicsAutomaticOnly(t *testing.T) {
 	}
 }
 
+func TestFindTopicsBlocked(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex']\nclaude_topics=true\n")
+	fixture(t, home, "plan.md", "Keep the gate closed")
+	s.complete(s.model.Init())
+	s.complete(s.press('i'))
+	s.show("› [ ] Codex")
+	for _, queued := range []bool{false, true} {
+		if queued {
+			s.addFile("plan.md")
+		} else {
+			s.press(' ')
+		}
+		s.press('?')
+		if strings.Contains(s.model.View().Content, "m Claude Code topics") {
+			t.Fatal("offered to change providers from a pending source")
+		}
+		s.press(tea.KeyEsc)
+		s.press(tea.KeyUp)
+		s.show("› Claude Code topics…")
+		s.show("Finish selected imports first")
+		s.press('?')
+		for _, action := range []string{"Enter Providers", "m Claude Code topics"} {
+			if strings.Contains(s.model.View().Content, action) {
+				t.Fatal("blocked shortcut in help", action)
+			}
+		}
+		s.press(tea.KeyEsc)
+		s.press(tea.KeyEnter)
+		s.show("Finish selected imports first")
+		s.press(tea.KeyDown)
+		if !queued {
+			s.press(' ')
+			s.press(tea.KeyUp)
+			s.show("Enter Providers")
+			s.press(tea.KeyDown)
+		}
+	}
+}
+
 func TestImportSyncFailure(t *testing.T) {
 	for _, mode := range []string{"file", "batch"} {
 		t.Run(mode, func(t *testing.T) {

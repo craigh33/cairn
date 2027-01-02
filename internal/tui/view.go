@@ -396,7 +396,7 @@ func (m *Model) contextFooter() string {
 	case filterPicker:
 		return "Space Pick  Enter Done  Esc Back"
 	case customise:
-		return "Enter Choose or toggle  e Type IDs  Esc Back"
+		return m.selection.footer(m.pos)
 	case automationScreen:
 		return m.automationFooter()
 	case projectConnections:
@@ -528,16 +528,7 @@ func (m *Model) footer() string {
 		}
 		return "Enter Edit  p Defaults  o Obsidian  r Reset  Esc Back"
 	case vaultPage:
-		if m.vault.changes != nil {
-			return "Enter Compare  l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
-		}
-		if m.vault.reviewed && len(m.vault.plan.Files) == 0 {
-			return "p Scope  r Review  Esc Back"
-		}
-		if len(m.vault.plan.Files) == 0 {
-			return "Enter Open    Esc Back"
-		}
-		return "Space Pick  a All  p Project  g Agents  r Review  Enter View  Esc Back"
+		return m.vaultFooter()
 	case advanced:
 		return "Enter Open  s Import sources & storage  b Backup  Esc Back"
 	case home:
@@ -696,7 +687,11 @@ func (m *Model) comparisonStatus() string {
 	}
 }
 
-const allProjects = "All projects"
+const (
+	allProjects = "All projects"
+	localLabel  = "Local"
+	reviewLabel = "Review"
+)
 
 func (m *Model) header(p palette) string {
 	scope := m.scopeName()

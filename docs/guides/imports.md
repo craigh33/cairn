@@ -45,7 +45,7 @@ Grouping requires a provider row. With no providers selected, use **r** to revie
 
 1. Select notes as above and press **b** to return to **Import files** with your picks. Nothing has been saved.
 2. Highlight a provider or check several with **Space**. Press **Enter** and choose **Scan**. Select rules or skills with **Space**. Press **b** to collect another group or **r** to open **Review imports**. From **Import files**, **b** opens the same list.
-3. **Enter** previews one group. Check the destination, scope and changes. Notes go to **Private Memories** and configuration to **Portable Library**. Press **d** to change the duplicate policy, **y** to confirm that group or **Esc** to go back.
+3. Press **Enter** or **r** to preview one group. Check the destination, scope and changes. Notes go to **Private Memories** and configuration to **Portable Library**. Press **d** to change the duplicate policy, **y** to confirm that group or **Esc** to go back.
 4. Press **t** for totals by destination. Scroll with the arrows, **PgUp** or **PgDn**. **Esc** returns to the list. Once every group is complete or removed, press **Enter** on a completed row to open its destination.
 
 If a group fails, correct the problem and press **Enter** to retry. The new outcome replaces the old one. A conflict leaves all new items and possible duplicates in that group pending. You can still approve other groups. For a changed source, press **x** to remove the row. If other rows remain, press **Esc** to return to **Import files**. Scan again. Removing a completed row preserves its results and totals. Leaving **Import files** clears pending selections. Importing never installs a skill or pushes to Git.

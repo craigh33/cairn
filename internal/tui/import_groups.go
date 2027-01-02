@@ -393,18 +393,18 @@ func (m *Model) importFooter() string {
 		return "y Save  Esc Back  ↑↓ Scroll"
 	case importGroups:
 		g := m.groups[m.pos]
-		action := "Enter Review"
+		action := reviewLabel
 		switch {
 		case g.done && m.pendingImports():
-			action = "↑↓ Next"
+			return "↑↓ Next  t Totals  x Remove  Esc Back"
 		case g.done && g.private:
-			action = "Enter Memories"
+			action = "Memories"
 		case g.done:
-			action = "Enter Library"
+			action = "Library"
 		case g.failed > 0 || g.conflicts > 0:
-			action = "Enter Retry"
+			action = "Retry"
 		}
-		return action + "  t Totals  x Remove  Esc Back"
+		return "Enter " + action + "  t Totals  x Remove  r " + action + "  Esc Back"
 	case scan:
 		return m.scanFooter()
 	}

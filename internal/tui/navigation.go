@@ -162,7 +162,7 @@ func (m *Model) overviewRows() []row {
 		hint := memoryCount(item.ActiveMemories()) + " · " + countLabel(item.SkillCount, "skill")
 		switch {
 		case item.Writable:
-			label = "Local"
+			label = localLabel
 			hint = m.localHint(item, offline, hint)
 		case offline:
 			hint = alias + " · " + item.Status + " · Offline"
@@ -206,7 +206,7 @@ func (m *Model) overviewRows() []row {
 		rows = append(rows, attention...)
 	}
 	rows = append(rows, row{
-		section: "Review",
+		section: reviewLabel,
 		label:   healthPage,
 		hint:    "Duplicates, conflicts and stale memories",
 		open:    m.openHealth,
