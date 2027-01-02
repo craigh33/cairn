@@ -183,7 +183,9 @@ func TestHelpKey(t *testing.T) {
 	s.press(tea.KeyF1)
 	s.show("Enter Continue")
 	s.model.Update(tea.PasteMsg{Content: "hidden"})
-	s.press(tea.KeyF1)
+	if s.press(tea.KeyF1) == nil {
+		t.Fatal("closing help did not restart the field cursor")
+	}
 	s.show("› ?")
 	s.press(tea.KeyBackspace)
 	s.complete(s.press(tea.KeyEnter))
@@ -194,7 +196,9 @@ func TestHelpKey(t *testing.T) {
 	s.press(tea.KeyF1)
 	s.show("Ctrl+S Review")
 	s.model.Update(tea.PasteMsg{Content: "hidden"})
-	s.press(tea.KeyEsc)
+	if s.press(tea.KeyEsc) == nil {
+		t.Fatal("closing help did not restart the editor cursor")
+	}
 	s.press('\x13')
 	s.show("Ready?")
 	if strings.Contains(s.model.View().Content, "hidden") {

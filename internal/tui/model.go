@@ -519,8 +519,7 @@ func (m *Model) pressKey(v tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if m.help != nil {
-		m.helpKey(v)
-		return nil
+		return m.helpKey(v)
 	}
 	if key == "f1" || key == "?" && (m.statusReview != nil || m.page != entry && m.page != edit) {
 		m.help = &shortcutHelp{lines: m.helpLines()}

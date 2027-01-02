@@ -246,7 +246,7 @@ func (m *Model) helpPage() Model {
 	return page
 }
 
-func (m *Model) helpKey(v tea.KeyPressMsg) {
+func (m *Model) helpKey(v tea.KeyPressMsg) tea.Cmd {
 	key, h := v.String(), m.help
 	switch {
 	case key == keyEsc && (h.searching || h.filter != ""):
@@ -288,4 +288,8 @@ func (m *Model) helpKey(v tea.KeyPressMsg) {
 		}
 		h.offset = min(end, max(0, offset))
 	}
+	if m.help == nil && m.statusReview == nil {
+		return m.resumeInput()
+	}
+	return nil
 }

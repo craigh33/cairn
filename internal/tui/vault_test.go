@@ -101,6 +101,7 @@ func TestReviewVaultRecheck(t *testing.T) {
 	s.show("Failed · Git sync unavailable")
 	for _, count := range []int{2, 1, 0} {
 		s.press('s')
+		s.press('s')
 		s.press('o')
 		if count == 2 {
 			s.model.Update(tea.PasteMsg{Content: "Hill"})
