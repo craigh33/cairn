@@ -58,7 +58,7 @@ jobs:
         with:
           name: ${{ needs.generate.outputs.artifact }}
           path: ${{ runner.temp }}/verified
-      - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f
+      - uses: Homebrew/actions/setup-homebrew@8cb84bb24421587dec8b6428eaff69339e71b29c
       - name: Check installation and upgrade
         env:
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
