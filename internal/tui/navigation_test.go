@@ -56,6 +56,11 @@ func TestSettingsRows(t *testing.T) {
 	}
 	s.press('s')
 	s.show("Import sources & storage")
+	s.press('?')
+	s.show("Home First")
+	s.show("End Last")
+	s.press(tea.KeyEnd)
+	s.press(tea.KeyEsc)
 	for _, label := range []string{
 		"APPEARANCE · SETTINGS.TOML", "SOURCES · SETTINGS.TOML", "PROJECTS · PROFILE.TOML", "STORAGE · PROFILE.TOML",
 		"› Theme", "Providers", "Default project", "Database file", "Database type", "PostgreSQL service",
@@ -79,6 +84,12 @@ func TestSettingsRows(t *testing.T) {
 	s.press(tea.KeyDown)
 	s.show("Projects · profile.toml")
 	s.show("› Default project")
+	s.press(tea.KeyHome)
+	s.show("› Theme")
+	s.show("Appearance · settings.toml")
+	s.press(tea.KeyEnd)
+	s.show("› Default project")
+	s.show("Projects · profile.toml")
 	s.press(tea.KeyEsc)
 	s.show("Settings & tools")
 }
@@ -103,9 +114,15 @@ func TestSettingsEnvironmentOverride(t *testing.T) {
 	}
 	s.press('r')
 	s.show("Unset CAIRN_DRIVER")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.press(tea.KeyEnd)
+	s.show("› Default project")
+	s.show("project · default")
+	for range 3 {
+		s.press(tea.KeyUp)
+	}
 	s.press(tea.KeyEnter)
 	s.show("Unset CAIRN_DRIVER")
-	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
 	s.press(tea.KeyDown)
 	s.show("› Database file")
 	s.show("Enter Edit")
