@@ -478,6 +478,10 @@ func TestRestoreBackup(t *testing.T) {
 		s.show("› Cancel")
 		switch action {
 		case "cancel":
+			s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 35})
+			s.show("New or empty directory only ·\n  Current library unchanged")
+			s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 35})
+			s.show("New or empty directory only · Current library unchanged")
 			s.press('?')
 			if s.press('y') != nil {
 				t.Fatal("help approved a restore")

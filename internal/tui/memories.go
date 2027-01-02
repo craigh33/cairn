@@ -533,7 +533,7 @@ func (m *Model) viewSavedMemory() tea.Cmd {
 	m.currentNote, m.actionGroup = m.outside, false
 	var b strings.Builder
 	describeSources(&b, []models.Memory{m.outside}, m.delivery)
-	m.show(savedDetails, b.String()+"\n"+m.outside.Content)
+	m.showMemory(savedDetails, b.String())
 	return nil
 }
 
@@ -665,13 +665,13 @@ func (m *Model) inspectNote() tea.Cmd {
 			pos, found := res.selectSource(note.ID)
 			if !found || ui.memories[res.rows[pos].index].Revision != note.Revision {
 				ui.pos = max(0, min(ui.pos, res.notes-1))
-				ui.show(removedDetails, b.String()+"\n"+note.Content)
+				ui.showMemory(removedDetails, b.String())
 				return
 			}
 			ui.pos = pos
 			ui.actionExternal = len(modules) > 0
 			ui.actionOwned = len(modules) == 0 && note.Source.Tool != obsidian.Tool
-			ui.show(memoryDetails, b.String()+"\nChanges apply to new sessions.\n\n"+note.Content)
+			ui.showMemory(memoryDetails, b.String()+"\nChanges apply to new sessions.\n")
 		}}
 	})
 }

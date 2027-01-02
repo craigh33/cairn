@@ -190,6 +190,9 @@ func (m *Model) detailLines() []string {
 	parts := strings.Split(m.detail, "\n")
 	for i, line := range parts {
 		parts[i] = clean(line)
+		if m.page == confirm && m.prompt == "Restore Git backup?" && strings.HasPrefix(line, "New or empty directory") {
+			parts[i] = ansi.Wordwrap(parts[i], m.bodyWidth(), "")
+		}
 	}
 	body := strings.Join(parts, "\n")
 	if m.page == confirm && m.prompt == reviewSetup && (m.width < narrow || m.bodyHeight() < 10) {
@@ -208,6 +211,12 @@ func (m *Model) detailLines() []string {
 	prose := slices.Contains(summaries, m.prompt) || strings.HasPrefix(m.prompt, filterReview)
 	if m.prompt == shortcuts || (m.page == confirm && prose) {
 		body = ansi.Wrap(body, m.bodyWidth(), "")
+	} else if m.sourceNote.path != "" && (m.page == confirm && m.askFrom == scan || m.page == inspect && m.back == scan) {
+		// The private import summary ends at the first blank line.
+		// Keep the original spacing in the selected files below it.
+		if summary, files, ok := strings.Cut(body, "\n\n"); ok {
+			body = ansi.Wordwrap(summary, m.bodyWidth(), "") + "\n\n" + files
+		}
 	}
 	return strings.Split(ansi.Hardwrap(body, m.bodyWidth(), true), "\n")
 }
