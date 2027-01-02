@@ -93,7 +93,7 @@ func (m *Model) recipientList() ([]string, cli.ProjectSetup) {
 func recipientGuidance(agent cli.AgentSetup) (string, string) {
 	switch {
 	case agent.Tool == "":
-		return "Disabled", "Enable in Settings → Providers"
+		return "Disabled", "Overview s → s → Providers"
 	case !agent.Startup:
 		return "Startup off", enableStartup
 	case !agent.HookCurrent():

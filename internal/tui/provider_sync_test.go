@@ -12,6 +12,15 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 )
 
+func TestOpenSyncInvalidSettings(t *testing.T) {
+	s, home := fresh(t)
+	s.complete(s.model.Init())
+	fixture(t, home, ".cairn/settings.toml", "broken")
+	s.press('g')
+	s.show("Failed · invalid or unsupported settings in settings.toml")
+	s.show("Overview")
+}
+
 func TestProviderSync(t *testing.T) {
 	s, home := firstSession(t)
 	fixture(t, home, ".claude/projects/example/memory/decision.md", "Use local fixtures")

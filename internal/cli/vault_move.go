@@ -14,23 +14,33 @@ import (
 	"github.com/craigh33/cairn/pkg/provider/obsidian"
 )
 
+// CanRelink reports whether the reviewed path was absent and has a retained private revision.
+func (c *VaultChange) CanRelink() bool { return c.missing && c.HasPrivateCopy() }
+
+func (c *VaultChange) checkMissing() error {
+	root, err := os.OpenRoot(c.plan.prior.Folder)
+	if err != nil {
+		return errors.New("vault unavailable")
+	}
+	defer root.Close()
+	if _, err = root.Lstat(filepath.FromSlash(c.Path)); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("cannot confirm the old path is missing")
+	}
+	return nil
+}
+
 // Relink previews an explicit replacement path. Preserve any divergent
 // private revision, and require fresh agent consent for the changed selection.
 func (c *VaultChange) Relink(ctx context.Context, name string) (VaultResolution, error) {
 	v := c.plan.prior
-	if c.source.Content != "" || c.local.ID == "" || slices.Contains(v.Notes, name) {
+	if !c.CanRelink() || slices.Contains(v.Notes, name) {
 		return VaultResolution{}, errors.New("choose a missing import and an unselected replacement path")
 	}
 	if err := c.plan.verify(); err != nil {
 		return VaultResolution{}, err
 	}
-	root, err := os.OpenRoot(v.Folder)
-	if err != nil {
-		return VaultResolution{}, errors.New("vault unavailable")
-	}
-	defer root.Close()
-	if _, err = root.Lstat(filepath.FromSlash(c.Path)); !errors.Is(err, os.ErrNotExist) {
-		return VaultResolution{}, errors.New("cannot confirm the old path is missing")
+	if err := c.checkMissing(); err != nil {
+		return VaultResolution{}, err
 	}
 	files, err := obsidian.Scan(ctx, v.Folder, []string{name})
 	if err != nil || len(files.Files) != 1 {

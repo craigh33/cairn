@@ -24,7 +24,7 @@ const filterReview = "Change delivery to "
 func (m *Model) openSync() tea.Cmd {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
-		m.status = err.Error()
+		m.status = failedPrefix + err.Error()
 		return nil
 	}
 	m.prefs = prefs

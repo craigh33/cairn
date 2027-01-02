@@ -224,9 +224,9 @@ func (m *Model) groupPreviewKey(key string) tea.Cmd {
 		m.move(-1)
 	case keyDown, "j":
 		m.move(1)
-	case "pgup":
+	case keyPgUp:
 		m.move(-m.bodyHeight())
-	case "pgdown":
+	case keyPgDown:
 		m.move(m.bodyHeight())
 	}
 	plan := m.groupPreview
@@ -252,8 +252,8 @@ func (m *Model) groupPreviewKey(key string) tea.Cmd {
 		}
 		return result{apply: func(ui *Model) {
 			ui.finishGroup(plan)
-			if err != nil {
-				ui.status = err.Error()
+			if plan.SyncNotice != "" {
+				ui.savedSyncIssue(err, false, "")
 			}
 		}}
 	})
@@ -393,21 +393,18 @@ func (m *Model) importFooter() string {
 		return "y Save  Esc Back  ↑↓ Scroll"
 	case importGroups:
 		g := m.groups[m.pos]
-		action := "Enter Review"
+		action := reviewLabel
 		switch {
 		case g.done && m.pendingImports():
-			action = "↑↓ Next"
+			return "↑↓ Next  t Totals  x Remove  Esc Back"
 		case g.done && g.private:
-			action = "Enter Memories"
+			action = "Memories"
 		case g.done:
-			action = "Enter Library"
+			action = "Library"
 		case g.failed > 0 || g.conflicts > 0:
-			action = "Enter Retry"
+			action = "Retry"
 		}
-		if m.width < narrow {
-			return action + "  t Totals  x  Esc"
-		}
-		return action + "  t Totals  x Remove  Esc Back"
+		return "Enter " + action + "  t Totals  x Remove  r " + action + "  Esc Back"
 	case scan:
 		return m.scanFooter()
 	}
@@ -415,21 +412,29 @@ func (m *Model) importFooter() string {
 }
 
 func (m *Model) scanFooter() string {
-	if rows := m.rows(); m.pos < len(rows) && rows[m.pos].open != nil {
-		return "Enter Open  Esc Back"
-	}
-	if m.width < narrow {
-		if m.privateScan() {
-			return "Enter View  Space Pick  Esc"
+	var actions []string
+	rows := m.rows()
+	switch {
+	case m.pos >= len(rows):
+		// A filter can hide selected entries. They remain available for review.
+	case rows[m.pos].open != nil:
+		actions = append(actions, "Enter Open")
+	default:
+		actions = append(actions, "Enter View")
+		if m.blockedImport(m.items[rows[m.pos].index].ID) == "" {
+			actions = append(actions, "Space Pick")
 		}
-		return "Enter View  Space  b Add  Esc"
 	}
-	if !m.privateScan() {
-		return "Enter View  Space Select  b Add  r Review  / Filter  Esc Back"
+	if len(m.selected) > 0 {
+		if m.workspace.Tool != manualSource {
+			actions = append(actions, "b Add")
+		}
+		actions = append(actions, "r Review")
 	}
-	const actions = "  r Review  / Filter  s Rescan  f File  Enter View  Esc"
-	if m.workspace.Tool == manualSource {
-		return "Space Pick" + actions
+	actions = append(actions, "/ Filter")
+	if m.privateScan() {
+		actions = append(actions, "s Rescan")
 	}
-	return "Space  b Add" + actions
+	actions = append(actions, "f Markdown file", escBack)
+	return strings.Join(actions, "  ")
 }

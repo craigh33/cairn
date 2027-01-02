@@ -16,6 +16,7 @@ func TestOptionalVault(t *testing.T) {
 	fixture(t, home, "Work Notes/Plan.md", "Hill plan")
 	s.complete(s.model.Init())
 	s.press('s')
+	s.press('s')
 	s.show("o Obsidian")
 	s.press('o')
 	s.show("Obsidian folder")
@@ -38,6 +39,17 @@ func TestOptionalVault(t *testing.T) {
 	fixture(t, home, "Work Notes/Plan.md", "Revised hill plan")
 	s.complete(s.model.Init())
 	s.show("1 updated")
+	if err := os.Rename(filepath.Join(home, "Work Notes/Plan.md"), filepath.Join(home, "moved.md")); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, home, ".claude/projects/demo/memory/skip.md", "password=excluded")
+	s.complete(s.press('r'))
+	s.show("› 2 issues · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · Obsidian · 1 change")
+	s.show("Pending · 1 skipped")
+	s.press(tea.KeyEsc)
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.press('j')
@@ -46,6 +58,83 @@ func TestOptionalVault(t *testing.T) {
 	s.show("Disconnect Obsidian?")
 	s.complete(s.press('y'))
 	s.show("Disconnected")
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · 1 skipped")
+	if strings.Contains(s.model.View().Content, "Obsidian") {
+		t.Fatal("disconnected vault left a stale issue")
+	}
+}
+
+func TestReviewVaultSkipped(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, "Hill/Plan.md", "Notes to keep")
+	fixture(t, home, "Hill/Empty.md", "")
+	s.complete(s.model.Init())
+	s.press('s')
+	s.press('s')
+	s.press('o')
+	s.model.Update(tea.PasteMsg{Content: "Hill"})
+	s.complete(s.press(tea.KeyEnter))
+	s.press(' ')
+	s.press('r')
+	s.show("Skipped 1 · empty body")
+	s.complete(s.press('y'))
+	s.show("1 new")
+	s.show("1 skipped")
+	s.press('/')
+	s.press(tea.KeyEsc)
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · Obsidian · 1 skipped")
+	s.show("empty body")
+	s.show("Replace folder or scope")
+}
+
+func TestReviewVaultRecheck(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".local/state/cairn/git-sync.json", "broken")
+	fixture(t, home, "Hill/Plan.md", "Keep this note")
+	fixture(t, home, "Hill/A.md", "")
+	fixture(t, home, "Hill/B.md", "")
+	s.complete(s.model.Init())
+	s.show("Failed · Git sync unavailable")
+	for _, count := range []int{2, 1, 0} {
+		s.press('s')
+		s.press('s')
+		s.press('o')
+		if count == 2 {
+			s.model.Update(tea.PasteMsg{Content: "Hill"})
+		} else {
+			s.press(tea.KeyDown)
+			s.show("› Replace folder or scope")
+			s.press(tea.KeyEnter)
+		}
+		s.complete(s.press(tea.KeyEnter))
+		s.press('a')
+		s.press('r')
+		s.complete(s.press('y'))
+		if count > 0 {
+			s.show("› 2 issues · Enter to review")
+		} else {
+			s.show("› 1 issue · Enter to review")
+		}
+		s.press(tea.KeyEnter)
+		s.show("Failed · Git sync unavailable")
+		switch count {
+		case 2:
+			s.show("Obsidian · 2 skipped")
+			fixture(t, home, "Hill/A.md", "Repaired A")
+		case 1:
+			s.show("Obsidian · 1 skipped")
+			fixture(t, home, "Hill/B.md", "Repaired B")
+		case 0:
+			if strings.Contains(s.model.View().Content, "Obsidian") {
+				t.Fatal("repaired vault left a stale issue")
+			}
+		}
+		s.press(tea.KeyEsc)
+	}
 }
 
 func TestReviewFromOverview(t *testing.T) {
@@ -66,9 +155,23 @@ func TestReviewFromOverview(t *testing.T) {
 	s.show("source unavailable")
 	s.show("Obsidian")
 	s.press('j')
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("Enter Review Obsidian  Esc  ?")
+	s.press('?')
+	s.show("Enter Review Obsidian changes")
+	s.press(tea.KeyEsc)
 	s.press(tea.KeyEnter)
 	s.show("both changed")
+	s.show("Enter Compare  Esc Defer  ?")
+	s.press('?')
+	s.show("Enter Compare")
 	s.press(tea.KeyEsc)
+	s.press(tea.KeyEnter)
+	s.show("Plan.md")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	s.show("Enter Review Obsidian  Esc  ?")
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	s.show("source unavailable")
 }
 
@@ -83,6 +186,15 @@ func TestVaultOfflineDuringReview(t *testing.T) {
 	if err := os.Rename(filepath.Join(home, "Hill"), filepath.Join(home, "offline")); err != nil {
 		t.Fatal(err)
 	}
+	s.complete(s.press('r'))
+	s.show("Failed · Obsidian unavailable")
+	s.press(tea.KeyEnter)
+	s.show("Sync issues")
+	s.show("Check the vault location")
+	if strings.Contains(s.model.View().Content, "1 skipped") {
+		t.Fatal("unavailable vault counted twice")
+	}
+	s.press(tea.KeyEsc)
 	s.complete(s.press('x'))
 	s.show("Obsidian unavailable")
 	s.show("source unavailable")
@@ -93,6 +205,7 @@ func vaultConflict(t *testing.T) (session, string) {
 	s, home := fresh(t)
 	fixture(t, home, "Hill/Plan.md", "original")
 	s.complete(s.model.Init())
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.model.Update(tea.PasteMsg{Content: "Hill"})
@@ -111,8 +224,73 @@ func vaultConflict(t *testing.T) (session, string) {
 	return s, home
 }
 
+func TestVaultReviewShortcuts(t *testing.T) {
+	s, home := vaultConflict(t)
+	s.complete(s.press('x'))
+	s.press('?')
+	s.show("l Local")
+	s.show("v Vault")
+	s.show("b Both")
+	if strings.Contains(s.model.View().Content, "m Move") {
+		t.Fatal("offered to relink a readable note")
+	}
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	if err := os.Rename(filepath.Join(home, "Hill/Plan.md"), filepath.Join(home, "Hill/New.md")); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('x'))
+	s.press('?')
+	s.show("m Move")
+	s.show("u Unselect")
+	for _, action := range []string{"l Local", "v Vault", "b Both"} {
+		if strings.Contains(s.model.View().Content, action) {
+			t.Fatal("offered to resolve a moved note", action)
+		}
+	}
+	s.press(tea.KeyEsc)
+	s.press('m')
+	s.model.Update(tea.PasteMsg{Content: "New.md"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Relink Plan.md to New.md")
+}
+
+func TestVaultReviewExcludedFile(t *testing.T) {
+	s, home := vaultConflict(t)
+	fixture(t, home, "Hill/Plan.md", "")
+	s.complete(s.press('x'))
+	s.press('?')
+	s.show("u Unselect")
+	if strings.Contains(s.model.View().Content, "m Move") {
+		t.Fatal("offered to relink an excluded file that still exists")
+	}
+	s.press(tea.KeyEsc)
+	s.press('m')
+	s.show("Enter Compare")
+}
+
+func TestVaultReviewNoPrivateCopy(t *testing.T) {
+	s, _ := vaultConflict(t)
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('d')
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('x'))
+	s.show("private copy absent")
+	s.press('?')
+	s.show("v Vault")
+	s.show("u Unselect")
+	for _, action := range []string{"l Local", "m Move", "b Both"} {
+		if strings.Contains(s.model.View().Content, action) {
+			t.Fatal("offered an action that requires a private copy", action)
+		}
+	}
+}
+
 func TestVaultReviewFromSettings(t *testing.T) {
 	s, _ := vaultConflict(t)
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.press('j')
@@ -177,6 +355,7 @@ func TestOverviewContinuesWithinVault(t *testing.T) {
 		fixture(t, home, "Hill/"+file, "original "+file)
 	}
 	s.complete(s.model.Init())
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.model.Update(tea.PasteMsg{Content: "Hill"})

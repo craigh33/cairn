@@ -8,14 +8,20 @@ Choose where Cairn keeps your settings, share an instruction or review a provide
 
 `~/.cairn/settings.toml` contains the schema version, theme, ordered provider list and optional `claude_topics` setting. Older settings import topics when Claude is in the provider list. An explicit import choice is independent of project access.
 
-In **Settings**, press **Enter** to edit or **r** to reset. To choose another library, press **c** on Overview, enter its directory, select providers with **Space**, then **Ctrl+S** and **y**.
+On Overview, open **Settings** or press **s**. Both open **Settings & tools**. Choose **Import sources & storage** or press **s** again. **Appearance** and **Sources** use the portable `settings.toml`. **Storage** and **Projects** use the local `profile.toml`.
 
-Resetting **Providers** pauses project access. On a machine with previous checkout approvals, connecting agents for startup sync or importing privately keeps that access paused. To resume it, explicitly select the project providers in **Settings**.
+Move to a field to see its exact key and the source of the current value. For example, **Database file** shows `sqlite_path`. Press **Enter** to edit or **r** to reset. Review the value and destination before applying, or press **Esc** to cancel.
+
+If the footer shows **Enter Explain**, an environment variable controls that field. Press **Enter** for the variable name. Unset it and reopen Cairn to edit or reset the saved value.
+
+To choose another library, press **c** on Overview, enter its directory, select providers with **Space**, then **Ctrl+S** and **y**.
+
+Resetting **Providers** pauses project access. On a machine with previous checkout approvals, connecting agents for startup sync or importing privately keeps that access paused. To resume it, explicitly select the project providers in **Settings → Import sources & storage → Providers**.
 
 | Task | Command |
 | --- | --- |
 | See effective settings | `cairn settings list --json` |
-| Set the theme | `cairn settings set theme heather` supports `auto`, `heather`, `ocean` or `plain`. |
+| Set the theme | `cairn settings set theme light` supports `auto`, `light`, `dark`, `heather`, `ocean` or `plain`. |
 | Replace the provider list | `cairn settings set providers kiro,cursor,antigravity` |
 | Stop automatic provider delivery | `cairn sync --to none --apply` |
 | Pause project access for all providers | `cairn settings set providers none` writes an empty list. An explicit Claude topic choice stays in effect. Version 0.1.0 rejects the empty list. See [rollback guidance](../architecture/storage.md#rolling-back). |
@@ -24,6 +30,12 @@ Resetting **Providers** pauses project access. On a machine with previous checko
 | Return to personal scope | `cairn settings reset project` |
 
 The active project, library path and [database settings](../architecture/storage.md) live in `~/.local/state/cairn/profile.toml`. Keep this profile, database and backups out of Git. Saving settings backs up the previous file. An explicit `--root` takes precedence over `CAIRN_ROOT`, then the saved path and finally `~/.cairn`.
+
+### Choose terminal colours
+
+The default `auto` theme adapts to the terminal background. The `ocean` and `heather` accents also adapt. If detection gets it wrong or the terminal does not report a background, set `light` for a light background or `dark` for a dark one. The choice travels with your portable settings. Run `cairn settings reset theme` to restore automatic detection before using the library with an older version.
+
+On a 16-colour terminal, Cairn uses the terminal’s own colours and reverses the selected row. The adaptive themes (auto, ocean and heather) also use this fallback while waiting for a background reply. Use `plain` or start with `NO_COLOR=1 cairn` for text artwork and a **›** selection marker. The environment variable affects only that launch.
 
 ## Share a memory
 

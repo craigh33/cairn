@@ -16,6 +16,34 @@ func (s session) startDiscovery() {
 	s.show("Import files")
 }
 
+func TestConfigurationActions(t *testing.T) {
+	s, home := firstSession(t)
+	fixture(t, home, ".cairn/settings.toml", "version=1\nproviders=['codex','cursor']\nclaude_topics=false\n")
+	fixture(t, home, "note.md", "Garden plan")
+	s.startDiscovery()
+	s.press(tea.KeyDown)
+	s.show("› [ ] Cursor")
+	s.show("Enter Project")
+	s.press(' ')
+	s.show("Press p to choose a project or deselect Cursor")
+	s.press(' ')
+	s.press(tea.KeyUp)
+	s.addFile("note.md")
+	s.press(tea.KeyDown)
+	s.show("› [ ] Cursor")
+	s.press('?')
+	s.show("b Review imports")
+	if strings.Contains(s.model.View().Content, "Enter Project") {
+		t.Fatal("offered to change project with a queued import")
+	}
+	s.press(tea.KeyEsc)
+	s.press(' ')
+	s.press('?')
+	if strings.Contains(s.model.View().Content, "Enter Scan") {
+		t.Fatal("offered a scan without the required project")
+	}
+}
+
 func TestDiscoveryScanConsent(t *testing.T) {
 	s, home := fresh(t)
 	s.startDiscovery()
@@ -153,8 +181,9 @@ func TestScanProvider(t *testing.T) {
 	s.press(tea.KeyEsc)
 	s.press(tea.KeyEsc)
 	s.show("Claude Code · File scan")
-	s.press(tea.KeyPgDown)
-	s.press(tea.KeyUp)
+	s.press(tea.KeyPgUp)
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyDown)
 	s.show("› Claude Code · File scan")
 	s.press(tea.KeyEnter)
 	s.show("Scan configuration files?")

@@ -125,17 +125,10 @@ func (m *Model) agentTitle() string {
 }
 
 func (m *Model) agentFooter() string {
-	const actions = "↑↓ Move  Enter Open  Esc Back"
 	if m.page == agentsPage || m.page == agentPage {
-		if m.width < narrow {
-			return "Enter Open  r Refresh  Esc Back"
-		}
 		return "↑↓ Move  Enter Open  r Refresh delivery  Esc Back"
 	}
-	if m.width < narrow || m.page == agentItems && !strings.HasPrefix(m.agents.title, "Memories for ") {
-		return actions
-	}
-	return actions + "   Available = eligible at next startup"
+	return openActions
 }
 
 func (m *Model) agentRows() []row {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
@@ -47,6 +48,10 @@ const (
 	keyEsc            = "esc"
 	keyDown           = "down"
 	keyUp             = "up"
+	keyHome           = "home"
+	keyEnd            = "end"
+	keyPgUp           = "pgup"
+	keyPgDown         = "pgdown"
 	keyQuit           = "ctrl+c"
 	defaultWidth      = 80
 	defaultHeight     = 24
@@ -78,6 +83,7 @@ func Launch(ctx context.Context, version string, open cli.OpenStore) int {
 
 type result struct {
 	next        tea.Cmd
+	issues      []syncIssue
 	modules     []cli.ModuleInfo
 	moduleError error
 	discard     func()
@@ -108,7 +114,10 @@ type memoryList struct {
 type Model struct {
 	memoryList
 	discoveryState
-	artwork
+	appearance
+
+	lastPush string
+	help     *shortcutHelp
 
 	selection    syncOptions
 	filters      map[string]service.DeliveryFilter
@@ -140,6 +149,8 @@ type Model struct {
 	handoffReminder             bool
 	binding                     cli.ProjectBinding
 	weather                     hillWeather
+	issues                      []syncIssue
+	statusReview                *statusReview
 	adoption                    cli.Adoption
 	overview                    []string
 	reviewHint                  string
@@ -201,16 +212,25 @@ func New(ctx context.Context, version string, open cli.OpenStore) *Model {
 // Init prepares defaults and refreshes private memories on every launch.
 func (m *Model) Init() tea.Cmd {
 	m.pending = cli.PendingPreferences{}
-	open := m.open
+	open, opening := m.open, m.page == unavailable
 	return m.run("Refreshing memories", true, func(ctx context.Context) result {
-		return openLibrary(ctx, open)
+		return openLibrary(ctx, open, opening)
 	})
 }
 
-func openLibrary(ctx context.Context, open cli.OpenStore) result {
+func openLibrary(ctx context.Context, open cli.OpenStore, opening bool) result {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
-		return result{err: err}
+		// The opening screen already has a dedicated settings remedy and Enter to retry.
+		if opening {
+			return result{err: err}
+		}
+		return result{err: err, issues: []syncIssue{
+			{
+				summary: failedPrefix + clean(err.Error()),
+				remedy:  "Check settings.toml and your local profile.toml for incomplete edits. Then press r on Overview to retry.",
+			},
+		}}
 	}
 	if prefs.Portable.Providers == nil && !cli.ProviderSyncEnabled(prefs) {
 		return firstChoice(ctx, prefs)
@@ -226,62 +246,52 @@ func synced(ctx context.Context, prefs config.Settings, open cli.OpenStore) resu
 
 func syncResult(ctx context.Context, report cli.SyncReport, menu cli.Overview, err error) result {
 	offline := errors.Is(err, repository.ErrDatabaseUnavailable)
-	if err != nil && !offline {
-		return result{err: err}
+	if err == nil || offline {
+		err = menu.Detect(ctx)
 	}
-	if err = menu.Detect(ctx); err != nil {
-		return result{err: err}
+	if err != nil {
+		// A later step can fail after the refresh has already processed sources.
+		failure := syncIssue{
+			summary: failedPrefix + clean(err.Error()),
+			remedy:  "Check your library settings and .cairn/cairn.json for incomplete edits, then press r on Overview or the opening screen to retry.",
+		}
+		return result{err: err, issues: append([]syncIssue{failure}, refreshIssues(report)...)}
 	}
 	return syncView(ctx, report, menu, offline)
 }
 
 func syncView(ctx context.Context, report cli.SyncReport, menu cli.Overview, offline bool) result {
+	issues := refreshIssues(report)
+	message := refreshStatus(report, issues)
 	if offline {
-		return showOverview(ctx, "Database offline · g Manage access · r Retry", report, menu)
+		message = "Failed · Database offline"
+		issues = append(
+			issues,
+			syncIssue{
+				summary: message,
+				remedy:  "Check Storage in Settings, then press r on Overview. Press g to manage access while offline.",
+			},
+		)
 	}
-	next := showOverview(ctx, refreshStatus(report), report, menu)
+	next := showOverview(ctx, message, report, menu)
 	return result{modules: menu.Modules, moduleError: menu.ModuleError, apply: func(ui *Model) {
 		ui.pending = menu.Pending
 		next.apply(ui)
+		if offline {
+			ui.failedRefresh(issues)
+		} else if !report.Coalesced {
+			ui.issues = issues
+		}
 	}}
 }
 
-func refreshStatus(report cli.SyncReport) string {
+func refreshStatus(report cli.SyncReport, issues []syncIssue) string {
 	if report.Coalesced {
-		return report.Summary()
+		return "Pending · " + report.Summary()
 	}
 	var parts []string
-	if report.GitUnavailable {
-		parts = append(parts, "Git sync unavailable · b Backup & automation")
-	} else if report.GitPending > 0 {
-		parts = append(parts, fmt.Sprintf("Git · %d need review · b Backup & automation", report.GitPending))
-	}
-	if report.HookReview > 0 {
-		parts = append(parts, fmt.Sprintf("Review startup hooks in Agents · %d missing or changed", report.HookReview))
-	}
-	if report.SkillCleanup {
-		parts = append(parts, "Module skills may still be active · manual cleanup needed")
-	}
-	if report.ModuleErrors+report.ModuleReview > 0 {
-		parts = append(
-			parts,
-			fmt.Sprintf("Modules · %d unavailable · %d need review", report.ModuleErrors, report.ModuleReview),
-		)
-	}
-	if report.VaultUnavailable {
-		parts = append(parts, "Obsidian unavailable")
-	}
-	if n := len(report.Conflicts) - report.VaultConflicts; n > 0 {
-		parts = append(parts, countLabel(n, "conflict"))
-	}
-	if n := report.VaultMissing + report.VaultPending; n > 0 {
-		parts = append(parts, "Obsidian · "+countLabel(n, "change"))
-	}
-	if len(report.Conflicts) > 0 || report.VaultMissing+report.VaultPending > 0 {
-		parts = append(parts, "x Review")
-	}
-	if report.Skipped > 0 {
-		parts = append(parts, fmt.Sprintf("%d skipped", report.Skipped))
+	if len(issues) > 0 {
+		parts = append(parts, issues[0].summary)
 	}
 	if report.New > 0 {
 		parts = append(parts, fmt.Sprintf("%d new", report.New))
@@ -295,7 +305,7 @@ func refreshStatus(report cli.SyncReport) string {
 	if len(parts) == 0 {
 		return "Ready · 0 new"
 	}
-	return "Sources · " + strings.Join(parts, " · ")
+	return strings.Join(parts, " · ")
 }
 
 type finished struct {
@@ -374,6 +384,9 @@ func showOverview(ctx context.Context, message string, report cli.SyncReport, me
 			ui.prefs.Config.Root != prefs.Config.Root {
 			ui.claudeSkipped = false
 		}
+		if ui.prefs.Config != prefs.Config {
+			ui.issues = nil
+		}
 		ui.prefs = prefs
 		ui.loadArtwork()
 		ui.project, ui.repo = scope, repo
@@ -385,6 +398,9 @@ func showOverview(ctx context.Context, message string, report cli.SyncReport, me
 func (m *Model) goTo(page string) {
 	m.rememberPage(page)
 	m.page = page
+	if page == automationScreen {
+		m.lastPush = cli.LastRepoPush(m.prefs)
+	}
 	// Keep first-run filters with their recipients when reopening Review sharing.
 	if page == home || page == welcome {
 		m.filters = nil
@@ -430,6 +446,13 @@ func (m *Model) goTo(page string) {
 	m.selected = make(map[string]bool)
 }
 
+func (m *Model) failedRefresh(issues []syncIssue) {
+	// A failed retry cannot confirm publication of a previously committed change.
+	m.issues = slices.DeleteFunc(m.issues, func(issue syncIssue) bool { return len(issue.savedIDs) == 0 })
+	m.issues = append(m.issues, issues...)
+	m.pos = 0
+}
+
 func (m *Model) finish(done finished) tea.Cmd {
 	if done.id != m.generation {
 		if done.discard != nil {
@@ -441,7 +464,10 @@ func (m *Model) finish(done finished) tea.Cmd {
 	m.writing = false
 	m.status = ""
 	if done.err != nil {
-		m.status = done.err.Error()
+		m.status = failedPrefix + done.err.Error()
+		if done.issues != nil || m.page == unavailable {
+			m.failedRefresh(done.issues)
+		}
 		return nil
 	}
 	if done.apply != nil {
@@ -466,6 +492,8 @@ func (m *Model) finish(done finished) tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer m.checkPending(m.page, msg)
 	switch v := msg.(type) {
+	case tea.ColorProfileMsg, tea.BackgroundColorMsg:
+		return m, m.updateColours(v)
 	case tea.WindowSizeMsg:
 		m.resizeWindow(v.Width, v.Height)
 		return m, nil
@@ -474,31 +502,53 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case finished:
 		return m, m.finish(v)
 	case tea.KeyPressMsg:
-		key := v.String()
-		if m.cancel != nil {
-			return m, m.busyKey(key)
-		}
-		if key == keyQuit {
-			return m, tea.Quit
-		}
-		if m.tooSmall() {
-			return m, nil
-		}
-		if m.page != entry && m.page != edit {
-			return m, m.keys(key)
-		}
-		if key == keyEsc {
-			return m, m.escapeInput()
-		}
-		if m.page == entry && key == keyEnter {
-			return m, m.submit(m.field.Value())
-		}
-		if m.page == edit && key == keySave {
-			return m, m.submit(m.area.Value())
-		}
+		return m, m.pressKey(v)
 	}
+	return m, m.updateInput(msg)
+}
+
+func (m *Model) pressKey(v tea.KeyPressMsg) tea.Cmd {
+	key := v.String()
 	if m.cancel != nil {
-		return m, nil
+		return m.busyKey(key)
+	}
+	if key == keyQuit {
+		return tea.Quit
+	}
+	if m.tooSmall() {
+		return nil
+	}
+	if m.help != nil {
+		return m.helpKey(v)
+	}
+	if key == "f1" || key == "?" && (m.statusReview != nil || m.page != entry && m.page != edit) {
+		m.help = &shortcutHelp{lines: m.helpLines()}
+		return nil
+	}
+	if m.statusReview != nil || key == "f2" {
+		return m.reviewStatusKey(key)
+	}
+	if m.page == unavailable && key == "r" {
+		return m.Init()
+	}
+	if m.page != entry && m.page != edit {
+		return m.keys(key)
+	}
+	if key == keyEsc {
+		return m.escapeInput()
+	}
+	if m.page == entry && key == keyEnter {
+		return m.submit(m.field.Value())
+	}
+	if m.page == edit && key == keySave {
+		return m.submit(m.area.Value())
+	}
+	return m.updateInput(v)
+}
+
+func (m *Model) updateInput(msg tea.Msg) tea.Cmd {
+	if m.cancel != nil || m.help != nil || m.statusReview != nil {
+		return nil
 	}
 	var cmd tea.Cmd
 	switch m.page {
@@ -509,7 +559,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case edit:
 		m.area, cmd = m.area.Update(msg)
 	}
-	return m, cmd
+	return cmd
 }
 
 func (m *Model) busyKey(key string) tea.Cmd {
@@ -532,6 +582,7 @@ func (m *Model) busyKey(key string) tea.Cmd {
 }
 
 func (m *Model) resize() {
+	m.styleInputs()
 	m.field.SetWidth(max(1, m.width-10))
 	m.area.SetWidth(max(1, m.contentWidth()-2))
 	m.area.SetHeight(max(1, m.height-10))
@@ -596,12 +647,12 @@ func (m *Model) keys(key string) tea.Cmd {
 		m.move(1)
 	case keyUp, "k":
 		m.move(-1)
-	case "pgdown":
+	case keyPgDown:
 		m.move(max(1, m.rowsPerPage()-1))
-	case "pgup":
+	case keyPgUp:
 		m.move(-max(1, m.rowsPerPage()-1))
-	case "home", "end":
-		m.jump(key == "end")
+	case keyHome, keyEnd:
+		m.jump(key == keyEnd)
 	case keyRight:
 		if m.page == welcome || m.page == choose && m.source == firstRun {
 			return nil
@@ -609,8 +660,6 @@ func (m *Model) keys(key string) tea.Cmd {
 		return m.enter()
 	case keyEnter:
 		return m.enter()
-	case "?":
-		m.showShortcuts()
 	default:
 		return m.shortcut(key)
 	}
@@ -639,7 +688,7 @@ func (m *Model) move(delta int) {
 	}
 	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
 	switch m.page {
-	case switchAgent, importGroups, providers, preferences, recipients, defaultAgents:
+	case switchAgent, importGroups, providers, preferences, recipients, defaultAgents, settings:
 		m.status = ""
 	}
 }
@@ -812,7 +861,11 @@ func (m *Model) homeKey(key string) tea.Cmd {
 	case "p":
 		return m.scope()
 	case "s":
-		m.goTo(settings)
+		if m.page == home {
+			m.goTo(advanced)
+		} else {
+			m.goTo(settings)
+		}
 	}
 	return nil
 }
@@ -851,6 +904,9 @@ func (m *Model) enter() tea.Cmd {
 	case switchAgent:
 		return m.previewSwitch()
 	case unavailable:
+		if len(m.issues) > 0 {
+			return m.issueRow().open()
+		}
 		return m.Init()
 	case share, guidance:
 		return m.shareDestination()
@@ -859,7 +915,7 @@ func (m *Model) enter() tea.Cmd {
 	case vaultPage:
 		return m.vaultEnter()
 	case settings:
-		return m.setting()
+		return m.settingsKey(keyEnter)
 	case providers:
 		return m.openSource()
 	case targets:
@@ -1049,87 +1105,55 @@ func (m *Model) escape() tea.Cmd {
 	return nil
 }
 
-func (m *Model) settingsKey(key string) tea.Cmd {
-	switch key {
-	case "o":
-		return m.openVault()
-	case "p":
-		return m.openDefaults()
-	case "r":
-		return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
-	}
-	return nil
-}
-
-func (m *Model) showShortcuts() {
+func (m *Model) helpText() string {
 	switch m.page {
 	case threadImportPage:
-		m.show(shortcuts, "Choose a source and review only the messages you want to save.\n\n"+
-			"Turns accepts numbers or ranges like 1,3-5. Leave it empty for all.\n"+
-			"Redact accepts a turn or character range like 2 or 3:7-13. Separate several with commas.\n"+
-			"Esc leaves the draft without saving.")
+		return "Choose a source and review only the messages you want to save.\n\n" +
+			"Turns accepts numbers or ranges like 1,3-5. Leave it empty for all.\n" +
+			"Redact accepts a turn or character range like 2 or 3:7-13. Separate several with commas.\n" +
+			"Esc leaves the draft without saving."
 	case threadContinue, threadAgent, threadFormat:
-		m.show(
-			shortcuts,
-			"Choose the agent and format, then enter your question. Review the exact selection before copying to the clipboard. Paste into a fresh session yourself.\n\n"+
-				"Paste only the visible reply. Review the answer and any question before saving. Esc discards the draft when you leave this screen.\n\n"+
-				"If your terminal blocks clipboard access, use Terminal commands.",
-		)
+		return "Choose the agent and format, then enter your question. Review the exact selection before copying to the clipboard. Paste into a fresh session yourself.\n\n" +
+			"Paste only the visible reply. Review the answer and any question before saving. Esc discards the draft when you leave this screen.\n\n" +
+			"If your terminal blocks clipboard access, use Terminal commands."
 	case threadsPage, threadMessages, threadActions:
-		m.show(shortcuts, "Discussions stay private to this project.\n\n"+
-			"/ searches titles and messages in the list or filters the current discussion.\n"+
-			"Enter reads a message. Press Enter again for actions.\n"+
-			"Space selects messages. Enter opens actions for the selection.\n"+
-			"Continue with an agent prepares a copy and lets you save the reply.\n"+
-			"Esc returns to the previous screen.")
+		return "Discussions stay private to this project.\n\n" +
+			"/ searches titles and messages in the list or filters the current discussion.\n" +
+			"Enter reads a message. Press Enter again for actions.\n" +
+			"Space selects messages. Enter opens actions for the selection.\n" +
+			"Continue with an agent prepares a copy and lets you save the reply.\n" +
+			"Esc returns to the previous screen."
 	case handoffPage, handoffDraft:
-		m.show(shortcuts, "Only Next step is required.\n\n"+
-			"Enter edits a field or finishes it. Review and save shows the branch, commit and draft.\n"+
-			"Esc leaves the saved handoff intact. Use Refresh branch after switching branches.")
+		return "Only Next step is required.\n\n" +
+			"Enter edits a field or finishes it. Review and save shows the branch, commit and draft.\n" +
+			"Esc leaves the saved handoff intact. Use Refresh branch after switching branches."
 	case comparePage, comparePick, compareItems:
-		m.show(shortcuts, "Compare shows memories available to the first agent and its verified skills. "+
-			"Reverse direction to check the other agent. Shared means available to both. "+
-			"Open an item to see which revision each startup hook received. "+
-			"Cairn cannot tell whether the model used it. Refresh rechecks local evidence without changing access.")
+		return "Compare shows memories available to the first agent and its verified skills. " +
+			"Reverse direction to check the other agent. Shared means available to both. " +
+			"Open an item to see which revision each startup hook received. " +
+			"Cairn cannot tell whether the model used it. Refresh rechecks local evidence without changing access."
 	case projectConnections:
-		m.show(shortcuts, "Enter opens a review. Esc leaves access unchanged. "+
-			"Disconnect affects all agents in this checkout. Check hook trust inside the agent.")
+		return "Enter opens a review. Esc leaves access unchanged. " +
+			"Disconnect affects all agents in this checkout. Check hook trust inside the agent."
 	case switchAgent:
 		if m.switcher.levels != nil {
-			m.show(shortcuts, setupHelp)
-		} else {
-			m.show(shortcuts, switchHelp)
+			return setupHelp
 		}
+		return switchHelp
 	case preferences:
-		m.show(shortcuts, preferenceHelp)
+		if m.foundRule() == nil && len(m.rules.Items) > 0 {
+			return preferenceHelp
+		}
 	case personalDefaults:
-		m.show(shortcuts, defaultHelp)
+		if len(m.defaults.Items) > 0 {
+			return defaultHelp
+		}
 	case notes:
-		m.show(shortcuts, m.memoryFooter()+"\n\n"+
-			"/ filters the list. Press c to clear the filter.\n"+
-			"g groups or expands sources with identical text and scope.\n"+
-			"t switches between one and two lines per result for this session.\n"+
-			"PgUp and PgDn move a page. Home and End jump to the first or last row.\n"+
-			"Enter reads a memory. Press Enter again for actions.")
-	case home,
-		advanced,
-		library,
-		scan,
-		settings,
-		providers,
-		agentsPage,
-		agentPage,
-		agentItems,
-		modulesPage,
-		moduleUpdates,
-		moduleSharing,
-		moduleSkills,
-		moduleRules,
-		moduleOptions,
-		providerSync,
-		cataloguePage, pinnedSourcesPage,
-		moduleRecipients,
-		pendingPage, excludedPage:
-		m.show(shortcuts, m.footer()+"\n\n"+helpText)
+		return "g groups or expands sources with identical text and scope.\n" +
+			"t switches between one and two lines per result for this session.\n" +
+			"Open a memory and press Enter again for actions."
+	case home:
+		return helpText
 	}
+	return ""
 }

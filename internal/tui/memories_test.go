@@ -357,10 +357,32 @@ func TestWriteNoteSyncFailure(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Revision != 1 || list[0].Content != "One saved draft" {
 		t.Fatal("expected a single committed draft", len(list), err)
 	}
-	s.show("Memory saved")
-	s.show("Sync incomplete")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("Saved locally · Sync failed")
+	s.show("On Overview, press r")
+	s.show("F2 More")
+	s.show("1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Sync issues")
+	s.show("On Overview, press r")
+	s.press(tea.KeyEsc)
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	for range 2 {
+		s.complete(s.press('r'))
+		s.show("Failed · invalid portable manifest")
+		s.show("› 4 issues · Enter to review")
+		s.press(tea.KeyEnter)
+		s.show("Saved locally · Sync failed")
+		s.show("Your change is already saved.")
+		s.show("Failed · invalid portable manifest")
+		s.show("Pending · 1 skipped")
+		s.press(tea.KeyEsc)
+	}
 	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
 	s.complete(s.press('r'))
+	if strings.Contains(s.model.View().Content, "Enter to review") {
+		t.Fatal("successful sync left recovery pending")
+	}
 	s.press('/')
 	s.complete(s.press(tea.KeyEnter))
 	s.show("Private + .cairn")
@@ -884,4 +906,72 @@ func TestWriteNoteOutsideExistingMatch(t *testing.T) {
 	s.press(tea.KeyEnter)
 	s.show("› Plums")
 	s.show("1 of 2")
+}
+
+func TestWriteNoteSyncRetry(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "sync", "--to", "local", "--apply")
+	fixture(t, home, ".local/state/cairn/git-sync.json", "broken")
+	s.complete(s.model.Init())
+	s.show("1 issue · Enter to review")
+	for _, note := range []string{"Apple", "Pear", "Cherry"} {
+		fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+		s.press('/')
+		s.complete(s.press(tea.KeyEnter))
+		s.press('a')
+		s.model.Update(tea.PasteMsg{Content: note})
+		s.press('\x13')
+		if note != "Cherry" {
+			fixture(t, home, ".cairn/cairn.json", "broken")
+		}
+		s.complete(s.press('y'))
+		if note != "Cherry" {
+			s.show("2 issues · Enter to review")
+			continue
+		}
+		s.show("Memory saved")
+		s.press(tea.KeyEsc)
+		s.show("1 issue · Enter to review")
+		s.press(tea.KeyEnter)
+		s.show("Failed · Git sync unavailable")
+	}
+}
+
+func TestWriteNoteSyncWithheld(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "sync", "--to", "local", "--apply")
+	s.complete(s.model.Init())
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Private orchard map"})
+	s.press('\x13')
+	fixture(t, home, ".cairn/cairn.json", "broken")
+	s.complete(s.press('y'))
+	s.show("Saved locally · Sync failed")
+	notes, err := importStore(t).ListAll(t.Context())
+	if err != nil || len(notes) != 1 {
+		t.Fatal("expected one saved note", err)
+	}
+
+	// Repair the manifest but keep the first destination occupied.
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	fixture(t, home, filepath.Join(".cairn", notes[0].Path), "Different version")
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.model.Update(tea.PasteMsg{Content: "Plant the apple tree"})
+	s.press('\x13')
+	s.complete(s.press('y'))
+	s.show("Memory saved")
+	s.show("Private + .cairn")
+	s.press(tea.KeyEsc)
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · Earlier sync")
+	s.show("An earlier change was saved locally and may still need sync")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('r'))
+	s.press(tea.KeyEnter)
+	s.show("Pending · 1 withheld from .cairn")
 }

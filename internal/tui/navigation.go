@@ -118,8 +118,8 @@ func (m *Model) toolsRows() []row {
 		{label: preferences, hint: "Review project rules", open: m.openPreferences},
 		{label: handoffPage, hint: "Wrap up or resume work", open: m.openHandoff},
 		{
-			label: "Import sources & storage",
-			hint:  "Preferences on this machine",
+			label: sourceSettings,
+			hint:  "Theme, import sources, storage and default project",
 			open:  func() tea.Cmd { m.goTo(settings); return nil },
 		},
 		{label: "Library location", hint: "Change local directory", open: m.setupRoot},
@@ -162,7 +162,7 @@ func (m *Model) overviewRows() []row {
 		hint := memoryCount(item.ActiveMemories()) + " · " + countLabel(item.SkillCount, "skill")
 		switch {
 		case item.Writable:
-			label = "Local"
+			label = localLabel
 			hint = m.localHint(item, offline, hint)
 		case offline:
 			hint = alias + " · " + item.Status + " · Offline"
@@ -200,13 +200,13 @@ func (m *Model) overviewRows() []row {
 	)
 	repair := m.repair.Attention()
 	attention := m.attentionRows(repair)
-	if repair != "" {
+	if repair != "" || len(m.issues) > 0 {
 		rows = append(attention, rows...)
 	} else {
 		rows = append(rows, attention...)
 	}
 	rows = append(rows, row{
-		section: "Review",
+		section: reviewLabel,
 		label:   healthPage,
 		hint:    "Duplicates, conflicts and stale memories",
 		open:    m.openHealth,
@@ -240,6 +240,9 @@ func (m *Model) localHint(item cli.ModuleInfo, offline bool, count string) strin
 
 func (m *Model) attentionRows(repair string) []row {
 	var attention []row
+	if len(m.issues) > 0 {
+		attention = append(attention, m.issueRow())
+	}
 	if repair != "" {
 		attention = append(attention, row{label: projectConnections, hint: repair, open: m.openProjectRepair})
 	}

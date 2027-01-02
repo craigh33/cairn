@@ -216,6 +216,8 @@ func TestReviewSource(t *testing.T) {
 		{"id":"onboarding","enabled":true,"providers":["codex"],"entries":["decision"]},
 		{"id":"go-standards","enabled":false}]}]}`)
 	s.complete(s.model.Init())
+	s.show("Enter to review")
+	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.press(tea.KeyEnter)
 	s.press(tea.KeyEnter)

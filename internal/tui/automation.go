@@ -26,86 +26,135 @@ type automationState struct {
 
 const runSchedule = "run"
 
-func (s automationState) actions() []struct{ key, title string } {
+type automationAction struct {
+	key, title, section string
+}
+
+func (s automationState) actions() []automationAction {
 	if s.working != "" {
-		return []struct{ key, title string }{
-			{"w", "Working branch · " + clean(s.working)},
-			{"b", "Base branch · " + clean(s.base)},
+		return []automationAction{
+			{"w", "Working branch · " + clean(s.working), ""},
+			{"b", "Base branch · " + clean(s.base), ""},
 		}
 	}
-	return []struct{ key, title string }{
-		{"e", "Export → New config"},
-		{"m", "Export → Publish module"},
-		{"g", "Set direct Git destination"},
-		{"h", "Set GitHub pull request destination"},
-		{"u", "Preview Git backup"},
-		{"b", "Restore Git backup"},
-		{"d", "Two-way Git sync"},
-		{"s", "Background sync status"},
-		{"t", "Set refresh interval"},
-		{"p", "Pause background sync"},
-		{"r", "Resume background sync"},
-		{"n", "Run background sync now"},
-		{"x", "Disable background sync"},
-		{"f", "Refresh shared pins"},
+	return []automationAction{
+		{"e", "Export → New config", "Publish"},
+		{"m", "Export → Publish module", ""},
+		{"f", "Refresh shared pins", ""},
+		{"g", "Set direct Git destination", "Back up"},
+		{"h", "Set GitHub pull request destination", ""},
+		{"u", "Preview Git backup", ""},
+		{"d", "Two-way Git sync", ""},
+		{"b", "Restore Git backup", "Restore"},
+		{"s", "Background sync status", "Schedule"},
+		{"t", "Set refresh interval", ""},
+		{"p", "Pause background sync", ""},
+		{"r", "Resume background sync", ""},
+		{"n", "Run background sync now", ""},
+		{"x", "Disable background sync", ""},
 	}
 }
 
-func (m *Model) automationView() string {
-	if g := m.automationState.git; g != nil {
-		return g.view(m.pos, m.bodyHeight())
+func (m *Model) automationFooter() string {
+	s := m.automationState
+	switch {
+	case s.git != nil, s.working != "":
+		return "Enter Choose  ↑↓ Move  Esc Back"
+	case s.publish && len(s.choices) == 0:
+		return "Enter Next  Esc Back"
+	case s.publish:
+		return "Space Pick  Enter Next  x Clear  Esc Back"
+	case s.choices != nil:
+		return "Space Pick  Enter Review  l Local  a Portable  x Clear  Esc Back"
 	}
-	var b strings.Builder
-	choices := m.automationState.choices
-	actions := m.automationState.actions()
-	rows := len(actions)
-	height := m.bodyHeight()
-	if m.automationState.working != "" {
-		b.WriteString("Restore Git backup · Choose the base after merging\n")
-		height--
-	} else if choices != nil {
+	return "Enter Choose  l Last push  ↑↓ Move  Esc Back"
+}
+
+func (s automationState) size(height int) (int, int) {
+	switch {
+	case s.git != nil:
+		return len(s.git.rows()), height - 2
+	case s.choices != nil:
+		return len(s.choices), height - 1
+	case s.working != "":
+		return len(s.actions()), height - 1
+	default:
+		return len(s.actions()), height
+	}
+}
+
+func (m *Model) automationProgress() string {
+	s := m.automationState
+	n, _ := s.size(m.bodyHeight())
+	if n == 0 {
+		return ""
+	}
+	prefix := ""
+	if s.git == nil && s.choices == nil && s.working == "" {
+		for _, a := range s.actions()[:m.pos+1] {
+			if a.section != "" {
+				prefix = a.section + " · "
+			}
+		}
+	}
+	return fmt.Sprintf("%s%d of %d · PgUp/PgDn", prefix, m.pos+1, n)
+}
+
+func (m *Model) automationView(p palette) string {
+	s := m.automationState
+	var rows []row
+	var heading string
+	switch {
+	case s.git != nil:
+		heading = s.git.heading()
+		for _, label := range s.git.rows() {
+			rows = append(rows, row{label: label})
+		}
+	case s.choices != nil:
 		switch {
-		case !m.automationState.publish:
-			b.WriteString("New config · Space toggle · l local · a portable · x clear · Enter review\n")
-		case len(choices) == 0:
+		case !s.publish:
+			heading = "New config\n"
+		case len(s.choices) == 0:
 			return "Publish module · No local entries\nEnter to start an empty module"
 		default:
-			fmt.Fprintf(&b, "Publish module · ID %s\n", choices[m.pos].EntryID)
+			heading = "Publish module · ID " + clean(s.choices[m.pos].EntryID) + "\n"
 		}
-		height--
-		rows = len(choices)
+		for _, c := range s.choices {
+			rows = append(rows, row{label: mark(c.Selected) + c.Label})
+		}
+	default:
+		if s.working != "" {
+			heading = "Restore Git backup · Choose the base after merging\n"
+		}
+		for _, a := range s.actions() {
+			rows = append(rows, row{label: a.key + "   " + a.title, section: a.section})
+		}
 	}
-	start := max(0, m.pos-height+1)
-	for i := start; i < min(rows, start+height); i++ {
-		marker := " "
-		if i == m.pos {
-			marker = "›"
-		}
-		if choices == nil {
-			a := actions[i]
-			fmt.Fprintf(&b, "%s %s   %s\n", marker, a.key, a.title)
-			continue
-		}
-		c := choices[i]
-		check := " "
-		if c.Selected {
-			check = "x"
-		}
-		fmt.Fprintf(&b, "%s [%s] %s\n", marker, check, clean(c.Label))
-	}
-	return strings.TrimSuffix(b.String(), "\n")
+	_, height := s.size(m.bodyHeight())
+	return heading + strings.Join(m.listLines(rows, height, m.contentWidth(), p), "\n")
 }
 
 func (m *Model) automation(key string) (tea.Model, tea.Cmd) {
+	count, height := m.automationState.size(m.bodyHeight())
+	switch key {
+	case keyPgUp:
+		m.pos = max(0, m.pos-height+1)
+		return m, nil
+	case keyPgDown:
+		m.pos = max(0, min(count-1, m.pos+height-1))
+		return m, nil
+	case keyHome:
+		m.pos = 0
+		return m, nil
+	case keyEnd:
+		m.pos = max(0, count-1)
+		return m, nil
+	}
 	if g := m.automationState.git; g != nil {
 		return m, m.gitKey(key, g)
 	}
 	choices := m.automationState.choices
 	actions := m.automationState.actions()
-	count := len(actions)
-	if choices != nil {
-		count = len(choices)
-	}
 	switch key {
 	case keyEsc, keyLeft:
 		if m.automationState.working != "" {
@@ -141,6 +190,8 @@ func (m *Model) automation(key string) (tea.Model, tea.Cmd) {
 func (m *Model) automationAction(key string) tea.Cmd {
 	open := m.open
 	switch key {
+	case "l":
+		m.show("Last Git backup", m.lastPush)
 	case "e", "m":
 		publish := key == "m"
 		return m.run("Reading export choices", false, func(ctx context.Context) result {
@@ -219,6 +270,21 @@ func (m *Model) automationAction(key string) tea.Cmd {
 	return nil
 }
 
+func (m *Model) destinationInput(label string, submit func(string) tea.Cmd) tea.Cmd {
+	return m.input(label, "", func(dir string) tea.Cmd {
+		if dir == "~" || strings.HasPrefix(filepath.ToSlash(dir), "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil || !filepath.IsAbs(home) {
+				m.status = "Home directory unavailable · Check HOME or USERPROFILE"
+				return nil
+			}
+			dir = filepath.Join(home, dir[1:])
+		}
+		m.cancelInput()
+		return submit(dir)
+	})
+}
+
 func (m *Model) restoreBackup(key string) tea.Cmd {
 	var branch, from string
 	switch key {
@@ -229,8 +295,7 @@ func (m *Model) restoreBackup(key string) tea.Cmd {
 	default:
 		return nil
 	}
-	return m.input("New or empty directory for "+clean(branch), "", func(path string) tea.Cmd {
-		m.cancelInput()
+	return m.destinationInput("New or empty directory for "+clean(branch), func(path string) tea.Cmd {
 		return m.run("Checking Git backup", false, func(ctx context.Context) result {
 			p, err := cli.PrepareRepoRestore(ctx, path, from)
 			return result{err: err, apply: func(ui *Model) {
@@ -334,7 +399,13 @@ func (m *Model) reviewBackup(p cli.RepoPush) {
 		m.ask(action+"?", p.Summary(), func() tea.Cmd {
 			m.cancelPrompt()
 			return m.run("Publishing GitHub backup", true, func(ctx context.Context) result {
-				return result{err: p.Apply(ctx, remove), apply: func(ui *Model) {
+				err := p.Apply(ctx, remove)
+				return result{apply: func(ui *Model) {
+					ui.lastPush = cli.LastRepoPush(ui.prefs)
+					if err != nil {
+						ui.status = err.Error()
+						return
+					}
 					ui.show(title, p.Summary())
 				}}
 			})
@@ -381,8 +452,7 @@ func (m *Model) exportKey(key string) tea.Cmd {
 }
 
 func (m *Model) reviewExport(choices []cli.ExportChoice) tea.Cmd {
-	return m.input("New configuration directory", "", func(path string) tea.Cmd {
-		m.cancelInput()
+	return m.destinationInput("New configuration directory", func(path string) tea.Cmd {
 		open := m.open
 		selection := cli.SelectedConfig(choices)
 		return m.run("Preparing new config", false, func(ctx context.Context) result {

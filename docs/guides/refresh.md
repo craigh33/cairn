@@ -24,6 +24,20 @@ If an older release already brought back a note, select it in **Memories**, pres
 
 For scripts, `cairn sync --json` reports new, updated, unchanged and skipped inputs. Check `conflicts` for IDs and `vault_conflicts` for the Obsidian count. Help and detection leave memories alone.
 
+## Review a status or retry sync
+
+On Overview, select the issue count and press **Enter** to read each problem and its remedy from the last refresh. Use **↑↓**, **PgUp** or **PgDn** to scroll. Press **Esc** to return. The row stays available when you leave Overview and return. Press **r** on Overview to refresh the list after fixing a problem.
+
+If the first refresh fails before Overview opens, press **Enter** on the issue count to read every remedy. Press **Esc** to close the list and **r** to try opening the library again.
+
+Press **F2** to read a full status message, including while editing. **Esc** closes the message and keeps your draft or pending approval intact.
+
+**Saved locally · Sync failed** means your change is already in the private database. Read the error with **F2**, correct the problem, then return to Overview and press **r**. This retries sync under your existing sharing settings. Saving another copy could create a second note.
+
+**Pending · Earlier sync** means a later save succeeded while an earlier change still needs a check. Press **r** on Overview to refresh the publication results.
+
+**Withheld from .cairn** counts private notes that did not publish. Some notes are ineligible by design. If you expected an update, [check the copy in Memory details](delivery.md#copy-one-note) and review conflicts with **x**. If a previously synced copy is missing, restore the file and its manifest entry together from a trusted backup before pressing **r**.
+
 ## Review a memory conflict
 
 Press **r** on Overview, then **x**. In **Needs review**, highlight the source and project. Press **Enter** for changed lines or **f** for full versions. **Base** is the last accepted source, **Mine** is your private note and **Incoming** is the current source. Older databases may have only the fingerprint of the base.
