@@ -64,11 +64,11 @@ cairn team remove .claude/rules/docs.md --to claude
 
 ## Personal defaults
 
-Open **Settings** (**s**) → **Personal defaults** (**p**). Press **a** to add a habit you want to reuse. No agent receives it yet.
+On Overview, open **Settings → Import sources & storage** and press **p** for **Personal defaults**. The shortcut sequence is **s**, **s**, **p**. Press **a** to add a habit you want to reuse. No agent receives it yet.
 
 In each checkout, enable startup in **Switch agent**. Open **Project preferences** (**v**) → **p**, select a default and press **r** to choose recipients. Use **x** for different wording here, **r** to return to the original or **f** to turn it off here. Editing the original clears all exceptions and approvals.
 
-Project rules take priority within each agent’s 2 KiB startup limit. In **Personal defaults**, **Skipped for** names the affected agents. Press **Enter** for details, then **Esc** and **x** to shorten the rule here. You can shorten skipped defaults one at a time. The preview names agents that will still skip other defaults. Start a new session to try again. If defaults cannot load, check **Settings → Personal defaults**.
+Project rules take priority within each agent’s 2 KiB startup limit. In **Personal defaults**, **Skipped for** names the affected agents. Press **Enter** for details, then **Esc** and **x** to shorten the rule here. You can shorten skipped defaults one at a time. The preview names agents that will still skip other defaults. Start a new session to try again. If defaults cannot load, check **Settings → Import sources & storage → Personal defaults**.
 
 For scripts, preview `cairn preferences defaults add 'Always report test results.'` and repeat with `--approve CODE`. Find the ID with `cairn preferences defaults list`. Its optional `over_budget` field lists affected agents. Preview and confirm `cairn preferences defaults use ID codex` in each checkout.
 

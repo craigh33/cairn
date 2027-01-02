@@ -40,6 +40,7 @@ type VaultChange struct {
 	folder          os.FileInfo
 	local, source   models.Memory
 	base, raw       string
+	missing         bool
 }
 
 // Changes reads the existing selection without triggering an import.
@@ -103,15 +104,24 @@ func (c *VaultChange) compare(ctx context.Context, db *repository.Notes) error {
 	if c.local.ID != "" && !sameVaultOrigin(c.local, c.source) {
 		return errors.New("review the selected memory origin and scope")
 	}
+	// An unreadable or excluded file still occupies its path. Never stat it
+	// during rendering, and always check again when previewing the relink.
+	c.missing = !c.HasVaultCopy() && c.checkMissing() == nil
 	c.State = c.status()
 	return nil
 }
 
+// HasVaultCopy reports whether the selected Markdown was readable at review time.
+func (c *VaultChange) HasVaultCopy() bool { return c.source.Content != "" }
+
+// HasPrivateCopy reports whether the review includes a local revision.
+func (c *VaultChange) HasPrivateCopy() bool { return c.local.ID != "" }
+
 func (c *VaultChange) status() string {
 	switch {
-	case c.source.Content == "":
+	case !c.HasVaultCopy():
 		return "missing, unreadable or excluded"
-	case c.local.ID == "":
+	case !c.HasPrivateCopy():
 		return "private copy absent"
 	case c.source.Content == c.local.Content:
 		return upToDate
@@ -134,7 +144,7 @@ func (c *VaultChange) Pending() bool { return c.State != upToDate }
 
 // Diff compares the private copy to the selected Markdown.
 func (c *VaultChange) Diff() string {
-	if c.source.Content == "" {
+	if !c.HasVaultCopy() {
 		return "No readable note. Check the drive or use unselect to stop tracking this path. No deletion inferred."
 	}
 	return udiff.Unified("private", c.Path, c.local.Content, c.source.Content)
@@ -178,12 +188,12 @@ func (r *VaultResolution) prepare(ctx context.Context, open OpenStore) error {
 		r.details = "Remove this path from refresh and agent search. Keep all existing copies."
 		return nil
 	}
-	if c.source.Content == "" || c.State == upToDate {
+	if !c.HasVaultCopy() || c.State == upToDate {
 		return errors.New("no eligible change to resolve")
 	}
 	switch r.choice {
 	case KeepLocal:
-		if c.local.ID == "" {
+		if !c.HasPrivateCopy() {
 			return errors.New("private copy absent, use unselect or restore from vault")
 		}
 		pub, err := c.plan.publication(ctx, open, c.ID, &c.local, true)
@@ -215,7 +225,7 @@ func (r *VaultResolution) inbound() error {
 	}
 	r.details = "Replace the private copy with the selected Markdown. The vault file stays unchanged.\n"
 	if r.choice == KeepBoth {
-		if c.local.ID == "" {
+		if !c.HasPrivateCopy() {
 			return errors.New("no private copy to retain")
 		}
 		copyNote := c.local

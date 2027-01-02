@@ -17,6 +17,9 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+const finishImports = "Finish selected imports first"
+const reviewImportsFirst = "b Review imports · Esc clears selections before changing scope"
+
 const claudeName = "claude"
 const manualSource = "manual"
 const codexName = "codex"
@@ -87,11 +90,20 @@ type sourcePrompt struct {
 	hint, status, action string
 }
 
-func (m *Model) topicSource(needsProject bool) sourcePrompt {
+func (m *Model) topicSource() sourcePrompt {
 	if !slices.Contains(m.prefs.Enabled(), claudeName) {
+		if !m.prefs.Portable.ImportsClaudeTopics() {
+			return sourcePrompt{status: "Enable Claude Code in Settings"}
+		}
+		if m.pendingImports() || len(m.selected) > 0 {
+			return sourcePrompt{hint: "Automatic", status: finishImports}
+		}
 		return sourcePrompt{hint: "Automatic", status: "Automatic · Every refresh", action: "Providers"}
 	}
-	if needsProject {
+	if m.project == "" {
+		if len(m.groups) > 0 {
+			return sourcePrompt{hint: "Choose a project", status: reviewImportsFirst}
+		}
 		return sourcePrompt{hint: "Choose a project", status: "Choose a project to see topics", action: projectAction}
 	}
 	return sourcePrompt{
@@ -109,7 +121,7 @@ func (m *Model) sourceRows() []row {
 			rows = append(rows, row{label: "Markdown file…", hint: "One file · Manual import", section: "Memories"})
 			continue
 		case topicKey:
-			hint := m.topicSource(p.NeedsProject).hint
+			hint := m.topicSource().hint
 			rows = append(rows, row{label: "Claude Code topics…", hint: hint})
 			continue
 		}
@@ -177,12 +189,18 @@ func (m *Model) providerStatus() string {
 	p := m.sources[m.pos]
 	switch p.Tool {
 	case manualSource:
+		if m.pendingImports() || len(m.selected) > 0 {
+			return finishImports
+		}
 		return "One file · No automatic rereads"
 	case topicKey:
-		return m.topicSource(p.NeedsProject).status
+		return m.topicSource().status
 	}
 	if len(m.groups) > 0 {
 		return fmt.Sprintf("b Review imports (%d) · Esc clears selections", len(m.groups))
+	}
+	if m.selectionNeedsProject() {
+		return "Press p to choose a project or deselect Cursor"
 	}
 	if len(m.selected) > 0 {
 		return fmt.Sprintf("Enter to scan %d selected", len(m.selected))
@@ -204,24 +222,28 @@ func (m *Model) providerStatus() string {
 
 func (m *Model) providerFooter() string {
 	p := m.sources[m.pos]
-	action := "Scan"
-	switch {
-	case p.Tool == manualSource:
-		action = "Choose file"
-	case p.Tool == topicKey:
-		action = m.topicSource(p.NeedsProject).action
-	case p.NeedsProject && len(m.selected) == 0:
-		action = projectAction
-	case len(m.selected) == 0:
-		if _, ok := m.results[p.Tool]; ok {
-			action = "Open"
+	topics := m.topicSource()
+	free := !m.pendingImports() && len(m.selected) == 0
+	footer := "↑↓ Move"
+	switch p.Tool {
+	case manualSource:
+		if free {
+			footer = "Enter Choose file  f Markdown file"
+		}
+	case topicKey:
+		if topics.action != "" {
+			footer = "Enter " + topics.action
+		}
+		if slices.Contains(m.prefs.Enabled(), claudeName) {
+			footer += "  f Markdown file"
+		}
+	default:
+		footer = m.configurationActions(p)
+		if !m.pendingImports() {
+			footer += "  n Notes"
 		}
 	}
-	footer := "Enter " + action
-	if p.Tool != manualSource && p.Tool != topicKey {
-		footer += "  Space Pick  f Markdown file  n Notes  s Scan"
-	}
-	if m.prefs.Portable.ImportsClaudeTopics() || slices.Contains(m.prefs.Enabled(), claudeName) {
+	if topics.action != "" {
 		footer += "  m Claude Code topics"
 	}
 	if len(m.groups) > 0 {
@@ -229,10 +251,40 @@ func (m *Model) providerFooter() string {
 	} else {
 		footer += "  p Project  r Refresh"
 	}
-	if !m.pendingImports() && len(m.selected) == 0 {
+	if free {
 		footer += "  g Sharing"
 	}
 	return footer + "  Esc Back"
+}
+
+func (m *Model) selectionNeedsProject() bool {
+	return slices.ContainsFunc(m.sources, func(source discovery.Provider) bool {
+		return source.NeedsProject && m.selected[source.Tool]
+	})
+}
+
+func (m *Model) configurationActions(p discovery.Provider) string {
+	if m.selectionNeedsProject() {
+		if p.NeedsProject {
+			return "Space Unpick"
+		}
+		return "Space Pick  f Markdown file"
+	}
+	if p.NeedsProject && len(m.selected) == 0 {
+		if len(m.groups) > 0 {
+			return "Space Pick"
+		}
+		return "Enter Project  Space Pick"
+	}
+	action := "Enter Scan"
+	if _, ok := m.results[p.Tool]; ok && len(m.selected) == 0 {
+		action = "Enter Open"
+	}
+	action += "  Space Pick"
+	if !p.NeedsProject {
+		action += "  f Markdown file"
+	}
+	return action + "  s Scan"
 }
 
 func (m *Model) providerDetails(lines []string, count int) []string {
@@ -277,7 +329,7 @@ func (m *Model) providerKey(key string) tea.Cmd {
 		return nil
 	}
 	if len(m.groups) > 0 && (key == "r" || key == "p") {
-		m.status = "b Review imports · Esc clears selections before changing scope"
+		m.status = reviewImportsFirst
 		return nil
 	}
 	tool := m.sources[m.pos].Tool
@@ -319,7 +371,7 @@ func (m *Model) openSource() tea.Cmd {
 	switch p.Tool {
 	case manualSource:
 		if m.pendingImports() || len(m.selected) > 0 {
-			m.status = "Finish selected imports first"
+			m.status = finishImports
 			return nil
 		}
 		return m.chooseFile(manualSource)
@@ -395,6 +447,10 @@ func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
 	fmt.Fprintf(&detail, "Scope  ·  %s\n\n", m.scopeName())
 	for _, p := range list {
 		if p.NeedsProject {
+			if len(m.groups) > 0 {
+				m.status = "Deselect Cursor or review imports with b before choosing a project"
+				return nil
+			}
 			m.status = "Cursor needs a project. Press p or deselect Cursor."
 			return nil
 		}

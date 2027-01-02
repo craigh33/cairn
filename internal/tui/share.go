@@ -241,8 +241,5 @@ func (m *Model) shareFooter() string {
 	if len(m.prefs.Enabled()) == 0 {
 		return "Enter Preview  g Sync  Esc Back"
 	}
-	if m.width < narrow {
-		return "Enter  g Sync  e Instructions"
-	}
 	return "Enter Preview  g Sync to providers  e Export as instructions  Esc Back"
 }

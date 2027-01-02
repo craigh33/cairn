@@ -224,7 +224,7 @@ func (m *Model) reviewStatusKey(key string) tea.Cmd {
 		r.offset = max(0, r.offset-count+1)
 	case keyPgDown:
 		r.offset = min(last, r.offset+count-1)
-	case "home":
+	case keyHome:
 		r.offset = 0
 	case keyEnd:
 		r.offset = last
@@ -244,7 +244,7 @@ func (m *Model) resumeInput() tea.Cmd {
 	}
 }
 
-func (r *statusReview) view(p palette, width, height int) tea.View {
+func (r *statusReview) view(p palette, width, height int, footer string) tea.View {
 	lines := r.lines(width)
 	count := height - statusChrome
 	start := min(r.offset, max(0, len(lines)-count))
@@ -256,7 +256,7 @@ func (r *statusReview) view(p palette, width, height int) tea.View {
 	for len(rows) < count+3 {
 		rows = append(rows, "")
 	}
-	rows = append(rows, rule, p.quiet.Render("↑↓ Scroll  PgUp/PgDn  Esc Back"))
+	rows = append(rows, rule, p.quiet.Render(footer))
 	screen := tea.NewView("  " + strings.Join(rows, "\n  "))
 	screen.AltScreen = true
 	return screen

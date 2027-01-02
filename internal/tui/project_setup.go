@@ -11,27 +11,12 @@ import (
 
 const (
 	reviewSetup = "Set up project memory?"
-	switchHelp  = `Switch agent
-a      Set up multiple agents
-p      Cycle through projects
-i      Inspect current setup
-
-Enter previews compatible skills for one agent. Use m to include project memory, s for startup refresh and c to suggest rules from prompts. Start with all options unchecked to review skills only.
+	switchHelp  = `Enter previews compatible skills for one agent. Use m to include project memory, s for startup refresh and c to suggest rules from prompts. Start with all options unchecked to review skills only.
 
 Use a to set up project memory for several agents in one review. This leaves other project skills out.`
-	setupHelp = `Space  Cycle through levels
-m      Memory and Cairn skill
-s      Memory + startup refresh
-c      Startup + prompt checks
-p      Cycle through projects
-i      Inspect current setup
+	setupHelp = `Press the same letter again to skip an agent. Skipping an agent leaves its hooks alone. It can still use shared access. Other project skills stay out of this review.
 
-Press the same letter again to skip an agent. Skipping an agent leaves its hooks alone. It can still use shared access. Other project skills stay out of this review.
-
-Memory access applies to the whole checkout. Any local process here can read and edit eligible project notes. Some agents share skill files. Check hook trust in each client.
-
-Enter  Review before saving
-Esc    Go back without saving`
+Memory access applies to the whole checkout. Any local process here can read and edit eligible project notes. Some agents share skill files. Check hook trust in each client.`
 )
 
 type memoryLevel int
@@ -68,16 +53,14 @@ func (l memoryLevel) choose(key string) memoryLevel {
 }
 
 func (m *Model) switchFooter() string {
+	actions := "a Set up multiple agents  Enter Preview  ↑↓ Agent  i Inspect current setup  m Memory  s Startup  c Capture  Space Memory"
 	if m.switcher.levels != nil {
-		if m.width < narrow {
-			return "Space Cycle  Enter Review  ? Esc"
-		}
-		return "↑↓ Agent  Space Cycle  i Status  p Project  Enter Review  ? Esc Back"
+		actions = "Space Cycle through levels  Enter Review  m Memory and Cairn skill  s Memory + startup refresh  c Startup + prompt checks  ↑↓ Agent  i Inspect current setup"
 	}
-	if m.width < narrow {
-		return "a Agents i Status  Enter Preview"
+	if len(m.switcher.projects) > 1 {
+		actions += "  p Project"
 	}
-	return "↑↓ Agent  a Multiple agents  i Status  p Project  Enter Preview  Esc"
+	return actions + "  Esc Back"
 }
 
 func (m *Model) setupDetails(lines []string) []string {

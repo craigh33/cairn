@@ -117,7 +117,7 @@ func (w Workspace) startupPreferences(
 	var result startupText
 	if readErr != nil {
 		result.message = rules.Context(tool)
-		result.defaultsNotice = "Cairn could not load personal defaults. Check Personal defaults in Settings."
+		result.defaultsNotice = "Cairn could not load personal defaults. Open Settings → Import sources & storage → Personal defaults."
 	} else {
 		var overflow bool
 		result.message, overflow = rules.WithDefaults(catalog, binding, tool)

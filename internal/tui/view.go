@@ -15,54 +15,19 @@ import (
 	"github.com/craigh33/cairn/internal/config"
 )
 
-const helpText = `↑ ↓ or j k   Move
-Enter        Open the selected row
-Space        Check or uncheck
-Esc          Back or cancel
-/            Search or filter
-?            Help for this page
-q            Quit
-
-Modules
+const helpText = `Modules
 Local holds your own memories, skills and configuration. Only memories marked as copied are in your dotfiles. An external source can supply several modules.
 
 Across modules
 Search all sources includes personal and project notes. Agents shows access, exclusions and origin. Sync now refreshes approved sources. Import files scans configuration separately.
 
-Optional shortcuts on Overview
-/ Search memories   i Import files
-g Manage sharing    r Sync now
-x Resolve conflicts b Backup and automation
-
 When editing, use Ctrl+S to review. Select Apply on the confirmation screen to save.`
 
-const preferenceHelp = `Project preferences
-o      Open portable copies
-p      Personal defaults
+const preferenceHelp = `Start with the rule or a
+saved suggestion to replace an approved rule.
+Editing clears recipients. Review them before sharing again.`
 
-Found in memories
-Enter  Preview before saving
-g      Next matching source
-d      Hide this wording here
-
-Saved preferences
-Enter  Show wording and source
-r      Choose receiving agents
-b      Export a portable copy
-x      Replace an approved rule
-       Start with the rule or a
-       saved suggestion
-e      Edit and clear recipients
-d      Remove the saved rule`
-
-const defaultHelp = `Personal defaults
-a      Add a private rule
-Enter  Show wording and agents
-r      Use original wording here
-x      Change wording here
-f      Turn off here
-e      Edit and clear approvals
-d      Remove from all projects`
+const defaultHelp = `Edit clears approvals. Remove deletes the default across all projects.`
 
 type row struct {
 	label, hint, section string
@@ -261,7 +226,7 @@ func (m *Model) rowsPerPage() int {
 func (m *Model) body(p palette) string {
 	switch m.page {
 	case automationScreen:
-		return m.automationView()
+		return m.automationView(p)
 	case unavailable:
 		if m.cancel != nil {
 			return ""
@@ -406,9 +371,6 @@ func (m *Model) listLine(r row, selected bool, width int, p palette) string {
 			label += "  " + clean(r.hint)
 		}
 	}
-	if m.width < narrow && m.page == settings {
-		label = strings.Split(r.hint, " · ")[0] + " " + label
-	}
 	if m.width >= narrow && r.hint != "" {
 		hint := m.rowHint(r.hint, label, width)
 		const maxGap = 4
@@ -428,15 +390,15 @@ func (m *Model) contextFooter() string {
 		if m.prompt == memoryDetails && m.back == notes || m.prompt == turnDetails && m.back == threadMessages {
 			return "Enter Actions  ↑↓ Scroll  Esc"
 		}
-		return "↑↓  Scroll    Esc  Back"
+		return "↑↓ Scroll  Enter Back  Esc Back"
 	case notes:
 		return m.memoryFooter()
 	case filterPicker:
 		return "Space Pick  Enter Done  Esc Back"
 	case customise:
-		return "Enter Choose or toggle  e Type IDs  Esc Back"
+		return m.selection.footer(m.pos)
 	case automationScreen:
-		return "↑↓ Move  Enter Choose  Esc Back"
+		return m.automationFooter()
 	case projectConnections:
 		return "↑↓ Move  Enter Open  Esc Later"
 	case projectRecognition, handoffPage, handoffDraft:
@@ -444,32 +406,24 @@ func (m *Model) contextFooter() string {
 	case switchAgent:
 		return m.switchFooter()
 	case personalDefaults:
-		return "a Add  r Use here  x Override  f Off here  e Edit  d Remove  Enter View"
+		return m.defaultsFooter()
 	case recipients, defaultAgents:
-		return "Space Toggle  Enter Review  Esc Back"
+		return m.recipientFooter()
 	case replaceRule:
 		return "Enter Compare  Esc Back"
 	case conflictPage:
 		return m.conflictFooter()
 	case portablePreferences:
+		if len(m.copies.Items()) == 0 {
+			return escBack
+		}
 		return "Enter Restore  d Revoke  Esc Back"
 	case managed:
 		return "r Review scope  d Destinations  e Edit  Enter View  Esc Back"
 	case destinations:
 		return "Space Pick  Enter Review  Esc Back"
 	case adopt:
-		return "Space Pick  s Skills only  r Review  n Details  Enter View  Esc Skip"
-	}
-	if m.page == choose && m.source == firstRun {
-		footer := "Enter Review  Space Pick"
-		if m.pos < len(config.Providers()) {
-			footer += "  c Customise"
-		}
-		return footer + "  p Import privately  Esc Back"
-	}
-
-	if m.page == providers {
-		return m.providerFooter()
+		return "s Skills only  r Review  Space Pick  n Details  Enter View  Esc Skip"
 	}
 	return ""
 }
@@ -498,7 +452,7 @@ func (m *Model) pageFooter() string {
 		teamPage,
 		teamItems,
 		teamReview:
-		return "↑↓ Move  Enter Open  Esc Back"
+		return openActions
 	case agentsPage, agentPage, agentItems:
 		return m.agentFooter()
 	case modulesPage,
@@ -513,11 +467,11 @@ func (m *Model) pageFooter() string {
 		moduleOptions:
 		return m.moduleFooter()
 	}
-	if m.page == providerSync {
-		if m.width < narrow {
-			return "Space Pick  Enter Review  x Clear  c Filter  l Local  Esc"
-		}
-		return "Space Pick  c Customise  l Dotfiles only  x Clear  Enter Review  Esc"
+	if m.page == providers {
+		return m.providerFooter()
+	}
+	if m.page == providerSync || m.page == choose && m.source == firstRun {
+		return m.syncFooter()
 	}
 	if m.page == preferences {
 		return m.preferenceFooter()
@@ -525,18 +479,10 @@ func (m *Model) pageFooter() string {
 	if footer := m.importFooter(); footer != "" {
 		return footer
 	}
-	if m.width < narrow {
-		if short := m.smallFooter(); short != "" {
-			return short
-		}
-	}
 	return m.contextFooter()
 }
 
 func (m *Model) confirmFooter() string {
-	if m.width < narrow {
-		return "←→ Pick  Enter   Esc   ↑↓ Scroll"
-	}
 	footer := "←→ Choose   Enter Select   Esc Back   ↑↓ Scroll"
 	if m.toggleDuplicates != nil {
 		footer += "   d Duplicates"
@@ -545,9 +491,6 @@ func (m *Model) confirmFooter() string {
 }
 
 func (m *Model) footer() string {
-	if m.page == automationScreen && m.automationState.publish {
-		return "Space Pick  Enter Next  Esc Back  x Clear"
-	}
 	if m.page == teamItems && len(m.team.folders) == 0 && m.pos < len(m.team.items) {
 		return "Space Pick  Enter Toggle  Esc"
 	}
@@ -561,44 +504,37 @@ func (m *Model) footer() string {
 		return m.shareFooter()
 	case unavailable:
 		if len(m.issues) > 0 {
-			return "Enter Review  r Retry  Esc Quit"
+			return "Enter View  r Retry  Esc Quit"
 		}
 		return "Enter Retry  Esc Quit"
 	case entry:
-		return "Enter  Continue    Esc  Cancel"
+		return "Enter Continue  Esc Cancel"
 	case edit:
-		return "Ctrl+S  Review    Esc  Cancel"
+		return "Ctrl+S Review  Esc Cancel"
 	case confirm:
 		return m.confirmFooter()
 	case choose:
 		return "Space Pick  Enter Review  Esc Back"
 	case review:
-		if m.plan.PreviewOnly {
-			return "Preview only    Esc  Back    ↑↓  Scroll"
+		if m.plan.PreviewOnly || m.fileCount == 0 {
+			return "↑↓ Scroll  Esc Back"
 		}
-		if m.fileCount == 0 {
-			return "Esc  Back"
-		}
-		return "Enter  Review write    Esc  Back    ↑↓  Scroll"
+		return "Enter Review write  ↑↓ Scroll  a Review write  Esc Back"
 	case scan, library:
 		return "Space Select   r Review   / Filter   Enter View   Esc Back"
 	case settings:
-		return "Enter Edit   p Defaults   o Obsidian   r Reset   Esc Back"
+		if _, locked := m.selectedSetting(); locked {
+			return "Enter Explain  p Defaults  o Obsidian  Esc Back"
+		}
+		return "Enter Edit  p Defaults  o Obsidian  r Reset  Esc Back"
 	case vaultPage:
-		if m.vault.changes != nil {
-			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
-		}
-		if m.vault.reviewed && len(m.vault.plan.Files) == 0 {
-			return "p Scope  r Review  Esc Back"
-		}
-		if len(m.vault.plan.Files) == 0 {
-			return "Enter Open    Esc Back"
-		}
-		return "Space Pick  a All  p Project  g Agents  r Review  Enter View  Esc Back"
+		return m.vaultFooter()
+	case advanced:
+		return "Enter Open  s Import sources & storage  b Backup  Esc Back"
 	case home:
-		return "↑↓ Move  Enter Open  / Search  g Sharing  ? Help  q Quit"
+		return "Enter Open  / Search  g Sharing  i Import  s Settings  Esc Top"
 	default:
-		return "↑↓  Move    Enter  Select    Esc  Back"
+		return "↑↓ Move  Enter Select  Esc Back"
 	}
 }
 
@@ -610,6 +546,8 @@ func (m *Model) title() string {
 		return "Could not refresh library"
 	}
 	switch m.page {
+	case settings:
+		return sourceSettings
 	case threadMessages:
 		return m.discussions.current.Title
 	case memoryHistory:
@@ -673,36 +611,26 @@ func (m *Model) pageStatus() string {
 		return status
 	}
 	switch m.page {
+	case automationScreen:
+		if m.automationState.git == nil && m.automationState.choices == nil && m.automationState.working == "" {
+			return m.lastPush
+		}
 	case agentsPage, agentPage:
 		return "Sent counts current revisions returned by the startup hook"
+	case agentItems:
+		if strings.HasPrefix(m.agents.title, "Memories for ") {
+			return "Available = eligible at next startup"
+		}
+	case review:
+		if m.plan.PreviewOnly {
+			return "Preview only"
+		}
 	case threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat:
 		return m.threadStatus()
 	case comparePage, compareItems:
-		c := m.agents.comparison
-		switch {
-		case c.Offline:
-			return "Offline copy · Skills may be unverified"
-		case c.SkillsUnavailable:
-			return "Some skill installations are unverified"
-		case c.FromStatus != cli.AgentConnected:
-			return agentName(c.From) + " · " + c.FromStatus
-		case c.ToStatus != cli.AgentConnected:
-			return agentName(c.To) + " · " + c.ToStatus
-		default:
-			return "Shared means available to both · Open an item for delivery details"
-		}
+		return m.comparisonStatus()
 	case preferences:
-		if group := m.foundRule(); group != nil {
-			if len(group.sources) > 1 {
-				return fmt.Sprintf(
-					"Unsaved · %s · Source %d/%d",
-					agentName(group.selected().Proposal().Source),
-					group.index+1,
-					len(group.sources),
-				)
-			}
-			return "Found in project memories · Unsaved"
-		}
+		return m.preferenceStatus()
 	case projectRecognition, projectConnections:
 		return m.projectStatus()
 	case handoffPage, handoffDraft:
@@ -723,14 +651,47 @@ func (m *Model) pageStatus() string {
 	case personalDefaults:
 		return "Editing or removing a default affects all projects"
 	case settings:
-		return "Portable → settings.toml    Local → profile.toml"
+		f, _ := m.selectedSetting()
+		return f.Key + " · " + f.Source + " · " + cmp.Or(f.Value, "Default")
 	case welcome, providerSync, choose:
 		return m.choiceStatus()
 	}
 	return ""
 }
 
-const allProjects = "All projects"
+func (m *Model) preferenceStatus() string {
+	group := m.foundRule()
+	if group == nil {
+		return ""
+	}
+	if len(group.sources) == 1 {
+		return "Found in project memories · Unsaved"
+	}
+	return fmt.Sprintf("Unsaved · %s · Source %d/%d",
+		agentName(group.selected().Proposal().Source), group.index+1, len(group.sources))
+}
+
+func (m *Model) comparisonStatus() string {
+	c := m.agents.comparison
+	switch {
+	case c.Offline:
+		return "Offline copy · Skills may be unverified"
+	case c.SkillsUnavailable:
+		return "Some skill installations are unverified"
+	case c.FromStatus != cli.AgentConnected:
+		return agentName(c.From) + " · " + c.FromStatus
+	case c.ToStatus != cli.AgentConnected:
+		return agentName(c.To) + " · " + c.ToStatus
+	default:
+		return "Shared means available to both · Open an item for delivery details"
+	}
+}
+
+const (
+	allProjects = "All projects"
+	localLabel  = "Local"
+	reviewLabel = "Review"
+)
 
 func (m *Model) header(p palette) string {
 	scope := m.scopeName()
@@ -782,13 +743,18 @@ func (m *Model) View() tea.View {
 	screen := tea.NewView("")
 	screen.AltScreen = true
 	if m.tooSmall() {
-		screen.SetContent("Enlarge the terminal or press Ctrl+C.")
+		screen.SetContent("Need 36 × 13\nCtrl+C quits")
 		return screen
+	}
+	footer := m.visibleFooter()
+	if m.help != nil {
+		page := m.helpPage()
+		m = &page
 	}
 	p := m.colours()
 	width := m.contentWidth()
 	if m.statusReview != nil {
-		return m.statusReview.view(p, width, m.height)
+		return m.statusReview.view(p, width, m.height, footer)
 	}
 	rule := p.quiet.Render(strings.Repeat("─", width))
 	var body []string
@@ -803,33 +769,7 @@ func (m *Model) View() tea.View {
 		body = body[start:]
 	default:
 		body = strings.Split(m.body(p), "\n")
-		switch m.page {
-		case notes:
-			progress = m.memoryProgress()
-		case home,
-			advanced,
-			agentsPage,
-			agentPage,
-			comparePage,
-			comparePick,
-			compareItems,
-			healthPage, healthItems, healthReview,
-			teamPage, teamItems, teamReview,
-			moduleOptions,
-			threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat,
-			modulesPage,
-			excludedPage,
-			moduleUpdates,
-			moduleSharing,
-			projectConnections,
-			projectRecognition,
-			handoffPage, handoffDraft,
-			cataloguePage, pinnedSourcesPage,
-			providers, providerSync, choose:
-			if n := len(m.rows()); n > m.rowsPerPage() {
-				progress = m.listPosition(n)
-			}
-		}
+		progress = m.listProgress()
 	}
 	status := m.importStatus(m.pageStatus())
 	lines := m.screenHeading(p, rule, progress)
@@ -841,7 +781,7 @@ func (m *Model) View() tea.View {
 		lines = append(lines, line)
 	}
 	m.decorate(&screen, lines, p)
-	lines = append(lines, m.bottomLines(p, status, rule)...)
+	lines = append(lines, m.bottomLines(p, status, rule, footer)...)
 	for i, line := range lines {
 		lines[i] = "  " + ansi.Truncate(line, width, "…")
 	}
@@ -849,8 +789,49 @@ func (m *Model) View() tea.View {
 	return screen
 }
 
-func (m *Model) bottomLines(p palette, status, rule string) []string {
-	footer := m.footer()
+func (m *Model) listProgress() string {
+	switch m.page {
+	case notes:
+		return m.memoryProgress()
+	case automationScreen:
+		return m.automationProgress()
+	case settings:
+		rows := m.settingsRows()
+		if grouped, _ := sectionSpacing(rows, m.bodyHeight()); !grouped {
+			for _, r := range slices.Backward(rows[:m.pos+1]) {
+				if r.section != "" {
+					return r.section
+				}
+			}
+		}
+	case home,
+		advanced,
+		agentsPage,
+		agentPage,
+		comparePage,
+		comparePick,
+		compareItems,
+		healthPage, healthItems, healthReview,
+		teamPage, teamItems, teamReview,
+		moduleOptions,
+		threadsPage, threadMessages, threadActions, threadImportPage, threadContinue, threadAgent, threadFormat,
+		modulesPage,
+		excludedPage,
+		moduleUpdates,
+		moduleSharing,
+		projectConnections,
+		projectRecognition,
+		handoffPage, handoffDraft,
+		cataloguePage, pinnedSourcesPage,
+		providers, providerSync, choose:
+		if n := len(m.rows()); n > m.rowsPerPage() {
+			return m.listPosition(n)
+		}
+	}
+	return ""
+}
+
+func (m *Model) bottomLines(p palette, status, rule, footer string) []string {
 	choices := m.choiceLine(p)
 	if m.cancel != nil && m.weather.visible {
 		status, footer = m.weatherLines(p)
@@ -973,48 +954,6 @@ func (m *Model) emptyList() string {
 	return "No items · f Choose a .md file"
 }
 
-func (m *Model) smallFooter() string {
-	switch m.page {
-	case welcome:
-		return "Enter Choose  Esc Quit"
-	case customise:
-		return "Enter Pick  e Type  Esc Back"
-	case recipients, defaultAgents:
-		return "Space Pick  Enter Review  Esc"
-	case personalDefaults:
-		return "a Add  r Use  x Change  f Off  ?"
-	case notes:
-		return m.memoryFooter()
-	case home:
-		return "Enter Open  g Sharing  / Search  ?"
-	case adopt:
-		return "s Skills only  r Review  Esc"
-	case scan:
-		if m.sourceNote.path != "" {
-			return "Space  /  s  r Review  Esc Back"
-		}
-		return "Space Pick  r Review  / Filter"
-	case library:
-		return "Space Pick  r Review  / Filter"
-	case choose:
-		if m.source == firstRun {
-			return m.contextFooter()
-		}
-		return "Space Pick  Enter Review  Esc"
-	case settings:
-		return "p Defaults  o Obsidian  Enter"
-	case vaultPage:
-		if m.vault.changes != nil {
-			return "l Local  v Vault  b Both  m Move  u Unselect  Esc Defer"
-		}
-		if m.vault.reviewed {
-			return "Space Pick  p Scope  g Agents  r Review"
-		}
-		return "Enter Open  Esc Back"
-	}
-	return ""
-}
-
 func (m *Model) rowLabel(r row) string {
 	if m.width < narrow {
 		if m.page == share || m.page == guidance {
@@ -1035,40 +974,90 @@ func (m *Model) rowHint(value, label string, width int) string {
 	return ansi.Truncate(hint, width*2/3, "…")
 }
 
+const sourceSettings = "Import sources & storage"
+
 func (m *Model) settingsRows() []row {
 	var rows []row
 	for i, f := range m.prefs.Fields() {
-		value := cmp.Or(f.Value, "Default")
-		if f.Key == config.ProjectKey && m.repair.BoundRepository != "" {
-			rows = append(
-				rows,
-				row{label: "Default project   " + value, hint: "This checkout uses " + m.project, index: i},
-			)
-			continue
+		r := row{index: i}
+		switch f.Key {
+		case config.ThemeKey:
+			r.label, r.section = "Theme", "Appearance · settings.toml"
+		case config.ProvidersKey:
+			r.label, r.section = "Providers", "Sources · settings.toml"
+		case config.RootKey:
+			r.label, r.section = "Library location", "Storage · profile.toml"
+		case config.DriverKey:
+			r.label = "Database type"
+		case config.PathKey:
+			r.label = "Database file"
+		case config.ServiceKey:
+			r.label = "PostgreSQL service"
+		case config.ProjectKey:
+			r.label, r.section = "Default project", "Projects · profile.toml"
+			if m.repair.BoundRepository != "" {
+				r.hint = "This checkout uses " + m.project
+			}
 		}
-		rows = append(rows, row{label: f.Key + "   " + value, hint: f.Scope + " · " + f.Source, index: i})
+		r.label += "   " + cmp.Or(f.Value, "Default")
+		rows = append(rows, r)
 	}
 	return rows
 }
 
 func (m *Model) preferenceFooter() string {
 	if group := m.foundRule(); group != nil {
-		if m.width < narrow {
-			if len(group.sources) > 1 {
-				return "Enter View g Source d Hide o p ?"
-			}
-			return "Enter View d Hide o Open p Def ?"
-		}
 		if len(group.sources) > 1 {
-			return "Enter Preview  g Source  d Hide  o Portable  p Defaults"
+			return "Enter Preview  g Source  d Hide  o Open portable copies  p Personal defaults  Esc Back"
 		}
-		return "Enter Preview  d Hide  o Portable  p Defaults  Esc Back"
+		return "Enter Preview  d Hide  o Open portable copies  p Personal defaults  Esc Back"
 	}
 	if len(m.rules.Items) == 0 {
-		return "o Portable  p Defaults  Esc Back"
+		return "o Open portable copies  p Personal defaults  Esc Back"
 	}
-	if m.width < narrow {
-		return "r Agents  x Replace  b Export  ?"
+	actions := "r Agents  x Replace  b Export  o Open portable copies  p Personal defaults  e Edit  d Del  Enter View  Esc Back"
+	claude, codex := recipient(m.rules.Setup, claudeName).Startup, recipient(m.rules.Setup, codexName).Startup
+	if claude {
+		actions += "  1 Claude Code"
 	}
-	return "r Agents  b Export  o Portable  p Defaults  x Replace  e Edit  d Del  ?"
+	if codex {
+		actions += "  2 Codex"
+	}
+	if claude && codex {
+		actions += "  3 Claude Code and Codex"
+	}
+	if recipient(m.rules.Setup, antigravityName).Startup {
+		actions += "  4 Antigravity"
+	}
+	return actions
+}
+
+func (m *Model) defaultsFooter() string {
+	if len(m.defaults.Items) == 0 {
+		return "a Add  Esc Back"
+	}
+	return "a Add  r Use here  x Override  f Off here  e Edit  d Remove  Enter View  Esc Back"
+}
+
+func (m *Model) recipientFooter() string {
+	actions := ""
+	list, setup := m.recipientList()
+	if recipient(setup, list[m.pos]).Startup {
+		actions = "Space Toggle  "
+	}
+	if len(m.choices) > 0 {
+		actions += "Enter Review  Ctrl+S Review  "
+	}
+	return actions + escBack
+}
+
+func (m *Model) syncFooter() string {
+	customiseHint := ""
+	if m.pos < len(config.Providers()) {
+		customiseHint = "  c Customise"
+	}
+	if m.page == providerSync {
+		return "Space Pick  Enter Review" + customiseHint + "  l Dotfiles only  x Clear  a All  Esc Back"
+	}
+	return "Enter Review  Space Pick" + customiseHint + "  p Import privately  Esc Back"
 }

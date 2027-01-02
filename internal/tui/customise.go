@@ -96,6 +96,25 @@ func (s *syncOptions) groups() []filterGroup {
 	}
 }
 
+func (s *syncOptions) editable(pos int) bool {
+	groups := s.groups()
+	return pos < len(groups) && groups[pos].values != nil
+}
+
+func (s *syncOptions) footer(pos int) string {
+	if s.editable(pos) {
+		return "Enter Choose  e Type IDs  Esc Back"
+	}
+	switch s.rows()[pos].label {
+	case allMemories, clearSkills:
+		return "Enter Clear filters  Esc Back"
+	case pauseDelivery, resumeDelivery:
+		return "Enter Toggle  Esc Back"
+	default:
+		return "Enter Review  Esc Back"
+	}
+}
+
 func (s *syncOptions) rows() []row {
 	var rows []row
 	for _, group := range s.groups() {
@@ -175,8 +194,13 @@ func (m *Model) filterKey(key string) tea.Cmd {
 			return m.compareAgents(m.agents.comparison.From, m.agents.comparison.To)
 		}
 	case "e":
-		return m.editSelection()
+		if m.selection.editable(m.pos) {
+			return m.editSelection()
+		}
 	case keyEnter:
+		if !m.selection.editable(m.pos) {
+			return m.toggleSelection()
+		}
 		return m.pickFilter()
 	}
 	return nil
@@ -185,9 +209,6 @@ func (m *Model) filterKey(key string) tea.Cmd {
 func (m *Model) pickFilter() tea.Cmd {
 	s, prefs, open := m.selection, m.prefs, m.open
 	s.group = m.pos
-	if groups := s.groups(); s.group >= len(groups) || groups[s.group].values == nil {
-		return m.editSelection()
-	}
 	switch s.page {
 	case choose:
 		prefs = cli.InitialPreferences(m.prefs, m.choices, m.importTopics, m.topicsSet)
@@ -289,27 +310,27 @@ func (m *Model) acceptFilter() tea.Cmd {
 }
 
 func (m *Model) editSelection() tea.Cmd {
+	s, index := m.selection, m.pos
+	group := s.groups()[index]
+	title := group.label + " · " + group.kind + " · commas separate, blank clears"
+	return m.input(title, strings.Join(*group.values, ", "), func(text string) tea.Cmd {
+		var values []string
+		if text != "" {
+			for value := range strings.SplitSeq(text, ",") {
+				values = append(values, strings.TrimSpace(value))
+			}
+		}
+		if err := s.setValues(index, values); err != nil {
+			m.status = failedPrefix + err.Error()
+			return nil
+		}
+		m.page = customise
+		return m.reviewFilters(s)
+	})
+}
+
+func (m *Model) toggleSelection() tea.Cmd {
 	s := m.selection
-	groups := s.groups()
-	if m.pos < len(groups) && groups[m.pos].values != nil {
-		index := m.pos
-		group := groups[index].values
-		title := groups[m.pos].label + " · " + groups[m.pos].kind + " · commas separate, blank clears"
-		return m.input(title, strings.Join(*group, ", "), func(text string) tea.Cmd {
-			var values []string
-			if text != "" {
-				for value := range strings.SplitSeq(text, ",") {
-					values = append(values, strings.TrimSpace(value))
-				}
-			}
-			if err := s.setValues(index, values); err != nil {
-				m.status = failedPrefix + err.Error()
-				return nil
-			}
-			m.page = customise
-			return m.reviewFilters(s)
-		})
-	}
 	action := s.rows()[m.pos].label
 	switch action {
 	case allMemories:

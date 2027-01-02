@@ -8,9 +8,15 @@ Choose where Cairn keeps your settings, share an instruction or review a provide
 
 `~/.cairn/settings.toml` contains the schema version, theme, ordered provider list and optional `claude_topics` setting. Older settings import topics when Claude is in the provider list. An explicit import choice is independent of project access.
 
-In **Settings**, press **Enter** to edit or **r** to reset. To choose another library, press **c** on Overview, enter its directory, select providers with **Space**, then **Ctrl+S** and **y**.
+On Overview, open **Settings** or press **s**. Both open **Settings & tools**. Choose **Import sources & storage** or press **s** again. **Appearance** and **Sources** use the portable `settings.toml`. **Storage** and **Projects** use the local `profile.toml`.
 
-Resetting **Providers** pauses project access. On a machine with previous checkout approvals, connecting agents for startup sync or importing privately keeps that access paused. To resume it, explicitly select the project providers in **Settings**.
+Move to a field to see its exact key and the source of the current value. For example, **Database file** shows `sqlite_path`. Press **Enter** to edit or **r** to reset. Review the value and destination before applying, or press **Esc** to cancel.
+
+If the footer shows **Enter Explain**, an environment variable controls that field. Press **Enter** for the variable name. Unset it and reopen Cairn to edit or reset the saved value.
+
+To choose another library, press **c** on Overview, enter its directory, select providers with **Space**, then **Ctrl+S** and **y**.
+
+Resetting **Providers** pauses project access. On a machine with previous checkout approvals, connecting agents for startup sync or importing privately keeps that access paused. To resume it, explicitly select the project providers in **Settings → Import sources & storage → Providers**.
 
 | Task | Command |
 | --- | --- |

@@ -15,6 +15,33 @@ import (
 	"github.com/craigh33/cairn/pkg/service"
 )
 
+func TestAutomationPaging(t *testing.T) {
+	s, _ := fresh(t)
+	s.complete(s.model.Init())
+	s.press('b')
+	s.model.Update(tea.WindowSizeMsg{Width: 54, Height: 16})
+	s.show("Publish · 1 of 14")
+	s.show("› e   Export → New config")
+	s.show("No Git push recorded here")
+	s.press(tea.KeyPgDown)
+	s.show("Back up · 7 of 14")
+	s.show("› d   Two-way Git sync")
+	s.press(tea.KeyDown)
+	s.show("Restore · 8 of 14")
+	s.show("› b   Restore Git backup")
+	s.press(tea.KeyEnd)
+	s.show("Schedule · 14 of 14")
+	s.show("› x   Disable background sync")
+	s.press(tea.KeyPgUp)
+	s.show("Restore · 8 of 14")
+	s.press(tea.KeyHome)
+	s.show("Publish · 1 of 14")
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 32})
+	for _, section := range []string{"PUBLISH", "BACK UP", "RESTORE", "SCHEDULE"} {
+		s.show(section)
+	}
+}
+
 func TestAutomationSchedule(t *testing.T) {
 	s, home := fresh(t)
 	s.complete(s.model.Init())
@@ -57,11 +84,11 @@ func TestAutomationExport(t *testing.T) {
 	s.complete(s.press('e'))
 	s.show("[ ] Portable settings")
 	s.press('a')
-	s.show("[x] Portable settings")
+	s.show("[✓] Portable settings")
 	s.press('x')
 	s.show("[ ] Portable settings")
 	s.press(' ')
-	s.show("[x] Portable settings")
+	s.show("[✓] Portable settings")
 	for _, confirm := range []bool{false, true} {
 		s.press(tea.KeyEnter)
 		for _, r := range "copy" {
@@ -114,7 +141,7 @@ func TestPublishModule(t *testing.T) {
 	s.press(tea.KeyDown)
 	s.show("Publish module · ID check-migrations")
 	s.press(' ')
-	s.show("› [x]")
+	s.show("› [✓]")
 	s.model.Update(tea.WindowSizeMsg{Width: 128, Height: 45})
 	dir := filepath.Join(home, "team")
 	for _, action := range []string{"cancel", "change", "save"} {
@@ -235,6 +262,7 @@ func TestBackupAddress(t *testing.T) {
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
 	s.press(tea.KeyDown)
+	s.press(tea.KeyDown)
 	s.press(tea.KeyEnter)
 	for _, value := range []string{"team/dotfiles", "-team", "-review"} {
 		for _, r := range value {
@@ -303,6 +331,12 @@ func TestReviewBackup(t *testing.T) {
 	s.complete(s.press('u'))
 	s.complete(s.press('y'))
 	s.show("Backup pushed")
+	s.model.Update(tea.WindowSizeMsg{Width: 200, Height: 32})
+	s.press('l')
+	s.show("Last Git backup")
+	s.show("UTC · cairn · " + remote + "/.cairn")
+	s.press(tea.KeyEsc)
+	s.show("Last push")
 	s.complete(s.press('u'))
 	s.show("No changes.")
 	s.press(tea.KeyEsc)
@@ -361,6 +395,10 @@ func TestRestoreBackup(t *testing.T) {
 	s.press('b')
 	s.show("Working branch · working")
 	s.show("Base branch · trunk")
+	s.press('?')
+	s.show("w Working branch · working")
+	s.show("b Base branch · trunk")
+	s.press(tea.KeyEsc)
 	s.press(tea.KeyEnter)
 	s.show("New or empty directory for working")
 	s.model.Update(tea.PasteMsg{Content: "copy"})
@@ -375,6 +413,7 @@ func TestRestoreBackup(t *testing.T) {
 		s.model.Update(tea.PasteMsg{Content: "copy"})
 		s.complete(s.press(tea.KeyEnter))
 		s.show("Restore Git backup?")
+		s.show("New or empty directory only · Current library unchanged")
 		s.show("backup.git")
 		s.show("Branch trunk (base) at")
 		s.show("copy")
@@ -382,6 +421,13 @@ func TestRestoreBackup(t *testing.T) {
 		s.show("› Cancel")
 		switch action {
 		case "cancel":
+			s.press('?')
+			if s.press('y') != nil {
+				t.Fatal("help approved a restore")
+			}
+			s.press(tea.KeyEsc)
+			s.show("Restore Git backup?")
+			s.show("› Cancel")
 			s.press(tea.KeyEsc)
 		case "move":
 			cmd := exec.CommandContext(t.Context(), git, "-C", remote, "update-ref", "refs/heads/trunk", "later")
@@ -428,16 +474,16 @@ func TestExportSelection(t *testing.T) {
 	s.press('b')
 	s.complete(s.press('e'))
 	s.press('l')
-	s.show("[x] personal · note")
+	s.show("[✓] personal · note")
 	s.show("[ ] personal · Private copy")
 	s.show("[ ] Portable settings")
 	s.press(' ')
 	s.show("[ ] personal · note")
-	s.show("[x] personal · Private copy")
+	s.show("[✓] personal · Private copy")
 	s.press('a')
-	s.show("[x] personal · note")
+	s.show("[✓] personal · note")
 	s.show("[ ] personal · Private copy")
-	s.show("[x] Portable settings")
+	s.show("[✓] Portable settings")
 	s.press(tea.KeyEsc)
 	s.complete(s.press('m'))
 	s.show("[ ] personal · Private memory")
@@ -446,7 +492,7 @@ func TestExportSelection(t *testing.T) {
 	s.press(tea.KeyDown)
 	s.press(' ')
 	s.show("[ ] personal · Portable memory")
-	s.show("[x] personal · Private memory")
+	s.show("[✓] personal · Private memory")
 	s.press('x')
 	s.show("[ ] personal · Private memory")
 }

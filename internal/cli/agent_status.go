@@ -255,7 +255,7 @@ func (p ProjectSetup) Summary() string {
 			b.WriteString("Memory access paused. Enabling a supported agent restores access.\n")
 			b.WriteString("Revoke the saved grant with cairn agent disconnect.\n")
 		}
-		b.WriteString("Choose a supported agent in Settings → Providers.\n")
+		b.WriteString("Choose a supported agent in Settings → Import sources & storage → Providers.\n")
 		return b.String()
 	}
 	if p.Access {

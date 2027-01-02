@@ -116,11 +116,28 @@ func (m *Model) startLibrary(prefs config.Settings) tea.Cmd {
 	})
 }
 
-func (m *Model) setting() tea.Cmd {
+func (m *Model) selectedSetting() (config.Field, bool) {
 	f := m.prefs.Fields()[m.pos]
-	if strings.HasPrefix(f.Source, "CAIRN_") {
+	return f, strings.HasPrefix(f.Source, "CAIRN_")
+}
+
+func (m *Model) settingsKey(key string) tea.Cmd {
+	switch key {
+	case "o":
+		return m.openVault()
+	case "p":
+		return m.openDefaults()
+	case keyEnter, "r":
+	default:
+		return nil
+	}
+	f, locked := m.selectedSetting()
+	if locked {
 		m.status = "Unset " + f.Source + " to change this setting"
 		return nil
+	}
+	if key == "r" {
+		return m.changeSetting(f.Key, "")
 	}
 	if f.Key == config.ProjectKey {
 		return m.scope()

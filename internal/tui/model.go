@@ -48,6 +48,7 @@ const (
 	keyEsc            = "esc"
 	keyDown           = "down"
 	keyUp             = "up"
+	keyHome           = "home"
 	keyEnd            = "end"
 	keyPgUp           = "pgup"
 	keyPgDown         = "pgdown"
@@ -114,6 +115,9 @@ type Model struct {
 	memoryList
 	discoveryState
 	appearance
+
+	lastPush string
+	help     *shortcutHelp
 
 	selection    syncOptions
 	filters      map[string]service.DeliveryFilter
@@ -394,6 +398,9 @@ func showOverview(ctx context.Context, message string, report cli.SyncReport, me
 func (m *Model) goTo(page string) {
 	m.rememberPage(page)
 	m.page = page
+	if page == automationScreen {
+		m.lastPush = cli.LastRepoPush(m.prefs)
+	}
 	// Keep first-run filters with their recipients when reopening Review sharing.
 	if page == home || page == welcome {
 		m.filters = nil
@@ -511,6 +518,13 @@ func (m *Model) pressKey(v tea.KeyPressMsg) tea.Cmd {
 	if m.tooSmall() {
 		return nil
 	}
+	if m.help != nil {
+		return m.helpKey(v)
+	}
+	if key == "f1" || key == "?" && (m.statusReview != nil || m.page != entry && m.page != edit) {
+		m.help = &shortcutHelp{lines: m.helpLines()}
+		return nil
+	}
 	if m.statusReview != nil || key == "f2" {
 		return m.reviewStatusKey(key)
 	}
@@ -533,7 +547,7 @@ func (m *Model) pressKey(v tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) updateInput(msg tea.Msg) tea.Cmd {
-	if m.cancel != nil || m.statusReview != nil {
+	if m.cancel != nil || m.help != nil || m.statusReview != nil {
 		return nil
 	}
 	var cmd tea.Cmd
@@ -637,7 +651,7 @@ func (m *Model) keys(key string) tea.Cmd {
 		m.move(max(1, m.rowsPerPage()-1))
 	case keyPgUp:
 		m.move(-max(1, m.rowsPerPage()-1))
-	case "home", keyEnd:
+	case keyHome, keyEnd:
 		m.jump(key == keyEnd)
 	case keyRight:
 		if m.page == welcome || m.page == choose && m.source == firstRun {
@@ -646,8 +660,6 @@ func (m *Model) keys(key string) tea.Cmd {
 		return m.enter()
 	case keyEnter:
 		return m.enter()
-	case "?":
-		m.showShortcuts()
 	default:
 		return m.shortcut(key)
 	}
@@ -676,7 +688,7 @@ func (m *Model) move(delta int) {
 	}
 	m.pos = max(0, min(m.pos+delta, len(m.rows())-1))
 	switch m.page {
-	case switchAgent, importGroups, providers, preferences, recipients, defaultAgents:
+	case switchAgent, importGroups, providers, preferences, recipients, defaultAgents, settings:
 		m.status = ""
 	}
 }
@@ -849,7 +861,11 @@ func (m *Model) homeKey(key string) tea.Cmd {
 	case "p":
 		return m.scope()
 	case "s":
-		m.goTo(settings)
+		if m.page == home {
+			m.goTo(advanced)
+		} else {
+			m.goTo(settings)
+		}
 	}
 	return nil
 }
@@ -899,7 +915,7 @@ func (m *Model) enter() tea.Cmd {
 	case vaultPage:
 		return m.vaultEnter()
 	case settings:
-		return m.setting()
+		return m.settingsKey(keyEnter)
 	case providers:
 		return m.openSource()
 	case targets:
@@ -1089,87 +1105,55 @@ func (m *Model) escape() tea.Cmd {
 	return nil
 }
 
-func (m *Model) settingsKey(key string) tea.Cmd {
-	switch key {
-	case "o":
-		return m.openVault()
-	case "p":
-		return m.openDefaults()
-	case "r":
-		return m.changeSetting(m.prefs.Fields()[m.pos].Key, "")
-	}
-	return nil
-}
-
-func (m *Model) showShortcuts() {
+func (m *Model) helpText() string {
 	switch m.page {
 	case threadImportPage:
-		m.show(shortcuts, "Choose a source and review only the messages you want to save.\n\n"+
-			"Turns accepts numbers or ranges like 1,3-5. Leave it empty for all.\n"+
-			"Redact accepts a turn or character range like 2 or 3:7-13. Separate several with commas.\n"+
-			"Esc leaves the draft without saving.")
+		return "Choose a source and review only the messages you want to save.\n\n" +
+			"Turns accepts numbers or ranges like 1,3-5. Leave it empty for all.\n" +
+			"Redact accepts a turn or character range like 2 or 3:7-13. Separate several with commas.\n" +
+			"Esc leaves the draft without saving."
 	case threadContinue, threadAgent, threadFormat:
-		m.show(
-			shortcuts,
-			"Choose the agent and format, then enter your question. Review the exact selection before copying to the clipboard. Paste into a fresh session yourself.\n\n"+
-				"Paste only the visible reply. Review the answer and any question before saving. Esc discards the draft when you leave this screen.\n\n"+
-				"If your terminal blocks clipboard access, use Terminal commands.",
-		)
+		return "Choose the agent and format, then enter your question. Review the exact selection before copying to the clipboard. Paste into a fresh session yourself.\n\n" +
+			"Paste only the visible reply. Review the answer and any question before saving. Esc discards the draft when you leave this screen.\n\n" +
+			"If your terminal blocks clipboard access, use Terminal commands."
 	case threadsPage, threadMessages, threadActions:
-		m.show(shortcuts, "Discussions stay private to this project.\n\n"+
-			"/ searches titles and messages in the list or filters the current discussion.\n"+
-			"Enter reads a message. Press Enter again for actions.\n"+
-			"Space selects messages. Enter opens actions for the selection.\n"+
-			"Continue with an agent prepares a copy and lets you save the reply.\n"+
-			"Esc returns to the previous screen.")
+		return "Discussions stay private to this project.\n\n" +
+			"/ searches titles and messages in the list or filters the current discussion.\n" +
+			"Enter reads a message. Press Enter again for actions.\n" +
+			"Space selects messages. Enter opens actions for the selection.\n" +
+			"Continue with an agent prepares a copy and lets you save the reply.\n" +
+			"Esc returns to the previous screen."
 	case handoffPage, handoffDraft:
-		m.show(shortcuts, "Only Next step is required.\n\n"+
-			"Enter edits a field or finishes it. Review and save shows the branch, commit and draft.\n"+
-			"Esc leaves the saved handoff intact. Use Refresh branch after switching branches.")
+		return "Only Next step is required.\n\n" +
+			"Enter edits a field or finishes it. Review and save shows the branch, commit and draft.\n" +
+			"Esc leaves the saved handoff intact. Use Refresh branch after switching branches."
 	case comparePage, comparePick, compareItems:
-		m.show(shortcuts, "Compare shows memories available to the first agent and its verified skills. "+
-			"Reverse direction to check the other agent. Shared means available to both. "+
-			"Open an item to see which revision each startup hook received. "+
-			"Cairn cannot tell whether the model used it. Refresh rechecks local evidence without changing access.")
+		return "Compare shows memories available to the first agent and its verified skills. " +
+			"Reverse direction to check the other agent. Shared means available to both. " +
+			"Open an item to see which revision each startup hook received. " +
+			"Cairn cannot tell whether the model used it. Refresh rechecks local evidence without changing access."
 	case projectConnections:
-		m.show(shortcuts, "Enter opens a review. Esc leaves access unchanged. "+
-			"Disconnect affects all agents in this checkout. Check hook trust inside the agent.")
+		return "Enter opens a review. Esc leaves access unchanged. " +
+			"Disconnect affects all agents in this checkout. Check hook trust inside the agent."
 	case switchAgent:
 		if m.switcher.levels != nil {
-			m.show(shortcuts, setupHelp)
-		} else {
-			m.show(shortcuts, switchHelp)
+			return setupHelp
 		}
+		return switchHelp
 	case preferences:
-		m.show(shortcuts, preferenceHelp)
+		if m.foundRule() == nil && len(m.rules.Items) > 0 {
+			return preferenceHelp
+		}
 	case personalDefaults:
-		m.show(shortcuts, defaultHelp)
+		if len(m.defaults.Items) > 0 {
+			return defaultHelp
+		}
 	case notes:
-		m.show(shortcuts, m.memoryFooter()+"\n\n"+
-			"/ filters the list. Press c to clear the filter.\n"+
-			"g groups or expands sources with identical text and scope.\n"+
-			"t switches between one and two lines per result for this session.\n"+
-			"PgUp and PgDn move a page. Home and End jump to the first or last row.\n"+
-			"Enter reads a memory. Press Enter again for actions.")
-	case home,
-		advanced,
-		library,
-		scan,
-		settings,
-		providers,
-		agentsPage,
-		agentPage,
-		agentItems,
-		modulesPage,
-		moduleUpdates,
-		moduleSharing,
-		moduleSkills,
-		moduleRules,
-		moduleOptions,
-		providerSync,
-		cataloguePage, pinnedSourcesPage,
-		moduleRecipients,
-		pendingPage, excludedPage:
-		m.show(shortcuts, m.footer()+"\n\n"+helpText)
+		return "g groups or expands sources with identical text and scope.\n" +
+			"t switches between one and two lines per result for this session.\n" +
+			"Open a memory and press Enter again for actions."
+	case home:
+		return helpText
 	}
+	return ""
 }

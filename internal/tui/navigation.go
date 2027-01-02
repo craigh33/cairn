@@ -118,8 +118,8 @@ func (m *Model) toolsRows() []row {
 		{label: preferences, hint: "Review project rules", open: m.openPreferences},
 		{label: handoffPage, hint: "Wrap up or resume work", open: m.openHandoff},
 		{
-			label: "Import sources & storage",
-			hint:  "Preferences on this machine",
+			label: sourceSettings,
+			hint:  "Theme, import sources, storage and default project",
 			open:  func() tea.Cmd { m.goTo(settings); return nil },
 		},
 		{label: "Library location", hint: "Change local directory", open: m.setupRoot},
@@ -162,7 +162,7 @@ func (m *Model) overviewRows() []row {
 		hint := memoryCount(item.ActiveMemories()) + " · " + countLabel(item.SkillCount, "skill")
 		switch {
 		case item.Writable:
-			label = "Local"
+			label = localLabel
 			hint = m.localHint(item, offline, hint)
 		case offline:
 			hint = alias + " · " + item.Status + " · Offline"
@@ -206,7 +206,7 @@ func (m *Model) overviewRows() []row {
 		rows = append(rows, attention...)
 	}
 	rows = append(rows, row{
-		section: "Review",
+		section: reviewLabel,
 		label:   healthPage,
 		hint:    "Duplicates, conflicts and stale memories",
 		open:    m.openHealth,

@@ -26,15 +26,11 @@ type noteSource struct {
 }
 
 func (m *Model) findTopics() tea.Cmd {
+	if topics := m.topicSource(); topics.action == "" {
+		m.status = topics.status
+		return nil
+	}
 	if !slices.Contains(m.prefs.Enabled(), claudeName) {
-		if !m.prefs.Portable.ImportsClaudeTopics() {
-			m.status = "Enable Claude Code in Settings"
-			return nil
-		}
-		if m.pendingImports() || len(m.selected) > 0 {
-			m.status = "Finish selected imports first"
-			return nil
-		}
 		m.providerPicker(settings)
 		m.status = "Auto on · Pick for manual review"
 		return nil
@@ -74,6 +70,10 @@ func (m *Model) reviewedFile() tea.Cmd {
 		return m.chooseFile(claudeName)
 	}
 	if p.NeedsProject {
+		if len(m.groups) > 0 {
+			m.status = reviewImportsFirst
+			return nil
+		}
 		m.status = "Press p to choose a project first"
 		return nil
 	}

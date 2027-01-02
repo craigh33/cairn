@@ -94,7 +94,13 @@ func TestConflictInspectionAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.complete(s.press('x'))
-	s.show("Enter Inspect")
+	s.show("Enter Inspect  f Full")
+	s.press('?')
+	s.show("f Full")
+	if strings.Contains(s.model.View().Content, "e Merge") {
+		t.Fatal("offered a merge for an unavailable source")
+	}
+	s.press(tea.KeyEsc)
 	s.press('i')
 	s.show("Enter Inspect")
 	s.press(tea.KeyEnter)
@@ -111,6 +117,12 @@ func TestConflictInspectionAndRestore(t *testing.T) {
 	s.complete(s.press('x'))
 	s.show("Claude Code · hill-")
 	s.show("i Restore")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("f Full  Esc Defer  ?")
+	s.press('?')
+	s.show("f Full")
+	s.press(tea.KeyEsc)
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	s.press('m')
 	s.show("Keep private deletion")
 	s.press(tea.KeyEsc)

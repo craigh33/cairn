@@ -16,6 +16,7 @@ func TestOptionalVault(t *testing.T) {
 	fixture(t, home, "Work Notes/Plan.md", "Hill plan")
 	s.complete(s.model.Init())
 	s.press('s')
+	s.press('s')
 	s.show("o Obsidian")
 	s.press('o')
 	s.show("Obsidian folder")
@@ -49,6 +50,7 @@ func TestOptionalVault(t *testing.T) {
 	s.show("Pending · 1 skipped")
 	s.press(tea.KeyEsc)
 	s.press('s')
+	s.press('s')
 	s.press('o')
 	s.press('j')
 	s.press('j')
@@ -69,6 +71,7 @@ func TestReviewVaultSkipped(t *testing.T) {
 	fixture(t, home, "Hill/Plan.md", "Notes to keep")
 	fixture(t, home, "Hill/Empty.md", "")
 	s.complete(s.model.Init())
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.model.Update(tea.PasteMsg{Content: "Hill"})
@@ -97,6 +100,7 @@ func TestReviewVaultRecheck(t *testing.T) {
 	s.complete(s.model.Init())
 	s.show("Failed · Git sync unavailable")
 	for _, count := range []int{2, 1, 0} {
+		s.press('s')
 		s.press('s')
 		s.press('o')
 		if count == 2 {
@@ -151,9 +155,23 @@ func TestReviewFromOverview(t *testing.T) {
 	s.show("source unavailable")
 	s.show("Obsidian")
 	s.press('j')
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.show("Enter Review Obsidian  Esc  ?")
+	s.press('?')
+	s.show("Enter Review Obsidian changes")
+	s.press(tea.KeyEsc)
 	s.press(tea.KeyEnter)
 	s.show("both changed")
+	s.show("Enter Compare  Esc Defer  ?")
+	s.press('?')
+	s.show("Enter Compare")
 	s.press(tea.KeyEsc)
+	s.press(tea.KeyEnter)
+	s.show("Plan.md")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	s.show("Enter Review Obsidian  Esc  ?")
+	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	s.show("source unavailable")
 }
 
@@ -188,6 +206,7 @@ func vaultConflict(t *testing.T) (session, string) {
 	fixture(t, home, "Hill/Plan.md", "original")
 	s.complete(s.model.Init())
 	s.press('s')
+	s.press('s')
 	s.press('o')
 	s.model.Update(tea.PasteMsg{Content: "Hill"})
 	s.complete(s.press(tea.KeyEnter))
@@ -205,8 +224,73 @@ func vaultConflict(t *testing.T) (session, string) {
 	return s, home
 }
 
+func TestVaultReviewShortcuts(t *testing.T) {
+	s, home := vaultConflict(t)
+	s.complete(s.press('x'))
+	s.press('?')
+	s.show("l Local")
+	s.show("v Vault")
+	s.show("b Both")
+	if strings.Contains(s.model.View().Content, "m Move") {
+		t.Fatal("offered to relink a readable note")
+	}
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+	if err := os.Rename(filepath.Join(home, "Hill/Plan.md"), filepath.Join(home, "Hill/New.md")); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('x'))
+	s.press('?')
+	s.show("m Move")
+	s.show("u Unselect")
+	for _, action := range []string{"l Local", "v Vault", "b Both"} {
+		if strings.Contains(s.model.View().Content, action) {
+			t.Fatal("offered to resolve a moved note", action)
+		}
+	}
+	s.press(tea.KeyEsc)
+	s.press('m')
+	s.model.Update(tea.PasteMsg{Content: "New.md"})
+	s.complete(s.press(tea.KeyEnter))
+	s.show("Relink Plan.md to New.md")
+}
+
+func TestVaultReviewExcludedFile(t *testing.T) {
+	s, home := vaultConflict(t)
+	fixture(t, home, "Hill/Plan.md", "")
+	s.complete(s.press('x'))
+	s.press('?')
+	s.show("u Unselect")
+	if strings.Contains(s.model.View().Content, "m Move") {
+		t.Fatal("offered to relink an excluded file that still exists")
+	}
+	s.press(tea.KeyEsc)
+	s.press('m')
+	s.show("Enter Compare")
+}
+
+func TestVaultReviewNoPrivateCopy(t *testing.T) {
+	s, _ := vaultConflict(t)
+	s.press('/')
+	s.complete(s.press(tea.KeyEnter))
+	s.press('d')
+	s.complete(s.press('y'))
+	s.press(tea.KeyEsc)
+	s.complete(s.press('x'))
+	s.show("private copy absent")
+	s.press('?')
+	s.show("v Vault")
+	s.show("u Unselect")
+	for _, action := range []string{"l Local", "m Move", "b Both"} {
+		if strings.Contains(s.model.View().Content, action) {
+			t.Fatal("offered an action that requires a private copy", action)
+		}
+	}
+}
+
 func TestVaultReviewFromSettings(t *testing.T) {
 	s, _ := vaultConflict(t)
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.press('j')
@@ -271,6 +355,7 @@ func TestOverviewContinuesWithinVault(t *testing.T) {
 		fixture(t, home, "Hill/"+file, "original "+file)
 	}
 	s.complete(s.model.Init())
+	s.press('s')
 	s.press('s')
 	s.press('o')
 	s.model.Update(tea.PasteMsg{Content: "Hill"})
