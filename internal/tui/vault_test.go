@@ -72,6 +72,51 @@ func TestReviewVaultSkipped(t *testing.T) {
 	s.show("Replace folder or scope")
 }
 
+func TestReviewVaultRecheck(t *testing.T) {
+	s, home := fresh(t)
+	fixture(t, home, ".local/state/cairn/git-sync.json", "broken")
+	fixture(t, home, "Hill/Plan.md", "Keep this note")
+	fixture(t, home, "Hill/A.md", "")
+	fixture(t, home, "Hill/B.md", "")
+	s.complete(s.model.Init())
+	s.show("Failed · Git sync unavailable")
+	for _, count := range []int{2, 1, 0} {
+		s.press('s')
+		s.press('o')
+		if count == 2 {
+			s.model.Update(tea.PasteMsg{Content: "Hill"})
+		} else {
+			s.press(tea.KeyDown)
+			s.show("› Replace folder or scope")
+			s.press(tea.KeyEnter)
+		}
+		s.complete(s.press(tea.KeyEnter))
+		s.press('a')
+		s.press('r')
+		s.complete(s.press('y'))
+		if count > 0 {
+			s.show("› 2 issues · Enter to review")
+		} else {
+			s.show("› 1 issue · Enter to review")
+		}
+		s.press(tea.KeyEnter)
+		s.show("Failed · Git sync unavailable")
+		switch count {
+		case 2:
+			s.show("Obsidian · 2 skipped")
+			fixture(t, home, "Hill/A.md", "Repaired A")
+		case 1:
+			s.show("Obsidian · 1 skipped")
+			fixture(t, home, "Hill/B.md", "Repaired B")
+		case 0:
+			if strings.Contains(s.model.View().Content, "Obsidian") {
+				t.Fatal("repaired vault left a stale issue")
+			}
+		}
+		s.press(tea.KeyEsc)
+	}
+}
+
 func TestReviewFromOverview(t *testing.T) {
 	s, home := vaultConflict(t)
 	const topic = ".claude/projects/hill/memory/topic.md"

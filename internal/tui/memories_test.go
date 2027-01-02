@@ -367,9 +367,20 @@ func TestWriteNoteSyncFailure(t *testing.T) {
 	s.show("On Overview, press r")
 	s.press(tea.KeyEsc)
 	s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	for range 2 {
+		s.complete(s.press('r'))
+		s.show("Failed · invalid portable manifest")
+		s.show("› 4 issues · Enter to review")
+		s.press(tea.KeyEnter)
+		s.show("Saved locally · Sync failed")
+		s.show("Your change is already saved.")
+		s.show("Failed · invalid portable manifest")
+		s.show("Pending · 1 skipped")
+		s.press(tea.KeyEsc)
+	}
 	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
 	s.complete(s.press('r'))
-	if strings.Contains(s.model.View().Content, "issue · Enter to review") {
+	if strings.Contains(s.model.View().Content, "Enter to review") {
 		t.Fatal("successful sync left recovery pending")
 	}
 	s.press('/')

@@ -209,6 +209,48 @@ func TestSynced(t *testing.T) {
 	s.show("Git · 2 need review")
 }
 
+func TestOpenLibraryInvalidSettings(t *testing.T) {
+	const settingsFile = ".cairn/settings.toml"
+	const repaired = "version=1\nproviders=[]\n"
+	t.Run("refresh", func(t *testing.T) {
+		s, home := fresh(t)
+		fixture(t, home, ".local/state/cairn/git-sync.json", "broken")
+		s.complete(s.model.Init())
+		s.show("Failed · Git sync unavailable")
+		if err := os.Remove(filepath.Join(home, ".local/state/cairn/git-sync.json")); err != nil {
+			t.Fatal(err)
+		}
+		fixture(t, home, settingsFile, "broken")
+		s.press(tea.KeyDown)
+		s.complete(s.press('r'))
+		s.show("Failed · invalid or unsupported settings in settings.toml")
+		s.press('/')
+		s.press(tea.KeyEsc)
+		s.show("› 1 issue · Enter to review")
+		s.press(tea.KeyEnter)
+		s.show("Failed · invalid or unsupported settings in settings.toml")
+		s.show("Check settings.toml")
+		s.show("press r on Overview")
+		if strings.Contains(s.model.View().Content, "Git sync unavailable") {
+			t.Fatal("old refresh issues survived the settings failure")
+		}
+		s.press(tea.KeyEsc)
+		fixture(t, home, settingsFile, repaired)
+		s.complete(s.press('r'))
+		s.show("› Local")
+	})
+	t.Run("launch", func(t *testing.T) {
+		s, home := fresh(t)
+		fixture(t, home, settingsFile, "broken")
+		s.complete(s.model.Init())
+		s.show("Could not load settings")
+		s.show("press Enter to retry")
+		fixture(t, home, settingsFile, repaired)
+		s.complete(s.press(tea.KeyEnter))
+		s.show("› Local")
+	})
+}
+
 func TestSyncResultPartialFailure(t *testing.T) {
 	s, home := fresh(t)
 	memoryCommand(t, home, "sync", "--to", "local", "--apply")

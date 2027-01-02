@@ -28,7 +28,8 @@ func (m *Model) updateColours(msg tea.Msg) tea.Cmd {
 	case tea.ColorProfileMsg:
 		m.profile = v.Profile
 		m.styleInputs()
-		if !m.plain() {
+		// Cache the background even in plain mode for later theme changes.
+		if m.terminalColours() && m.profile != colorprofile.ANSI {
 			return tea.RequestBackgroundColor
 		}
 	case tea.BackgroundColorMsg:
@@ -44,8 +45,12 @@ func (m *Model) updateColours(msg tea.Msg) tea.Cmd {
 }
 
 func (m *Model) plain() bool {
-	return m.prefs.Portable.Theme == config.Plain || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" ||
-		m.profile == colorprofile.ASCII || m.profile == colorprofile.NoTTY
+	return m.prefs.Portable.Theme == config.Plain || !m.terminalColours()
+}
+
+func (m *Model) terminalColours() bool {
+	return os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" &&
+		m.profile != colorprofile.ASCII && m.profile != colorprofile.NoTTY
 }
 
 func (m *Model) colours() palette {

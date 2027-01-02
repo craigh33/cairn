@@ -109,7 +109,7 @@ func (m *Model) vaultEnter() tea.Cmd {
 				if err := p.Disconnect(); err != nil {
 					return result{err: err}
 				}
-				return refreshed(ctx, "Disconnected · private copies retained", cli.SyncReport{})
+				return vaultOverview(ctx, "Disconnected · private copies retained", cli.SyncReport{}, nil)
 			})
 		})
 	}
@@ -208,14 +208,25 @@ func (m *Model) reviewVault() tea.Cmd {
 				return result{err: err}
 			}
 			if len(names) == 0 {
-				return refreshed(ctx, "Connected for publishing only", report)
+				return vaultOverview(ctx, "Connected for publishing only", report, nil)
 			}
 			issues := vaultImportIssues(report, p.Skipped)
-			next := refreshed(ctx, refreshStatus(report, issues), report)
-			next.issues = issues
-			return next
+			return vaultOverview(ctx, refreshStatus(report, issues), report, issues)
 		})
 	})
+}
+
+func vaultOverview(ctx context.Context, message string, report cli.SyncReport, issues []syncIssue) result {
+	next := refreshed(ctx, message, report)
+	if next.err != nil {
+		return next
+	}
+	return result{apply: func(ui *Model) {
+		next.apply(ui)
+		// A vault check supersedes only the previous vault findings, even when clean.
+		ui.issues = slices.DeleteFunc(ui.issues, func(issue syncIssue) bool { return issue.vault })
+		ui.issues = append(ui.issues, issues...)
+	}}
 }
 
 func vaultImportIssues(report cli.SyncReport, skipped map[string]int) []syncIssue {
@@ -229,7 +240,11 @@ func vaultImportIssues(report cli.SyncReport, skipped map[string]int) []syncIssu
 			remedy:  "Check the Markdown files, then choose Replace folder or scope in Obsidian to review them again.",
 		})
 	}
-	return append(issues, refreshIssues(report)...)
+	issues = append(issues, refreshIssues(report)...)
+	for i := range issues {
+		issues[i].vault = true
+	}
+	return issues
 }
 
 func reviewVaultSelection(ctx context.Context, open cli.OpenStore) (vaultState, error) {

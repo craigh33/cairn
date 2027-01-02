@@ -132,3 +132,23 @@ func TestColoursConfirmation(t *testing.T) {
 	s.press(tea.KeyRight)
 	s.show("› Apply")
 }
+
+func TestColoursLeavingPlain(t *testing.T) {
+	s, home := fresh(t)
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
+	const settings = ".cairn/settings.toml"
+	fixture(t, home, settings, "version=1\nproviders=[]\ntheme='plain'\n")
+	s.complete(s.model.Init())
+	_, query := s.model.Update(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
+	if query == nil {
+		t.Fatal("no background request while using plain theme")
+	}
+	s.model.Update(tea.BackgroundColorMsg{Color: color.White})
+	if strings.Contains(s.model.View().Content, "\x1b") {
+		t.Fatal("plain theme enabled colour")
+	}
+	fixture(t, home, settings, "version=1\nproviders=[]\ntheme='auto'\n")
+	s.complete(s.press('r'))
+	checkContrast(t, s.model.View().Content, color.RGBA{255, 255, 255, 255})
+}

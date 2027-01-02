@@ -34,6 +34,8 @@ Press **F2** to read a full status message, including while editing. **Esc** clo
 
 **Saved locally · Sync failed** means your change is already in the private database. Read the error with **F2**, correct the problem, then return to Overview and press **r**. This retries sync under your existing sharing settings. Saving another copy could create a second note.
 
+**Withheld from .cairn** counts private notes that did not publish. Some notes are ineligible by design. If you expected an update, [check the copy in Memory details](delivery.md#copy-one-note) and review conflicts with **x**. If a previously synced copy is missing, restore the file and its manifest entry together from a trusted backup before pressing **r**.
+
 ## Review a memory conflict
 
 Press **r** on Overview, then **x**. In **Needs review**, highlight the source and project. Press **Enter** for changed lines or **f** for full versions. **Base** is the last accepted source, **Mine** is your private note and **Incoming** is the current source. Older databases may have only the fingerprint of the base.

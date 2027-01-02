@@ -3,6 +3,8 @@ package tui_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -78,11 +80,35 @@ func TestReviewStatusKeepsDraft(t *testing.T) {
 	s.show("Status details")
 	s.show("to review the draft again")
 	s.model.Update(tea.PasteMsg{Content: "unwanted"})
-	s.press(tea.KeyEsc)
+	if s.press(tea.KeyEsc) == nil {
+		t.Fatal("closing the review did not restart the editor cursor")
+	}
 	s.show("Unfinished changes")
 	s.press('\x13')
 	s.show("Save memory for sync?")
 	if strings.Contains(s.model.View().Content, "unwanted") {
 		t.Fatal("review forwarded paste into the draft")
 	}
+}
+
+func TestRefreshIssuesWithheld(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "memory", "add", "Garden map")
+	memoryCommand(t, home, "sync", "--to", "local", "--apply")
+	s.complete(s.model.Init())
+	list, err := importStore(t).ListAll(t.Context())
+	if err != nil || len(list) != 1 {
+		t.Fatal("expected one note", err)
+	}
+	path := filepath.Join(home, ".cairn", list[0].Path)
+	if err := os.Rename(path, filepath.Join(home, "kept.md")); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	s.complete(s.press('r'))
+	s.show("2 issues · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · 1 withheld from .cairn")
+	s.show("Check Memory details")
+	s.show("Restore missing files")
 }

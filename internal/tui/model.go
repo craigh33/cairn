@@ -208,16 +208,25 @@ func New(ctx context.Context, version string, open cli.OpenStore) *Model {
 // Init prepares defaults and refreshes private memories on every launch.
 func (m *Model) Init() tea.Cmd {
 	m.pending = cli.PendingPreferences{}
-	open := m.open
+	open, opening := m.open, m.page == unavailable
 	return m.run("Refreshing memories", true, func(ctx context.Context) result {
-		return openLibrary(ctx, open)
+		return openLibrary(ctx, open, opening)
 	})
 }
 
-func openLibrary(ctx context.Context, open cli.OpenStore) result {
+func openLibrary(ctx context.Context, open cli.OpenStore, opening bool) result {
 	prefs, err := config.ReadSettings("")
 	if err != nil {
-		return result{err: err}
+		// The opening screen already has a dedicated settings remedy and Enter to retry.
+		if opening {
+			return result{err: err}
+		}
+		return result{err: err, issues: []syncIssue{
+			{
+				summary: failedPrefix + clean(err.Error()),
+				remedy:  "Check settings.toml and your local profile.toml for incomplete edits. Then press r on Overview to retry.",
+			},
+		}}
 	}
 	if prefs.Portable.Providers == nil && !cli.ProviderSyncEnabled(prefs) {
 		return firstChoice(ctx, prefs)
@@ -264,7 +273,9 @@ func syncView(ctx context.Context, report cli.SyncReport, menu cli.Overview, off
 	return result{modules: menu.Modules, moduleError: menu.ModuleError, apply: func(ui *Model) {
 		ui.pending = menu.Pending
 		next.apply(ui)
-		if !report.Coalesced {
+		if offline {
+			ui.failedRefresh(issues)
+		} else if !report.Coalesced {
 			ui.issues = issues
 		}
 	}}
@@ -428,6 +439,13 @@ func (m *Model) goTo(page string) {
 	m.selected = make(map[string]bool)
 }
 
+func (m *Model) failedRefresh(issues []syncIssue) {
+	// A failed retry cannot confirm publication of a previously committed change.
+	m.issues = slices.DeleteFunc(m.issues, func(issue syncIssue) bool { return !issue.afterSave })
+	m.issues = append(m.issues, issues...)
+	m.pos = 0
+}
+
 func (m *Model) finish(done finished) tea.Cmd {
 	if done.id != m.generation {
 		if done.discard != nil {
@@ -441,18 +459,12 @@ func (m *Model) finish(done finished) tea.Cmd {
 	if done.err != nil {
 		m.status = failedPrefix + done.err.Error()
 		if done.issues != nil || m.page == unavailable {
-			m.issues, m.pos = done.issues, 0
+			m.failedRefresh(done.issues)
 		}
 		return nil
 	}
 	if done.apply != nil {
 		done.apply(m)
-	}
-	// A local import never checks the other sources on Overview.
-	for _, issue := range done.issues {
-		if !slices.Contains(m.issues, issue) {
-			m.issues = append(m.issues, issue)
-		}
 	}
 	if done.moduleError != nil {
 		m.modules.items = nil
@@ -500,8 +512,7 @@ func (m *Model) pressKey(v tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if m.statusReview != nil || key == "f2" {
-		m.reviewStatusKey(key)
-		return nil
+		return m.reviewStatusKey(key)
 	}
 	if m.page == unavailable && key == "r" {
 		return m.Init()

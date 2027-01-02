@@ -15,8 +15,8 @@ import (
 const failedPrefix = "Failed · "
 
 type syncIssue struct {
-	summary, remedy string
-	afterSave       bool
+	summary, remedy  string
+	afterSave, vault bool
 }
 
 func refreshIssues(report cli.SyncReport) []syncIssue {
@@ -60,16 +60,28 @@ func refreshIssues(report cli.SyncReport) []syncIssue {
 	skipped := report.Skipped - report.SkillSkipped
 	if report.VaultUnavailable {
 		skipped--
-		add("Failed · Obsidian unavailable",
-			"Check the vault location and read permissions. Press r on Overview to retry.")
+		issues = append(issues, syncIssue{
+			summary: "Failed · Obsidian unavailable",
+			remedy:  "Check the vault location and read permissions. Press r on Overview to retry.",
+			vault:   true,
+		})
 	}
 	if n := len(report.Conflicts) - report.VaultConflicts; n > 0 {
 		add("Pending · "+countLabel(n, "conflict")+" · x Review",
 			"Press x on Overview to compare the private and incoming versions.")
 	}
 	if n := report.VaultMissing + report.VaultPending; n > 0 {
-		add("Pending · Obsidian · "+countLabel(n, "change")+" · x Review",
-			"Press x on Overview to check changed, moved or missing vault notes.")
+		issues = append(issues, syncIssue{
+			summary: "Pending · Obsidian · " + countLabel(n, "change") + " · x Review",
+			remedy:  "Press x on Overview to check changed, moved or missing vault notes.",
+			vault:   true,
+		})
+	}
+	if n := report.Withheld; n > 0 {
+		add(fmt.Sprintf("Pending · %d withheld from .cairn", n),
+			"Check Memory details for missing or changed copies. Review conflicts with x on Overview. "+
+				"Restore missing files and their manifest entries from backup before retrying with r. "+
+				"Some notes stay private by design.")
 	}
 	if skipped > 0 {
 		add(fmt.Sprintf("Pending · %d skipped", skipped),
@@ -164,13 +176,13 @@ func (r *statusReview) lines(width int) []string {
 	return strings.Split(ansi.Hardwrap(ansi.Wrap(r.text, width, ""), width, true), "\n")
 }
 
-func (m *Model) reviewStatusKey(key string) {
+func (m *Model) reviewStatusKey(key string) tea.Cmd {
 	r := m.statusReview
 	if r == nil {
 		if status := m.importStatus(m.pageStatus()); status != "" {
 			m.statusReview = &statusReview{title: "Status details", text: clean(status)}
 		}
-		return
+		return nil
 	}
 	count := m.height - statusChrome
 	last := max(0, len(r.lines(m.contentWidth()))-count)
@@ -178,6 +190,7 @@ func (m *Model) reviewStatusKey(key string) {
 	switch key {
 	case keyEsc, "f2", keyEnter:
 		m.statusReview = nil
+		return m.resumeInput()
 	case keyUp, "k":
 		r.offset = max(0, r.offset-1)
 	case keyDown, "j":
@@ -190,6 +203,19 @@ func (m *Model) reviewStatusKey(key string) {
 		r.offset = 0
 	case keyEnd:
 		r.offset = last
+	}
+	return nil
+}
+
+// Restart the cursor after a reader has intercepted input and blink messages.
+func (m *Model) resumeInput() tea.Cmd {
+	switch m.page {
+	case entry:
+		return m.field.Focus()
+	case edit:
+		return m.area.Focus()
+	default:
+		return nil
 	}
 }
 
