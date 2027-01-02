@@ -239,8 +239,8 @@ func syncResult(ctx context.Context, report cli.SyncReport, menu cli.Overview, e
 	if err != nil {
 		// A later step can fail after the refresh has already processed sources.
 		failure := syncIssue{
-			failedPrefix + clean(err.Error()),
-			"Check your library settings and .cairn/cairn.json for incomplete edits, then press r on Overview to retry.",
+			summary: failedPrefix + clean(err.Error()),
+			remedy:  "Check your library settings and .cairn/cairn.json for incomplete edits, then press r on Overview or the opening screen to retry.",
 		}
 		return result{err: err, issues: append([]syncIssue{failure}, refreshIssues(report)...)}
 	}
@@ -255,8 +255,8 @@ func syncView(ctx context.Context, report cli.SyncReport, menu cli.Overview, off
 		issues = append(
 			issues,
 			syncIssue{
-				message,
-				"Check Storage in Settings, then press r on Overview. Press g to manage access while offline.",
+				summary: message,
+				remedy:  "Check Storage in Settings, then press r on Overview. Press g to manage access while offline.",
 			},
 		)
 	}
@@ -440,11 +440,8 @@ func (m *Model) finish(done finished) tea.Cmd {
 	m.status = ""
 	if done.err != nil {
 		m.status = failedPrefix + done.err.Error()
-		if done.issues != nil {
-			m.issues = done.issues
-			if m.page == home {
-				m.pos = 0
-			}
+		if done.issues != nil || m.page == unavailable {
+			m.issues, m.pos = done.issues, 0
 		}
 		return nil
 	}
@@ -505,6 +502,9 @@ func (m *Model) pressKey(v tea.KeyPressMsg) tea.Cmd {
 	if m.statusReview != nil || key == "f2" {
 		m.reviewStatusKey(key)
 		return nil
+	}
+	if m.page == unavailable && key == "r" {
+		return m.Init()
 	}
 	if m.page != entry && m.page != edit {
 		return m.keys(key)
@@ -877,6 +877,9 @@ func (m *Model) enter() tea.Cmd {
 	case switchAgent:
 		return m.previewSwitch()
 	case unavailable:
+		if len(m.issues) > 0 {
+			return m.issueRow().open()
+		}
 		return m.Init()
 	case share, guidance:
 		return m.shareDestination()

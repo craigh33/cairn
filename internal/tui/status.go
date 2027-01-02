@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -14,12 +16,13 @@ const failedPrefix = "Failed · "
 
 type syncIssue struct {
 	summary, remedy string
+	afterSave       bool
 }
 
 func refreshIssues(report cli.SyncReport) []syncIssue {
 	var issues []syncIssue
 	add := func(summary, remedy string) {
-		issues = append(issues, syncIssue{summary, remedy})
+		issues = append(issues, syncIssue{summary: summary, remedy: remedy})
 	}
 	if report.GitUnavailable {
 		add("Failed · Git sync unavailable",
@@ -76,6 +79,8 @@ func refreshIssues(report cli.SyncReport) []syncIssue {
 }
 
 func (m *Model) savedSyncIssue(err error, deleted bool) {
+	// Publication checks all eligible notes. Supersede only the previous save issue.
+	m.issues = slices.DeleteFunc(m.issues, func(issue syncIssue) bool { return issue.afterSave })
 	if err == nil {
 		return
 	}
@@ -83,12 +88,23 @@ func (m *Model) savedSyncIssue(err error, deleted bool) {
 	if deleted {
 		summary = "Deleted locally · Sync failed"
 	}
-	issue := syncIssue{
-		summary,
-		"On Overview, press r. This retries sync only. Your change is already saved. " + clean(err.Error()),
+	remedy := "On Overview, press r. This retries sync only. Your change is already saved."
+	if !errors.Is(err, cli.ErrImportSync) {
+		remedy += " " + clean(err.Error())
 	}
+	issue := syncIssue{summary: summary, afterSave: true, remedy: remedy}
 	m.status = issue.summary + "\n" + issue.remedy
 	m.issues = append([]syncIssue{issue}, m.issues...)
+}
+
+func (m *Model) issueRow() row {
+	return row{
+		label: countLabel(len(m.issues), "issue") + " · Enter to review",
+		open: func() tea.Cmd {
+			m.statusReview = &statusReview{title: "Sync issues", text: m.issueDetails()}
+			return nil
+		},
+	}
 }
 
 func (m *Model) issueDetails() string {

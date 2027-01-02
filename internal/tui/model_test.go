@@ -328,3 +328,22 @@ func TestDefaultStart(t *testing.T) {
 	s.complete(s.press(tea.KeyEnter))
 	s.show("No notes")
 }
+
+func TestSyncResultAtLaunch(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "sync", "--to", "local", "--apply")
+	fixture(t, home, ".cairn/cairn.json", "broken")
+	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
+	s.complete(s.model.Init())
+	s.show("› 3 issues · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show(".cairn/cairn.json")
+	s.press(tea.KeyPgDown)
+	s.show("Failed · 2 module errors")
+	s.show("Pending · 1 skipped")
+	s.press(tea.KeyEsc)
+	fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+	s.complete(s.press('r'))
+	s.show("Overview")
+	s.show("› Local")
+}

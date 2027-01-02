@@ -266,6 +266,9 @@ func (m *Model) body(p palette) string {
 		if m.cancel != nil {
 			return ""
 		}
+		if len(m.issues) > 0 {
+			return p.focus.Render("› " + m.issueRow().label)
+		}
 		return ansi.Wrap("Check your local profile and settings.toml, then press Enter to retry.", m.contentWidth(), "")
 	case entry:
 		if m.back == guidance || m.back == managed {
@@ -557,10 +560,10 @@ func (m *Model) footer() string {
 	case share:
 		return m.shareFooter()
 	case unavailable:
-		if m.cancel != nil {
-			return ""
+		if len(m.issues) > 0 {
+			return "Enter Review  r Retry  Esc Quit"
 		}
-		return "Enter  Retry    Esc  Quit"
+		return "Enter Retry  Esc Quit"
 	case entry:
 		return "Enter  Continue    Esc  Cancel"
 	case edit:
@@ -602,6 +605,9 @@ func (m *Model) footer() string {
 func (m *Model) title() string {
 	if m.page == unavailable && m.cancel != nil {
 		return "Opening Cairn"
+	}
+	if m.page == unavailable && len(m.issues) > 0 {
+		return "Could not refresh library"
 	}
 	switch m.page {
 	case threadMessages:

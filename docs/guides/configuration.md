@@ -29,7 +29,7 @@ The active project, library path and [database settings](../architecture/storage
 
 The default `auto` theme adapts to the terminal background. The `ocean` and `heather` accents also adapt. If detection gets it wrong or the terminal does not report a background, set `light` for a light background or `dark` for a dark one. The choice travels with your portable settings. Run `cairn settings reset theme` to restore automatic detection before using the library with an older version.
 
-On a 16-colour terminal or while waiting for a background reply, Cairn uses the terminal’s own colours and reverses the selected row. Use `plain` or start with `NO_COLOR=1 cairn` for text artwork and a **›** selection marker. The environment variable affects only that launch.
+On a 16-colour terminal, Cairn uses the terminal’s own colours and reverses the selected row. The adaptive themes (auto, ocean and heather) also use this fallback while waiting for a background reply. Use `plain` or start with `NO_COLOR=1 cairn` for text artwork and a **›** selection marker. The environment variable affects only that launch.
 
 ## Share a memory
 

@@ -252,8 +252,8 @@ func (m *Model) groupPreviewKey(key string) tea.Cmd {
 		}
 		return result{apply: func(ui *Model) {
 			ui.finishGroup(plan)
-			if err != nil {
-				ui.status = err.Error()
+			if plan.SyncNotice != "" {
+				ui.savedSyncIssue(err, false)
 			}
 		}}
 	})

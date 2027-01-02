@@ -225,8 +225,8 @@ func vaultImportIssues(report cli.SyncReport, skipped map[string]int) []syncIssu
 		n := skipped[reason]
 		report.Skipped -= n
 		issues = append(issues, syncIssue{
-			fmt.Sprintf("Pending · Obsidian · %d skipped · %s", n, reason),
-			"Check the Markdown files, then choose Replace folder or scope in Obsidian to review them again.",
+			summary: fmt.Sprintf("Pending · Obsidian · %d skipped · %s", n, reason),
+			remedy:  "Check the Markdown files, then choose Replace folder or scope in Obsidian to review them again.",
 		})
 	}
 	return append(issues, refreshIssues(report)...)

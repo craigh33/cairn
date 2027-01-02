@@ -51,22 +51,26 @@ func checkContrast(t *testing.T, view string, background color.RGBA) {
 	t.Helper()
 	// Check the actual colour pairs in the rendered rows, including reverse focus.
 	rgb := regexp.MustCompile(`([34]8);2;([0-9]+;[0-9]+;[0-9]+)`)
-	var focus, text bool
+	var focus bool
 	for line := range strings.SplitSeq(view, "\n") {
 		var foregrounds []color.RGBA
 		bg := background
+		var focused bool
 		for _, match := range rgb.FindAllStringSubmatch(line, -1) {
 			var c color.RGBA
 			if _, err := fmt.Sscanf(match[2], "%d;%d;%d", &c.R, &c.G, &c.B); err != nil {
 				t.Fatal(err)
 			}
 			if match[1] == "48" {
-				focus = true
+				focused = true
 				bg = c
 			} else {
-				text = true
 				foregrounds = append(foregrounds, c)
 			}
+		}
+		focus = focus || focused
+		if focused && len(foregrounds) == 0 {
+			t.Errorf("missing explicit foreground for focus row %q", line)
 		}
 		for _, fg := range foregrounds {
 			a, b := luminance(fg), luminance(bg)
@@ -75,7 +79,7 @@ func checkContrast(t *testing.T, view string, background color.RGBA) {
 			}
 		}
 	}
-	if !focus || !text {
+	if !focus {
 		t.Fatal("expected text and focus colours")
 	}
 }

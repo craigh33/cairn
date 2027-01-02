@@ -896,3 +896,32 @@ func TestWriteNoteOutsideExistingMatch(t *testing.T) {
 	s.show("› Plums")
 	s.show("1 of 2")
 }
+
+func TestWriteNoteSyncRetry(t *testing.T) {
+	s, home := fresh(t)
+	memoryCommand(t, home, "sync", "--to", "local", "--apply")
+	fixture(t, home, ".local/state/cairn/git-sync.json", "broken")
+	s.complete(s.model.Init())
+	s.show("1 issue · Enter to review")
+	for _, note := range []string{"Apple", "Pear", "Cherry"} {
+		fixture(t, home, ".cairn/cairn.json", `{"version":1,"entries":[]}`)
+		s.press('/')
+		s.complete(s.press(tea.KeyEnter))
+		s.press('a')
+		s.model.Update(tea.PasteMsg{Content: note})
+		s.press('\x13')
+		if note != "Cherry" {
+			fixture(t, home, ".cairn/cairn.json", "broken")
+		}
+		s.complete(s.press('y'))
+		if note != "Cherry" {
+			s.show("2 issues · Enter to review")
+			continue
+		}
+		s.show("Memory saved")
+		s.press(tea.KeyEsc)
+		s.show("1 issue · Enter to review")
+		s.press(tea.KeyEnter)
+		s.show("Failed · Git sync unavailable")
+	}
+}
