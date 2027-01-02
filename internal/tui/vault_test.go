@@ -38,6 +38,16 @@ func TestOptionalVault(t *testing.T) {
 	fixture(t, home, "Work Notes/Plan.md", "Revised hill plan")
 	s.complete(s.model.Init())
 	s.show("1 updated")
+	if err := os.Rename(filepath.Join(home, "Work Notes/Plan.md"), filepath.Join(home, "moved.md")); err != nil {
+		t.Fatal(err)
+	}
+	fixture(t, home, ".claude/projects/demo/memory/skip.md", "password=excluded")
+	s.complete(s.press('r'))
+	s.show("› 2 issues · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · Obsidian · 1 change")
+	s.show("Pending · 1 skipped")
+	s.press(tea.KeyEsc)
 	s.press('s')
 	s.press('o')
 	s.press('j')
@@ -46,6 +56,12 @@ func TestOptionalVault(t *testing.T) {
 	s.show("Disconnect Obsidian?")
 	s.complete(s.press('y'))
 	s.show("Disconnected")
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · 1 skipped")
+	if strings.Contains(s.model.View().Content, "Obsidian") {
+		t.Fatal("disconnected vault left a stale issue")
+	}
 }
 
 func TestReviewVaultSkipped(t *testing.T) {

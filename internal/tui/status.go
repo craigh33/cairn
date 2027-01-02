@@ -56,8 +56,10 @@ func refreshIssues(report cli.SyncReport) []syncIssue {
 		add("Pending · "+countLabel(n, "module validation warning"),
 			"Run cairn source check DIRECTORY on the source folder.")
 	}
-	// Skipped is the aggregate of input, skill and unreachable vault counts.
-	skipped := report.Skipped - report.SkillSkipped
+	// VaultPending counts both conflicts and skipped selections. Only the
+	// latter and missing paths are part of Skipped. Report them with the vault.
+	vaultSkipped := report.VaultMissing + report.VaultPending - report.VaultConflicts
+	skipped := report.Skipped - report.SkillSkipped - vaultSkipped
 	if report.VaultUnavailable {
 		skipped--
 		issues = append(issues, syncIssue{
