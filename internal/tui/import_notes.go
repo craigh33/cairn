@@ -70,6 +70,10 @@ func (m *Model) reviewedFile() tea.Cmd {
 		return m.chooseFile(claudeName)
 	}
 	if p.NeedsProject {
+		if len(m.groups) > 0 {
+			m.status = reviewImportsFirst
+			return nil
+		}
 		m.status = "Press p to choose a project first"
 		return nil
 	}

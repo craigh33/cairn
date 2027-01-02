@@ -255,6 +255,20 @@ func TestVaultReviewShortcuts(t *testing.T) {
 	s.show("Relink Plan.md to New.md")
 }
 
+func TestVaultReviewExcludedFile(t *testing.T) {
+	s, home := vaultConflict(t)
+	fixture(t, home, "Hill/Plan.md", "")
+	s.complete(s.press('x'))
+	s.press('?')
+	s.show("u Unselect")
+	if strings.Contains(s.model.View().Content, "m Move") {
+		t.Fatal("offered to relink an excluded file that still exists")
+	}
+	s.press(tea.KeyEsc)
+	s.press('m')
+	s.show("Enter Compare")
+}
+
 func TestVaultReviewNoPrivateCopy(t *testing.T) {
 	s, _ := vaultConflict(t)
 	s.press('/')

@@ -299,7 +299,7 @@ func (m *Model) vaultChoices() []vaultChoice {
 		return []vaultChoice{{"l", localLabel, cli.KeepLocal}, vault, {"b", "Both", cli.KeepBoth}, unselect}
 	case c.HasVaultCopy():
 		return []vaultChoice{vault, unselect}
-	case c.HasPrivateCopy():
+	case c.CanRelink():
 		return []vaultChoice{{"m", "Move", ""}, unselect}
 	default:
 		return []vaultChoice{unselect}

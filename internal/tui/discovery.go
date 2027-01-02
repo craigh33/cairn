@@ -199,6 +199,9 @@ func (m *Model) providerStatus() string {
 	if len(m.groups) > 0 {
 		return fmt.Sprintf("b Review imports (%d) · Esc clears selections", len(m.groups))
 	}
+	if m.selectionNeedsProject() {
+		return "Press p to choose a project or deselect Cursor"
+	}
 	if len(m.selected) > 0 {
 		return fmt.Sprintf("Enter to scan %d selected", len(m.selected))
 	}
@@ -254,8 +257,23 @@ func (m *Model) providerFooter() string {
 	return footer + "  Esc Back"
 }
 
+func (m *Model) selectionNeedsProject() bool {
+	return slices.ContainsFunc(m.sources, func(source discovery.Provider) bool {
+		return source.NeedsProject && m.selected[source.Tool]
+	})
+}
+
 func (m *Model) configurationActions(p discovery.Provider) string {
+	if m.selectionNeedsProject() {
+		if p.NeedsProject {
+			return "Space Unpick"
+		}
+		return "Space Pick  f Markdown file"
+	}
 	if p.NeedsProject && len(m.selected) == 0 {
+		if len(m.groups) > 0 {
+			return "Space Pick"
+		}
 		return "Enter Project  Space Pick"
 	}
 	action := "Enter Scan"
@@ -429,6 +447,10 @@ func (m *Model) askScan(list []discovery.Provider) tea.Cmd {
 	fmt.Fprintf(&detail, "Scope  ·  %s\n\n", m.scopeName())
 	for _, p := range list {
 		if p.NeedsProject {
+			if len(m.groups) > 0 {
+				m.status = "Deselect Cursor or review imports with b before choosing a project"
+				return nil
+			}
 			m.status = "Cursor needs a project. Press p or deselect Cursor."
 			return nil
 		}

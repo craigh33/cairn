@@ -40,6 +40,7 @@ type VaultChange struct {
 	folder          os.FileInfo
 	local, source   models.Memory
 	base, raw       string
+	missing         bool
 }
 
 // Changes reads the existing selection without triggering an import.
@@ -103,6 +104,9 @@ func (c *VaultChange) compare(ctx context.Context, db *repository.Notes) error {
 	if c.local.ID != "" && !sameVaultOrigin(c.local, c.source) {
 		return errors.New("review the selected memory origin and scope")
 	}
+	// An unreadable or excluded file still occupies its path. Never stat it
+	// during rendering, and always check again when previewing the relink.
+	c.missing = !c.HasVaultCopy() && c.checkMissing() == nil
 	c.State = c.status()
 	return nil
 }
