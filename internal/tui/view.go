@@ -183,15 +183,37 @@ func (m *Model) scopeName() string {
 
 func (m *Model) contentWidth() int { return max(1, m.width-horizontalPadding) }
 
+func (m *Model) reviewLines() []string {
+	parts := strings.Split(m.detail, "\n")
+	private := m.sourceNote.path != "" &&
+		(m.page == confirm && m.askFrom == scan || m.page == inspect && m.back == scan)
+	bodies := m.sourceNote.bodies
+	var vaultHeader string
+	if m.page == confirm && m.prompt == "Apply Obsidian choice?" {
+		vaultHeader, _, _ = strings.Cut(m.detail, "\n--- ")
+	}
+	offset := 0
+	for i, line := range parts {
+		for len(bodies) > 0 && offset >= bodies[0].end {
+			bodies = bodies[1:]
+		}
+		parts[i] = clean(line)
+		switch {
+		case private && (len(bodies) == 0 || offset < bodies[0].start),
+			m.page == confirm && m.prompt == "Restore Git backup?" && i == 1,
+			offset < len(vaultHeader):
+			parts[i] = ansi.Wordwrap(parts[i], m.bodyWidth(), "")
+		}
+		offset += len(line) + 1
+	}
+	return parts
+}
+
 func (m *Model) detailLines() []string {
 	if m.readingMemory() {
 		return m.readMemoryLines()
 	}
-	parts := strings.Split(m.detail, "\n")
-	for i, line := range parts {
-		parts[i] = clean(line)
-	}
-	body := strings.Join(parts, "\n")
+	body := strings.Join(m.reviewLines(), "\n")
 	if m.page == confirm && m.prompt == reviewSetup && (m.width < narrow || m.bodyHeight() < 10) {
 		body = m.setupWarning() + body
 	}

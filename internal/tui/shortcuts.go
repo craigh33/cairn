@@ -59,7 +59,7 @@ func (m *Model) commands() []string {
 		if m.prompt != discardDraft {
 			actions = append(actions, "y "+m.confirmChoices()[1])
 		}
-	case notes, inspect:
+	case notes, inspect, settings:
 		actions = append(actions, "Home First", "End Last")
 	case groupPreview:
 		if m.groupPreview.Duplicates > 0 {

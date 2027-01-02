@@ -170,13 +170,13 @@ func (m *Model) applyReview() tea.Cmd {
 	)
 }
 
-func appendFile(b *strings.Builder, file models.File) {
+func (src *noteSource) appendFile(b *strings.Builder, file models.File) {
 	fmt.Fprintf(b, "\n\n── %s ──\n", file.Path)
 	if !utf8.Valid(file.Data) {
 		fmt.Fprintf(b, "Binary asset · %d bytes", len(file.Data))
 		return
 	}
-	b.Write(file.Data)
+	src.writeBody(b, file.Data)
 }
 
 func (m *Model) inspectRow() {
@@ -186,6 +186,7 @@ func (m *Model) inspectRow() {
 	}
 	i := rows[m.pos].index
 	item := m.displayItem(m.items[i])
+	m.sourceNote.bodies = nil
 	var b strings.Builder
 	fmt.Fprintf(
 		&b,
@@ -232,7 +233,7 @@ func (m *Model) inspectRow() {
 			b.WriteString("\nPotentially sensitive file hidden. Review the original.")
 			continue
 		}
-		appendFile(&b, file)
+		m.sourceNote.appendFile(&b, file)
 	}
 	m.show("Source preview", b.String())
 }

@@ -56,6 +56,8 @@ Press **x** on Overview. Cairn opens the vault changes directly if only Obsidian
 
 Choose a path and press **Enter** to compare the copies. Press **?** to see the actions available for that path. For example, a moved file with a private copy offers **m** to relink it and **u** to stop tracking it. Pick an action, check the preview and press **y** to confirm. **Esc** cancels.
 
+After a successful review, Cairn rechecks the selected paths and updates the Obsidian change count on Overview. The warning disappears when no changes remain. Other sync issues stay visible.
+
 | Key | CLI choice | Result |
 | --- | --- | --- |
 | **l** | `--keep local` | Publish the private body using the vault's properties and line endings. Cairn backs up the replaced file. |

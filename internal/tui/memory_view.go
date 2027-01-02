@@ -165,21 +165,42 @@ func (m *Model) memoryProgress() string {
 // Source provenance precedes the note. Keep the logical line number for
 // each wrapped row, starting at one for the first line of the note itself.
 type memoryReader struct {
-	width   int
-	detail  string
-	rows    []string
-	numbers []int
+	width, height int
+	detail        string
+	rows          []string
+	numbers       []int
+}
+
+func (m *Model) showMemory(title, sources string) {
+	m.show(title, sources+"\n"+m.currentNote.Content)
+	m.readMemoryLines()
+	m.offset = m.reader.openingOffset()
+}
+
+// If sources fill the first page, start at the note. Home still reaches
+// every source, including grouped copies.
+func (r memoryReader) openingOffset() int {
+	first := slices.Index(r.numbers, 1)
+	if first < r.height {
+		return 0
+	}
+	return min(first, len(r.rows)-r.height)
 }
 
 func (m *Model) readMemoryLines() []string {
 	r := &m.reader
 	if r.width == m.bodyWidth() && r.detail == m.detail {
+		r.height = m.bodyHeight()
 		return r.rows
 	}
-	*r = memoryReader{width: m.bodyWidth(), detail: m.detail}
+	*r = memoryReader{width: m.bodyWidth(), height: m.bodyHeight(), detail: m.detail}
 	number := 1 - strings.Count(m.detail, "\n") + strings.Count(m.currentNote.Content, "\n")
 	for line := range strings.SplitSeq(strings.TrimSuffix(m.detail, "\n"), "\n") {
-		for part := range strings.SplitSeq(ansi.Hardwrap(clean(line), r.width, true), "\n") {
+		line = clean(line)
+		if number < 1 {
+			line = ansi.Wordwrap(line, r.width, "")
+		}
+		for part := range strings.SplitSeq(ansi.Hardwrap(line, r.width, true), "\n") {
 			r.rows = append(r.rows, part)
 			r.numbers = append(r.numbers, number)
 		}
@@ -190,15 +211,18 @@ func (m *Model) readMemoryLines() []string {
 
 func (m *Model) readerProgress(start, total int) string {
 	end := min(start+m.bodyHeight(), total)
+	keys := " · PgUp/PgDn"
 	if m.readingMemory() {
 		numbers := m.reader.numbers
+		if start > 0 && numbers[start] <= 1 {
+			keys = " · Home Sources"
+		}
 		start, end, total = max(0, numbers[start]-1), numbers[end-1], numbers[total-1]
 		if end < 1 {
 			return "Sources · " + countLabel(total, "note line")
 		}
 	}
 	label := fmt.Sprintf("Lines %d–%d of %d", start+1, end, total)
-	const keys = " · PgUp/PgDn"
 	if ansi.StringWidth(label+keys) <= m.contentWidth() {
 		label += keys
 	}
@@ -211,13 +235,17 @@ func (m *Model) resizeWindow(width, height int) {
 	if !m.readingMemory() || m.tooSmall() || m.reader.detail != m.detail {
 		return
 	}
+	old := m.reader
+	m.readMemoryLines()
+	if m.offset == old.openingOffset() {
+		m.offset = m.reader.openingOffset()
+		return
+	}
 	// Keep both the logical line and the approximate column within a long
 	// paragraph. Resizing through a too-small window keeps the last layout.
-	old := m.reader
 	offset := min(m.offset, len(old.numbers)-1)
 	line := old.numbers[offset]
 	column := (offset - slices.Index(old.numbers, line)) * old.width
-	m.readMemoryLines()
 	first := slices.Index(m.reader.numbers, line)
 	m.offset = min(first+column/m.reader.width, m.maxOffset())
 }

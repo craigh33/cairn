@@ -224,7 +224,7 @@ func vaultOverview(ctx context.Context, message string, report cli.SyncReport, i
 	return result{apply: func(ui *Model) {
 		next.apply(ui)
 		// A vault check supersedes only the previous vault findings, even when clean.
-		ui.issues = slices.DeleteFunc(ui.issues, func(issue syncIssue) bool { return issue.vault })
+		ui.issues = slices.DeleteFunc(ui.issues, func(issue syncIssue) bool { return issue.vault != noVaultIssue })
 		ui.issues = append(ui.issues, issues...)
 	}}
 }
@@ -242,7 +242,9 @@ func vaultImportIssues(report cli.SyncReport, skipped map[string]int) []syncIssu
 	}
 	issues = append(issues, refreshIssues(report)...)
 	for i := range issues {
-		issues[i].vault = true
+		if issues[i].vault == noVaultIssue {
+			issues[i].vault = vaultPreviewIssue
+		}
 	}
 	return issues
 }
@@ -359,14 +361,12 @@ func (m *Model) previewChoice(choice, name string) tea.Cmd {
 					if err := r.Apply(ctx, open); err != nil {
 						return result{err: err}
 					}
-					if !overview {
-						return refreshed(ctx, "Obsidian change reviewed · x Check remaining changes", cli.SyncReport{})
+					after := reviewCursor{
+						nextVaultID:  nextID,
+						saved:        "Obsidian change reviewed",
+						fromSettings: !overview,
 					}
-					return reviewQueue(
-						ctx,
-						open,
-						reviewCursor{nextVaultID: nextID, saved: "Obsidian change reviewed"},
-					)
+					return reviewQueue(ctx, open, after)
 				})
 			})
 		}}

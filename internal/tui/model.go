@@ -668,6 +668,9 @@ func (m *Model) keys(key string) tea.Cmd {
 
 func (m *Model) jump(end bool) {
 	switch m.page {
+	case settings:
+		m.status = ""
+		fallthrough
 	case notes:
 		m.pos = 0
 		if end {
