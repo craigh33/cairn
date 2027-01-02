@@ -382,6 +382,7 @@ func TestSyncResultAtLaunch(t *testing.T) {
 	s.model.Update(tea.WindowSizeMsg{Width: 36, Height: 13})
 	s.complete(s.model.Init())
 	s.show("› 3 issues · Enter to review")
+	s.show("r Retry  Esc Quit  ?")
 	s.press(tea.KeyEnter)
 	s.show(".cairn/cairn.json")
 	s.press(tea.KeyPgDown)

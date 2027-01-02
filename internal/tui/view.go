@@ -504,7 +504,7 @@ func (m *Model) footer() string {
 		return m.shareFooter()
 	case unavailable:
 		if len(m.issues) > 0 {
-			return "Enter Review  r Retry  Esc Quit"
+			return "Enter View  r Retry  Esc Quit"
 		}
 		return "Enter Retry  Esc Quit"
 	case entry:
