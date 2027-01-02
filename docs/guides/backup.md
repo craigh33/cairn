@@ -24,7 +24,9 @@ Press **l** in the main backup list to see the last successful backup push for t
 
 ## Export a new configuration
 
-Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings. **x** clears the selection. Select references, private notes and detached corrections individually. If a selected private note or correction changes, Cairn clears the selection. Press **e** to review the latest copies. Press **Enter**, choose a new or empty directory, review the file list and audience, then press **y** to write or **Esc** to cancel.
+Choose **Export → New config**. The selection starts empty. Use **Space** to select individual memories, complete local skills, settings and references. **l** selects the local portable entries. **a** also includes settings. **x** clears the selection. Select references, private notes and detached corrections individually. If a selected private note or correction changes, Cairn clears the selection. Press **e** to review the latest copies.
+
+Press **Enter** and choose a new or empty directory. For both export and Git restore, `~/copy` means a folder under your home directory, even when you start Cairn in a checkout. Use `./copy` for a folder in the current directory or enter an absolute path. Check the full destination, file list and audience, then press **y** to write or **Esc** to cancel.
 
 ```sh
 cairn config export ./team/.cairn --entry NOTE_ID --module team/style --settings
@@ -140,7 +142,7 @@ Cairn checks up to 100 commits and 128 MiB of distinct backup file revisions, in
 
 ## Recover on another machine
 
-To recover only the portable library, repeat `cairn repo set` on the new machine with the original repository, branches and folder. In **Backup & automation → Restore Git backup**, choose **Working branch** or **Base branch**. Select an empty directory outside your active library and check the branch, commit and files. Press **y** to restore or **Esc** to cancel. The restored copy starts without agent access.
+To recover only the portable library, repeat `cairn repo set` on the new machine with the original repository, branches and folder. In **Backup & automation → Restore Git backup**, choose **Working branch** or **Base branch**. Enter a new or empty directory outside your active library, such as `~/recovered`. Check the full destination at the top of the review, then the branch, commit and files. Press **y** to restore or **Esc** to cancel. The restored copy starts without agent access.
 
 ### After merging a backup
 
