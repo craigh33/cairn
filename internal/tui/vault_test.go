@@ -89,6 +89,14 @@ func TestReviewVaultSkipped(t *testing.T) {
 	s.show("Pending · Obsidian · 1 skipped")
 	s.show("empty body")
 	s.show("Replace folder or scope")
+	s.press(tea.KeyEsc)
+	fixture(t, home, "Hill/Plan.md", "Later edit")
+	s.complete(s.press('x'))
+	s.complete(s.press('v'))
+	s.complete(s.press('y'))
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Pending · Obsidian · 1 skipped")
 }
 
 func TestReviewVaultRecheck(t *testing.T) {
@@ -255,6 +263,81 @@ func TestVaultReviewShortcuts(t *testing.T) {
 	s.show("Relink Plan.md to New.md")
 }
 
+func TestVaultReviewMove(t *testing.T) {
+	s, home := vaultConflict(t)
+	if err := os.Rename(filepath.Join(home, "Hill/Plan.md"), filepath.Join(home, "Hill/New.md")); err != nil {
+		t.Fatal(err)
+	}
+	s.complete(s.press('r'))
+	preview := func() {
+		t.Helper()
+		s.show("› 1 issue · Enter to review")
+		s.complete(s.press('x'))
+		s.press('m')
+		s.model.Update(tea.PasteMsg{Content: "New.md"})
+		s.complete(s.press(tea.KeyEnter))
+		s.show("Relink Plan.md to New.md")
+	}
+	preview()
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+
+	preview()
+	fixture(t, home, "Hill/New.md", "later edit")
+	s.complete(s.press('y'))
+	s.show("vault review changed")
+	s.press(tea.KeyEsc)
+	s.press(tea.KeyEsc)
+
+	preview()
+	s.complete(s.press('y'))
+	s.show("Obsidian change reviewed")
+	if strings.Contains(s.model.View().Content, "issue") {
+		t.Fatal("relinked vault note left a stale issue")
+	}
+	s.complete(s.press('x'))
+	s.show("No pending memory conflicts")
+}
+
+func TestVaultReviewRemainingIssues(t *testing.T) {
+	s, home := fresh(t)
+	for _, file := range []string{"A.md", "B.md"} {
+		fixture(t, home, "Hill/"+file, "original "+file)
+	}
+	s.complete(s.model.Init())
+	s.press('s')
+	s.press('s')
+	s.press('o')
+	s.model.Update(tea.PasteMsg{Content: "Hill"})
+	s.complete(s.press(tea.KeyEnter))
+	s.press('a')
+	s.press('r')
+	s.complete(s.press('y'))
+	fixture(t, home, ".local/state/cairn/git-sync.json", "broken")
+	fixture(t, home, "Hill/A.md", "")
+	fixture(t, home, "Hill/B.md", "")
+	s.complete(s.press('r'))
+	s.press(tea.KeyEnter)
+	s.show("Obsidian · 2 changes")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('x'))
+	s.complete(s.press('u'))
+	s.complete(s.press('y'))
+	s.show("B.md · missing")
+	s.press(tea.KeyEsc)
+	s.show("› 2 issues · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Failed · Git sync unavailable")
+	s.show("Obsidian · 1 change")
+	s.press(tea.KeyEsc)
+	s.complete(s.press('x'))
+	s.complete(s.press('u'))
+	s.complete(s.press('y'))
+	s.show("› 1 issue · Enter to review")
+	s.press(tea.KeyEnter)
+	s.show("Failed · Git sync unavailable")
+}
+
 func TestVaultReviewExcludedFile(t *testing.T) {
 	s, home := vaultConflict(t)
 	fixture(t, home, "Hill/Plan.md", "")
@@ -290,6 +373,8 @@ func TestVaultReviewNoPrivateCopy(t *testing.T) {
 
 func TestVaultReviewFromSettings(t *testing.T) {
 	s, _ := vaultConflict(t)
+	s.complete(s.press('r'))
+	s.show("› 1 issue · Enter to review")
 	s.press('s')
 	s.press('s')
 	s.press('o')
@@ -305,6 +390,10 @@ func TestVaultReviewFromSettings(t *testing.T) {
 	s.show("+changed in vault")
 	s.complete(s.press('y'))
 	s.show("Obsidian change reviewed")
+	screen := s.model.View().Content
+	if strings.Contains(screen, "issue") || strings.Contains(screen, "Check remaining changes") {
+		t.Fatal("review from Settings left a stale issue")
+	}
 }
 
 func TestOverviewContinuesFromPrivateToVault(t *testing.T) {

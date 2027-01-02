@@ -14,9 +14,17 @@ import (
 
 const failedPrefix = "Failed · "
 
+type vaultIssue uint8
+
+const (
+	noVaultIssue vaultIssue = iota
+	vaultSelectionIssue
+	vaultPreviewIssue
+)
+
 type syncIssue struct {
 	summary, remedy string
-	vault           bool
+	vault           vaultIssue
 	// Only a full refresh can confirm a deletion or a batch import without an individual ID.
 	savedIDs []string
 }
@@ -67,7 +75,7 @@ func refreshIssues(report cli.SyncReport) []syncIssue {
 		issues = append(issues, syncIssue{
 			summary: "Failed · Obsidian unavailable",
 			remedy:  "Check the vault location and read permissions. Press r on Overview to retry.",
-			vault:   true,
+			vault:   vaultSelectionIssue,
 		})
 	}
 	if n := len(report.Conflicts) - report.VaultConflicts; n > 0 {
@@ -75,11 +83,7 @@ func refreshIssues(report cli.SyncReport) []syncIssue {
 			"Press x on Overview to compare the private and incoming versions.")
 	}
 	if n := report.VaultMissing + report.VaultPending; n > 0 {
-		issues = append(issues, syncIssue{
-			summary: "Pending · Obsidian · " + countLabel(n, "change") + " · x Review",
-			remedy:  "Press x on Overview to check changed, moved or missing vault notes.",
-			vault:   true,
-		})
+		issues = append(issues, vaultChangeIssue(n))
 	}
 	if n := report.Withheld; n > 0 {
 		add(fmt.Sprintf("Pending · %d withheld from .cairn", n),
@@ -92,6 +96,14 @@ func refreshIssues(report cli.SyncReport) []syncIssue {
 			"Check source files for unreadable or unsupported content and remove any secrets before retrying.")
 	}
 	return issues
+}
+
+func vaultChangeIssue(n int) syncIssue {
+	return syncIssue{
+		summary: "Pending · Obsidian · " + countLabel(n, "change") + " · x Review",
+		remedy:  "Press x on Overview to check changed, moved or missing vault notes.",
+		vault:   vaultSelectionIssue,
+	}
 }
 
 func (m *Model) savedSyncIssue(err error, deleted bool, id string) {
